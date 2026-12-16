@@ -10,6 +10,7 @@
 #include <string>
 
 #include "dannan/agree/caspaxos.h"
+#include "dannan/agree/prefix.h"
 #include "dannan/agree/registers.h"
 #include "dannan/agree/txn_step.h"
 #include "dannan/export.h"
@@ -144,6 +145,26 @@ struct DANNAN_API NameBefore {
 // The most names one page carries, whatever a request asks for.
 inline constexpr uint32_t max_names_page = 1024;
 
+/// A page of what one acceptor holds under a prefix in a slot (0.16.0, the prefix guard): asked by a proposer to read a
+/// prefix's revision, or to find why its promisers' revisions differ. It promises nothing and changes nothing.
+struct DANNAN_API PrefixMessage {
+  std::string space;            ///< The space the slot is of.
+  uint64_t table = 0;           ///< The sender's table_fingerprint() of the space.
+  ReplicaSet set;               ///< The set the asker takes to serve the slot; the sender and the acceptor are in it.
+  Slot slot = 0;                ///< The slot.
+  Bytes prefix;                 ///< The prefix; empty: every name.
+  std::optional<Name> after{};  ///< Names after this one, itself under the prefix; none: from the first.
+  uint32_t limit = 0;           ///< How many names at most, from 1 to max_names_page.
+};
+/// What a PrefixMessage is answered with.
+struct DANNAN_API PrefixAnswer {
+  std::optional<Refusal> refused{};          ///< Why nothing is told; none when it is.
+  std::optional<ReplicaSet> served{};        ///< The set the slot is recorded as served by there (none: unrecorded).
+  std::optional<ReplicaSet> pending_from{};  ///< The set it is moving from, while that move is not known to be committed.
+  PrefixHeld held{};                         ///< The slot's forget floor, and the page's names in byte order.
+  bool more = false;                         ///< Whether names under the prefix lie past the page's last.
+};
+
 /// A register operation forwarded by a node outside the slot's set to a member (0.16.0), which makes it
 /// as its own Registers::apply() and answers the whole Outcome (encode_forward_answer). `set` is the set
 /// the sender learned serves the slot, so the member starts from it; `slot` the one the sender's facade
@@ -237,6 +258,10 @@ DANNAN_API net::Bytes encode(const FetchMessage& message);
 DANNAN_API net::Bytes encode(const FetchAnswer& answer);
 DANNAN_API net::Bytes encode(const NamesMessage& message);
 DANNAN_API net::Bytes encode(const NamesAnswer& answer);
+/// The message's bytes, as decode_prefix() reads them.
+DANNAN_API net::Bytes encode(const PrefixMessage& message);
+/// The answer's bytes, as decode_prefix_answer() reads them.
+DANNAN_API net::Bytes encode(const PrefixAnswer& answer);
 
 DANNAN_API PrepareMessage decode_prepare(std::span<const uint8_t> bytes);
 DANNAN_API AcceptMessage decode_accept(std::span<const uint8_t> bytes);
@@ -257,6 +282,11 @@ DANNAN_API FetchAnswer decode_fetch_answer(std::span<const uint8_t> bytes);
 DANNAN_API NamesMessage decode_names(std::span<const uint8_t> bytes);
 // Refuses a page over max_names_page, names out of byte order, a pending move with no record, or a set left with no pending move.
 DANNAN_API NamesAnswer decode_names_answer(std::span<const uint8_t> bytes);
+/// Refuses a limit of none or past max_names_page, and an `after` that is not under the prefix.
+DANNAN_API PrefixMessage decode_prefix(std::span<const uint8_t> bytes);
+/// Refuses a page past max_names_page or out of byte order, a name never accepted or altered above the ballot it was accepted at,
+/// an intent where no value is held, a move with no record, `more` past no name, and a refusal that tells anything else.
+DANNAN_API PrefixAnswer decode_prefix_answer(std::span<const uint8_t> bytes);
 
 // A ballot as a third party compares it (Louhi's fencing token): the counter, then the
 // node id, then the epoch, 40 bytes big-endian, so byte order is ballot order.

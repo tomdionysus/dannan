@@ -191,6 +191,22 @@ std::optional<uint64_t> get_stamp(Reader& in) {
   return in.u64();
 }
 
+// A prefix guard's, after the floors and never without them, as a revision is of the forget floor: absent, or the prefix, which may
+// be empty.
+std::optional<Bytes> get_prefix(Reader& in, bool unguarded) {
+  if (in.remaining() == 0) return std::nullopt;
+  if (unguarded) throw DecodeError("a transfer or a fast accept is never guarded");
+  return in.bytes(max_name);
+}
+
+template <typename Request>
+void put_prefix(Writer& out, const Request& request) {
+  if (!request.prefix) return;
+  if (!request.raise_stamp) throw std::invalid_argument("a prefix guard asks for the floors");
+  if (request.prefix->size() > max_name) throw std::invalid_argument("a prefix is at most a name's length");
+  out.bytes(*request.prefix);
+}
+
 // A prepare's and an accept's trailing guards and stamp: as a 0.15.0 message without both, which refuses either.
 template <typename Request>
 void put_trailing(Writer& out, const Request& request) {
@@ -219,6 +235,7 @@ net::Bytes encode(const PrepareMessage& message) {
   // Trailing, and only when guarded: an unguarded prepare is the bytes 0.15.0 wrote, and a 0.15.0 node refuses a
   // guarded one as undecodable rather than take it unguarded.
   put_trailing(out, message.prepare);
+  put_prefix(out, message.prepare);
   return out.take();
 }
 
@@ -266,6 +283,7 @@ net::Bytes encode(const AcceptMessage& message) {
   // Trailing, and only when guarded, as the prepare's; the forget floor with the stamp, never alone.
   put_trailing(out, accept);
   if (accept.raise_stamp) put(out, accept.forget_floor);
+  put_prefix(out, accept);
   return out.take();
 }
 
@@ -399,6 +417,10 @@ net::Bytes encode(const PrepareAnswer& answer) {
     out.u64(*answer.stamp_floor);
     put(out, answer.forget_floor);
   }
+  if (!answer.revision.empty()) {
+    if (!answer.stamp_floor || answer.revision.size() > max_revision) throw std::invalid_argument("a revision follows the floors, at most 65 bytes");
+    out.bytes(answer.revision);
+  }
   return out.take();
 }
 
@@ -413,6 +435,92 @@ net::Bytes encode(const AcceptAnswer& answer) {
     put(out, answer.forget_floor);
   }
   return out.take();
+}
+
+net::Bytes encode(const PrefixMessage& message) {
+  Writer out;
+  out.u8(message_version);
+  out.string(message.space);
+  out.u64(message.table);
+  put(out, message.set);
+  out.u32(message.slot);
+  out.bytes(message.prefix);
+  out.u8(message.after ? 1 : 0);
+  if (message.after) out.bytes(*message.after);
+  out.u32(message.limit);
+  return out.take();
+}
+
+PrefixMessage decode_prefix(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  PrefixMessage out;
+  out.space = in.string(max_space);
+  out.table = in.u64();
+  out.set = get_set(in);
+  out.slot = get_slot(in);
+  out.prefix = in.bytes(max_name);
+  const auto after = in.u8();
+  if (after > 1) throw DecodeError("a prefix page's start's presence is 0 or 1");
+  if (after) out.after = in.bytes(max_name);
+  if (out.after && !under(*out.after, out.prefix)) throw DecodeError("a prefix page from a name that is not under it");
+  out.limit = in.u32();
+  if (out.limit == 0 || out.limit > max_names_page) throw DecodeError("a prefix page of " + std::to_string(out.limit) + " names");
+  in.finish();
+  return out;
+}
+
+net::Bytes encode(const PrefixAnswer& answer) {
+  Writer out;
+  out.u8(message_version);
+  put(out, answer.refused);
+  if (answer.refused) return out.take();
+  put(out, answer.served);
+  put(out, answer.pending_from);
+  put(out, answer.held.forget_floor);
+  out.u32(static_cast<uint32_t>(answer.held.entries.size()));
+  for (const auto& entry : answer.held.entries) {
+    out.bytes(entry.name);
+    put(out, entry.accepted);
+    put(out, entry.changed_at);
+    out.u8(static_cast<uint8_t>((entry.has_value ? 1 : 0) | (entry.intent ? 2 : 0)));
+  }
+  out.u8(answer.more ? 1 : 0);
+  return out.take();
+}
+
+PrefixAnswer decode_prefix_answer(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  PrefixAnswer out;
+  out.refused = get_refusal(in);
+  if (!out.refused) {
+    out.served = get_optional_set(in, "a served set");
+    out.pending_from = get_optional_set(in, "a pending set");
+    if (out.pending_from && !out.served) throw DecodeError("a move of a slot that is not recorded");
+    out.held.forget_floor = get_ballot(in);
+    const auto count = in.u32();
+    if (count > max_names_page) throw DecodeError("a prefix page of " + std::to_string(count) + " names");
+    for (uint32_t i = 0; i < count; ++i) {
+      PrefixEntry entry;
+      entry.name = in.bytes(max_name);
+      if (!out.held.entries.empty() && !name_before(out.held.entries.back().name, entry.name)) throw DecodeError("a prefix page out of order");
+      entry.accepted = get_ballot(in);
+      entry.changed_at = get_ballot(in);
+      if (entry.accepted.zero() || entry.changed_at > entry.accepted) throw DecodeError("a prefix page's name never accepted, or altered above its ballot");
+      const auto flags = in.u8();
+      if (flags > 3) throw DecodeError("a name's flags are has-value and intent");
+      entry.has_value = (flags & 1) != 0;
+      entry.intent = (flags & 2) != 0;
+      if (entry.intent && !entry.has_value) throw DecodeError("an intent on a name that holds no value");
+      out.held.entries.push_back(std::move(entry));
+    }
+    const auto more = in.u8();
+    if (more > 1 || (more && count == 0)) throw DecodeError("names past a prefix page is 0 or 1, and 1 only after a name");
+    out.more = more == 1;
+  }
+  in.finish();
+  return out;
 }
 
 PrepareMessage decode_prepare(std::span<const uint8_t> bytes) {
@@ -433,6 +541,7 @@ PrepareMessage decode_prepare(std::span<const uint8_t> bytes) {
   out.prepare.values = values == 1;
   out.prepare.guards = get_guards(in, out.prepare.to.has_value());
   out.prepare.raise_stamp = get_stamp(in);
+  out.prepare.prefix = get_prefix(in, out.prepare.to.has_value());
   in.finish();
   return out;
 }
@@ -487,6 +596,7 @@ AcceptMessage decode_accept(std::span<const uint8_t> bytes) {
   out.accept.raise_stamp = get_stamp(in);
   if (out.accept.raise_stamp) out.accept.forget_floor = get_ballot(in);
   if (!(out.accept.forget_floor < out.accept.ballot) && !out.accept.forget_floor.zero()) throw DecodeError("a forget floor not below the accept's ballot");
+  out.accept.prefix = get_prefix(in, out.accept.to || out.accept.fast_from);
   in.finish();
   return out;
 }
@@ -518,6 +628,10 @@ PrepareAnswer decode_prepare_answer(std::span<const uint8_t> bytes) {
   out.stamp_floor = get_stamp(in);
   if (out.stamp_floor) out.forget_floor = get_ballot(in);
   if (out.refused && out.stamp_floor) throw DecodeError("a refusal that also tells the stamp floor");
+  if (in.remaining() > 0) {
+    out.revision = in.bytes(max_revision);
+    if (out.revision.empty()) throw DecodeError("no revision written as one of no bytes");
+  }
   in.finish();
   return out;
 }

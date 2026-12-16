@@ -53,6 +53,8 @@ class DANNAN_API MemoryStore final : public AcceptorStore {
   MemoryStore(boost::asio::any_io_executor executor, bool ready, Codec codec = {});
 
   void load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) override;
+  // The prefix's range of the names alone, no value but an intent copied (0.16.0).
+  void load_prefix(Slot slot, std::span<const uint8_t> prefix, std::function<void(Held)> done) override;
   void keep(Slot slot, const Held& held, std::function<void(Kept)> done) override;
   // The range asked for, nothing else of the value copied (0.16.0).
   void value(Slot slot, const Name& name, const Ballot& ballot, const std::optional<Bytes>& since, uint64_t offset, uint64_t length,

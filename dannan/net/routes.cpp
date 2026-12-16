@@ -71,6 +71,8 @@ RouteTable RouteTable::with_dannan_types() {
   // slot's names for recovery and repair, bounded by its limit.
   table.add_core(message::agree_notice, {"agree_notice", control, control_only, false});
   table.add_core(message::agree_names, {"agree_names", control, control_only, false});
+  // A page of what is held under a prefix, for the prefix guard (0.16.0): bounded as a page of names is.
+  table.add_core(message::agree_prefix, {"agree_prefix", control, control_only, false});
   // Values ahead of a slot's move, in batches its sender bounds.
   table.add_core(message::agree_seed, {"agree_seed", control, control_only, false});
   // Founding: rare, small, and waited on by the act.
@@ -110,6 +112,7 @@ RouteTable RouteTable::with_dannan_types() {
   table.add_core(message::agree_forward_reply, {"agree_forward_reply", control, control_only, false});
   table.add_core(message::agree_step_reply, {"agree_step_reply", control, control_only, false});
   table.add_core(message::agree_list_reply, {"agree_list_reply", control, control_only, false});
+  table.add_core(message::agree_prefix_reply, {"agree_prefix_reply", control, control_only, false});
   table.add_core(message::error, {"error", both, any, false});
   return table;
 }

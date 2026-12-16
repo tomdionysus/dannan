@@ -170,6 +170,17 @@ class DANNAN_API Registers {
   /// @throws std::invalid_argument for a guard in another slot, or naming `name` or another guard's name.
   void change(Name name, std::vector<Guard> guards, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
               std::function<void(Outcome)> done);
+  /// change() under `guards`, which may be empty, and a prefix guard too (0.16.0), as Agreement::change() with one:
+  /// committed only if nothing under `prefix.prefix` in the name's slot was written, cleared or created since
+  /// read_prefix() gave `prefix.revision`. **Only the name's own slot is looked at:** a facade whose slot function puts
+  /// names under the prefix in several guards only those beside `name`, and nothing fails to say so. slot_of() does that.
+  /// @throws std::invalid_argument as above, and for a prefix longer than a name may be, or a revision read_prefix() never gave.
+  void change(Name name, std::vector<Guard> guards, PrefixGuard prefix, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+              std::function<void(Outcome)> done);
+  /// The names under `prefix` in `slot`, the versions they are at, and the revision to guard by (0.16.0), as
+  /// Agreement::read_prefix(). The slot is the caller's own number, as for names(); one past the table is refused.
+  /// @throws std::invalid_argument for a prefix longer than a name may be.
+  void read_prefix(Slot slot, Bytes prefix, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// A strict read of `name`: only what a majority holds; a minority side is refused.
   void read(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// Deletes `name` (Agreement::forget).

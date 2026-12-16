@@ -19,8 +19,10 @@
 #include <vector>
 
 #include "dannan/agree/caspaxos.h"
+#include "dannan/agree/prefix.h"
 #include "dannan/agree/transaction.h"
 #include "dannan/agree/wire.h"
+#include "dannan/crypto/openssl/adapters.h"
 
 namespace dannan::agree {
 namespace {
@@ -40,6 +42,12 @@ const ReplicaSet three = ReplicaSet::of({node(1), node(2), node(3)}, 1);
 // The genesis set of these tests, which serves a slot no acceptor has recorded.
 const ReplicaSet& genesis = three;
 constexpr Slot slot = 3;
+
+// The revision of what is held under a prefix, as a node of these tests makes it.
+Bytes revised(const Bytes& prefix, const PrefixHeld& held) {
+  const crypto::openssl::EvpHash hash{crypto::algorithm::sha3_256};
+  return revision(hash, prefix, slot, held);
+}
 
 // The acceptors' state, kept as a hosted system would, and the rules applied to it. Keyed
 // by the name's bytes as a string: GCC 14 at -O3 misreads a map of byte vectors' compare.
@@ -70,6 +78,25 @@ struct Acceptors {
         }
     return out;
   }
+  // What is held under a request's prefix, as a store's load of it gives.
+  Held load_under(const identity::NodeId& at, const Bytes& prefix) {
+    Held out{slots[at], floor[at], {}, {}};
+    for (const auto& [name, state] : held[at])
+      if (under(bytes(name), prefix)) {
+        out.names.push_back(bytes(name));
+        out.states.push_back(state);
+      }
+    return out;
+  }
+  // What an acceptor answers for a prefix.
+  PrefixHeld page(const identity::NodeId& at, const Bytes& prefix) { return held_under(load_under(at, prefix), founders.version); }
+  // A plain request's load: its names, its guards, and the highest under its prefix.
+  template <typename Request>
+  Held load_for(const identity::NodeId& at, const Request& request) {
+    auto out = load(at, with_guards(request.names, request.guards), request.to.has_value());
+    if (request.prefix) out.under = highest_under(load_under(at, *request.prefix));
+    return out;
+  }
   // A delta here is bytes appended to the value held (the rule has checked its base).
   void keep(const identity::NodeId& at, const Held& kept) {
     slots[at] = kept.slot;
@@ -90,12 +117,13 @@ struct Acceptors {
     }
   }
   PrepareAnswer prepare(const identity::NodeId& at, const identity::NodeId& from, const Prepare& request) {
-    auto step = on_prepare(at, from, request, load(at, with_guards(request.names, request.guards), request.to.has_value()), founders);
+    auto step = on_prepare(at, from, request, load_for(at, request), founders);
     if (step.keep) keep(at, *step.keep);
+    if (request.prefix && !step.answer.refused) step.answer.revision = revised(*request.prefix, page(at, *request.prefix));
     return step.answer;
   }
   AcceptAnswer accept(const identity::NodeId& at, const identity::NodeId& from, const Accept& request) {
-    auto step = on_accept(at, from, request, load(at, with_guards(request.names, request.guards), request.to.has_value()), founders);
+    auto step = on_accept(at, from, request, load_for(at, request), founders);
     if (step.keep) keep(at, *step.keep);
     return step.answer;
   }
@@ -125,6 +153,10 @@ Attempt& drive(Acceptors& acceptors, Attempt& attempt, const identity::NodeId& f
   std::optional<Accept> accept;
   for (const auto& at : prepared)
     if (auto next = attempt.on_prepare(at, acceptors.prepare(at, from, attempt.prepare()))) accept = next;
+  while (attempt.phase() == Attempt::Phase::comparing) {
+    const auto at = attempt.comparing().front();
+    if (auto next = attempt.told_prefix(at, acceptors.page(at, *attempt.prepare().prefix))) accept = next;
+  }
   if (accept)
     for (auto due = attempt.due(); !due.empty(); due = attempt.due())
       for (const auto& at : accepting)
@@ -2479,6 +2511,106 @@ TEST(AgreementGuard, InterleavingReadAtYAndZSeesTOldAndTNeverCommits) {
   }
 }
 
+// The prefix guard's rules at the acceptor (0.16.0; TODO/2026-12-13-0.16.0-design.md section 5c): the prepare holds every
+// name of the slot by the slot's promise, written yet or not, and the accept checks only names under the prefix.
+
+Prepare plain(Ballot b, const std::string& name, std::optional<std::string> prefix = std::nullopt) {
+  Prepare out{three, std::nullopt, slot, b, {bytes(name)}};
+  if (prefix) out.prefix = bytes(*prefix);
+  return out;
+}
+Accept write(Ballot b, const std::string& name, std::optional<std::string> prefix = std::nullopt) {
+  Accept out{three, std::nullopt, slot, b, {bytes(name)}, {bytes("v")}, {b}};
+  if (prefix) out.prefix = bytes(*prefix);
+  return out;
+}
+
+TEST(AgreementPrefixGuard, ItsPrepareHoldsBackAnOlderWriteOfANameNotYetWritten) {
+  Acceptors acceptors;
+  // Prepared first, so only its accept is still to come when the guarded change prepares.
+  ASSERT_FALSE(acceptors.prepare(node(1), node(3), plain(ballot(4, 3), "a/new")).refused);
+  const auto refused = acceptors.prepare(node(1), node(2), plain(ballot(3, 2), "k", "a/"));
+  ASSERT_TRUE(refused.refused) << "a name promised above, though never written";
+  EXPECT_EQ(refused.refused->higher, ballot(4, 3));
+  EXPECT_EQ(acceptors.slots[node(1)].promised, Ballot{}) << "a refusal keeps nothing";
+  ASSERT_FALSE(acceptors.prepare(node(1), node(2), plain(ballot(5, 2), "k", "a/")).refused);
+  EXPECT_EQ(acceptors.slots[node(1)].promised, ballot(5, 2));
+  for (const auto* name : {"a/new", "a/other", "b/beside"}) {
+    const auto late = acceptors.accept(node(1), node(3), write(ballot(4, 3), name));
+    ASSERT_TRUE(late.refused) << name;
+    EXPECT_EQ(late.refused->higher, ballot(5, 2)) << name;
+  }
+  // Above it every one goes on at once.
+  EXPECT_FALSE(acceptors.prepare(node(1), node(3), plain(ballot(6, 3), "a/new")).refused);
+  EXPECT_FALSE(acceptors.accept(node(1), node(3), write(ballot(6, 3), "a/new")).refused);
+}
+
+TEST(AgreementPrefixGuard, ItsPreparePassesPromisesUnderThePrefixAndNotBesideIt) {
+  Acceptors acceptors;
+  ASSERT_FALSE(acceptors.prepare(node(1), node(3), plain(ballot(9, 3), "b/beside")).refused);
+  ASSERT_FALSE(acceptors.prepare(node(1), node(2), plain(ballot(5, 2), "k", "a/")).refused);
+  // The change beside it, prepared above, is not held up.
+  EXPECT_FALSE(acceptors.accept(node(1), node(3), write(ballot(9, 3), "b/beside")).refused);
+  EXPECT_FALSE(acceptors.accept(node(1), node(2), write(ballot(5, 2), "k", "a/")).refused);
+}
+
+TEST(AgreementPrefixGuard, ItsAcceptIsTakenAtTheSlotsPromiseAndAPlainOneIsNot) {
+  Acceptors acceptors;
+  ASSERT_FALSE(acceptors.prepare(node(1), node(2), plain(ballot(5, 2), "k", "a/")).refused);
+  const auto unguarded = acceptors.accept(node(1), node(2), write(ballot(5, 2), "k"));
+  ASSERT_TRUE(unguarded.refused) << "a plain accept at the slot's promise is a transfer's ballot";
+  EXPECT_FALSE(acceptors.accept(node(1), node(2), write(ballot(5, 2), "k", "a/")).refused);
+  EXPECT_EQ(acceptors.slots[node(1)].promised, ballot(5, 2));
+  // A transfer, or another guarded change, prepared above refuses it.
+  ASSERT_FALSE(acceptors.prepare(node(2), node(2), plain(ballot(5, 2), "k", "a/")).refused);
+  ASSERT_FALSE(acceptors.prepare(node(2), node(3), plain(ballot(6, 3), "j", "c/")).refused);
+  const auto passed = acceptors.accept(node(2), node(2), write(ballot(5, 2), "k", "a/"));
+  ASSERT_TRUE(passed.refused);
+  EXPECT_EQ(passed.refused->higher, ballot(6, 3));
+}
+
+TEST(AgreementPrefixGuard, ItsAcceptIsRefusedOnceANameUnderThePrefixIsPromisedAbove) {
+  Acceptors acceptors;
+  ASSERT_FALSE(acceptors.prepare(node(1), node(2), plain(ballot(5, 2), "k", "a/")).refused);
+  ASSERT_FALSE(acceptors.prepare(node(1), node(3), plain(ballot(6, 3), "b/beside")).refused);
+  ASSERT_FALSE(acceptors.prepare(node(1), node(3), plain(ballot(7, 3), "a/new")).refused);
+  const auto answer = acceptors.accept(node(1), node(2), write(ballot(5, 2), "k", "a/"));
+  ASSERT_TRUE(answer.refused);
+  EXPECT_EQ(answer.refused->why, "a name under the guard's prefix is promised above the ballot");
+  EXPECT_EQ(answer.refused->higher, ballot(7, 3)) << "the one beside it is not counted";
+  EXPECT_TRUE(state_of(acceptors, 1, "k").accepted.zero());
+}
+
+TEST(AgreementPrefixGuard, AnAcceptorThatMissedThePrepareTakesTheAcceptAndPromisesNothingForTheSlot) {
+  Acceptors acceptors;
+  EXPECT_FALSE(acceptors.accept(node(3), node(2), write(ballot(5, 2), "a/k", "a/")).refused);
+  EXPECT_EQ(acceptors.slots[node(3)].promised, Ballot{});
+  EXPECT_EQ(state_of(acceptors, 3, "a/k").accepted, ballot(5, 2));
+  // Sent again after a promise since: taken already, and said so.
+  ASSERT_FALSE(acceptors.prepare(node(3), node(1), plain(ballot(8, 1), "a/new")).refused);
+  EXPECT_FALSE(acceptors.accept(node(3), node(2), write(ballot(5, 2), "a/k", "a/")).refused);
+}
+
+TEST(AgreementPrefixGuard, OnlyAPlainChangesPreparedAcceptHasOne) {
+  Acceptors acceptors;
+  const auto wider = ReplicaSet::of({node(1), node(2), node(3), node(4)}, 2);
+  Prepare moving{three, wider, slot, ballot(5, 2), {}};
+  moving.prefix = bytes("a/");
+  const auto prepared = acceptors.prepare(node(1), node(2), moving);
+  ASSERT_TRUE(prepared.refused);
+  EXPECT_EQ(prepared.refused->why, "a transfer is never guarded");
+  for (const bool fast : {false, true}) {
+    auto accept = write(ballot(5, 2), "k", "a/");
+    if (fast)
+      accept.fast_from = ballot(4, 2);
+    else
+      accept.to = wider;
+    const auto answer = acceptors.accept(node(1), node(2), accept);
+    ASSERT_TRUE(answer.refused);
+    EXPECT_EQ(answer.refused->why, "only a plain change's prepared accept is guarded");
+  }
+}
+
 // The done guarantee (0.16.0, Mimir's ask B; TODO/2026-12-13-0.16.0-design.md section 6): once a change c1 of n is
 // told done, unknown, no accept of it reaches a majority after a later change of n by the same node has committed,
 // or a strict read of n by it has. c1's accept counts only where its promise is still held: b1, promised by a majority
@@ -3145,6 +3277,314 @@ TEST(AgreementWire, RefusesAnAcceptWhoseForgetFloorIsNotBelowItsBallot) {
 }
 
 // The fencing token's bytes order as the ballots do.
+// The prefix guard at the proposer.
+
+// What a majority holds under `prefix`, read as a caller reads it when nothing is uncertain.
+Bytes read_at(Acceptors& acceptors, const std::string& prefix) {
+  auto merged = merge({acceptors.page(node(1), bytes(prefix)), acceptors.page(node(2), bytes(prefix)), acceptors.page(node(3), bytes(prefix))}, 2);
+  return revised(bytes(prefix), {merged.forget_floor, merged.entries});
+}
+
+Attempt prefixed(Ballot b, const std::string& name, Change change, const std::string& prefix, const Bytes& at, std::vector<std::pair<Ballot, Bytes>> own = {},
+                 std::optional<std::vector<PrefixEntry>> before = std::nullopt) {
+  Attempt attempt(three, slot, b, {bytes(name)}, std::move(change), {}, genesis);
+  attempt.own(std::move(own));
+  attempt.guard_prefix({bytes(prefix), at}, [prefix](const PrefixHeld& held) { return revised(bytes(prefix), held); }, std::move(before));
+  return attempt;
+}
+
+TEST(AgreementPrefixGuard, AnUnchangedPrefixLetsTheChangeCommitWithNothingMoreAsked) {
+  for (const auto* name : {"k", "a/1", "a/new"}) {
+    SCOPED_TRACE(name);
+    Acceptors acceptors;
+    run(acceptors, three, node(1), ballot(1, 1), {bytes("a/1")}, put("v"));
+    run(acceptors, three, node(1), ballot(2, 1), {bytes("b/1")}, put("v"));
+    const auto at = read_at(acceptors, "a/");
+    auto attempt = prefixed(ballot(3, 2), name, put("x"), "a/", at);
+    EXPECT_EQ(attempt.prepare().prefix, bytes("a/"));
+    EXPECT_TRUE(attempt.prepare().raise_stamp) << "the floors are asked for";
+    attempt.on_prepare(node(1), acceptors.prepare(node(1), node(2), attempt.prepare()));
+    const auto accept = attempt.on_prepare(node(2), acceptors.prepare(node(2), node(2), attempt.prepare()));
+    ASSERT_TRUE(accept);
+    EXPECT_EQ(accept->prefix, bytes("a/"));
+    for (const uint8_t each : std::initializer_list<uint8_t>{1, 2}) attempt.on_accept(node(each), acceptors.accept(node(each), node(2), *accept));
+    EXPECT_EQ(attempt.phase(), Attempt::Phase::committed) << attempt.why();
+    EXPECT_FALSE(attempt.prefix_failed());
+  }
+}
+
+TEST(AgreementPrefixGuard, AnythingAlteredUnderThePrefixRefusesItAndNothingBesideItDoes) {
+  struct Case {
+    const char* name;
+    bool clear;
+    bool refused;
+  };
+  for (const auto& each : {Case{"a/1", false, true}, Case{"a/1", true, true}, Case{"a/new", false, true}, Case{"b/new", false, false}}) {
+    SCOPED_TRACE(std::string(each.name) + (each.clear ? " cleared" : " written"));
+    Acceptors acceptors;
+    run(acceptors, three, node(1), ballot(1, 1), {bytes("a/1")}, put("v"));
+    const auto at = read_at(acceptors, "a/");
+    const Change clear = [](std::span<const std::optional<Bytes>>) { return Changed{{std::nullopt}, {}}; };
+    run(acceptors, three, node(1), ballot(2, 1), {bytes(each.name)}, each.clear ? clear : put("w"));
+    auto attempt = prefixed(ballot(3, 2), "k", put("x"), "a/", at);
+    drive(acceptors, attempt, node(2));
+    ASSERT_EQ(attempt.phase(), each.refused ? Attempt::Phase::refused : Attempt::Phase::committed) << attempt.why();
+    EXPECT_EQ(attempt.prefix_failed(), each.refused);
+    EXPECT_EQ(attempt.guard_failed(), each.refused);
+    EXPECT_EQ(state_of(acceptors, 1, "k").accepted.zero(), each.refused);
+    if (each.refused) {
+      EXPECT_EQ(attempt.why(), "a name under the guard's prefix was altered since its revision");
+      EXPECT_EQ(attempt.prefix_found(), read_at(acceptors, "a/"));
+    }
+  }
+}
+
+// One promiser missed a committed write under the prefix: the revisions differ, and what they hold together is judged.
+TEST(AgreementPrefixGuard, PromisersThatDifferAreCompared) {
+  for (const bool since : {false, true}) {
+    SCOPED_TRACE(since ? "read before it" : "read after it");
+    Acceptors acceptors;
+    run(acceptors, three, node(1), ballot(1, 1), {bytes("a/1")}, put("v"));
+    const auto before = read_at(acceptors, "a/");
+    Attempt write(three, slot, ballot(2, 1), {bytes("a/2")}, put("w"), {}, genesis);
+    drive(acceptors, write, node(1), {node(1), node(2)}, {node(1), node(2)});
+    ASSERT_EQ(write.phase(), Attempt::Phase::committed);
+    const auto after = read_at(acceptors, "a/");
+    auto attempt = prefixed(ballot(3, 2), "k", put("x"), "a/", since ? before : after);
+    attempt.on_prepare(node(3), acceptors.prepare(node(3), node(2), attempt.prepare()));
+    EXPECT_FALSE(attempt.on_prepare(node(1), acceptors.prepare(node(1), node(2), attempt.prepare())));
+    ASSERT_EQ(attempt.phase(), Attempt::Phase::comparing);
+    EXPECT_EQ(attempt.comparing(), (std::vector<identity::NodeId>{node(3), node(1)}));
+    // A node not asked, and one that has told, are passed over.
+    EXPECT_FALSE(attempt.told_prefix(node(2), acceptors.page(node(2), bytes("a/"))));
+    EXPECT_FALSE(attempt.told_prefix(node(3), acceptors.page(node(3), bytes("a/"))));
+    EXPECT_FALSE(attempt.told_prefix(node(3), acceptors.page(node(3), bytes("a/"))));
+    ASSERT_EQ(attempt.phase(), Attempt::Phase::comparing);
+    const auto accept = attempt.told_prefix(node(1), acceptors.page(node(1), bytes("a/")));
+    EXPECT_EQ(accept.has_value(), !since);
+    EXPECT_EQ(attempt.phase(), since ? Attempt::Phase::refused : Attempt::Phase::accepting);
+    EXPECT_EQ(attempt.prefix_failed(), since);
+    if (since) {
+      EXPECT_EQ(attempt.prefix_found(), after);
+    }
+    EXPECT_FALSE(attempt.told_prefix(node(1), acceptors.page(node(1), bytes("a/")))) << "no longer comparing";
+  }
+}
+
+TEST(AgreementPrefixGuard, APromiserThatDoesNotTellEndsTheAttemptForAnother) {
+  Acceptors acceptors;
+  Attempt write(three, slot, ballot(2, 1), {bytes("a/2")}, put("w"), {}, genesis);
+  drive(acceptors, write, node(1), {node(1), node(2)}, {node(1), node(2)});
+  auto attempt = prefixed(ballot(3, 2), "k", put("x"), "a/", read_at(acceptors, "a/"));
+  attempt.untold_prefix("too soon");
+  EXPECT_EQ(attempt.phase(), Attempt::Phase::preparing);
+  attempt.on_prepare(node(3), acceptors.prepare(node(3), node(2), attempt.prepare()));
+  attempt.on_prepare(node(1), acceptors.prepare(node(1), node(2), attempt.prepare()));
+  ASSERT_EQ(attempt.phase(), Attempt::Phase::comparing);
+  attempt.untold_prefix("no answer");
+  EXPECT_EQ(attempt.phase(), Attempt::Phase::refused);
+  EXPECT_EQ(attempt.why(), "no answer");
+  EXPECT_FALSE(attempt.prefix_failed());
+  EXPECT_FALSE(attempt.guard_failed());
+  EXPECT_TRUE(attempt.comparing().empty());
+}
+
+// The change writes under its own prefix, its accept is taken and the answers are lost: the retry passes its own guard, whether the
+// name was there before or not, and wherever the accept was taken. Another's write since fails it.
+TEST(AgreementPrefixGuard, ARetryJudgesItsOwnEarlierWriteAsItFoundTheName) {
+  for (const auto* name : {"a/1", "a/new"})
+    for (const std::vector<identity::NodeId>& took : {std::vector{node(1)}, std::vector{node(1), node(2)}, std::vector{node(1), node(2), node(3)}})
+      for (const bool another : {false, true}) {
+        SCOPED_TRACE(std::string(name) + " taken by " + std::to_string(took.size()) + (another ? ", another since" : ""));
+        Acceptors acceptors;
+        run(acceptors, three, node(1), ballot(1, 1), {bytes("a/1")}, put("v"));
+        const auto at = read_at(acceptors, "a/");
+        auto first = prefixed(ballot(3, 2), name, put("x"), "a/", at);
+        std::optional<Accept> accept;
+        for (const uint8_t each : std::initializer_list<uint8_t>{1, 2, 3})
+          if (auto next = first.on_prepare(node(each), acceptors.prepare(node(each), node(2), first.prepare()))) accept = next;
+        ASSERT_TRUE(accept);
+        for (const auto& each : took) ASSERT_FALSE(acceptors.accept(each, node(2), *accept).refused);
+        ASSERT_TRUE(first.prefix_before());
+        EXPECT_EQ(first.prefix_before()->size(), name == std::string("a/1") ? 1u : 0u);
+        if (another) {
+          ASSERT_EQ(run(acceptors, three, node(1), ballot(4, 1), {bytes("a/other")}, put("w")).phase(), Attempt::Phase::committed);
+        }
+        auto second = prefixed(ballot(5, 2), name, put("x"), "a/", at, {{ballot(3, 2), {}}}, first.prefix_before());
+        drive(acceptors, second, node(2));
+        EXPECT_EQ(second.phase(), another ? Attempt::Phase::refused : Attempt::Phase::committed) << second.why();
+        EXPECT_EQ(second.prefix_failed(), another);
+        EXPECT_EQ(second.prefix_before(), first.prefix_before()) << "one state for every retry";
+      }
+}
+
+TEST(AgreementPrefixGuard, IsSetOnAPlainChangeBeforeItIsAnswered) {
+  const auto revise = [](const PrefixHeld& held) { return revised(bytes("a/"), held); };
+  const PrefixGuard guard{bytes("a/"), {1, 2}};
+  auto transfer = Attempt::transfer(three, ReplicaSet::of({node(1), node(2), node(3)}, 2), slot, ballot(1, 1));
+  EXPECT_THROW(transfer.guard_prefix(guard, revise), std::invalid_argument);
+  Attempt plain_change(three, slot, ballot(1, 1), {bytes("k")}, put("x"), {}, genesis);
+  EXPECT_THROW(plain_change.guard_prefix({bytes("a/"), {}}, revise), std::invalid_argument);
+  EXPECT_THROW(plain_change.guard_prefix(guard, {}), std::invalid_argument);
+  Acceptors acceptors;
+  plain_change.on_prepare(node(1), acceptors.prepare(node(1), node(1), plain_change.prepare()));
+  EXPECT_THROW(plain_change.guard_prefix(guard, revise), std::invalid_argument);
+}
+
+// An answer with no revision where one was asked for is no promise of it.
+TEST(AgreementPrefixGuard, AnAnswerThatTellsNoRevisionIsARefusal) {
+  Acceptors acceptors;
+  auto attempt = prefixed(ballot(3, 2), "k", put("x"), "a/", read_at(acceptors, "a/"));
+  for (const uint8_t each : std::initializer_list<uint8_t>{1, 2}) {
+    auto answer = acceptors.prepare(node(each), node(2), attempt.prepare());
+    answer.revision.clear();
+    EXPECT_FALSE(attempt.on_prepare(node(each), answer));
+  }
+  EXPECT_EQ(attempt.phase(), Attempt::Phase::refused);
+  EXPECT_FALSE(attempt.prefix_failed());
+}
+
+TEST(AgreementWire, APrefixTrailsTheFloorsAndIsNeverWithoutThem) {
+  for (const auto* prefix : {"", "a/"}) {
+    SCOPED_TRACE(prefix);
+    PrepareMessage prepare{"mimir", plain(ballot(5, 2), "k"), 7};
+    prepare.prepare.raise_stamp = 0;
+    const auto without = encode(prepare);
+    EXPECT_FALSE(decode_prepare(without).prepare.prefix);
+    prepare.prepare.prefix = bytes(prefix);
+    const auto with = encode(prepare);
+    ASSERT_GT(with.size(), without.size());
+    EXPECT_TRUE(std::equal(without.begin(), without.end(), with.begin())) << "the same message, and the prefix after it";
+    EXPECT_EQ(decode_prepare(with).prepare.prefix, bytes(prefix));
+    prepare.prepare.guards = {bytes("g")};
+    EXPECT_EQ(decode_prepare(encode(prepare)).prepare.prefix, bytes(prefix));
+    EXPECT_EQ(decode_prepare(encode(prepare)).prepare.guards, prepare.prepare.guards);
+    prepare.prepare.raise_stamp.reset();
+    EXPECT_THROW(encode(prepare), std::invalid_argument);
+
+    AcceptMessage accept{"mimir", write(ballot(5, 2), "k"), 7};
+    accept.accept.raise_stamp = 9;
+    accept.accept.forget_floor = ballot(1, 1);
+    EXPECT_FALSE(decode_accept(encode(accept)).accept.prefix);
+    accept.accept.prefix = bytes(prefix);
+    const auto taken = decode_accept(encode(accept)).accept;
+    EXPECT_EQ(taken.prefix, bytes(prefix));
+    EXPECT_EQ(taken.forget_floor, ballot(1, 1));
+    accept.accept.fast_from = ballot(4, 2);
+    EXPECT_THROW(decode_accept(encode(accept)), net::DecodeError);
+    accept.accept.raise_stamp.reset();
+    EXPECT_THROW(encode(accept), std::invalid_argument);
+  }
+  PrepareMessage moving{"mimir", Prepare{three, ReplicaSet::of({node(1), node(2), node(3), node(4)}, 2), slot, ballot(5, 2), {}}, 7};
+  moving.prepare.raise_stamp = 0;
+  moving.prepare.prefix = bytes("a/");
+  EXPECT_THROW(decode_prepare(encode(moving)), net::DecodeError);
+  moving.prepare.prefix = Bytes(max_name + 1, 'a');
+  EXPECT_THROW(encode(moving), std::invalid_argument);
+}
+
+TEST(AgreementWire, ARevisionFollowsTheFloorsAndIsNeverEmpty) {
+  PrepareAnswer answer;
+  answer.stamp_floor = 3;
+  const auto without = encode(answer);
+  EXPECT_TRUE(decode_prepare_answer(without).revision.empty());
+  answer.revision = Bytes(max_revision, 0x5a);
+  EXPECT_EQ(decode_prepare_answer(encode(answer)).revision, answer.revision);
+  answer.revision.push_back(0);
+  EXPECT_THROW(encode(answer), std::invalid_argument);
+  answer.revision = {1};
+  answer.stamp_floor.reset();
+  EXPECT_THROW(encode(answer), std::invalid_argument);
+  auto empty = without;
+  empty.insert(empty.end(), 4, 0);
+  EXPECT_THROW(decode_prepare_answer(empty), net::DecodeError);
+}
+
+TEST(AgreementWire, APrefixPageAndItsAnswerAreReadAsWritten) {
+  for (const auto& after : {std::optional<Name>{}, std::optional<Name>{bytes("a/b")}}) {
+    const PrefixMessage message{"mimir", 7, three, slot, bytes("a/"), after, 10};
+    const auto out = decode_prefix(encode(message));
+    EXPECT_EQ(out.space, "mimir");
+    EXPECT_EQ(out.table, 7u);
+    EXPECT_EQ(out.set, three);
+    EXPECT_EQ(out.slot, slot);
+    EXPECT_EQ(out.prefix, bytes("a/"));
+    EXPECT_EQ(out.after, after);
+    EXPECT_EQ(out.limit, 10u);
+  }
+  PrefixAnswer answer;
+  answer.served = ReplicaSet::of({node(1), node(2), node(4)}, 2);
+  answer.pending_from = three;
+  answer.held.forget_floor = ballot(2, 1);
+  answer.held.entries = {{bytes("a/b"), ballot(5, 1), ballot(4, 1), true, true},
+                         {bytes("a/c"), ballot(6, 2), ballot(6, 2), true, false},
+                         {bytes("a/d"), ballot(3, 3), ballot(3, 3), false, false}};
+  answer.more = true;
+  const auto out = decode_prefix_answer(encode(answer));
+  EXPECT_FALSE(out.refused);
+  EXPECT_EQ(out.served, answer.served);
+  EXPECT_EQ(out.pending_from, three);
+  EXPECT_EQ(out.held.forget_floor, ballot(2, 1));
+  EXPECT_EQ(out.held.entries, answer.held.entries);
+  EXPECT_TRUE(out.more);
+  PrefixAnswer refused;
+  refused.refused = Refusal{"no", ballot(9, 1), three, std::nullopt};
+  const auto why = decode_prefix_answer(encode(refused));
+  ASSERT_TRUE(why.refused);
+  EXPECT_EQ(why.refused->why, "no");
+  EXPECT_EQ(why.refused->serving, three);
+}
+
+TEST(AgreementWire, RefusesAPrefixPageThatCannotBe) {
+  PrefixMessage message{"mimir", 7, three, slot, bytes("a/"), std::nullopt, 0};
+  EXPECT_THROW(decode_prefix(encode(message)), net::DecodeError);
+  message.limit = max_names_page + 1;
+  EXPECT_THROW(decode_prefix(encode(message)), net::DecodeError);
+  message.limit = max_names_page;
+  EXPECT_EQ(decode_prefix(encode(message)).limit, max_names_page);
+  // The start's presence is the byte before the limit.
+  auto present = encode(message);
+  present[present.size() - 5] = 2;
+  EXPECT_THROW(decode_prefix(present), net::DecodeError);
+  message.after = bytes("b");
+  EXPECT_THROW(decode_prefix(encode(message)), net::DecodeError);
+
+  const PrefixEntry good{bytes("a/b"), ballot(5, 1), ballot(4, 1), true, false};
+  const auto page = [](std::vector<PrefixEntry> entries, bool more = false) {
+    PrefixAnswer out;
+    out.held.entries = std::move(entries);
+    out.more = more;
+    return encode(out);
+  };
+  EXPECT_EQ(decode_prefix_answer(page({good}, true)).held.entries.size(), 1u);
+  EXPECT_THROW(decode_prefix_answer(page({}, true)), net::DecodeError) << "more to come after no name";
+  EXPECT_THROW(decode_prefix_answer(page({good, good})), net::DecodeError) << "a name twice";
+  EXPECT_THROW(decode_prefix_answer(page({{bytes("a/b"), Ballot{}, Ballot{}, false, false}})), net::DecodeError) << "never accepted";
+  EXPECT_THROW(decode_prefix_answer(page({{bytes("a/b"), ballot(5, 1), ballot(6, 1), true, false}})), net::DecodeError) << "altered above its ballot";
+  EXPECT_THROW(decode_prefix_answer(page({{bytes("a/b"), ballot(5, 1), ballot(5, 1), false, true}})), net::DecodeError) << "an intent on nothing";
+  EXPECT_THROW(decode_prefix_answer(page({}, true)), net::DecodeError) << "more past no name";
+  auto flags = page({good});
+  flags[flags.size() - 2] = 4;
+  EXPECT_THROW(decode_prefix_answer(flags), net::DecodeError);
+  auto more = page({good});
+  more.back() = 2;
+  EXPECT_THROW(decode_prefix_answer(more), net::DecodeError);
+  std::vector<PrefixEntry> many;
+  for (uint32_t i = 0; i <= max_names_page; ++i)
+    many.push_back({{'a', static_cast<uint8_t>(i >> 8), static_cast<uint8_t>(i)}, ballot(1, 1), ballot(1, 1), true, false});
+  EXPECT_THROW(decode_prefix_answer(page(many)), net::DecodeError);
+  many.pop_back();
+  EXPECT_EQ(decode_prefix_answer(page(many)).held.entries.size(), max_names_page);
+  PrefixAnswer unrecorded;
+  unrecorded.pending_from = three;
+  EXPECT_THROW(decode_prefix_answer(encode(unrecorded)), net::DecodeError);
+  PrefixAnswer refused;
+  refused.refused = Refusal{"no", std::nullopt, std::nullopt, std::nullopt};
+  auto tells = encode(refused);
+  tells.push_back(0);
+  EXPECT_THROW(decode_prefix_answer(tells), net::DecodeError) << "a refusal that tells anything else";
+}
+
 TEST(AgreementWire, ABallotsBytesOrderAsItDoes) {
   EXPECT_LT(encode_ballot(ballot(1, 9)), encode_ballot(ballot(2, 1)));
   EXPECT_LT(encode_ballot(ballot(2, 1)), encode_ballot(ballot(2, 2)));

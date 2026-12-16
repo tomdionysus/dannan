@@ -39,6 +39,8 @@ const Registration agreement(
       decoding([&] { (void)agree::decode_step_answer(data); });
       decoding([&] { (void)agree::decode_list(data); });
       decoding([&] { (void)agree::decode_names_page(data); });
+      decoding([&] { (void)agree::decode_prefix(data); });
+      decoding([&] { (void)agree::decode_prefix_answer(data); });
     },
     [] {
       identity::NodeId a;
@@ -61,7 +63,26 @@ const Registration agreement(
       told.outcome.serving = next;
       told.told.theirs = agree::Intent{step.step.ended[0], 4, std::nullopt};
       told.told.held = {{step.step.ended[0], 4, {name}}};
+      agree::PrepareMessage under{"mimir", {set, std::nullopt, 5, ballot, {name}}};
+      under.prepare.raise_stamp = 0;
+      under.prepare.prefix = agree::Bytes{'k'};
+      agree::AcceptMessage over{"mimir", {set, std::nullopt, 5, ballot, {name}, {agree::Bytes{1}}, {ballot}, std::nullopt, std::nullopt}};
+      over.accept.raise_stamp = 0;
+      over.accept.prefix = agree::Bytes{'k'};
+      agree::PrepareAnswer revised{std::nullopt, std::nullopt, std::nullopt, {name}, {{ballot, agree::Bytes{9}, ballot}}};
+      revised.stamp_floor = 3;
+      revised.revision = agree::Bytes(33, 1);
+      agree::PrefixAnswer page;
+      page.served = next;
+      page.pending_from = set;
+      page.held.entries = {{name, ballot, ballot, true, true}};
+      page.more = true;
       return std::vector<net::Bytes>{
+          agree::encode(under),
+          agree::encode(over),
+          agree::encode(revised),
+          agree::encode(agree::PrefixMessage{"mimir", 7, set, 5, agree::Bytes{'k'}, name, 10}),
+          agree::encode(page),
           agree::encode(agree::PrepareMessage{"mimir", {set, std::nullopt, 5, ballot, {name}}}),
           agree::encode(agree::PrepareMessage{"mimir", {set, next, 5, ballot, {}}}),
           agree::encode(
