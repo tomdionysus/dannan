@@ -57,11 +57,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        build/harnessfix.py, and `Http*`, `Fuzz*` all pass; develop merged; the gate; one squash; push.
   3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
   4. **Aonbharr's D5, then D7**: both notes are accepted (Decisions, 2026-12-16; `2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`).
-     `feature/compression` (build/wt-compress) has `choose_encoding` with its tests and fuzz target, 20 of 20. Develop is merged in. In the tree, not
-     committed: the declarations alone (`Compression`, `ServeOptions::compress`, `StaticSiteOptions::compress`, `encoding::zlib_version()`), which nothing
-     acts on yet, and the note's tests, in the three test files there were (http_conditional, http_representation, http_static_site; no new file).
-     Going: their build, to see them red (build/gzred.log, claim `compress`). Next: `serve()`, the gzip tag in `evaluate()`, `StaticSite`,
-     then broken copies, the docs (CHANGELOG, LLMS.yaml, upgrading.md, the guide with its warning on secrets), the gate, one squash, push.
+     `feature/compression` (build/wt-compress) has `choose_encoding` committed, 20 of 20. Written and not committed: the note's tests, the code (`serve()`,
+     the gzip tag in `evaluate()`, `StaticSite`; the shared part is http/gzip_form.h, not installed) and the docs. The code has not been compiled yet.
+     Going: the tests on the old code, to see them red (build/gzred.log, claim `compress`). Next: the same filter with the code in the tree, then
+     the 40 broken copies (build/breaks-d5.py, run by red-all.sh), develop merged, the gate, one squash, push. Then D7 on a new branch from develop.
   - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when it is
     the last thing waiting (we ask; the coordinating session is told the answer).**
