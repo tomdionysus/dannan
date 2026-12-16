@@ -54,12 +54,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - **Lir's prefix guard**: designed (section 5c), written, not yet tested. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
     coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
     a prefix and named guards together, a version byte in R. On `feature/prefix-guard` (build/wt-progress), off develop.
-    **Where it is (2026-12-16):** steps (1) to (5) are written and committed there as work in progress, with their tests; only step (1) has been compiled and seen
+    **Where it is (2026-12-16):** steps (1) to (6) are written and committed there as work in progress, with their tests and docs; only step (1) has been compiled and seen
     red (9 of 11 on its stub). Steps (2) and (3) run red on their stubs, then the branch green (`build/prefix-red23.log`, `prefix-green.log`). Step (5)'s runtime half is in
     `agreement.cpp` (`ask_prefix`, `Run::compare`, `PrefixReading`, `Guarded::read_prefix`), its tests in `agree_prefix_guard_test.cpp` (suite PrefixGuardedChange), not run yet.
-    Next: (a) read those runs and fix what they show; (b) run PrefixGuardedChange, and broken copies for steps (4) and (5); (c) step (6): whether Registers offers
-    the guard (its names have one slot each by its own function, so a prefix may span slots), the simulator, the fuzz targets (`decode_prefix`,
-    `decode_prefix_answer`, seeds with a prefix), the guide, upgrading, CHANGELOG, LLMS.yaml, the reference; (d) merge develop, the gate, landing.
+    Step (6): the facade's `change()` with a prefix guard and `read_prefix()` (suite RegistersPrefixGuard, 5 tests, not run), the fuzz decoders and seeds, the guide, upgrading,
+    CHANGELOG and LLMS.yaml. Next: (a) read those runs and fix what they show; (b) run PrefixGuardedChange, RegistersPrefixGuard and the fuzz seeds; (c) broken
+    copies for steps (4) to (6); (d) merge develop, the gate, landing; (e) send Dagda the signature of `load_prefix()` and tell Lir.
     Section 5c's end is what it is built from. Plan and design changes are made on develop, as a landing keeps develop's TODO.
     Nothing is open: Lir agreed to all of it on 2026-12-16 (the register written is in the prefix's slot; it keeps its own forgets rare there). The contract
     must say plainly that names under the prefix in another slot are not seen, as nothing fails when a caller gets that wrong. Dagda has early word of the
@@ -592,6 +592,9 @@ once they are on apt.
 - **The prefix guard in the attempt (2026-12-16):** the attempt is given its revision as a function, so it holds no hash. Promisers all at R hold the guard; all alike at another
   revision, with no earlier accept outstanding, fail it without asking more; otherwise each promiser is asked for its page and the highest of each name is judged. A promiser that does not tell ends the
   attempt for another ballot. An answer with no revision where one was asked for counts as a refusal. With an earlier accept outstanding a failed guard ends as outcome unknown, by the rule every run already has.
+- **The facade offers the prefix guard and its read; `transact()` does not (2026-12-16):** a facade follows a moved slot and aborts a holder past its lifetime, and without it a read under
+  an orphan's lock waits out its deadline. `slot_of()` spreads names over every slot, so the guide says to give the facade a slot function that keeps a prefix together. Lir asked for one
+  register, so no transaction takes one.
 - **A transaction that locked a name under the prefix fails the guard, even aborted (2026-12-16):** giving the name back writes it, so its `changed_at` moves and
   R with it. A named guard passes there, as it can be taken as held at the version the lock was laid over; a prefix is compared as a digest, and doing the same would mean
   working R out with the lock's base in place of the name's version at every acceptor. The refusal is safe, happens once, and gives the new R. The header says so.
