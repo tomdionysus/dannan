@@ -53,18 +53,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - Found beside them: the fuzz smoke's inputs depended on the compiler, so only x86-64 met the first.
      - Mended on `feature/http-sanitizer-faults` (build/wt-cond, 6cfbb441, develop merged at 93ae6755; local). Each was seen red on the old code
        (build/sanred.log; the fuzz one on arm64, build/sanfix1.log). With all three mends, under ASan and UBSan: `Http*` 182 and `Fuzz*` 11 pass with no
-       report (build/sanfix2.log). `ci.sh check` 0. Going: the gate (build/gate-cond.log, claim `asan`). Next: one squash onto develop; COMPLETED.md;
-       push; then develop's hosted CI, both asan jobs above all.
+       report (build/sanfix2.log). `ci.sh check` 0. Its gate at 93ae6755: build 0, dannan_tests 2588/2588; the build machines then went down (2026-12-16, 03:04Z),
+       and the docs step's exit code was lost, so that step alone is run again (build/docs-cond.log, claim `cond-docs`). Next: as item 4 says.
   3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
   4. **Aonbharr's D5, then D7**: both notes are accepted (Decisions, 2026-12-16; `2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`).
-     D5 on `feature/compression` (build/wt-compress) is written whole and committed there (bcad7537, local). Its tests: 20 red on the old code
-     (build/gzred.log), and the 171 HTTP and zlib tests pass on the new (build/gzgreen.log). Eleven new tests pass on the old code too, `choose_encoding`'s ten
-     and the one on what is sent as it is: the broken copies must show the last of these can fail. Going: the 40 broken copies (build/breaks-d5.py;
-     build/gzbreaks.log, claim `compress-new`). Next: judge any that passes, develop merged, the gate, one squash, push.
-     D7 on `feature/signed-urls` (build/wt-ranges, from develop) is written whole, code, 16 tests, fuzz target and docs, in local commits; the code itself
-     is not compiled. The first build on the stub failed on a wrong namespace in the tests and the fuzz target (`crypto::openssl::EvpHmac`), mended.
-     Going: the tests on the stub again, to see them red (build/d7red.log, tree build/red/h, claim `signed`). Next: the same on the code, the 47
-     broken copies (build/breaks-d7.py), the fuzz smoke, develop merged once D5 has landed, the gate, one squash, push.
+     Both are built and their branches stacked, each holding the one before: `feature/http-sanitizer-faults`, then `feature/compression`, then
+     `feature/signed-urls`. All local, `ci.sh check` 0 on each.
+     - D5, `feature/compression` (build/wt-compress, 900f09d4): 20 of its tests red on the old code; 40 of 40 broken copies red (build/breaks-d5.py; four
+       did not compile at first and were put right; `site-judges-the-plain-tag` ends in a crash, the break's own: the site hands `serve()` an unopened file
+       only where both judge that nothing is read). Its gate is going again after the machines went down (build/gate-compress.log, claim `compress-new`).
+     - D7, `feature/signed-urls` (build/wt-ranges, 6b65d333): 16 of 16 tests red on the stub; 47 of 47 broken copies red (build/breaks-d7.py), one only after
+       a renamed parameter was added to two tests. Gate at 6b65d333, so with all three: build 0, dannan_tests 2637/2637, docs 0.
+     - Next: land the three as three squashes in that order, each record in COMPLETED.md; push to both remotes; develop's hosted CI green, the asan jobs
+       above all (the sanitizers have not run on D5 or D7).
   - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when it is
     the last thing waiting (we ask; the coordinating session is told the answer).**
