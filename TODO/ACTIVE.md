@@ -36,7 +36,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-**In progress, 2026-12-15 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
+**In progress, 2026-12-16 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
@@ -46,25 +46,26 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
      whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80).
-  2. **Develop's hosted CI must be green.** It is at 87bf0870 (run 49667669465), which mends `Node.ACleanStopGivesUpTheVoteBeforeItCloses`. Going: df8e2ae1
-     (run 49667770865, build/ci-df8e.log), and after it the push that holds D3, D2 and D1.
+  2. **Develop's hosted CI must be green.** It is at df8e2ae1 (run 49667770865, all 15 jobs). Going: 50139d15 (run 49675894647, build/ci-5013.log),
+     which holds D3, D2 and D1.
   3. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted with three conditions (written there). It forwards each step of a
      transaction, not a list of operations, since sets may share no node. On `feature/forwarded-transact` (build/wt-progress), `ci.sh check` 0:
      - Written: the steps as data (`agree/txn_step.h`), the wire (`StepMessage`, `StepAnswer`), `serve_step()`, `Agreement::Stepping`, the guards as steps, the
        refusals of a set without this node taken out, `TxnOutcome::forwarded` and `Outcome::forwarded` (condition 3), the forget of a cleared record by the
        member that cleared it, and the guide's part. Guards' and floors' adverts need nothing: they are the roster's, read from any node.
-     - Seen: at 87b293a0 build 0 and the step tests, 201 of 201. Nothing later has been seen to build: af44c44e and 59c634ed each stopped on errors, since
-       mended; 90ad91b4 is building (build/fwd5.log, claim `fwd`) and will stop in a test that calls `NodeId::to_string`, mended in the tip after it.
-     - Written, pushed, not built or tested: `names()` from outside the set (`agree_list` 37, reply 123, `serve_list()`, `Registers::Names` asking one
-       member after another; eight new `RegistersNames` tests and one changed) and the rest of the design's tests (`ForwardedTransact`, now 21).
-     - Next, in order: the tip built and its suites passing; stale comments by the new message types; CHANGELOG, LLMS.yaml; broken copies; develop merged
-       in; the gate.
+     - Written since: `names()` from outside the set (`agree_list` 37, reply 123, `serve_list()`, `Registers::Names` asking one member after another),
+       the rest of the design's tests (`ForwardedTransact`, 21), the comments, CHANGELOG, LLMS.yaml, upgrading.md and the guide; develop is merged in.
+     - Seen: at the branch's mend (a slot that came back, Decisions 2026-12-16) build 0 and 286 of 286. Of the 36 broken copies (build/breaks-5b.py), 33 red.
+       The other three were faults of the copies and tests, not of the code: one did not compile (9), and two stayed green (22, a moved slot not followed
+       at once; 30, a page that does not move on), whose tests are made stricter.
+     - Going: the suites again with those tests, then copies 9, 22 and 30, each to be red: build/fwd10.log, build/fwd10-red.log, claim `fwd`.
+     - Next, in order: develop's tip merged; the gate; land as one squash; COMPLETED.md.
      - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
      - **A names page is asked of the next member after a silent one**, unlike a lock: a page changes nothing, so a second asking does no harm. The member's
        silence is bounded by `page_wait` and `first_round` together, since it waits `page_wait` itself on a replica that is gone.
   4. **Aonbharr's D5 and D7**: their notes are proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`) and with the coordinating session.
-     D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (build/wt-compress, on the ranges branch as it was)
-     has `choose_encoding` with its tests and fuzz target: built, 20 of 20 pass. The rest waits for the review.
+     D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (build/wt-compress)
+     has `choose_encoding` with its tests and fuzz target: built, 20 of 20 pass; develop is merged in since, and that is building (build/gzip1.log, claim `gzip`). The rest waits for the review.
   - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when the
     rest of the scope is near its end.**
@@ -582,6 +583,15 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A slot whose members all refuse a step is looked for at its acceptors (2026-12-16, 5b).** Members of 0.15 refuse a step and say nothing of where the
+  slot is, so a node whose slot had come back to it was refused for as long as it held the old set, where 0.15's facade read the slot first and learned.
+  Where every member refused and none was silent, an identity round on the old set finds the newer one, and the step follows, within `registers_moves` and
+  the deadline. Reason: it costs a round only in that case, where 0.15's read cost one on every transaction from outside. `names()` from outside keeps
+  0.15's refusal there: 0.15 never looked either, and any other operation on the slot teaches the facade.
+- **A set whose members make no steps is refused as in 0.15 (2026-12-16, 5b).** A member of 0.15 answers a step with 501. Where every member of a set
+  without this node does, nothing was done, and the transaction is refused in 0.15's words with the set told (`serving`). Reason: it is the design's
+  rule for a cluster part-way through an upgrade, and the old tests of that refusal stay true of it.
 
 - **What a transaction's outcome tells of its forwarded steps (2026-12-15, 5b, condition 3).** `forwarded` lists each step a member was asked for, up to the
   answer: its kind, slot, maker, and those passed over, each with why and whether it may have made the step (`unknown`, which a silent one always is).
