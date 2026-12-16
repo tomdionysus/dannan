@@ -46,20 +46,30 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
      whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80), the forwarded transact (474b4fde), the sanitizer faults (9ae4bfe2), D5 (8352d798), D7 (45cd4c86).
-  2. **Develop's hosted CI must be green.** It is at df8e2ae1 (run 49667770865, all 15 jobs). At 50139d15 the two asan jobs failed, for two faults mended
-     in 9ae4bfe2 (COMPLETED.md). Run 49805971731, at b849e610, is the first with the mends; the push of D5 and D7 queues the next.
+  2. **Develop's hosted CI is green** at db5c2f38, with D5 and D7: run 49807968271, all 15 jobs, asan and tsan among them (2026-12-16).
+     The prefix guard's landing needs its own green run.
   3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
-  4. **Aonbharr's D5 and D7** have landed (8352d798, 45cd4c86; COMPLETED.md). The sanitizers have not run on either: hosted CI's asan and tsan jobs will.
-  - **Lir's prefix guard**: designed, section 5c, not built. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
+  4. **Aonbharr's D5 and D7** have landed (8352d798, 45cd4c86; COMPLETED.md). Hosted CI's asan and tsan jobs passed with both.
+  - **Lir's prefix guard**: designed (section 5c), written, not yet tested. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
     coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
-    a prefix and named guards together, a version byte in R. Next: its tests, red first, then the code, on `feature/prefix-guard` (build/wt-progress), off develop.
-    **Where it is (2026-12-16):** step (1) is written (`agree/prefix.{h,cpp}`, `test/agree_prefix_test.cpp`), its red run going, its green still to run; step (2)'s fields
-    (`Held::under`, `prefix` in Prepare and Accept, `PrepareAnswer::revision`) and tests (AgreementPrefixGuard, PrefixHeldUnder) are written against stubs: see them red, then write
-    `held_under`, `highest_under` and the rules in caspaxos.cpp. The construction is worked out by reading, in section 5c's last part, and
-    is what to build from. In order, each with its tests red first: (1) R as a pure function (`agree/prefix.h`), its hash through the crypto port, not named
-    directly; (2) `on_prepare` and `on_accept` with a prefix (caspaxos.cpp); (3) `load_prefix` in AcceptorStore and MemoryStore; (4) the wire: `agree_prefix`, the prefix in
-    Prepare and Accept, its advert; (5) the Attempt and `Guarded` (agreement.cpp), reading R, the public calls; (6) Registers, the simulator, the fuzz
-    targets, docs, CHANGELOG, LLMS.yaml; (7) broken copies, the gate, landing. Plan and design changes are made on develop, as a landing keeps develop's TODO.
+    a prefix and named guards together, a version byte in R. On `feature/prefix-guard` (build/wt-progress), off develop.
+    **Where it is (2026-12-16):** steps (1) to (6) are written and committed there as work in progress, with their tests and docs; only step (1) has been compiled and seen
+    red (9 of 11 on its stub). Steps (2) and (3) run red on their stubs, then the branch green (`build/prefix-red23.log`, `prefix-green.log`). Step (5)'s runtime half is in
+    `agreement.cpp` (`ask_prefix`, `Run::compare`, `PrefixReading`, `Guarded::read_prefix`), its tests in `agree_prefix_guard_test.cpp` (suite PrefixGuardedChange), not run yet.
+    Step (6): the facade's `change()` with a prefix guard and `read_prefix()`, the fuzz decoders and seeds, the guide, upgrading, CHANGELOG and LLMS.yaml.
+    It builds in Release with no warning. Run of 2026-12-16 14:48Z: all 156 pass. Two things its first runs settled:
+    a value written as it was keeps its version by design, so it fails no guard (now a test of its own); and the proposer's own acceptor takes its accept before
+    the others refuse it, so a guard failed by a name created in between is told `unknown` too. Both ends of that are forced: a strict read without the
+    proposer settles it as never made, one with it as made, ordered before the creation. `read()` always sends an accept, so it settles it; what sends none
+    (`read_prefix()`, a `change_deltas()` that makes no delta) does not, and the contract of named guards now says so too.
+    Broken copies, 2026-12-16 15:30Z: 19 of 23 red at first. Each of the other four is met by a new test (a change that never was; a node whose old advert is
+    still seen; a page repeated; an empty prefix without a majority) and is red. The check in `ask_prefix` for an empty page with more to come never ran, as
+    the decoder refuses one, and is removed; its copy now breaks the decoder.
+    Next: (a) the stubs' red run, going since 15:20Z (build/prefix-stub.log); its outcome in one line into build/prefix-stub.txt, which rec.py reads;
+    (b) copies 6 and 7 of build/breaks-prefix.py once on the changed code, copy 6 wanting a decoder test if none fails; (c) `tools/ci.sh check`;
+    (d) merge develop, the gate, landing (message build/land-prefix.txt, tag `prefix`, gate log build/gate-prefix.log);
+    (e) send Dagda the signature of `load_prefix()` and tell Lir.
+    Section 5c's end is what it is built from. Plan and design changes are made on develop, as a landing keeps develop's TODO.
     Nothing is open: Lir agreed to all of it on 2026-12-16 (the register written is in the prefix's slot; it keeps its own forgets rare there). The contract
     must say plainly that names under the prefix in another slot are not seen, as nothing fails when a caller gets that wrong. Dagda has early word of the
     load by prefix; owed to it: the exact signature, once on develop. Lir builds nothing on this yet. Figures: build/prefix-cost/cost.log, small.log.
@@ -586,6 +596,29 @@ once they are on apt.
 
 ## Decisions
 
+- **A request with a prefix always asks for the floors (2026-12-16):** on the wire the prefix trails the stamp and forget floors and is never without them, as a revision is of
+  the forget floor too; so the guard's advert is published only where the store keeps both floors. `load_prefix` gives names in any order, cleared and promise-only ones included, and no value but an intent.
+- **The prefix guard in the attempt (2026-12-16):** the attempt is given its revision as a function, so it holds no hash. Promisers all at R hold the guard; all alike at another
+  revision, with no earlier accept outstanding, fail it without asking more; otherwise each promiser is asked for its page and the highest of each name is judged. A promiser that does not tell ends the
+  attempt for another ballot. An answer with no revision where one was asked for counts as a refusal. With an earlier accept outstanding a failed guard ends as outcome unknown, by the rule every run already has.
+- **The facade offers the prefix guard and its read; `transact()` does not (2026-12-16):** a facade follows a moved slot and aborts a holder past its lifetime, and without it a read under
+  an orphan's lock waits out its deadline. `slot_of()` spreads names over every slot, so the guide says to give the facade a slot function that keeps a prefix together. Lir asked for one
+  register, so no transaction takes one.
+- **A transaction that locked a name under the prefix fails the guard, even aborted (2026-12-16):** giving the name back writes it, so its `changed_at` moves and
+  R with it. A named guard passes there, as it can be taken as held at the version the lock was laid over; a prefix is compared as a digest, and doing the same would mean
+  working R out with the lock's base in place of the name's version at every acceptor. The refusal is safe, happens once, and gives the new R. The header says so.
+- **The prefix guard's public calls (2026-12-16):** `change()` with guards gains an overload taking a `PrefixGuard` after them, and `read_prefix()` reads R. Both answer an `Outcome`, so there is one form of
+  evidence: the read sets `names`, `changed_at` and `prefix_revision`; a refusal sets `guard_failed`, `prefix_failed` and the `prefix_revision` now held.
+- **The prefix guard in the runtime (2026-12-16, by reading, not built):**
+  - `Agreement` takes a `const crypto::Hash*` last in its constructor, from the node's suite. Without one, or with a store that does not keep the floors, `agree.prefix/<space>` is not published and
+    a request with a prefix is refused. A guarded change is refused with nothing sent unless every node of the set publishes it, and looked at again at the accept.
+  - A change with a prefix counts as guarded: no fast path, and its accept reserves no next ballot.
+  - `agree_prefix` (38, reply 124) is answered from `load_prefix()` as `agree_names` is, outside the space's queue; refused unless the slot is served there by the set asked of (unrecorded: the genesis set).
+  - Reading R asks every node of the set and takes a majority of whole answers. An uncertain name is read strictly, an intent finished, a pending move finished by a strict read; then the pages are read again, until
+    the deadline.
+  - After a prefix guard fails with nothing perhaps taken, R is read once. Equal to the guard's: an aborted intent or a change that never committed was seen, so the change is tried again. Otherwise it is
+    refused with the R read. A live holder ends the guarded change at once, but not a plain read of R. So the attempt need not tell intents from writes.
+- **`serve` and the prefix (2026-12-16):** a guarded prepare or accept calls `load_prefix()` after `load()` in the same queued task of the space, so nothing is kept between the two.
 - **The prefix guard's seams (2026-12-16, while building):** the acceptor's pure rules are given one ballot, the highest promised or accepted under the prefix
   (`Held::under`), and never the names, so they stay free of the hash and the store. `serve` works the revision out beside them. The hash is injected through the crypto port. Where digests differ the Attempt
   waits in a phase of its own for the promisers' pages; a retry judges R with the written name as the earlier attempt found it, one state for all of them, since each earlier attempt
