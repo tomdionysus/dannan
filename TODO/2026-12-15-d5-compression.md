@@ -57,6 +57,9 @@ Compression compress;
   after the tag as sent has matched nothing.
 - A level outside 0 to 9 is the caller's mistake: `StaticSite` throws as it is made, and `serve()`, which has no way to throw to its caller, answers 500 with a warning.
 - A site's gzip form has its own key in the cache, one no file's name can be, and goes when the file's size or time changes, as the plain form does.
+- Only the five statuses of rule 4 name Accept-Encoding in Vary. A 500, 503 or 405 does not: the request's fields had no part in it.
+- A HEAD of the gzip form has no length to say, so `Exchange::begin()` no longer sends a HEAD as chunked, for any caller.
+- zlib's version is `encoding::zlib_library_version()`: zlib's own header has a macro named `zlib_version`.
 
 ## Tests, each seen red first
 
