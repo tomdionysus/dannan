@@ -44,9 +44,11 @@ net::Bytes mutate(net::Bytes input, uint64_t& state) {
       case 1:  // set a byte to an edge value
         if (!input.empty()) input[below(state, input.size())] = std::array<uint8_t, 4>{0x00, 0x01, 0x7f, 0xff}[below(state, 4)];
         break;
-      case 2:  // insert
-        input.insert(input.begin() + static_cast<std::ptrdiff_t>(below(state, input.size() + 1)), static_cast<uint8_t>(next(state)));
+      case 2: {  // insert; drawn one at a time, since the order of a call's arguments is the compiler's
+        const auto byte = static_cast<uint8_t>(next(state));
+        input.insert(input.begin() + static_cast<std::ptrdiff_t>(below(state, input.size() + 1)), byte);
         break;
+      }
       case 3:  // remove
         if (!input.empty()) input.erase(input.begin() + static_cast<std::ptrdiff_t>(below(state, input.size())));
         break;

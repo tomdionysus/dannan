@@ -16,6 +16,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dannan/fuzz/fuzz.h"
@@ -55,6 +56,15 @@ TEST(FuzzHarness, ASeedGivesTheSameInputsEveryRun) {
   std::vector<net::Bytes> other;
   smoke(recording(other, {{9, 9, 9, 9, 9, 9}}), options);
   EXPECT_NE(first, other);
+}
+
+// Whatever compiler built it, so an input that fails on one machine fails on the next. Each state below inserts one byte.
+TEST(FuzzHarness, MutationIsTheSameOnEveryCompiler) {
+  const std::pair<uint64_t, net::Bytes> inserted[] = {{19, {0xdd, 1, 2, 3, 4}}, {28, {1, 2, 3, 4, 5}}, {33, {1, 2, 0xe1, 3, 4}}};
+  for (const auto& [seed, expected] : inserted) {
+    uint64_t state = seed;
+    EXPECT_EQ(mutate({1, 2, 3, 4}, state), expected) << seed;
+  }
 }
 
 TEST(FuzzHarness, MutationChangesTheInput) {
