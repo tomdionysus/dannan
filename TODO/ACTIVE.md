@@ -57,13 +57,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     red (9 of 11 on its stub). Steps (2) and (3) run red on their stubs, then the branch green (`build/prefix-red23.log`, `prefix-green.log`). Step (5)'s runtime half is in
     `agreement.cpp` (`ask_prefix`, `Run::compare`, `PrefixReading`, `Guarded::read_prefix`), its tests in `agree_prefix_guard_test.cpp` (suite PrefixGuardedChange), not run yet.
     Step (6): the facade's `change()` with a prefix guard and `read_prefix()`, the fuzz decoders and seeds, the guide, upgrading, CHANGELOG and LLMS.yaml.
-    It builds in Release with no warning. Run of 2026-12-16 14:29Z: 152 passed, 2 failed, both faults of the tests, mended at 14:33Z and being run again:
+    It builds in Release with no warning. Run of 2026-12-16 14:48Z: all 156 pass. Two things its first runs settled:
     a value written as it was keeps its version by design, so it fails no guard (now a test of its own); and the proposer's own acceptor takes its accept before
     the others refuse it, so a guard failed by a name created in between is told `unknown` too. Both ends of that are forced: a strict read without the
     proposer settles it as never made, one with it as made, ordered before the creation. `read()` always sends an accept, so it settles it; what sends none
     (`read_prefix()`, a `change_deltas()` that makes no delta) does not, and the contract of named guards now says so too.
-    Next: (a) that run green; (b) the stubs' red run again (its tests did not compile the first time; mended in both trees); (c) the 23 broken copies
-    (build/breaks-prefix.py) and the fuzz seeds; (d) merge develop, the gate, landing (message written, build/land-prefix.txt; rec.py needs its entry);
+    Next: (a) the 23 broken copies, being run since 14:49Z (build/prefix-all-red.log); (b) the stubs' red run again (its tests did not compile the first time; mended in both trees); (c) the fuzz seeds
+    run once; (d) merge develop, the gate, landing (message written, build/land-prefix.txt; rec.py needs its entry);
     (e) send Dagda the signature of `load_prefix()` and tell Lir.
     Section 5c's end is what it is built from. Plan and design changes are made on develop, as a landing keeps develop's TODO.
     Nothing is open: Lir agreed to all of it on 2026-12-16 (the register written is in the prefix's slot; it keeps its own forgets rare there). The contract
