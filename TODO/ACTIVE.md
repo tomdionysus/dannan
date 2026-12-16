@@ -45,24 +45,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
-     whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80), the forwarded transact (474b4fde), the sanitizer faults (9ae4bfe2).
+     whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80), the forwarded transact (474b4fde), the sanitizer faults (9ae4bfe2), D5 (8352d798), D7 (45cd4c86).
   2. **Develop's hosted CI must be green.** It is at df8e2ae1 (run 49667770865, all 15 jobs). At 50139d15 the two asan jobs failed, for two faults mended
-     in 9ae4bfe2 (COMPLETED.md). Run 49805971731, at b849e610, is the first with the mends: both asan jobs above all.
+     in 9ae4bfe2 (COMPLETED.md). Run 49805971731, at b849e610, is the first with the mends; the push of D5 and D7 queues the next.
   3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
-  4. **Aonbharr's D5, then D7**: both notes are accepted (Decisions, 2026-12-16; `2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`).
-     Both are built and their branches stacked, each holding the one before: `feature/http-sanitizer-faults`, then `feature/compression`, then
-     `feature/signed-urls`. All local, `ci.sh check` 0 on each.
-     - D5, `feature/compression` (build/wt-compress, 900f09d4): 20 of its tests red on the old code; 40 of 40 broken copies red (build/breaks-d5.py; four
-       did not compile at first and were put right; `site-judges-the-plain-tag` ends in a crash, the break's own: the site hands `serve()` an unopened file
-       only where both judge that nothing is read). Its gate was cut off when the maintainer switched the build machines off overnight, and is
-       going again (build/gate-compress.log, claim `compress-new`).
-     - D7, `feature/signed-urls` (build/wt-ranges, 6b65d333): 16 of 16 tests red on the stub; 47 of 47 broken copies red (build/breaks-d7.py), one only after
-       a renamed parameter was added to two tests. Gate at 6b65d333, so with all three: build 0, dannan_tests 2637/2637, docs 0.
-     - Next: land the two as two squashes in that order, each record in COMPLETED.md (build/rec.py, build/land-d5.txt, build/land-d7.txt); push to both
-       remotes; develop's hosted CI green, the asan jobs above all (the sanitizers have not run on D5 or D7).
+  4. **Aonbharr's D5 and D7** have landed (8352d798, 45cd4c86; COMPLETED.md). The sanitizers have not run on either: hosted CI's asan and tsan jobs will.
   - **Lir's prefix guard**: designed, section 5c, not built. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
     coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
-    a prefix and named guards together, a version byte in R. Next: its tests, red first, then the code, on a branch off develop once D5 and D7 have landed.
+    a prefix and named guards together, a version byte in R. Next: its tests, red first, then the code, on `feature/prefix-guard` (build/wt-progress), off develop.
     Nothing is open: Lir agreed to all of it on 2026-12-16 (the register written is in the prefix's slot; it keeps its own forgets rare there). The contract
     must say plainly that names under the prefix in another slot are not seen, as nothing fails when a caller gets that wrong. Dagda has early word of the
     load by prefix; owed to it: the exact signature, once on develop. Lir builds nothing on this yet. Figures: build/prefix-cost/cost.log, small.log.
