@@ -3307,7 +3307,7 @@ TEST(AgreementPrefixGuard, AnUnchangedPrefixLetsTheChangeCommitWithNothingMoreAs
     const auto accept = attempt.on_prepare(node(2), acceptors.prepare(node(2), node(2), attempt.prepare()));
     ASSERT_TRUE(accept);
     EXPECT_EQ(accept->prefix, bytes("a/"));
-    for (uint8_t each : {1, 2}) attempt.on_accept(node(each), acceptors.accept(node(each), node(2), *accept));
+    for (const uint8_t each : std::initializer_list<uint8_t>{1, 2}) attempt.on_accept(node(each), acceptors.accept(node(each), node(2), *accept));
     EXPECT_EQ(attempt.phase(), Attempt::Phase::committed) << attempt.why();
     EXPECT_FALSE(attempt.prefix_failed());
   }
@@ -3364,7 +3364,9 @@ TEST(AgreementPrefixGuard, PromisersThatDifferAreCompared) {
     EXPECT_EQ(accept.has_value(), !since);
     EXPECT_EQ(attempt.phase(), since ? Attempt::Phase::refused : Attempt::Phase::accepting);
     EXPECT_EQ(attempt.prefix_failed(), since);
-    if (since) EXPECT_EQ(attempt.prefix_found(), after);
+    if (since) {
+      EXPECT_EQ(attempt.prefix_found(), after);
+    }
     EXPECT_FALSE(attempt.told_prefix(node(1), acceptors.page(node(1), bytes("a/")))) << "no longer comparing";
   }
 }
@@ -3399,13 +3401,15 @@ TEST(AgreementPrefixGuard, ARetryJudgesItsOwnEarlierWriteAsItFoundTheName) {
         const auto at = read_at(acceptors, "a/");
         auto first = prefixed(ballot(3, 2), name, put("x"), "a/", at);
         std::optional<Accept> accept;
-        for (uint8_t each : {1, 2, 3})
+        for (const uint8_t each : std::initializer_list<uint8_t>{1, 2, 3})
           if (auto next = first.on_prepare(node(each), acceptors.prepare(node(each), node(2), first.prepare()))) accept = next;
         ASSERT_TRUE(accept);
         for (const auto& each : took) ASSERT_FALSE(acceptors.accept(each, node(2), *accept).refused);
         ASSERT_TRUE(first.prefix_before());
         EXPECT_EQ(first.prefix_before()->size(), name == std::string("a/1") ? 1u : 0u);
-        if (another) ASSERT_EQ(run(acceptors, three, node(1), ballot(4, 1), {bytes("a/other")}, put("w")).phase(), Attempt::Phase::committed);
+        if (another) {
+          ASSERT_EQ(run(acceptors, three, node(1), ballot(4, 1), {bytes("a/other")}, put("w")).phase(), Attempt::Phase::committed);
+        }
         auto second = prefixed(ballot(5, 2), name, put("x"), "a/", at, {{ballot(3, 2), {}}}, first.prefix_before());
         drive(acceptors, second, node(2));
         EXPECT_EQ(second.phase(), another ? Attempt::Phase::refused : Attempt::Phase::committed) << second.why();
@@ -3431,7 +3435,7 @@ TEST(AgreementPrefixGuard, IsSetOnAPlainChangeBeforeItIsAnswered) {
 TEST(AgreementPrefixGuard, AnAnswerThatTellsNoRevisionIsARefusal) {
   Acceptors acceptors;
   auto attempt = prefixed(ballot(3, 2), "k", put("x"), "a/", read_at(acceptors, "a/"));
-  for (uint8_t each : {1, 2}) {
+  for (const uint8_t each : std::initializer_list<uint8_t>{1, 2}) {
     auto answer = acceptors.prepare(node(each), node(2), attempt.prepare());
     answer.revision.clear();
     EXPECT_FALSE(attempt.on_prepare(node(each), answer));
