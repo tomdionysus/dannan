@@ -55,18 +55,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        member that cleared it, and the guide's part. Guards' and floors' adverts need nothing: they are the roster's, read from any node.
      - Written since: `names()` from outside the set (`agree_list` 37, reply 123, `serve_list()`, `Registers::Names` asking one member after another),
        the rest of the design's tests (`ForwardedTransact`, 21), the comments, CHANGELOG, LLMS.yaml, upgrading.md and the guide; develop is merged in.
-     - Seen: at 0ed6bf6f build 0 and 282 of 283 (all 21 `ForwardedTransact` tests pass). Three older tests stated the refusal this item removes; their
-       members now make no steps, and three new tests state the new behaviour.
-     - A regression against 0.15 found there (`RegistersTxn.ATransactionLearnsWhereItsSlotsAre`) and mended at 58bf4431, with three tests
-       (Decisions, 2026-12-16). Not yet seen to build.
-     - Going: the suites, then the 36 broken copies (build/breaks-5b.py), each to be red: build/fwd9.log and build/fwd9-red.log, claim `fwd`.
+     - Seen: at the branch's mend (a slot that came back, Decisions 2026-12-16) build 0 and 286 of 286. Of the 36 broken copies (build/breaks-5b.py), 33 red.
+       The other three were faults of the copies and tests, not of the code: one did not compile (9), and two stayed green (22, a moved slot not followed
+       at once; 30, a page that does not move on), whose tests are made stricter.
+     - Going: the suites again with those tests, then copies 9, 22 and 30, each to be red: build/fwd10.log, build/fwd10-red.log, claim `fwd`.
      - Next, in order: develop's tip merged; the gate; land as one squash; COMPLETED.md.
      - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
      - **A names page is asked of the next member after a silent one**, unlike a lock: a page changes nothing, so a second asking does no harm. The member's
        silence is bounded by `page_wait` and `first_round` together, since it waits `page_wait` itself on a replica that is gone.
   4. **Aonbharr's D5 and D7**: their notes are proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`) and with the coordinating session.
-     D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (build/wt-compress, on the ranges branch as it was)
-     has `choose_encoding` with its tests and fuzz target: built, 20 of 20 pass. The rest waits for the review.
+     D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (build/wt-compress)
+     has `choose_encoding` with its tests and fuzz target: built, 20 of 20 pass; develop is merged in since, and that is building (build/gzip1.log, claim `gzip`). The rest waits for the review.
   - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when the
     rest of the scope is near its end.**
