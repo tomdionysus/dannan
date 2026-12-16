@@ -171,8 +171,9 @@ two moves out of one set that each hold one acceptor block each other.
   silent member by its last offset, measured with this node's clock as it then was, so a mended clock stays out of bounds until enough peers
   return, and a host that writes alone cannot stamp. Nothing calls `ClockOffsets::forget`. Wanted: the red test first; samples that expire or
   go when a peer is no longer active; the age readable by a host, as Lugh must refuse to sign on a wrong clock.
-- **`http::Client` takes `localhost` and literal addresses** (the coordinating session, 2026-12-11; Louhi needs it). The hosts file only if a
-  second project asks.
+- **`http::Client` takes `localhost` and literal addresses** (the coordinating session, 2026-12-11; Louhi needs it). The hosts file was to wait until a
+  second project asked; Ilmarinen did on 2026-12-16, for its command line on people's own machines, where git finds a name the resolver does not.
+  Proposed with this item, read through a port, and for the maintainer to confirm.
 - **`sim::Disk`: a failed sync whose bytes stay readable** (Dagda, 2026-12-11; proposed, to confirm). Linux may mark the pages clean: reads
   return them, the next sync succeeds and writes nothing, a power cut loses them. The fixture only drops them or keeps them dirty. The rule: a
   later sync keeps only what was written again, by byte range. Dagda wraps its own until then.
