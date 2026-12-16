@@ -85,6 +85,11 @@ that.
   program's own sets it from `net::refusal_of`, as the node does, or every refusal counts as silence and a
   forwarded set answers `unknown` where it could have asked the next member. In a rolling upgrade a 0.15 member
   answers a forward with 501 and is passed; with only 0.15 members the caller is told `serving`, as before.
+- `agree::Registers::transact` and `names` work from a node outside the slots' sets ([guide/transactions.md](guide/transactions.md)),
+  where 0.15.0 refused the transaction: a member of each set makes its steps. A program that looked for that refusal
+  and sent its transaction to a member itself may stop doing so. `TxnOutcome` and `Outcome` gain `forwarded`, which names the
+  members. A 0.15 member answers a step with 501 and is passed; with only 0.15 members in a set the transaction
+  ends not committed, unless the slot has since moved to a set that can make its steps.
 - Guarded changes ([guide/transactions.md](guide/transactions.md)): `agree::Guard`; overloads of
   `Agreement::change` and `Registers::change`/`transact` taking guards; `TxnPart::guards`; `Outcome` and
   `TxnOutcome` gain `guard_failed`, `guard_held`, `guard_values` and `guard_changed_at`;

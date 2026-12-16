@@ -11,6 +11,7 @@
 
 #include "dannan/agree/caspaxos.h"
 #include "dannan/agree/registers.h"
+#include "dannan/agree/txn_step.h"
 #include "dannan/export.h"
 #include "dannan/net/codec.h"
 
@@ -163,6 +164,57 @@ DANNAN_API net::Bytes encode(const ForwardMessage& message);
 /// after the fields it knows are passed over: a later version appends a field (an operation id, say) that a
 /// 0.16 peer ignores, and changes the version byte only for what a 0.16 peer could not read.
 DANNAN_API ForwardMessage decode_forward(std::span<const uint8_t> bytes);
+/// One step of a transaction sent by a coordinator outside the slot's set to a member (0.16.0), which makes it as the
+/// coordinator would there, and answers the whole Outcome and what the step tells beside it (encode_step_answer). The
+/// other fields are as a ForwardMessage's.
+struct DANNAN_API StepMessage {
+  std::string space;                     ///< The space the transaction is in.
+  uint64_t table = 0;                    ///< The sender's table_fingerprint().
+  ReplicaSet set;                        ///< The set the sender learned serves the slot.
+  Slot slot = 0;                         ///< The slot the step is made in.
+  TxnStep step;                          ///< What to make.
+  std::chrono::milliseconds deadline{};  ///< What is left of the step's time.
+};
+
+/// A step's answer: what the member's own change came to.
+struct DANNAN_API StepAnswer {
+  Outcome outcome;  ///< The change's.
+  TxnTold told;     ///< What the step tells its coordinator beside it.
+};
+
+/// The message's bytes, as decode_step() reads them.
+DANNAN_API net::Bytes encode(const StepMessage& message);
+/// Refuses an unknown kind, lists past their bounds and a decision that is no record; what a member asks of the step
+/// itself is unusable()'s. Passes over bytes after the fields it knows, as decode_forward().
+DANNAN_API StepMessage decode_step(std::span<const uint8_t> bytes);
+/// The answer's bytes, as decode_step_answer() reads them.
+DANNAN_API net::Bytes encode(const StepAnswer& answer);
+/// Refuses lists past their bounds; passes over bytes after the fields it knows, as decode_forward().
+DANNAN_API StepAnswer decode_step_answer(std::span<const uint8_t> bytes);
+
+/// A strict page of a slot's names, asked of a member by a node outside the slot's set (0.16.0): the member runs its own
+/// Registers::names() and answers the page (encode_names_page). The other fields are as a ForwardMessage's.
+struct DANNAN_API ListMessage {
+  std::string space;                     ///< The space the names are of.
+  uint64_t table = 0;                    ///< The sender's table_fingerprint().
+  ReplicaSet set;                        ///< The set the sender learned serves the slot.
+  Slot slot = 0;                         ///< The slot paged.
+  std::optional<Name> after{};           ///< Names after this one; none: from the first.
+  uint32_t limit = 0;                    ///< How many names at most, from 1 to max_names_page.
+  std::chrono::milliseconds deadline{};  ///< What is left of the caller's deadline.
+};
+
+/// The message's bytes, as decode_list() reads them.
+DANNAN_API net::Bytes encode(const ListMessage& message);
+/// Refuses a limit of none or past max_names_page; passes over bytes after the fields it knows, as decode_forward().
+DANNAN_API ListMessage decode_list(std::span<const uint8_t> bytes);
+/// The page's bytes, as decode_names_page() reads them.
+/// @throws std::invalid_argument for a page of more than max_names_page names.
+DANNAN_API net::Bytes encode_names_page(const NamesPage& page);
+/// Refuses more than max_names_page names, names out of byte order or past `last`, and names on a page that was not
+/// proven; passes over bytes after the fields it knows, as decode_forward().
+DANNAN_API NamesPage decode_names_page(std::span<const uint8_t> bytes);
+
 /// A forward's answer: every field of the member's Outcome.
 DANNAN_API net::Bytes encode_forward_answer(const Outcome& outcome);
 /// Refuses lists past their bounds; passes over bytes after the fields it knows, as decode_forward().
