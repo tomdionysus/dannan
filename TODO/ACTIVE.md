@@ -57,8 +57,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     `AcceptorStore::load_prefix` with its default and `MemoryStore`'s); step (1)'s tests were seen red on its stub (9 of 11); those of (2) and (3) run red on theirs, then
     the branch's tip green (`build/prefix-red23.log`, `prefix-green.log`). Step (4), the wire (`PrefixMessage`, `PrefixAnswer`, the trailing prefix and
     revision), and the attempt's half of step (5) (`Attempt::guard_prefix`, the `comparing` phase, `told_prefix`, `prefix_before`) are written with their tests and not
-    built yet. Next in step (5): `serve` (the revision and `Held::under` from `load_prefix`, the paged `agree_prefix` request, its advert), the Run's comparing, reading R, the
-    public calls, and the hash passed in. The construction is worked out by reading, in section 5c's last part, and
+    built yet. `serve` (the revision and
+    `Held::under`), the paged `agree_prefix` request, its advert and the hash in the constructor are written and committed, not built. Next in step (5), in `agreement.cpp`: the Run's
+    comparing, the reader of R, `Guarded` with a prefix, and the public calls, with their tests beside the guarded change's. The end of section 5c
     is what to build from. In order, each with its tests red first: (1) R as a pure function (`agree/prefix.h`), its hash through the crypto port, not named
     directly; (2) `on_prepare` and `on_accept` with a prefix (caspaxos.cpp); (3) `load_prefix` in AcceptorStore and MemoryStore; (4) the wire: `agree_prefix`, the prefix in
     Prepare and Accept, its advert; (5) the Attempt and `Guarded` (agreement.cpp), reading R, the public calls; (6) Registers, the simulator, the fuzz
@@ -594,6 +595,8 @@ once they are on apt.
 - **The prefix guard in the attempt (2026-12-16):** the attempt is given its revision as a function, so it holds no hash. Promisers all at R hold the guard; all alike at another
   revision, with no earlier accept outstanding, fail it without asking more; otherwise each promiser is asked for its page and the highest of each name is judged. A promiser that does not tell ends the
   attempt for another ballot. An answer with no revision where one was asked for counts as a refusal. With an earlier accept outstanding a failed guard ends as outcome unknown, by the rule every run already has.
+- **The prefix guard's public calls (2026-12-16):** `change()` with guards gains an overload taking a `PrefixGuard` after them, and `read_prefix()` reads R. Both answer an `Outcome`, so there is one form of
+  evidence: the read sets `names`, `changed_at` and `prefix_revision`; a refusal sets `guard_failed`, `prefix_failed` and the `prefix_revision` now held.
 - **The prefix guard in the runtime (2026-12-16, by reading, not built):**
   - `Agreement` takes a `const crypto::Hash*` last in its constructor, from the node's suite. Without one, or with a store that does not keep the floors, `agree.prefix/<space>` is not published and
     a request with a prefix is refused. A guarded change is refused with nothing sent unless every node of the set publishes it, and looked at again at the accept.
