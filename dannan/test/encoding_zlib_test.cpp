@@ -41,6 +41,12 @@ TEST(Zlib, InflatesAKnownStream) {
   EXPECT_EQ(out.consumed, stream.size());
 }
 
+TEST(Zlib, SaysItsVersion) {
+  const auto version = zlib_library_version();
+  EXPECT_TRUE(version.starts_with("1.")) << version;
+  EXPECT_EQ(version, zlib_library_version());
+}
+
 // gzip (RFC 1952), git's Content-Encoding for large upload-pack bodies: its magic, its trailer
 // checked, and never mistaken for the zlib framing.
 TEST(Zlib, GzipFramingIsGzips) {

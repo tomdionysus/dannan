@@ -21,6 +21,7 @@
 
 #include "dannan/contract/completion.h"
 #include "dannan/export.h"
+#include "dannan/http/compression.h"
 #include "dannan/http/fields.h"
 
 namespace dannan::storage {
@@ -47,6 +48,7 @@ class DANNAN_API BodySource {
   virtual uint64_t length() const = 0;
   /// At most `room` bytes from `offset`: an empty piece only at the end, a fault when it cannot read. `done` is
   /// posted to `executor`, never called inline. The caller keeps the deadline, and drops an answer that comes after it.
+  /// Every read is answered in the end, however late: `done` keeps the source, and the connection, until it is let go.
   virtual void read(uint64_t offset, size_t room, boost::asio::any_io_executor executor, std::function<void(contract::Outcome<std::string>)> done) = 0;
 };
 
@@ -97,6 +99,12 @@ struct DANNAN_API ServeOptions {
   /// The most ranges one request may ask for: past it the answer is whole, as it is when the ranges as asked come to more
   /// bytes than there are. 0: every answer is whole, and no Accept-Ranges is sent.
   size_t most_ranges = 64;
+  /// What is sent as gzip to who accepts it: a 200 of a type named, of a length within the bounds and with no Content-Encoding of its own.
+  /// Accept-Encoding is then in its Vary, whichever form is sent, and the gzip form has a tag of its own, made from the
+  /// representation's: "v1" is "v1-gzip-1.3.1-6", with zlib's version and the level, so one tag is the same bytes from every
+  /// node. Preconditions and ranges are of the form sent. The source is read whole before the head goes. A HEAD reads nothing
+  /// and, where a GET would be sent gzip, has no Content-Length. A level outside 0 to 9 answers 500 with a WARN.
+  Compression compress;
 };
 
 /// The bytes of one open file, read on an executor whose threads may block. A busy file is Fault::unavailable, an

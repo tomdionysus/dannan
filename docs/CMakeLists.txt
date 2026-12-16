@@ -43,6 +43,7 @@ set(DANNAN_DOC_HEADERS
   http/client.h
   http/fields.h
   http/caching.h
+  http/compression.h
   http/conditional.h
   http/range.h
   http/forms.h

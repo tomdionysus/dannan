@@ -60,6 +60,7 @@ add_executable(dannan_tests
   ioc_check_test.cpp
   http_caching_test.cpp
   http_client_test.cpp
+  http_compression_test.cpp
   http_conditional_test.cpp
   http_range_test.cpp
   http_forms_test.cpp
