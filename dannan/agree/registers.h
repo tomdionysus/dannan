@@ -91,6 +91,23 @@ struct DANNAN_API NamesPage {
   std::optional<ReplicaSet> serving;
 };
 
+/// A name kept in a slot its space's placement does not give it (0.16.0).
+struct DANNAN_API Misplaced {
+  Slot slot = 0;
+  Name name;
+  /// Where the facade places it; none where its slot function answers past the table.
+  std::optional<Slot> belongs;
+};
+
+/// Where a space's names are kept, against where its facade places them (0.16.0): Registers::misplaced()'s answer.
+struct DANNAN_API PlacementCheck {
+  /// Every slot was looked at. False: `misplaced` is what was found before it ended, and proves nothing of the rest.
+  bool checked = false;
+  std::vector<Misplaced> misplaced;
+  /// Not checked: the slot it ended in, and why.
+  std::string why;
+};
+
 /// One space's registers, over the node's Agreement (0.13.0, the register layer).
 ///
 /// A name's slot is slot_of(name) over the cluster's table, or the caller's own function's answer. Its set is found, not named: the
@@ -146,8 +163,13 @@ class DANNAN_API Registers {
   ///   making them the same is the composition root's work. It runs on the calling thread and must not wait. A slot it answers past the table
   ///   refuses that call, saying so. A forwarded operation carries the slot chosen here, so a member
   ///   makes it there whatever its own facade would choose.
+  /// @param separator places a name by the part before its first such byte, or the whole of one without it
+  ///   (0.16.0): `slot` is given that part alone, so every name that shares it is in one slot. A prefix guard needs it: the names under a
+  ///   prefix that holds the separator are then in one slot, however the prefixes nest. Like `slot`, the same in every node's
+  ///   facades for the space. Giving one to a space that has names moves where they are looked for: misplaced() finds those left behind.
   /// @throws std::invalid_argument for an empty slot function.
-  Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock = {}, SlotFn slot = slot_of);
+  Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock = {}, SlotFn slot = slot_of,
+            std::optional<uint8_t> separator = std::nullopt);
   /// Ends this facade (0.16.0): no transaction it began runs its function after this returns, and one
   /// running now is waited for. Calls under way go on, as they did. Not from inside one of its own
   /// transactions' functions, which it would wait for.
@@ -171,16 +193,18 @@ class DANNAN_API Registers {
   void change(Name name, std::vector<Guard> guards, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
               std::function<void(Outcome)> done);
   /// change() under `guards`, which may be empty, and a prefix guard too (0.16.0), as Agreement::change() with one:
-  /// committed only if nothing under `prefix.prefix` in the name's slot was written, cleared or created since
-  /// read_prefix() gave `prefix.revision`. **Only the name's own slot is looked at:** a facade whose slot function puts
-  /// names under the prefix in several guards only those beside `name`, and nothing fails to say so. slot_of() does that.
-  /// @throws std::invalid_argument as above, and for a prefix longer than a name may be, or a revision read_prefix() never gave.
+  /// committed only if nothing under `prefix.prefix` was written, cleared or created since read_prefix() gave
+  /// `prefix.revision`. The prefix must be one read_prefix() takes, and its slot the name's. A name kept elsewhere than this
+  /// facade places it, by another placement or through the Agreement, is not seen: misplaced() finds such names.
+  /// @throws std::invalid_argument as above, and for a prefix without the facade's separator, in another slot than the
+  ///   name's or longer than a name may be, or a revision read_prefix() never gave.
   void change(Name name, std::vector<Guard> guards, PrefixGuard prefix, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
               std::function<void(Outcome)> done);
-  /// The names under `prefix` in `slot`, the versions they are at, and the revision to guard by (0.16.0), as
-  /// Agreement::read_prefix(). The slot is the caller's own number, as for names(); one past the table is refused.
-  /// @throws std::invalid_argument for a prefix longer than a name may be.
-  void read_prefix(Slot slot, Bytes prefix, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+  /// The names under `prefix`, the versions they are at, and the revision to guard by (0.16.0), as
+  /// Agreement::read_prefix(), in the one slot that holds them all.
+  /// @throws std::invalid_argument for a facade without a separator or a prefix that does not hold it, whose names may be in
+  ///   several slots, and for a prefix longer than a name may be.
+  void read_prefix(Bytes prefix, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// A strict read of `name`: only what a majority holds; a minority side is refused.
   void read(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// Deletes `name` (Agreement::forget).
@@ -239,6 +263,13 @@ class DANNAN_API Registers {
   void names(Slot slot, std::optional<Name> after, uint64_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
              std::function<void(NamesPage)> done);
 
+  /// Looks through every slot's names, as names() lists them, for those kept in another slot than this facade places
+  /// them in (0.16.0): written before the space's placement was changed, by a facade whose functions differ, or through the Agreement
+  /// itself. No call of this facade but names() sees such a name, a prefix guard included. A system that guards by a prefix asks once
+  /// before it relies on the guard, if its space may hold any. It reads every name's page and mends nothing: a name
+  /// found is moved or forgotten through Agreement, which takes the slot. One call, one deadline for the whole space.
+  void misplaced(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(PlacementCheck)> done);
+
   /// The set this facade last learned serves `slot`: the genesis set until told otherwise.
   ReplicaSet serving(Slot slot) const;
 
@@ -258,6 +289,7 @@ class DANNAN_API Registers {
   struct Together;
   struct FoundingOn;
   struct Names;
+  struct Placing;
   std::shared_ptr<Names> paging(Slot slot, std::optional<Name> after, uint64_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                                 std::function<void(NamesPage)> done) const;
   struct Life;

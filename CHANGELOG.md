@@ -112,8 +112,10 @@
   slot was written, cleared or created since `read_prefix()` gave the revision, a digest of every name under it and its version,
   made by the port `crypto::Hash` (the last argument of `Agreement`'s constructor). Each acceptor gives its revision with the
   promise; where they differ the prefix's names are paged (`agree_prefix`, message 38, answered by 124) and the majority's
-  revision worked out; each checks again at the accept. A refusal tells `prefix_failed` and the revision held now. Names in
-  other slots are not seen. `AcceptorStore::load_prefix()` has a default. Refused unless every replica of the set publishes
+  revision worked out; each checks again at the accept. A refusal tells `prefix_failed` and the revision held now. `Registers`
+  takes a separator byte, its constructor's last argument, and places a name by the part before the first one, so every name under a prefix
+  that holds it is in one slot; any other prefix is refused. `Registers::misplaced()` tells the names kept in another slot than the
+  facade places them in. `AcceptorStore::load_prefix()` has a default. Refused unless every replica of the set publishes
   `Agreement::prefix_advert(space)`; an unguarded message's bytes do not change.
 - Added, the applied window's release and grouped encoding (Mimir's ask B): `AppliedWindow::release(issuer,
   open)` keeps a rising watermark per issuer (`OperationIssuer`, an id's node and epoch; `OperationId::issuer()`

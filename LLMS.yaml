@@ -219,8 +219,9 @@ interfaces:
         replica's store must keep the slot's stamp floor (AcceptorStore::keeps_stamp_floor()). The same answer
         covers the slot's forget floor, by which a guard on an absent name sees that it was written and forgotten.
       - >-
-        A prefix guard sees only the changed name's own slot: every name under the prefix must be kept in that slot by
-        the system's slot function, and nothing reports one that is not. Every replica needs the floors and a hash.
+        A prefix guard needs names placed by the part before a separator byte, given to agree::Registers: a prefix that does not
+        hold it is refused. Every node gives the same separator and slot function. Names kept before that placement was in
+        force are not seen: Registers::misplaced() finds them. Every replica needs the floors and a hash.
     limits:
       - name: Slots
         value: 8192

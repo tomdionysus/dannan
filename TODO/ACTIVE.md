@@ -56,15 +56,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      `load_prefix()`, and stays on 0.15.0 for its 0.9.0. The coordinating session has the word on Lir's behalf.
      **In hand: its mend before the tag** (the coordinating session, 2026-12-16; by reading, the hole is real). `Registers::change()` with a prefix looks only in
      the changed name's slot, and `slot_of()`, or a caller's function, may put names under the prefix in others: the guard then holds, silently wrong. On
-     `feature/prefix-slot` off develop (to be made in build/wt-progress). Design, not built:
-     - `Registers` takes last a `PrefixSlotFn`: the one slot that holds every name beginning with a prefix, or none. Without it, or where it answers none,
-       `read_prefix()` and a change with a prefix are refused, saying so; a change whose name is in another slot than the prefix's is refused too.
-     - The answer is held to: whenever the facade places a name, every prefix of it (the empty one and the whole name included) that has a slot must have the name's, or the call is
-       refused, saying so. So no name can be put by such a facade where a guard would miss it. Costs a call per byte of a name, only where the function is given.
-     - `Registers::read_prefix()` loses its slot argument (not released, so nothing breaks). In `Agreement`, the slot is part of which register is meant, so its
-       contract says that a prefix there is of one slot's names.
-     - Red first, in `agree_registers_transaction_test.cpp` (suite RegistersPrefixGuard): with `slot_of()`, read R, write a name under the prefix that lives in another slot,
-       and the guarded change commits. Then: each refusal; a function that contradicts the slot function, caught at the write, the read, the forget, transact and `apply()`; a delimiter grouping that works.
+     `feature/prefix-slot`, in build/wt-progress:
+     - Built: `Registers` takes a separator byte last, and a name is placed by the part before the first one. A prefix must hold it, so its names are in one slot by construction,
+       nested prefixes included; any other prefix, and a change in another slot than the prefix's, is refused. `read_prefix()` has no slot argument.
+     - Built: `Registers::misplaced()`, one pass over every slot's names, tells those kept elsewhere than the facade places them. Only where it is asked.
+     - The red test was seen: with `slot_of()`, a name written under the prefix in another slot, and the guarded change committed.
      - Then its broken copies, the guide, CHANGELOG, LLMS.yaml, upgrading.md, the gate, landing, and word to Lir and the coordinating session.
   6. **What is left before the tag:** item 2's green run; five items the maintainer was not asked about on 2026-12-15 and so are still 0.16.0's
      (small calls behind bulk on a relayed session, a clock offset's age, D11's constants, Host and the absolute form, the sanitized packages): **to be asked** of the maintainer, each in 0.16.0 or moved; LLMS.yaml rationalised (Agreement's long description; `compression.h` lacks its authority; versions only at the version step);
@@ -584,8 +580,8 @@ once they are on apt.
 ## Decisions
 
 - **2026-12-16, a prefix guard must not hold silently wrong (the coordinating session).** "Make it impossible or make it visible, before the tag."
-  Supersedes "the contract says that names under the prefix in other slots are not seen". Reason: evidence, never a bare yes. Met by a prefix's slot
-  that the caller declares and every placement is checked against ("Resume here", item 5).
+  Supersedes "the contract says that names under the prefix in other slots are not seen". Reason: evidence, never a bare yes. Met by placing a name by the
+  part before a separator, and by a pass that tells names kept elsewhere (design, section 5c).
 
 - **A request with a prefix always asks for the floors (2026-12-16):** on the wire the prefix trails the stamp and forget floors and is never without them, as a revision is of
   the forget floor too; so the guard's advert is published only where the store keeps both floors. `load_prefix` gives names in any order, cleared and promise-only ones included, and no value but an intent.
