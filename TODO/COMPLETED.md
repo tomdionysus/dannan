@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The two sanitizer faults, and the fuzz smoke's order, in 0.16.0 (2026-12-16)
+
+One squash onto develop, 9ae4bfe2, from feature/http-sanitizer-faults. Hosted CI's asan jobs had found the first two at 50139d15.
+
+- `http_date()` overflowed (undefined) for a time in the clock's first day, 21 September 1677, as a request's date can be.
+- Three tests left a held read's callback where it held its own source: 30,405 bytes leaked. `BodySource::read`'s contract says it now.
+- A fuzz mutation's two draws were arguments of one call, so x86-64 and arm64 tried different inputs. They are drawn in a stated order, and
+  `FuzzHarness.MutationIsTheSameOnEveryCompiler` pins the result.
+- Each was seen on the old code. With the mends, under ASan and UBSan on arm64: `Http*` 182 and `Fuzz*` 11 pass, with no report.
+- Gate on a build machine, at 93ae6755: build 0, dannan_tests 2588/2588, docs 0. ci.sh check 0. The gated tip is what landed.
+
+Docs: CHANGELOG.
+
 ## The forwarded data transact and names() from outside, in 0.16.0 (2026-12-16)
 
 One squash onto develop, 474b4fde, from feature/forwarded-transact (section 5b of the 0.16.0 design, with the coordinating session's three
