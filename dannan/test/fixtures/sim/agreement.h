@@ -433,7 +433,7 @@ class Cluster {
             if (at.second == key) out.emplace_back(id(at.first), value);
           return out;
         },
-        tuning_for ? tuning_for(i) : agree::Agreement::Tuning{}, {}, nullptr, hashing ? &_hash : nullptr);
+        tuning_for ? tuning_for(i) : agree::Agreement::Tuning{}, agree::Agreement::Unknown{}, nullptr, hashing ? &_hash : nullptr);
     if (options_for)
       node.agreement->serve(space, space, node.store, options_for(i));
     else
