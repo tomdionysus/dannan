@@ -382,6 +382,71 @@ TEST(ForwardedTransact, WithNoMemberThatMakesStepsNothingIsWritten) {
   o.expect_unchanged();
 }
 
+// The same, but the slot has moved to a set with the coordinator in it. Those members cannot say so, yet their acceptors
+// do: the step is made here, and the outcome names this node and the three passed over, none of which made it.
+TEST(ForwardedTransact, ASlotComeBackIsFoundWhereNoMemberMakesSteps) {
+  Outside o;
+  const auto back = ReplicaSet::of(o.cluster.ids({0, 4, 5}), o.sets[1].version + 1);
+  const auto moved = o.ran([&](auto done) {
+    o.cluster.agreement(1).transfer(Cluster::space, 1, o.sets[1].nodes, o.sets[1].version, back.nodes, back.version, 5000ms, o.world.io.get_executor(), done);
+  });
+  ASSERT_TRUE(moved.committed) << moved.why;
+  o.cluster.refused = [](size_t to, net::MessageType type) -> std::optional<net::Message> {
+    if (type == net::message::agree_step && to >= 4) return net::error_reply(501, "not_implemented", "no route for message type 36");
+    return std::nullopt;
+  };
+  const auto [out, resolved] = o.swap();
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(resolved, "");
+  const auto lock = Outside::told(out, Kind::lock, 1);
+  EXPECT_EQ(lock.member, o.cluster.id(0));
+  ASSERT_EQ(lock.passed.size(), 3u);
+  for (const auto& passed : lock.passed) EXPECT_FALSE(passed.unknown) << passed.why;
+  o.sets[1] = back;
+  o.reader[1] = 5;
+  o.expect_swapped();
+}
+
+// With no move left to follow, the slot's set is not looked for: refused as it stands.
+TEST(ForwardedTransact, ASlotComeBackIsNotLookedForPastTheMovesAllowed) {
+  Outside o;
+  const auto back = ReplicaSet::of(o.cluster.ids({0, 4, 5}), o.sets[1].version + 1);
+  const auto moved = o.ran([&](auto done) {
+    o.cluster.agreement(1).transfer(Cluster::space, 1, o.sets[1].nodes, o.sets[1].version, back.nodes, back.version, 5000ms, o.world.io.get_executor(), done);
+  });
+  ASSERT_TRUE(moved.committed) << moved.why;
+  o.cluster.tuning_for = [](size_t) {
+    Agreement::Tuning tuning;
+    tuning.registers_moves = 0;
+    return tuning;
+  };
+  o.cluster.restart(0);
+  o.cluster.refused = [](size_t to, net::MessageType type) -> std::optional<net::Message> {
+    if (type == net::message::agree_step && to >= 4) return net::error_reply(501, "not_implemented", "no route for message type 36");
+    return std::nullopt;
+  };
+  const auto [out, resolved] = o.swap();
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown) << out.why;
+  EXPECT_EQ(out.refused_part, 1u);
+  EXPECT_NE(out.why.find("no member of it answered"), std::string::npos) << out.why;
+}
+
+// Nor do the acceptors say where the slot is: the transaction is refused within its deadline, and nothing was done.
+TEST(ForwardedTransact, ASetThatRefusesEverythingEndsItNotCommitted) {
+  Outside o;
+  o.cluster.refused = [](size_t to, net::MessageType) -> std::optional<net::Message> {
+    if (to >= 4) return net::error_reply(501, "not_implemented", "no route");
+    return std::nullopt;
+  };
+  const auto [out, resolved] = o.swap();
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown) << out.why;
+  EXPECT_EQ(out.refused_part, 1u);
+  o.cluster.refused = nullptr;
+  o.expect_unchanged();
+}
+
 // Only a node of the set may forget a cleared record, so the member that cleared it does, and no name is left.
 TEST(ForwardedTransact, ItsClearedRecordIsForgottenByTheMemberThatClearedIt) {
   Outside o(1);
