@@ -59,8 +59,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   4. **Aonbharr's D5, then D7**: both notes are accepted (Decisions, 2026-12-16; `2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`).
      `feature/compression` (build/wt-compress) has `choose_encoding` with its tests and fuzz target, 20 of 20. Develop is merged in. In the tree, not
      committed: the declarations alone (`Compression`, `ServeOptions::compress`, `StaticSiteOptions::compress`, `encoding::zlib_version()`), which nothing
-     acts on yet. Next: the note's tests in dannan/test/http_gzip_answer_test.cpp (named in the CMake list, not written), seen red; then `serve()`,
-     the gzip tag in `evaluate()`, `StaticSite`, the docs (CHANGELOG, LLMS.yaml, upgrading.md, the guide with its warning on secrets).
+     acts on yet, and the note's tests, in the three test files there were (http_conditional, http_representation, http_static_site; no new file).
+     Going: their build, to see them red (build/gzred.log, claim `compress`). Next: `serve()`, the gzip tag in `evaluate()`, `StaticSite`,
+     then broken copies, the docs (CHANGELOG, LLMS.yaml, upgrading.md, the guide with its warning on secrets), the gate, one squash, push.
   - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when it is
     the last thing waiting (we ask; the coordinating session is told the answer).**
