@@ -672,120 +672,120 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       auto names = request.names;
       // Held by the store until it answers: the space only weakly, and the keep's completion not
       // at all, so a store still busy as the owner goes holds nothing of the space's.
-      auto judge =
-          [core, weak, me, genesis, from, refusal, request = std::move(request), replied, answer, done, progress](Held held, Bytes revised) mutable {
-            progress.note();  // loaded
-            const auto serving = weak.lock();
-            if (!serving) {
-              answer(refusal("this node no longer serves the space"));
-              return done();
+      auto judge = [core, weak, me, genesis, from, refusal, request = std::move(request), replied, answer, done, progress](Held held, Bytes revised) mutable {
+        progress.note();  // loaded
+        const auto serving = weak.lock();
+        if (!serving) {
+          answer(refusal("this node no longer serves the space"));
+          return done();
+        }
+        if (held.states.size() != held.names.size() || held.names.size() < request.names.size()) {
+          answer(refusal("the store loaded a different count"));
+          return done();
+        }
+        if (request.every && held.names.size() > max_names) {
+          answer(refusal("the slot holds more names than one transfer carries"));
+          return done();
+        }
+        std::optional<Held> keep;
+        net::Bytes reply;
+        switch (request.kind) {
+          case Request::Kind::prepare: {
+            const auto& prepare = *request.prepare;
+            auto step = on_prepare(me, from, prepare, held, genesis);
+            const bool promised = step.keep.has_value();
+            if (!prepare.to) {
+              if (const auto move = promised ? serving->moves.holding(request.slot, core->time->now()) : std::nullopt) {
+                step.keep.reset();
+                step.answer = PrepareAnswer{held_back(*move), {}, {}, {}, {}};
+              }
+            } else if ((promised || (step.answer.refused && step.answer.refused->higher)) && (held.slot.served != prepare.to || held.slot.pending_from)) {
+              serving->moves.prepared(request.slot, prepare.to->version, prepare.ballot, promised, core->time->now(), core->tuning.move_hold);
             }
-            if (held.states.size() != held.names.size() || held.names.size() < request.names.size()) {
-              answer(refusal("the store loaded a different count"));
-              return done();
-            }
-            if (request.every && held.names.size() > max_names) {
-              answer(refusal("the slot holds more names than one transfer carries"));
-              return done();
-            }
-            std::optional<Held> keep;
-            net::Bytes reply;
-            switch (request.kind) {
-              case Request::Kind::prepare: {
-                const auto& prepare = *request.prepare;
-                auto step = on_prepare(me, from, prepare, held, genesis);
-                const bool promised = step.keep.has_value();
-                if (!prepare.to) {
-                  if (const auto move = promised ? serving->moves.holding(request.slot, core->time->now()) : std::nullopt) {
-                    step.keep.reset();
-                    step.answer = PrepareAnswer{held_back(*move), {}, {}, {}, {}};
-                  }
-                } else if ((promised || (step.answer.refused && step.answer.refused->higher)) && (held.slot.served != prepare.to || held.slot.pending_from)) {
-                  serving->moves.prepared(request.slot, prepare.to->version, prepare.ballot, promised, core->time->now(), core->tuning.move_hold);
-                }
-                if (prepare.prefix && !step.answer.refused) step.answer.revision = std::move(revised);
-                keep = std::move(step.keep);
-                reply = encode(step.answer);
-                break;
-              }
-              case Request::Kind::accept: {
-                const auto& accept = *request.accept;
-                auto step = on_accept(me, from, accept, held, genesis);
-                if (step.keep && accept.to && held.slot.served != accept.to) {
-                  serving->moves.stepped(request.slot, accept.to->version, core->time->now(), core->tuning.move_hold);
-                } else if (step.keep) {
-                  // One on the move's new set says that the move is over, though its settle has not come.
-                  const auto& after = step.keep->slot;
-                  if (after.served && !after.pending_from) serving->moves.settled(request.slot, after.served->version);
-                  // One whose promises were given before the move came goes through; one that asked for none waits.
-                  if (const auto move = accept.fast_from ? serving->moves.holding(request.slot, core->time->now()) : std::nullopt) {
-                    step.keep.reset();
-                    step.answer = AcceptAnswer{held_back(*move)};
-                  }
-                }
-                keep = std::move(step.keep);
-                reply = encode(step.answer);
-                break;
-              }
-              case Request::Kind::purge: {
-                auto step = on_purge(me, from, *request.purge, held);
-                reply = encode(AcceptAnswer{step.refused});
-                if (!step.refused) keep = std::move(step.keep);
-                break;
-              }
-              case Request::Kind::settle: {
-                auto step = on_settle(me, from, *request.settle, held);
-                if (!step.answer.refused) serving->moves.settled(request.slot, request.settle->to.version);
-                keep = std::move(step.keep);
-                reply = encode(step.answer);
-                break;
-              }
-              case Request::Kind::seed: {
-                auto step = on_seed(me, from, *request.seed, held);
-                keep = std::move(step.keep);
-                reply = encode(step.answer);
-                break;
+            if (prepare.prefix && !step.answer.refused) step.answer.revision = std::move(revised);
+            keep = std::move(step.keep);
+            reply = encode(step.answer);
+            break;
+          }
+          case Request::Kind::accept: {
+            const auto& accept = *request.accept;
+            auto step = on_accept(me, from, accept, held, genesis);
+            if (step.keep && accept.to && held.slot.served != accept.to) {
+              serving->moves.stepped(request.slot, accept.to->version, core->time->now(), core->tuning.move_hold);
+            } else if (step.keep) {
+              // One on the move's new set says that the move is over, though its settle has not come.
+              const auto& after = step.keep->slot;
+              if (after.served && !after.pending_from) serving->moves.settled(request.slot, after.served->version);
+              // One whose promises were given before the move came goes through; one that asked for none waits.
+              if (const auto move = accept.fast_from ? serving->moves.holding(request.slot, core->time->now()) : std::nullopt) {
+                step.keep.reset();
+                step.answer = AcceptAnswer{held_back(*move)};
               }
             }
-            if (!keep) {
-              answer({replied, std::move(reply), {}});
-              return done();
-            }
-            serving->store->keep(
-                request.slot, *keep,
-                [core, name = serving->name, slot = request.slot, record = keep->slot, answer, done, replied, refusal, reply = std::move(reply),
-                 kind = request.kind, carried = request.names.size()](AcceptorStore::Kept kept) {
-                  if (kept.kept) {
-                    core->note(name, slot, record);
-                    answer(net::Message{replied, reply, {}});
-                  } else if (kind == Request::Kind::accept && !kept.need_whole.empty() &&
-                             std::all_of(kept.need_whole.begin(), kept.need_whole.end(), [carried](size_t i) { return i < carried; })) {
-                    // The store's own check refused a delta: nothing kept, those names asked for whole.
-                    answer(net::Message{replied, encode(AcceptAnswer{std::nullopt, std::move(kept.need_whole)}), {}});
-                  } else {
-                    answer(refusal("the store could not keep"));
-                  }
-                  done();
-                },
-                progress);
-          };
+            keep = std::move(step.keep);
+            reply = encode(step.answer);
+            break;
+          }
+          case Request::Kind::purge: {
+            auto step = on_purge(me, from, *request.purge, held);
+            reply = encode(AcceptAnswer{step.refused});
+            if (!step.refused) keep = std::move(step.keep);
+            break;
+          }
+          case Request::Kind::settle: {
+            auto step = on_settle(me, from, *request.settle, held);
+            if (!step.answer.refused) serving->moves.settled(request.slot, request.settle->to.version);
+            keep = std::move(step.keep);
+            reply = encode(step.answer);
+            break;
+          }
+          case Request::Kind::seed: {
+            auto step = on_seed(me, from, *request.seed, held);
+            keep = std::move(step.keep);
+            reply = encode(step.answer);
+            break;
+          }
+        }
+        if (!keep) {
+          answer({replied, std::move(reply), {}});
+          return done();
+        }
+        serving->store->keep(
+            request.slot, *keep,
+            [core, name = serving->name, slot = request.slot, record = keep->slot, answer, done, replied, refusal, reply = std::move(reply),
+             kind = request.kind, carried = request.names.size()](AcceptorStore::Kept kept) {
+              if (kept.kept) {
+                core->note(name, slot, record);
+                answer(net::Message{replied, reply, {}});
+              } else if (kind == Request::Kind::accept && !kept.need_whole.empty() &&
+                         std::all_of(kept.need_whole.begin(), kept.need_whole.end(), [carried](size_t i) { return i < carried; })) {
+                // The store's own check refused a delta: nothing kept, those names asked for whole.
+                answer(net::Message{replied, encode(AcceptAnswer{std::nullopt, std::move(kept.need_whole)}), {}});
+              } else {
+                answer(refusal("the store could not keep"));
+              }
+              done();
+            },
+            progress);
+      };
       if (!prefix) return served->store->load(slot, names, every, values, [judge = std::move(judge)](Held held) mutable { judge(std::move(held), {}); });
       // What is held under the prefix, read in the same turn of the space's queue, so nothing is kept between the two.
-      served->store->load(
-          slot, names, every, values, [core, weak, refusal, answer, done, slot, prefix = std::move(*prefix), judge = std::move(judge)](Held held) mutable {
-            const auto serving = weak.lock();
-            if (!serving) {
-              answer(refusal("this node no longer serves the space"));
-              return done();
-            }
-            const Bytes of = prefix;
-            serving->store->load_prefix(slot, of, [core, slot, prefix = std::move(prefix), judge = std::move(judge), held = std::move(held)](Held loaded) mutable {
-              held.under = highest_under(loaded);
-              const auto version = held.slot.served ? held.slot.served->version : 0;
-              auto revised = revision(*core->hash, prefix, slot, held_under(loaded, version));
-              judge(std::move(held), std::move(revised));
-            });
-          });
+      served->store->load(slot, names, every, values,
+                          [core, weak, refusal, answer, done, slot, prefix = std::move(*prefix), judge = std::move(judge)](Held held) mutable {
+                            const auto serving = weak.lock();
+                            if (!serving) {
+                              answer(refusal("this node no longer serves the space"));
+                              return done();
+                            }
+                            const Bytes of = prefix;
+                            serving->store->load_prefix(
+                                slot, of, [core, slot, prefix = std::move(prefix), judge = std::move(judge), held = std::move(held)](Held loaded) mutable {
+                                  held.under = highest_under(loaded);
+                                  const auto version = held.slot.served ? held.slot.served->version : 0;
+                                  auto revised = revision(*core->hash, prefix, slot, held_under(loaded, version));
+                                  judge(std::move(held), std::move(revised));
+                                });
+                          });
     };
     space->enqueue({std::move(task), stopped}, space);
     return std::nullopt;
@@ -1439,6 +1439,68 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   }
 };
 
+namespace {
+
+// What one acceptor told of a prefix.
+struct PrefixTold {
+  // All it holds under it; none: it did not tell, for `why`.
+  std::optional<PrefixHeld> held;
+  // Whether the move that brought the slot to its set was still open there.
+  bool pending = false;
+  // Not told, as another set serves the slot there: that set.
+  std::optional<ReplicaSet> serving;
+  std::string why;
+};
+
+// The pages under a prefix of one acceptor, one after another, each asked on `steps`, where `done` is told once.
+// `round`: how long a page may move nothing.
+template <typename SharedCore>
+void ask_prefix(const SharedCore& core, const identity::NodeId& node, PrefixMessage ask, contract::TimePoint until, std::chrono::milliseconds round,
+                asio::any_io_executor steps, net::Progress moving, std::function<void(PrefixTold)> done, PrefixTold so_far = {}) {
+  const auto left = std::max(std::chrono::ceil<std::chrono::milliseconds>(until - core->time->now()), std::chrono::milliseconds(1));
+  auto request = encode(ask);
+  core->send(
+      node, net::message::agree_prefix, std::move(request), left,
+      [core, node, ask = std::move(ask), until, round, steps, moving, done = std::move(done), so_far = std::move(so_far)](std::optional<net::Bytes> answer,
+                                                                                                                          Unanswered unanswered) {
+        asio::post(steps, [core, node, ask, until, round, steps, moving, done, told = so_far, answer = std::move(answer),
+                           unanswered = std::move(unanswered)]() mutable {
+          const auto untold = [&done](std::string why, std::optional<ReplicaSet> serving = std::nullopt) {
+            PrefixTold out;
+            out.serving = std::move(serving);
+            out.why = std::move(why);
+            done(std::move(out));
+          };
+          if (!answer) return untold(unanswered.why);
+          PrefixAnswer page;
+          try {
+            page = decode_prefix_answer(*answer);
+          } catch (const net::DecodeError& error) {
+            return untold(error.what());
+          }
+          if (page.refused) return untold(page.refused->why, page.refused->serving);
+          auto& entries = page.held.entries;
+          // A page that tells nothing past the last would be asked for for ever.
+          if ((page.more && entries.empty()) || (ask.after && !entries.empty() && !name_before(*ask.after, entries.front().name)))
+            return untold("a page of the prefix went no further than the last");
+          // The floor of the first page: a name created and forgotten between two pages must alter the revision.
+          if (!told.held) {
+            told.held.emplace();
+            told.held->forget_floor = page.held.forget_floor;
+          }
+          told.pending = told.pending || page.pending_from.has_value();
+          if (page.more) ask.after = entries.back().name;
+          std::move(entries.begin(), entries.end(), std::back_inserter(told.held->entries));
+          if (!page.more) return done(std::move(told));
+          if (core->time->now() >= until) return untold("the prefix was not told within the deadline");
+          ask_prefix(core, node, std::move(ask), until, round, steps, std::move(moving), std::move(done), std::move(told));
+        });
+      },
+      round, moving);
+}
+
+}  // namespace
+
 // One change or transfer, retried until committed, refused for its set, or out of time. A
 // change that finds a transfer to its set unfinished finishes it first.
 struct Agreement::Run : std::enable_shared_from_this<Run> {
@@ -1469,6 +1531,10 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   // The stamp the slot's floor is raised to, zero to ask for it alone: never below what an accept of this run
   // already sent raised it to, as a retry may find that accept in its bases and not make the change again.
   std::optional<uint64_t> raise;
+  // A change guarded by a prefix; and what was under it before this run's first accept, so that a retry that finds that accept
+  // judges the prefix as it was without it.
+  std::optional<PrefixGuard> prefix;
+  std::optional<std::vector<PrefixEntry>> prefix_before;
 
   // Before the attempt is sent. Looked at for each attempt, as a node's store may have changed since the last. A
   // transfer always carries the floors, asking each node whose store keeps them: the others are sent no such field.
@@ -1627,6 +1693,10 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     }
     attempt = std::make_unique<Attempt>(finishing ? Attempt::transfer(finishing->first, finishing->second, slot, ballot) : make(ballot));
     if (!attempt->prepare().to) attempt->own(may_be_taken());
+    if (!attempt->prepare().to && prefix)
+      attempt->guard_prefix(
+          *prefix, [core = core, under = prefix->prefix, slot = slot](const PrefixHeld& held) { return revision(*core->hash, under, slot, held); },
+          prefix_before);
     // No answer carries a value; the bases are fetched, from this node's own acceptor when it
     // holds them.
     attempt->value_less();
@@ -1667,6 +1737,35 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       if (!attempt->prepare().to) attempt->own(may_be_taken());
       if (!ran([&] { accept = attempt->on_prepare(node, *decoded); })) return;
     }
+    if (attempt->phase() == Attempt::Phase::comparing) return compare();
+    promised(accept);
+  }
+
+  // The promisers' revisions of the guarded prefix differ: each tells all it holds under it, read since it promised.
+  void compare() {
+    const auto asked = attempt->comparing();
+    for (const auto& node : asked)
+      ask_prefix(core, node, PrefixMessage{space, core->current_fingerprint(), attempt->prepare().set, slot, prefix->prefix, {}, max_names_page}, deadline,
+                 round(), strand, moving, [self = shared_from_this(), at = generation, node](PrefixTold told) { self->compared(at, node, std::move(told)); });
+  }
+
+  void compared(uint64_t at, const identity::NodeId& node, PrefixTold told) {
+    if (finished || at != generation || attempt->phase() != Attempt::Phase::comparing) return;
+    const auto now = core->time->now();
+    if (now >= deadline) return fail(attempt->why(), true);
+    if (now - began >= promise_life) return retry(attempt->higher() ? attempt->higher()->counter : 0);
+    if (!told.held) {
+      attempt->untold_prefix("a replica that promised did not tell what it holds under the prefix: " + told.why);
+      return settle_or_retry();
+    }
+    attempt->own(may_be_taken());
+    std::optional<Accept> accept;
+    if (!ran([&] { accept = attempt->told_prefix(node, std::move(*told.held)); })) return;
+    if (attempt->phase() != Attempt::Phase::comparing) promised(accept);
+  }
+
+  // What the prepare's answers, and the prefix where it was compared, have come to.
+  void promised(const std::optional<Accept>& accept) {
     if (accept) return send_accept(*accept);
     if (attempt->phase() == Attempt::Phase::fetching) return fetch_bases();
     // A value-less read whose promisers all held the base: committed with no accept.
@@ -1830,6 +1929,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       // Remembered, so a later attempt that finds it newest commits it rather than changing it
       // again, and one that cannot tell never changes it twice.
       // A decline's identity accept is not: found by a retry, it would read as this change taken.
+      if (accept.prefix && !prefix_before) prefix_before = attempt->prefix_before();
       if (!attempt->declined_change()) sent.push_back(Sent{accept.ballot, attempt->result(), generation, attempt->recipients().size(), {}, {}});
     }
     outstanding = 0;
@@ -2089,6 +2189,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     out.unknown = !may_be_taken().empty() || (attempt && attempt->unknown());
     out.guard_failed = attempt && attempt->guard_failed();
     out.guard_held = attempt && attempt->guard_intent();
+    out.prefix_failed = attempt && attempt->prefix_failed();
     out.why = timed_out ? "not committed within the deadline" + (why.empty() ? std::string() : ": " + why) : std::move(why);
     asio::post(reply, [done = std::move(done), out = std::move(out)] { done(out); });
   }
@@ -2392,6 +2493,168 @@ void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string spa
   Run::start(run);
 }
 
+// A prefix's revision as a majority holds it: the pages of every node of the set, put together; what may not be committed read
+// strictly, and intents finished, and then the pages again.
+struct Agreement::PrefixReading : std::enable_shared_from_this<PrefixReading> {
+  std::shared_ptr<Core> core;
+  std::string space;
+  Slot slot = 0;
+  ReplicaSet set;
+  Bytes prefix;
+  contract::TimePoint until;
+  asio::any_io_executor executor;
+  std::function<void(Outcome)> done;
+  // As Guarded's.
+  std::function<std::optional<uint64_t>(const Intent&)> judge;
+  Serving serving;
+  // Whether a live transaction's intent ends the read (Outcome::guard_held), as for a guarded change, or is waited out.
+  bool live_ends = false;
+  net::Progress moving;
+  // Its own steps, one at a time.
+  asio::any_io_executor steps;
+  uint32_t looks = 0;
+  size_t outstanding = 0;
+  std::vector<PrefixHeld> answers;
+  bool settled_move = false;
+  std::string why;
+
+  std::chrono::milliseconds left() const {
+    return std::max(std::chrono::ceil<std::chrono::milliseconds>(until - core->time->now()), std::chrono::milliseconds(1));
+  }
+  bool late() const { return core->time->now() >= until; }
+
+  void start() {
+    steps = asio::make_strand(core->executor);
+    if (!core->hash) return fail("this node has no hash to make a revision with");
+    asio::post(steps, [self = shared_from_this()] { self->look(); });
+  }
+
+  void look() {
+    if (late()) return fail("the prefix was not read within the deadline" + (why.empty() ? std::string() : ": " + why));
+    const auto at = ++looks;
+    answers.clear();
+    settled_move = false;
+    outstanding = set.nodes.size();
+    const auto round = std::min(core->tuning.first_round * (int64_t{1} << std::min<uint32_t>(at - 1, core->tuning.round_doublings)), left());
+    for (const auto& node : set.nodes)
+      ask_prefix(core, node, PrefixMessage{space, core->current_fingerprint(), set, slot, prefix, {}, max_names_page}, until, round, steps, moving,
+                 [self = shared_from_this(), at](PrefixTold told) { self->told(at, std::move(told)); });
+  }
+
+  void told(uint32_t at, PrefixTold told) {
+    if (!done || at != looks || outstanding == 0) return;
+    --outstanding;
+    if (told.held) {
+      answers.push_back(std::move(*told.held));
+      // Settled at one node, a move is committed, and what the new set holds is all there is.
+      settled_move = settled_move || !told.pending;
+    } else {
+      why = std::move(told.why);
+      if (told.serving && told.serving->version > set.version) return moved(std::move(*told.serving));
+    }
+    if (answers.size() < set.majority()) {
+      if (outstanding == 0) again();
+      return;
+    }
+    auto merged = merge(answers, set.majority());
+    // A node behind the others leaves a name short of a majority: the rest may have it.
+    if ((!merged.uncertain.empty() || !settled_move) && outstanding > 0) return;
+    outstanding = 0;
+    auto unsettled = std::move(merged.uncertain);
+    std::set<Name, NameBefore> seen(unsettled.begin(), unsettled.end());
+    for (const auto& entry : merged.entries)
+      if (entry.intent && seen.insert(entry.name).second) unsettled.push_back(entry.name);
+    // A read of any name of the slot finishes the move.
+    if (unsettled.empty() && !settled_move) unsettled.push_back(merged.entries.empty() ? (prefix.empty() ? Name{0} : prefix) : merged.entries.front().name);
+    if (!unsettled.empty()) return settle(std::make_shared<std::vector<Name>>(std::move(unsettled)), 0);
+    Outcome out;
+    out.committed = true;
+    out.forget_floor = merged.forget_floor;
+    out.prefix_revision = revision(*core->hash, prefix, slot, PrefixHeld{merged.forget_floor, merged.entries});
+    for (auto& entry : merged.entries) {
+      out.names.push_back(std::move(entry.name));
+      out.changed_at.push_back(entry.changed_at);
+    }
+    tell(std::move(out));
+  }
+
+  // `names` from `from`, as many as one read takes, read strictly and their intents finished; then the rest.
+  void settle(const std::shared_ptr<std::vector<Name>>& names, size_t from) {
+    if (from >= names->size()) return look();
+    if (late()) return look();
+    const auto end = std::min(names->size(), from + max_names);
+    std::vector<Name> some(names->begin() + static_cast<std::ptrdiff_t>(from), names->begin() + static_cast<std::ptrdiff_t>(end));
+    any_change_on(
+        core, space, slot, some, set.nodes, set.version, identity_change(), {}, left(), steps,
+        [self = shared_from_this(), names, some, end](Outcome read) { self->settled(names, some, end, read); }, false, moving);
+  }
+
+  void settled(const std::shared_ptr<std::vector<Name>>& names, const std::vector<Name>& some, size_t end, const Outcome& read) {
+    if (!read.committed) {
+      why = "a name under the prefix could not be read: " + read.why;
+      if (read.serving && read.serving->version > set.version) return moved(*read.serving);
+      return again();
+    }
+    std::vector<std::pair<Intent, TxnPart>> holders;
+    for (size_t i = 0; i < some.size() && i < read.values.size(); ++i) {
+      if (!read.values[i]) continue;
+      std::optional<Intent> intent;
+      try {
+        intent = decode_intent(*read.values[i]);
+      } catch (const std::runtime_error& unknown) {
+        // A later build's lock, which only such a build can finish.
+        return fail(std::string("a name under the prefix could not be read: ") + unknown.what());
+      }
+      if (!intent) continue;
+      const auto same = std::find_if(holders.begin(), holders.end(), [&intent](const auto& each) { return each.first.id == intent->id; });
+      if (same != holders.end())
+        same->second.names.push_back(some[i]);
+      else
+        holders.emplace_back(std::move(*intent), TxnPart{slot, set.nodes, set.version, {some[i]}});
+    }
+    if (holders.empty()) return settle(names, end);
+    auto pending = std::make_shared<size_t>(holders.size());
+    auto live = std::make_shared<bool>(false);
+    for (const auto& [intent, met] : holders)
+      finish_on(core, space, intent, met, serving, judge ? judge(intent) : std::optional<uint64_t>{0}, true, left(), steps,
+                [self = shared_from_this(), names, end, pending, live](std::optional<TxnState> state, TxnRecord, Outcome) {
+                  if (!state || *state == TxnState::pending) *live = true;
+                  if (--*pending != 0) return;
+                  if (!*live) return self->settle(names, end);
+                  self->why = "a name under the prefix is held by a live transaction's intent";
+                  if (!self->live_ends) return self->again();
+                  Outcome out;
+                  out.guard_held = true;
+                  out.why = self->why;
+                  self->tell(std::move(out));
+                });
+  }
+
+  void again() {
+    pause_on(core, looks, left(), steps, [self = shared_from_this()] { self->look(); });
+  }
+
+  void moved(ReplicaSet to) {
+    Outcome out;
+    out.why = "the slot is served by another set";
+    out.serving = std::move(to);
+    tell(std::move(out));
+  }
+
+  void fail(std::string reason) {
+    Outcome out;
+    out.why = std::move(reason);
+    tell(std::move(out));
+  }
+
+  void tell(Outcome out) {
+    if (!done) return;
+    out.attempts = looks;
+    asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
+    done = nullptr;
+  }
+};
+
 // A guarded change: a run for each check of the guards; between them, the transactions whose intents held
 // a guard's name are finished; after a failed one, the guards' values read strictly.
 struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
@@ -2401,6 +2664,7 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
   ReplicaSet set;
   std::vector<Name> names;
   std::vector<Guard> guards;
+  std::optional<PrefixGuard> prefix;
   Change change;
   Reduce reduce;
   // As any_change_on()'s.
@@ -2500,11 +2764,14 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
 
   void start() {
     steps = asio::make_strand(core->executor);
-    if (!core->guards_served(space, set)) {
+    const auto refuse = [this](std::string why) {
       Outcome refused;
-      refused.why = "a replica of the set does not publish that it checks guards: nothing was sent";
-      return tell(std::move(refused));
-    }
+      refused.why = std::move(why);
+      tell(std::move(refused));
+    };
+    if (!guards.empty() && !core->guards_served(space, set)) return refuse("a replica of the set does not publish that it checks guards: nothing was sent");
+    if (prefix && !core->hash) return refuse("this node has no hash to make a prefix's revision with: nothing was sent");
+    if (prefix && !core->prefixes_served(space, set)) return refuse("a replica of the set does not publish that it checks a prefix guard: nothing was sent");
     run();
   }
 
@@ -2512,13 +2779,14 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
     auto make = [set = set, slot = slot, names = names, guards = guards, held = held_at, change = change, reduce = reduce,
                  genesis = core->current_genesis()](Ballot ballot) {
       Attempt attempt(set, slot, ballot, names, change, reduce, genesis);
-      attempt.guard(guards);
+      if (!guards.empty()) attempt.guard(guards);
       if (!held.empty()) attempt.take_held(held);
       return attempt;
     };
     auto run = std::make_shared<Run>(core, space, slot, std::move(make), until, steps, [self = shared_from_this()](Outcome out) { self->ran(std::move(out)); });
     run->moving = moving;
     run->raise = raise;
+    run->prefix = prefix;
     Run::start(run);
   }
 
@@ -2530,6 +2798,7 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
       last = std::move(out);
       return finish_holders();
     }
+    if (out.prefix_failed) return read_prefix(std::move(out));
     if (out.guard_failed) return read_guards(std::move(out));
     if (out.committed && report) *report = taking;
     tell(std::move(out));
@@ -2624,6 +2893,39 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
     });
   }
 
+  // What the promisers hold under the prefix is not the guard's revision. It may be a write no majority took, so the
+  // prefix is read, which settles it: the same still, the change is made again; else refused with what it is now.
+  void read_prefix(Outcome out) {
+    auto reading = std::make_shared<PrefixReading>();
+    reading->core = core;
+    reading->space = space;
+    reading->slot = slot;
+    reading->set = set;
+    reading->prefix = prefix->prefix;
+    reading->until = until;
+    reading->executor = steps;
+    reading->judge = judge;
+    reading->serving = serving;
+    reading->live_ends = true;
+    reading->moving = moving;
+    reading->done = [self = shared_from_this(), out = std::move(out)](Outcome read) mutable {
+      if (read.committed && read.prefix_revision == self->prefix->revision && !out.unknown && !self->late()) {
+        self->last = std::move(out);
+        self->last.guard_failed = self->last.prefix_failed = false;
+        return self->again();
+      }
+      if (read.committed) out.prefix_revision = std::move(read.prefix_revision);
+      if (read.guard_held) {
+        out.guard_held = true;
+        out.guard_failed = out.prefix_failed = false;
+        out.why = read.why;
+      }
+      if (out.guard_held || self->guards.empty()) return self->tell(std::move(out));
+      self->read_guards(std::move(out));
+    };
+    reading->start();
+  }
+
   void read_guards(Outcome out) {
     any_change_on(core, space, slot, guard_names(), set.nodes, set.version, identity_change(), {}, left(), steps,
                   [self = shared_from_this(), out = std::move(out)](Outcome read) mutable {
@@ -2656,11 +2958,46 @@ void Agreement::change(std::string space, Slot slot, std::vector<Name> names, st
              std::move(executor), std::move(done), {}, {}, raise_stamp);
 }
 
+void Agreement::change(std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards, PrefixGuard prefix,
+                       std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline,
+                       asio::any_io_executor executor, std::function<void(Outcome)> done, std::optional<uint64_t> raise_stamp) {
+  if (names.size() > 1) throw std::invalid_argument("a change names one register, and transact() changes several; a read may name several");
+  check_slot(slot, _core->table);
+  guarded_on(_core, std::move(space), slot, std::move(names), std::move(guards), std::move(replicas), version, std::move(change), std::move(reduce), deadline,
+             std::move(executor), std::move(done), {}, {}, raise_stamp, std::move(prefix));
+}
+
+void Agreement::read_prefix(std::string space, Slot slot, Bytes prefix, std::vector<identity::NodeId> replicas, uint64_t version,
+                            std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+  read_prefix_on(_core, std::move(space), slot, std::move(prefix), std::move(replicas), version, deadline, std::move(executor), std::move(done));
+}
+
+void Agreement::read_prefix_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, Bytes prefix, std::vector<identity::NodeId> replicas,
+                               uint64_t version, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done,
+                               net::Progress moving) {
+  check_slot(slot, core->table);
+  if (prefix.size() > max_name) throw std::invalid_argument("a prefix is no longer than a name may be");
+  auto reading = std::make_shared<PrefixReading>();
+  reading->core = core;
+  reading->space = std::move(space);
+  reading->slot = slot;
+  reading->set = ReplicaSet::of(std::move(replicas), version);
+  reading->prefix = std::move(prefix);
+  reading->until = core->time->now() + deadline;
+  reading->executor = std::move(executor);
+  reading->done = std::move(done);
+  reading->moving = std::move(moving);
+  reading->start();
+}
+
 void Agreement::guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
                            std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline,
                            asio::any_io_executor executor, std::function<void(Outcome)> done, std::function<std::optional<uint64_t>(const Intent&)> judge,
-                           net::Progress moving, std::optional<uint64_t> raise) {
+                           net::Progress moving, std::optional<uint64_t> raise, std::optional<PrefixGuard> prefix) {
   check_guards(slot, guards);
+  if (prefix && prefix->prefix.size() > max_name) throw std::invalid_argument("a prefix is no longer than a name may be");
+  if (prefix && (prefix->revision.empty() || prefix->revision.size() > max_revision))
+    throw std::invalid_argument("a prefix guard needs the revision read_prefix() gave");
   std::set<Name, NameBefore> seen(names.begin(), names.end());
   for (const auto& guard : guards)
     if (!seen.insert(guard.name).second) throw std::invalid_argument("a guard names the change's name, or another guard's");
@@ -2671,6 +3008,7 @@ void Agreement::guarded_on(const std::shared_ptr<Core>& core, std::string space,
   guarded->set = ReplicaSet::of(std::move(replicas), version);
   guarded->names = std::move(names);
   guarded->guards = std::move(guards);
+  guarded->prefix = std::move(prefix);
   guarded->change = std::move(change);
   guarded->reduce = std::move(reduce);
   guarded->until = core->time->now() + deadline;
