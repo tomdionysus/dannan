@@ -129,6 +129,7 @@ TEST(HttpSignedUrl, AnythingChangedIsRefused) {
   refused(replaced(url, std::to_string(expiry), std::to_string(expiry + 1)));
   refused(replaced(url, "v=1", "v=2"));
   refused(replaced(url, "v=1&", ""));
+  refused(replaced(url, "v=1&", "u=1&"));
   refused(replaced(url, "v=1", "v=1&v=1"));
   refused(url + "&x=1");
   refused(url + "&dn-prefix=/a");
@@ -234,6 +235,7 @@ TEST(HttpSignedUrl, NoTwoGrantsHaveOneSignature) {
     grants.back().open_query = open;
   };
   with({{"a", "bc"}});
+  with({{"b", "bc"}});
   with({{"ab", "c"}});
   with({{"a", "b"}, {"c", ""}});
   with({{"a", "bc"}}, true);
