@@ -53,7 +53,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - **Lir's prefix guard**: designed, section 5c, not built. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
     coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
     a prefix and named guards together, a version byte in R. Next: its tests, red first, then the code, on `feature/prefix-guard` (build/wt-progress), off develop.
-    **Where it is (2026-12-16):** the branch is made, level with develop; no code or test on it yet. The construction is worked out by reading, in section 5c's last part, and
+    **Where it is (2026-12-16):** step (1) is written (`agree/prefix.{h,cpp}`, `test/agree_prefix_test.cpp`), its red run going, its green still to run; step (2)'s fields
+    (`Held::under`, `prefix` in Prepare and Accept, `PrepareAnswer::revision`) and tests (AgreementPrefixGuard, PrefixHeldUnder) are written against stubs: see them red, then write
+    `held_under`, `highest_under` and the rules in caspaxos.cpp. The construction is worked out by reading, in section 5c's last part, and
     is what to build from. In order, each with its tests red first: (1) R as a pure function (`agree/prefix.h`), its hash through the crypto port, not named
     directly; (2) `on_prepare` and `on_accept` with a prefix (caspaxos.cpp); (3) `load_prefix` in AcceptorStore and MemoryStore; (4) the wire: `agree_prefix`, the prefix in
     Prepare and Accept, its advert; (5) the Attempt and `Guarded` (agreement.cpp), reading R, the public calls; (6) Registers, the simulator, the fuzz
@@ -583,6 +585,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The prefix guard's seams (2026-12-16, while building):** the acceptor's pure rules are given one ballot, the highest promised or accepted under the prefix
+  (`Held::under`), and never the names, so they stay free of the hash and the store. `serve` works the revision out beside them. The hash is injected through the crypto port. Where digests differ the Attempt
+  waits in a phase of its own for the promisers' pages; a retry judges R with the written name as the earlier attempt found it, one state for all of them, since each earlier attempt
+  that sent an accept had found R equal. Dannan's reserved names' promises are not passed, as no revision is of them.
 
 - **Reading R makes no promise (2026-12-16, worked out by reading the code):** it pages a majority and completes what is uncertain, so reading never sends a writer round; R need
   not be a snapshot, as the guard compares every name's version. R leaves out a cleared name at or below the forget floor, so that a purge half done has one
