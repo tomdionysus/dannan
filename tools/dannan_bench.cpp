@@ -26,6 +26,12 @@
 //   dannan-bench calls --rate CALLS_PER_S --batch N --size BYTES --seconds N
 //                [--lane control|data] [--io-threads N] [--bootstrap ... as above]
 //   dannan-bench serve --key FILE --advertise HOST [--port N] [--name NAME] [--io-threads N]
+//
+// What guarding by a prefix costs (0.16.0): `names` writes N names of G groups to one node's registers, in
+// a memory store, and times the pass a system makes once at its start (Registers::misplaced()) and then one read_prefix()
+// of a group. A group's names are all in one slot. A store on disk adds its own reads.
+//
+//   dannan-bench names --names N --groups G
 
 #include <sys/resource.h>
 #include <unistd.h>
@@ -49,6 +55,9 @@
 #include <thread>
 #include <vector>
 
+#include "dannan/agree/agreement.h"
+#include "dannan/agree/memory_store.h"
+#include "dannan/agree/registers.h"
 #include "dannan/crypto/algorithm.h"
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/crypto/openssl/standard.h"
@@ -241,6 +250,78 @@ void measure_calls(Context& context, const membership::NodeRecord& peer, const O
   std::fflush(stdout);
 }
 
+// One node's agreement, its own genesis set, with nobody to call.
+void measure_names(asio::any_io_executor executor, const contract::TimeSource& time, const crypto::Hash& hash, uint64_t names, uint64_t groups) {
+  identity::NodeId self;
+  self.bytes.fill(1);
+  identity::NodeId epoch;
+  epoch.bytes.fill(9);
+  std::mutex mutex;
+  std::map<std::string, net::Bytes> adverts;
+  const auto store = std::make_shared<agree::MemoryStore>(executor, true);
+  agree::Agreement agreement(
+      executor, self, epoch, agree::Agreement::Table{agree::default_slots, agree::ReplicaSet::of({self}, 0)},
+      [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
+         std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) { done(std::nullopt, {}); },
+      [](const identity::NodeId&, const std::string&) { return true; }, &time, {},
+      [&](const std::string& key, std::optional<net::Bytes> value) {
+        std::lock_guard lock(mutex);
+        if (value)
+          adverts[key] = std::move(*value);
+        else
+          adverts.erase(key);
+      },
+      [&, self](const std::string& key) {
+        std::lock_guard lock(mutex);
+        std::vector<std::pair<identity::NodeId, net::Bytes>> out;
+        if (const auto found = adverts.find(key); found != adverts.end()) out.emplace_back(self, found->second);
+        return out;
+      },
+      {}, {}, nullptr, &hash);
+  agreement.serve("bench", "bench", store);
+  agree::Registers registers(agreement, "bench", &time, {}, agree::slot_of, '/');
+  const auto text = [](const std::string& of) { return agree::Bytes(of.begin(), of.end()); };
+  const auto since = [](Clock::time_point from) { return std::chrono::duration<double>(Clock::now() - from).count(); };
+  const auto writing = Clock::now();
+  for (uint64_t i = 0; i < names; ++i) {
+    std::promise<agree::Outcome> written;
+    registers.change(
+        text("g" + std::to_string(i % groups) + "/" + std::to_string(i)),
+        [&](std::optional<agree::Bytes>) {
+          agree::Changed out;
+          out.values = {text("value")};
+          return out;
+        },
+        deadline, executor, [&](agree::Outcome out) { written.set_value(std::move(out)); });
+    const auto out = written.get_future().get();
+    if (!out.committed) throw std::runtime_error("a name was not written: " + out.why);
+  }
+  const auto write_s = since(writing);
+  const auto passing = Clock::now();
+  std::promise<agree::PlacementCheck> checked;
+  registers.misplaced(deadline, executor, [&](agree::PlacementCheck out) { checked.set_value(std::move(out)); });
+  const auto pass = checked.get_future().get();
+  const auto pass_s = since(passing);
+  std::string why = pass.why;
+  size_t under = 0;
+  double read_s = 0;
+  if (pass.checked) {
+    const auto reading = Clock::now();
+    std::promise<agree::Outcome> told;
+    registers.read_prefix(text("g0/"), deadline, executor, [&](agree::Outcome out) { told.set_value(std::move(out)); });
+    const auto read = told.get_future().get();
+    read_s = since(reading);
+    under = read.names.size();
+    if (!read.committed) why = read.why;
+  }
+  std::printf(
+      "{\"mode\":\"names\",\"names\":%llu,\"groups\":%llu,\"slots\":%u,\"write_s\":%.1f,\"checked\":%s,\"misplaced\":%zu,\"pass_s\":%.3f,"
+      "\"under_prefix\":%zu,\"read_prefix_s\":%.4f,\"why\":\"%s\",\"peak_rss_bytes\":%llu}\n",
+      static_cast<unsigned long long>(names), static_cast<unsigned long long>(groups), agree::default_slots, write_s, pass.checked ? "true" : "false",
+      pass.misplaced.size(), pass_s, under, read_s, why.c_str(), static_cast<unsigned long long>(peak_rss_bytes()));
+  std::fflush(stdout);
+}
+
 NodeConfig base(const std::filesystem::path& state, const identity::ClusterKey& key, size_t frame) {
   NodeConfig config;
   config.state_path = state;
@@ -275,10 +356,12 @@ int main(int argc, char** argv) {
   std::string bootstrap, peer_name, key_file, advertise, name = "bench-serve";
   uint16_t port = 7438;
   Offered offered;
+  uint64_t names = 100'000;
+  uint64_t groups = 1000;
   unsigned io_threads = 0;
   std::string command = "bulk";
   int first = 1;
-  if (argc > 1 && (std::string(argv[1]) == "calls" || std::string(argv[1]) == "serve")) {
+  if (argc > 1 && (std::string(argv[1]) == "calls" || std::string(argv[1]) == "serve" || std::string(argv[1]) == "names")) {
     command = argv[1];
     first = 2;
   }
@@ -317,6 +400,10 @@ int main(int argc, char** argv) {
         offered.data_lane = value() == "data";
       else if (flag == "--io-threads")
         io_threads = static_cast<unsigned>(std::stoul(value()));
+      else if (flag == "--names")
+        names = std::stoull(value());
+      else if (flag == "--groups")
+        groups = std::max<uint64_t>(1, std::stoull(value()));
       else if (flag == "--name")
         name = value();
       else
@@ -359,7 +446,9 @@ int main(int argc, char** argv) {
   const auto load_key = [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); };
   try {
     std::filesystem::create_directories(root);
-    if (command == "serve") {
+    if (command == "names") {
+      measure_names(io.get_executor(), steady, hash, names, groups);
+    } else if (command == "serve") {
       // The far end on another machine: echoes, until SIGTERM or SIGINT.
       auto config = base(root / "s", load_key(key_file), frame);
       config.listen_host = "0.0.0.0";

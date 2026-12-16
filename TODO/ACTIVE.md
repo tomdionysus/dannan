@@ -69,8 +69,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        a page that takes longer than `page_wait` (1 s) is asked again until the deadline, so a large enough slot is never listed. `names()`, the recovery and the repair page the same way. A separator puts a whole group in one slot, so it meets this first.
        The likely mend is a store call that answers a page in order (`MemoryStore::each_held()` already walks so), with a default for stores that have none. Not decided.
      - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
-  6. **What is left before the tag:** item 2's green run; five items the maintainer was not asked about on 2026-12-15 and so are still 0.16.0's
-     (small calls behind bulk on a relayed session, a clock offset's age, D11's constants, Host and the absolute form, the sanitized packages): **to be asked** of the maintainer, each in 0.16.0 or moved; LLMS.yaml rationalised (Agreement's long description; `compression.h` lacks its authority; versions only at the version step);
+  6. **What is left before the tag:** item 2's green run; the five items the maintainer was asked about on 2026-12-16 (Decisions), all 0.16.0's, in this order: a clock offset's age (red test first);
+     Host and the absolute form (tests first, a note in upgrading.md); D11's constants; small calls behind bulk on a relayed session (proven by a test first, then what it shows is mended); the sanitized packages as they are. Then LLMS.yaml rationalised (Agreement's long description; `compression.h` lacks its authority; versions only at the version step);
      the full matrix (ASan, UBSan, TSan) once; then the maintainer's own yes.
   7. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
@@ -586,6 +586,9 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-16, the five items not asked about on 2026-12-15 (the maintainer, by dialog):** a clock offset's age, small calls behind bulk on a
+  relayed session, Host and the absolute form, and D11's constants all stay in 0.16.0. The third changes what HTTP accepts, and that is confirmed. The sanitized packages were the maintainer's own
+  choice before, so they were not asked again.
 - **2026-12-16, a prefix guard must not hold silently wrong (the coordinating session).** "Make it impossible or make it visible, before the tag."
   Supersedes "the contract says that names under the prefix in other slots are not seen". Reason: evidence, never a bare yes. Met by placing a name by the
   part before a separator, and by a pass that tells names kept elsewhere (design, section 5c).
@@ -597,7 +600,7 @@ once they are on apt.
   revision, with no earlier accept outstanding, fail it without asking more; otherwise each promiser is asked for its page and the highest of each name is judged. A promiser that does not tell ends the
   attempt for another ballot. An answer with no revision where one was asked for counts as a refusal. With an earlier accept outstanding a failed guard ends as outcome unknown, by the rule every run already has.
 - **The facade offers the prefix guard and its read; `transact()` does not (2026-12-16):** a facade follows a moved slot and aborts a holder past its lifetime, and without it a read under
-  an orphan's lock waits out its deadline. `slot_of()` spreads names over every slot, so the guide says to give the facade a slot function that keeps a prefix together. Lir asked for one
+  an orphan's lock waits out its deadline. `slot_of()` spreads names over every slot, so the facade takes a separator that keeps a prefix in one slot (2026-12-16, above). Lir asked for one
   register, so no transaction takes one.
 - **A transaction that locked a name under the prefix fails the guard, even aborted (2026-12-16):** giving the name back writes it, so its `changed_at` moves and
   R with it. A named guard passes there, as it can be taken as held at the version the lock was laid over; a prefix is compared as a digest, and doing the same would mean
@@ -883,7 +886,7 @@ once they are on apt.
     prefix guard; D3, D2, D1, D5 and D7, for Aonbharr 0.2.0.
   - **Not asked, so unchanged in 0.16.0:** small calls behind bulk on a relayed session (Dagda 0.8.6 does not mend it
     and has measured nothing; prove it here first); the clock offset's age; D11's constants; Host and the absolute form
-    (waits on the maintainer); the sanitized packages (Dagda promised its own to its users).
+    (since confirmed, 2026-12-16); the sanitized packages (Dagda promised its own to its users).
 - **2026-12-15, what Dannan is (the maintainer):** "Rationale: Dannan is primarily a clustering orchestration technology, with
   a useful library for systems built on it. It shouldn't be transferring large data, and it certainly shouldn't be storing it."
   Said of a message too large to send, which is to fail at once, naming the bound. It pulls against capacity (i) to (iv)
