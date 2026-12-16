@@ -3557,6 +3557,7 @@ TEST(AgreementWire, RefusesAPrefixPageThatCannotBe) {
     return encode(out);
   };
   EXPECT_EQ(decode_prefix_answer(page({good}, true)).held.entries.size(), 1u);
+  EXPECT_THROW(decode_prefix_answer(page({}, true)), net::DecodeError) << "more to come after no name";
   EXPECT_THROW(decode_prefix_answer(page({good, good})), net::DecodeError) << "a name twice";
   EXPECT_THROW(decode_prefix_answer(page({{bytes("a/b"), Ballot{}, Ballot{}, false, false}})), net::DecodeError) << "never accepted";
   EXPECT_THROW(decode_prefix_answer(page({{bytes("a/b"), ballot(5, 1), ballot(6, 1), true, false}})), net::DecodeError) << "altered above its ballot";
