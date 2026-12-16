@@ -1261,36 +1261,52 @@ TEST(Registers, AMembersApplyRunsHere) {
   EXPECT_TRUE(std::none_of(f.cluster.crossed.begin(), f.cluster.crossed.end(), [](const auto& each) { return each.type == net::message::agree_forward; }));
 }
 
-// A transaction is not forwarded in 0.16.0 (the data transact is 0.17.0's): from outside the set it is
-// refused at once, saying so and naming the set, with nothing applied and its function never run.
-TEST(Registers, ATransactionFromOutsideTheSetIsRefusedNamingTheVersionThatForwardsIt) {
+// A transaction from outside the set is coordinated there, its function run there, and each of its steps made by a
+// member. Where no member knows steps (0.15's 501), nothing is written and the caller is told the set.
+TEST(Registers, ATransactionFromOutsideTheSetIsMadeByItsMembers) {
   Forwarding f;
   Registers member(f.cluster.agreement(2), Cluster::space, f.cluster.time());
   ASSERT_TRUE(ran(f.world, [&](auto done) { member.apply(RegisterOp::set(f.name, reply("before")), 5000ms, f.exec, done); }).committed);
   uint64_t stamp = 0;
   Registers clocked(f.cluster.agreement(0), Cluster::space, f.cluster.time(), TxnClock{[&stamp] { return ++stamp; }, 60'000});
   f.cluster.recording = true;
-  bool made = false;
-  const auto out = ran(f.world, [&](auto done) {
+  std::optional<Bytes> found;
+  const auto transact = [&](auto done) {
     clocked.transact(
         {f.name},
-        [&made](std::span<const std::optional<Bytes>>) {
-          made = true;
+        [&found](std::span<const std::optional<Bytes>> current) {
+          found = current[0];
           Changed changed;
           changed.values = {reply("after")};
           return changed;
         },
         5000ms, f.exec, done);
-  });
-  EXPECT_FALSE(out.committed);
-  EXPECT_FALSE(out.declined);
-  EXPECT_FALSE(out.unknown);
-  ASSERT_TRUE(out.serving) << out.why;
-  EXPECT_EQ(out.serving->nodes, f.cluster.ids({2, 3, 4}));
-  EXPECT_NE(out.why.find("not yet forwarded to a member"), std::string::npos) << out.why;
-  EXPECT_FALSE(made);
-  for (size_t member_at : {2, 3, 4}) EXPECT_EQ(f.forwards_answered_by(member_at), 0u);
+  };
+  f.cluster.refused = [](size_t, net::MessageType type) -> std::optional<net::Message> {
+    if (type == net::message::agree_step) return net::error_reply(501, "not_implemented", "no route for message type 36");
+    return std::nullopt;
+  };
+  const auto old = ran(f.world, transact);
+  EXPECT_FALSE(old.committed);
+  EXPECT_FALSE(old.declined);
+  EXPECT_FALSE(old.unknown);
+  ASSERT_TRUE(old.serving) << old.why;
+  EXPECT_EQ(old.serving->nodes, f.cluster.ids({2, 3, 4}));
+  EXPECT_NE(old.why.find("no member of it answered"), std::string::npos) << old.why;
+  EXPECT_FALSE(found);
+  ASSERT_FALSE(old.forwarded.empty());
+  EXPECT_FALSE(old.forwarded[0].member);
+  EXPECT_EQ(old.forwarded[0].passed.size(), 3u);
   EXPECT_EQ(f.read_at(3), reply("before"));
+
+  f.cluster.refused = {};
+  const auto out = ran(f.world, transact);
+  ASSERT_TRUE(out.committed) << out.why;
+  ASSERT_FALSE(out.forwarded.empty());
+  for (const auto& one : out.forwarded) EXPECT_TRUE(one.member);
+  EXPECT_EQ(found, reply("before"));
+  for (size_t member_at : {2, 3, 4}) EXPECT_EQ(f.forwards_answered_by(member_at), 0u);
+  EXPECT_EQ(f.read_at(3), reply("after"));
 }
 
 // The forward and its answer on the wire: what is sent is what is read, and bytes not made by encode are
@@ -1333,6 +1349,12 @@ TEST(Registers, AForwardAndItsAnswerEncodeAndDecode) {
   outcome.declined = true;
   outcome.unknown = true;
   outcome.need_whole = {node(6)};
+  outcome.guard_failed = true;
+  outcome.guard_held = true;
+  outcome.guard_values = {std::nullopt, reply("g")};
+  outcome.guard_changed_at = {ballot(4, 2, 9), ballot(5, 2, 9)};
+  outcome.stamp_floor = 70;
+  outcome.forget_floor = ballot(2, 3, 9);
   const auto back = decode_forward_answer(encode_forward_answer(outcome));
   EXPECT_EQ(back.committed, outcome.committed);
   EXPECT_EQ(back.values, outcome.values);
@@ -1352,6 +1374,12 @@ TEST(Registers, AForwardAndItsAnswerEncodeAndDecode) {
   EXPECT_TRUE(back.declined);
   EXPECT_TRUE(back.unknown);
   EXPECT_EQ(back.need_whole, outcome.need_whole);
+  EXPECT_TRUE(back.guard_failed);
+  EXPECT_TRUE(back.guard_held);
+  EXPECT_EQ(back.guard_values, outcome.guard_values);
+  EXPECT_EQ(back.guard_changed_at, outcome.guard_changed_at);
+  EXPECT_EQ(back.stamp_floor, 70u);
+  EXPECT_EQ(back.forget_floor, outcome.forget_floor);
 
   auto bytes = encode(message);
   bytes[0] = 9;

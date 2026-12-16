@@ -327,6 +327,10 @@ class Cluster {
   // Empty, or nothing returned: served.
   std::function<std::optional<net::Message>(size_t to, net::MessageType type)> refused;
 
+  // Told of every request as it reaches node `to`, before it is served: a test may block() there, so that the request
+  // is served and its answer lost. Empty: none.
+  std::function<void(size_t from, size_t to, net::MessageType type, const net::Bytes& payload)> arriving;
+
   // Told of every restart that lost its state, before the node starts again: a checker of
   // the acceptors' state starts that acceptor afresh. A loss it is not told of (a lying sync)
   // is one it must catch.
@@ -459,6 +463,7 @@ class Cluster {
       if (lost(from, to)) continue;
       auto arrive = [this, from, to, type, payload, finish] {
         if (!up(to)) return;
+        if (arriving) arriving(from, to, type, payload);
         const auto answer = [this, from, to, type, size = payload.size(), finish](net::Message reply) {
           if (lost(to, from)) return;
           if (altered) reply.payload = altered(to, type, std::move(reply.payload));

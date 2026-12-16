@@ -36,7 +36,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-**In progress, 2026-12-15 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
+**In progress, 2026-12-16 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
@@ -45,28 +45,23 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
-     whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80).
-  2. **Develop's hosted CI must be green.** It is at 87bf0870 (run 49667669465), which mends `Node.ACleanStopGivesUpTheVoteBeforeItCloses`. Going: df8e2ae1
-     (run 49667770865, build/ci-df8e.log), and after it the push that holds D3, D2 and D1.
-  3. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted with three conditions (written there). It forwards each step of a
-     transaction, not a list of operations, since sets may share no node. On `feature/forwarded-transact` (build/wt-progress), `ci.sh check` 0:
-     - Written: the steps as data (`agree/txn_step.h`), the wire (`StepMessage`, `StepAnswer`), `serve_step()`, `Agreement::Stepping`, the guards as steps, the
-       refusals of a set without this node taken out, `TxnOutcome::forwarded` and `Outcome::forwarded` (condition 3), the forget of a cleared record by the
-       member that cleared it, and the guide's part. Guards' and floors' adverts need nothing: they are the roster's, read from any node.
-     - Written since: `names()` from outside the set (`agree_list` 37, reply 123, `serve_list()`, `Registers::Names` asking one member after another),
-       the rest of the design's tests (`ForwardedTransact`, 21), the comments, CHANGELOG, LLMS.yaml, upgrading.md and the guide; develop is merged in.
-     - Seen: at 87b293a0 build 0 and the step tests, 201 of 201. Nothing later has been seen to build whole, pass or go red. The tip, af6f606e, is
-       building (build/fwd6.log, claim `fwd`).
-     - Next, in order: those suites passing; the 34 broken copies (build/breaks-5b.py, all fit), each red; the gate; land.
-     - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
-     - **A names page is asked of the next member after a silent one**, unlike a lock: a page changes nothing, so a second asking does no harm. The member's
-       silence is bounded by `page_wait` and `first_round` together, since it waits `page_wait` itself on a replica that is gone.
-  4. **Aonbharr's D5 and D7**: their notes are proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`) and with the coordinating session.
-     D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (build/wt-compress, on the ranges branch as it was)
-     has `choose_encoding` with its tests and fuzz target: built, 20 of 20 pass. The rest waits for the review.
+     whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80), the forwarded transact (474b4fde).
+  2. **Develop's hosted CI must be green.** It is at df8e2ae1 (run 49667770865, all 15 jobs). At 50139d15, D3, D2 and D1 (run 49675894647), 13 jobs
+     passed and the two ASan jobs failed, for two separate faults:
+     - x86-64: `http_date()` overflowed (undefined) for a time in the clock's first day, 21 September 1677, as a request's date can be.
+     - arm64: all 2530 tests passed, then a leak was reported. It is the tests': three leave a held read's callback where it holds its own source.
+     - Found beside them: the fuzz smoke's inputs depended on the compiler, so only x86-64 met the first.
+     - Mended on `feature/http-sanitizer-faults` (build/wt-cond, from develop; partly staged, not committed). Going: the ASan build
+       with the new date test and none of the mends, to see both red (build/sanred.log, claim `asan`). Next: the same run with the mends in the tree
+       (`asan-run.sh <ip> <label> '<filters>' wt-cond`), where only `FuzzHarness.MutationIsTheSameOnEveryCompiler` may fail; then
+       build/harnessfix.py, and `Http*`, `Fuzz*` all pass; develop merged; the gate; one squash; push.
+  3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
+  4. **Aonbharr's D5, then D7**: both notes are accepted (Decisions, 2026-12-16; `2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`).
+     `feature/compression` (build/wt-compress) has `choose_encoding` with its tests and fuzz target, 20 of 20. Next there: develop merged in, the rest of
+     D5's tests seen red, then `Compression`, `serve()`, the gzip tag in `evaluate()`, `StaticSite`, the docs.
   - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
-    maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when the
-    rest of the scope is near its end.**
+    maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when it is
+    the last thing waiting (we ask; the coordinating session is told the answer).**
   5. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -84,7 +79,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Large objects, not Dannan's work:** the maintainer ruled on Mimir's proposal on 2026-12-15
   (../mimir/build/designs/large-objects-proposal.md): one chosen node deletes, the upload's lifecycle lives in Dagda, a fresh
   period after a whole-cluster stop, extents in the first version. No go-ahead to build, and nothing new is asked of Dannan.
-  It does lean on the forwarded transact (0.16.0, written, not gated) where lease and key are in slots no one node serves; Mimir is told.
+  It does lean on the forwarded transact (0.16.0, landed) where lease and key are in slots no one node serves; Mimir is told.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
@@ -581,6 +576,25 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **D5 and D7 accepted (2026-12-16, the coordinating session).** D5: `evaluate()` takes off only Dannan's own gzip suffix, only for a method other than GET
+  and HEAD, and what is left must be the current plain tag; off unless types are named, 1 KiB to 1 MiB. Reason: both forms are one version, and a client
+  that read the gzip form must be able to write. D7: an `Outcome` with the reason, several keys, the client as an address, the query covered unless
+  `open_query`, which is signed; HMAC-SHA3-256 or KMAC256 with keys of 256 bits or more; `now` passed in. Reason: the post-quantum rule, and nothing unsigned granted.
+- **5b's lock rule and D1's bound confirmed (2026-12-16, the coordinating session).** Silence at any lock ends the transaction not committed, naming the
+  member: a late lock after it is a lost write, and no repeat is safe without reading the record. `most_ranges` stays in `ServeOptions` alone, 64 a call;
+  `bytes=0-,0-` answered whole stands, and is documented.
+- **Every read of a `BodySource` is answered in the end (2026-12-16).** The server keeps the source through a read's `done` on purpose, as the source must
+  outlive its own read; so a source that keeps `done` for ever keeps itself and the connection. It is in the contract, not guarded against.
+
+- **A slot whose members all refuse a step is looked for at its acceptors (2026-12-16, 5b).** Members of 0.15 refuse a step and say nothing of where the
+  slot is, so a node whose slot had come back to it was refused for as long as it held the old set, where 0.15's facade read the slot first and learned.
+  Where every member refused and none was silent, an identity round on the old set finds the newer one, and the step follows, within `registers_moves` and
+  the deadline. Reason: it costs a round only in that case, where 0.15's read cost one on every transaction from outside. `names()` from outside keeps
+  0.15's refusal there: 0.15 never looked either, and any other operation on the slot teaches the facade.
+- **A set whose members make no steps is refused as in 0.15 (2026-12-16, 5b).** A member of 0.15 answers a step with 501. Where every member of a set
+  without this node does, nothing was done, and the transaction is refused in 0.15's words with the set told (`serving`). Reason: it is the design's
+  rule for a cluster part-way through an upgrade, and the old tests of that refusal stay true of it.
 
 - **What a transaction's outcome tells of its forwarded steps (2026-12-15, 5b, condition 3).** `forwarded` lists each step a member was asked for, up to the
   answer: its kind, slot, maker, and those passed over, each with why and whether it may have made the step (`unknown`, which a silent one always is).
