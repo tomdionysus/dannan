@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Answers compressed for who accepts them (Aonbharr's D5), in 0.16.0 (2026-12-16)
+
+One squash onto develop, 8352d798, from feature/compression (TODO/2026-12-15-d5-compression.md, with the coordinating session's rulings).
+
+- `http::Compression` in `ServeOptions` and `StaticSiteOptions`: off until a media type is named, 1 KiB least, 1 MiB most held whole.
+  `http::choose_encoding()` is the negotiation by itself.
+- The gzip form has its own tag; preconditions, ranges and If-Range are of the form sent. Only on a method other than GET and HEAD does
+  `evaluate()` take the gzip form's tag for the plain one's.
+- Red checks: 20 tests red on the old code; 40 of 40 broken copies red (build/breaks-d5.py).
+- Gate on a build machine, at 900f09d4: build 0, dannan_tests 2621 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+
+Docs: CHANGELOG, LLMS.yaml, guide/index.md, upgrading.md.
+
 ## The two sanitizer faults, and the fuzz smoke's order, in 0.16.0 (2026-12-16)
 
 One squash onto develop, 9ae4bfe2, from feature/http-sanitizer-faults. Hosted CI's asan jobs had found the first two at 50139d15.
