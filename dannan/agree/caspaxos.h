@@ -133,7 +133,8 @@ struct DANNAN_API SlotState {
   // The set it is moving from while a transfer is not known to be committed; cleared by
   // settle, or by a plain change accepted on `served`.
   std::optional<ReplicaSet> pending_from;
-  // The highest transfer ballot promised: a plain change must be above it.
+  // The highest ballot promised for the whole slot, by a transfer or a change with a prefix guard: a plain
+  // change must be above it.
   Ballot promised;
   /// The stamp floor (0.16.0): a transaction that locks a name of the slot commits above it. It only
   /// rises, and is kept as durably as a promise.

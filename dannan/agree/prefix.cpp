@@ -11,6 +11,7 @@
 #include <array>
 #include <map>
 
+#include "dannan/agree/agreement.h"
 #include "dannan/agree/transaction.h"
 
 namespace dannan::agree {
@@ -49,9 +50,38 @@ bool under(std::span<const uint8_t> name, std::span<const uint8_t> prefix) noexc
   return name.size() >= prefix.size() && std::equal(prefix.begin(), prefix.end(), name.begin());
 }
 
-PrefixHeld held_under(const Held&, uint64_t) { return {}; }
+void AcceptorStore::load_prefix(Slot slot, std::span<const uint8_t> prefix, std::function<void(Held)> done) {
+  load(slot, {}, true, true, [prefix = Bytes(prefix.begin(), prefix.end()), done = std::move(done)](Held held) {
+    Held out{held.slot, held.floor, {}, {}};
+    for (size_t i = 0; i < held.names.size(); ++i) {
+      if (!under(held.names[i], prefix)) continue;
+      auto& state = held.states[i];
+      state.has_value = holds_value(state);
+      if (state.value && !is_intent(*state.value)) state.value.reset();
+      out.names.push_back(std::move(held.names[i]));
+      out.states.push_back(std::move(state));
+    }
+    done(std::move(out));
+  });
+}
 
-Ballot highest_under(const Held&) { return {}; }
+PrefixHeld held_under(const Held& loaded, uint64_t version) {
+  PrefixHeld out{loaded.slot.forget_floor, {}};
+  for (size_t i = 0; i < loaded.names.size(); ++i) {
+    const auto& state = loaded.states[i];
+    if (state.accepted.zero() || !counts_for(state, version) || is_reserved(loaded.names[i])) continue;
+    out.entries.push_back({loaded.names[i], state.accepted, state.changed_at, holds_value(state), state.value && is_intent(*state.value)});
+  }
+  std::sort(out.entries.begin(), out.entries.end(), [](const PrefixEntry& a, const PrefixEntry& b) { return a.name < b.name; });
+  return out;
+}
+
+Ballot highest_under(const Held& loaded) {
+  Ballot highest;
+  for (size_t i = 0; i < loaded.names.size(); ++i)
+    if (!is_reserved(loaded.names[i])) highest = std::max({highest, loaded.states[i].promised, loaded.states[i].accepted});
+  return highest;
+}
 
 PrefixMerged merge(const std::vector<PrefixHeld>& answers, size_t majority) {
   PrefixMerged out;

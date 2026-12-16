@@ -87,6 +87,13 @@ class DANNAN_API AcceptorStore {
   /// @param values without, each state's value is left empty, with `has_value` and `summary` saying
   ///   what is held (a value-less prepare).
   virtual void load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) = 0;
+  /// What is held under `prefix` in `slot`, for a prefix guard (0.16.0): the slot's record, the space's floor, and every
+  /// name that begins with `prefix` (an empty one: every name), each once and in any order. A name holding
+  /// only a promise, or cleared, is one of them, and so is one accepted under an older set. No value is
+  /// wanted but a transaction's intent (is_intent()), which is given whole; any other is left empty, with `has_value` saying one
+  /// is held. The default loads the whole slot, values and all, and drops the rest: a store that can walk its
+  /// names in order answers from the prefix's range alone.
+  virtual void load_prefix(Slot slot, std::span<const uint8_t> prefix, std::function<void(Held)> done);
   /// What keep() did: everything, or nothing.
   struct Kept {
     /// Kept, durably.

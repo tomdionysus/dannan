@@ -125,15 +125,17 @@ PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& fro
     out.answer.refused = std::move(refused);
     return out;
   }
-  if (request.to && !request.guards.empty()) {
+  if (request.to && (!request.guards.empty() || request.prefix)) {
     out.answer.refused = refusal("a transfer is never guarded");
     return out;
   }
   // A plain change passes its names' and its guards' promises, the slot's transfer promise and both
   // floors; a transfer passes everything held in the slot. Above the forget floor, so whatever a reader is
   // told of it is below the reader's ballot, and below every later write of the name it read.
+  // One with a prefix passes every promise under it too, and then holds the slot's promise.
   const Ballot highest =
-      request.to ? highest_in_slot(held) : std::max({highest_of(held, names + guards), held.slot.promised, held.slot.forget_floor, held.floor});
+      request.to ? highest_in_slot(held)
+                 : std::max({highest_of(held, names + guards), held.slot.promised, held.slot.forget_floor, held.floor, request.prefix ? held.under : Ballot{}});
   if (!(request.ballot > highest)) {
     out.answer.refused = Refusal{"a higher ballot is promised", highest, std::nullopt, std::nullopt};
     return out;
@@ -162,6 +164,7 @@ PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& fro
       out.answer.states.push_back(answer_of(held.states[i]));
     }
   } else {
+    if (request.prefix) keep.slot.promised = request.ballot;
     for (size_t i = 0; i < names; ++i) {
       keep.states[i].promised = request.ballot;
       out.answer.states.push_back(answer_of(held.states[i]));
@@ -193,7 +196,7 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
     out.answer.refused = std::move(refused);
     return out;
   }
-  if (guards > 0 && (request.to || request.fast_from)) {
+  if ((guards > 0 || request.prefix) && (request.to || request.fast_from)) {
     out.answer.refused = refusal("only a plain change's prepared accept is guarded");
     return out;
   }
@@ -231,6 +234,11 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
       return out;
     }
   }
+  // As a guard's: a write under the prefix prepared since may commit first, and the revision be out of date.
+  if (request.prefix && held.under > request.ballot) {
+    out.answer.refused = Refusal{"a name under the guard's prefix is promised above the ballot", held.under, std::nullopt, std::nullopt};
+    return out;
+  }
   const auto delta_at = [&request](size_t i) { return !request.deltas.empty() && request.deltas[i].has_value(); };
   const auto held_at = [&request](size_t i) { return !request.held.empty() && request.held[i] != 0; };
   for (size_t i = 0; i < names; ++i)
@@ -253,12 +261,13 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
     }
   }
   // Accepted at the ballot promised or above; equal is the same proposer's retry. Never at
-  // or below the floor, and a plain change never at or below a transfer's promise. A
+  // or below the floor, and a plain change never at or below the slot's promise, but for the prepared
+  // change with a prefix that made it: ballots are unique, so at that ballot it is that change. A
   // transfer is refused where anything in the slot, named or not, holds a higher ballot.
   const Ballot highest =
       request.to ? std::max(held.slot.promised, highest_in_slot(Held{held.slot, Ballot{}, held.names, held.states})) : highest_of(held, names);
   const bool below = request.ballot < highest || !(request.ballot > held.floor) || !(request.ballot > held.slot.forget_floor) ||
-                     (!request.to && !(request.ballot > held.slot.promised));
+                     (!request.to && (request.prefix ? request.ballot < held.slot.promised : !(request.ballot > held.slot.promised)));
   if (below) {
     out.answer.refused =
         Refusal{"a higher ballot is promised", std::max({highest, held.floor, held.slot.promised, held.slot.forget_floor}), std::nullopt, std::nullopt};
