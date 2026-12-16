@@ -1,4 +1,4 @@
-# D5: compression negotiation (design, 2026-12-15, proposed)
+# D5: compression negotiation (design, 2026-12-15, accepted 2026-12-16)
 
 Aonbharr's ask D5 (`../aonbharr/TODO/2026-12-06-requests.md`), in 0.16.0. Built on D3's `serve()`, D2's `evaluate()` and D1's ranges. RFC 9110 12.5.3,
 8.4, 8.8.3; RFC 1952. No new dependency: `encoding::Deflater` is there.
@@ -40,12 +40,26 @@ Compression compress;
 9. `StaticSiteOptions::compress`, the same struct. A site keeps the gzip form of a small file in its cache, counted in `cache_bytes`, so a range or a second
    request does not compress again.
 
-## To be ruled
+## Ruled (the coordinating session, 2026-12-16)
 
 - **If-Match on a write.** A client that read the gzip form has its tag, and sends it in If-Match on a PUT. The handler's `evaluate()` has the plain tag, so
-  every such write would be 412. Proposed: for a method other than GET and HEAD, `evaluate()` takes the gzip suffix off a tag in the request before it compares, as
-  both forms are of the same version. The other way is a function the handler calls; it would be forgotten.
-- **`most` at 1 MiB.** It is memory held for each such answer under way. A caller raises it.
+  every such write would be 412. So for a method other than GET and HEAD, `evaluate()` takes the gzip suffix off a tag in the request before it compares, as
+  both forms are of the same version: only Dannan's own suffix, and what is left matches only where it is the current plain tag exactly. The other way was a
+  function the handler calls; it would be forgotten.
+- **`most` at 1 MiB.** It is memory held for each such answer under way. A caller raises it. Accepted, with the rest of the defaults: off unless types are
+  named, 1 KiB at least. The docs warn against compressing an answer that has a secret beside what a client sent.
+
+## Settled while building (2026-12-16)
+
+- `AnswerFields always` puts its own Vary in place of the representation's, so Accept-Encoding is added after it: what decides the answer is always named.
+- The source is fed to zlib in fixed blocks, filled from however it answers, so rule 6's "same bytes" does not rest on zlib hiding the joins.
+- `evaluate()` takes off `-gzip-<version>-<level>` whatever the version is, as another node may have made the form. It is taken off once, and only
+  after the tag as sent has matched nothing.
+- A level outside 0 to 9 is the caller's mistake: `StaticSite` throws as it is made, and `serve()`, which has no way to throw to its caller, answers 500 with a warning.
+- A site's gzip form has its own key in the cache, one no file's name can be, and goes when the file's size or time changes, as the plain form does.
+- Only the five statuses of rule 4 name Accept-Encoding in Vary. A 500, 503 or 405 does not: the request's fields had no part in it.
+- A HEAD of the gzip form has no length to say, so `Exchange::begin()` no longer sends a HEAD as chunked, for any caller.
+- zlib's version is `encoding::zlib_library_version()`: zlib's own header has a macro named `zlib_version`.
 
 ## Tests, each seen red first
 
@@ -53,7 +67,8 @@ Compression compress;
 2. `serve()`: gzip to who asks, and inflated it is the source's bytes; plain to who does not; each bound at it and one past it; a type with parameters;
    a representation already encoded; a 404's page.
 3. Vary on all five statuses, added to the caller's and not repeated.
-4. The tag: 304 for the gzip form's to a gzip request alone; If-Match both ways; weak kept weak.
+4. The tag: 304 for the gzip form's to a gzip request alone; If-Match both ways; weak kept weak. A PUT with the
+   gzip form's tag goes ahead; one with a stale gzip tag is 412.
 5. The same bytes whatever sizes the source answers in, and whatever `piece_bytes` is.
 6. A range of the gzip form is a range of the bytes a 200 sends; several are whole.
 7. A fault in the last read is a 500 with no part of a body; a read past its deadline a 503.
