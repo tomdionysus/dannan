@@ -1480,8 +1480,8 @@ void ask_prefix(const SharedCore& core, const identity::NodeId& node, PrefixMess
           }
           if (page.refused) return untold(page.refused->why, page.refused->serving);
           auto& entries = page.held.entries;
-          // A page that tells nothing past the last would be asked for for ever.
-          if ((page.more && entries.empty()) || (ask.after && !entries.empty() && !name_before(*ask.after, entries.front().name)))
+          // A page that tells nothing past the last would be asked for for ever; an empty one with more to come does not decode.
+          if (ask.after && !entries.empty() && !name_before(*ask.after, entries.front().name))
             return untold("a page of the prefix went no further than the last");
           // The floor of the first page: a name created and forgotten between two pages must alter the revision.
           if (!told.held) {
