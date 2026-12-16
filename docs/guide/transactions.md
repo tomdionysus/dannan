@@ -151,7 +151,7 @@ A dannan::agree::PrefixGuard (0.16.0) commits a change only if nothing whose nam
 cleared or created since the names under it were read. A guard needs a name; this one sees a name that did not exist
 at the read.
 
-1. `Registers::read_prefix(slot, prefix, ...)` tells the names under the prefix (`Outcome::names`), the version each is at
+1. `Registers::read_prefix(prefix, ...)` tells the names under the prefix (`Outcome::names`), the version each is at
    (`changed_at`) and their **revision** (`prefix_revision`), an opaque value that any node of the cluster works out alike.
    A cleared name is told until it is forgotten.
 2. Read the values needed, each with `read()`. One whose `changed_at` is not what step 1 told has changed since: begin again.
@@ -160,9 +160,16 @@ at the read.
 
 `Agreement::read_prefix()` and `Agreement::change()` take the same, with the slot and its set named.
 
-- **Only one slot is looked at: the changed name's.** A name under the prefix that lives in another slot is not seen,
-  and nothing fails to say so. slot_of() spreads names over every slot, so a system that guards by a prefix gives its
-  facades a slot function that keeps every name under the prefix together.
+- **The facade needs a separator**, its constructor's last argument: a byte such as `/`. A name's slot is then worked out from the part
+  before its first separator, so every name sharing that part is in one slot. A prefix must hold the separator (`a/`, `a/b/`), and
+  the changed name must be in the prefix's slot, as every name with the same first part is. Any other prefix is refused
+  with `std::invalid_argument`: its names may be in several slots, and a guard sees one.
+- Every node's facades for the space must be given the same slot function and separator, as placement already needs.
+- **A space that has names already:** one written under another placement, or through `Agreement` in a slot of the caller's choosing, is not
+  seen by the guard. `Registers::misplaced()` looks through every slot once and tells each such name, the slot it is in and
+  the slot it belongs in. Ask it once, before relying on a prefix guard, wherever the space's placement has ever changed. `checked` false means the
+  pass was cut short, and says why.
+- In `Agreement` the caller names the slot, so a prefix there is of that slot's names alone.
 - A failed guard sets `guard_failed`, `prefix_failed` and `prefix_revision`, the revision held now, and `unknown` as above. Never try again with that
   one without reading the names again: it covers the change that failed the guard.
 - A revision is compared for equality alone: it says that something changed, not what. It can fail with nothing under the

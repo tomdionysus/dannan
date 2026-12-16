@@ -718,8 +718,8 @@ class DANNAN_API Agreement {
   /// cleared or created since read_prefix() gave `prefix.revision`, checked in the round that commits. `guards` may be empty; with both, both
   /// must hold. The name changed may itself be under the prefix.
   ///
-  /// **Only names of this slot are seen.** A name under the prefix that the caller's slot function puts in another slot
-  /// is not looked at, and nothing fails to say so: a system that guards by a prefix keeps every name under it in one slot.
+  /// **A prefix here is of one slot's names.** The slot is part of which register is meant, so the same name in another slot is another
+  /// register, and is not looked at. agree::Registers, which places names itself, takes only a prefix whose names are all in one slot.
   ///
   /// Compared for equality alone. Any forget() in the slot alters the revision, so the guard then fails once though nothing under the
   /// prefix changed; clearing a transaction's record does not. A refusal sets `guard_failed`, `prefix_failed` and the

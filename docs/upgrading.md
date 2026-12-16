@@ -102,7 +102,9 @@ that.
   `Registers::read_prefix()`; an overload of each `change` taking one after its guards; `Outcome` gains `prefix_failed` and
   `prefix_revision`; `Agreement::prefix_advert(space)`. `Agreement`'s constructor takes a `const crypto::Hash*` last, none by default: a
   program that makes its own `Agreement` passes one to serve or use a prefix guard, the same algorithm on every node of the
-  cluster. `Node` passes its suite's. Refused until every replica of the set publishes the advert.
+  cluster. `Node` passes its suite's. Refused until every replica of the set publishes the advert. Through `Registers` it needs the
+  constructor's new last argument, a separator byte, by which names are placed. Giving one to a space that already has
+  names changes the slots they are looked for in: ask `Registers::misplaced()` which are left behind.
 - `http::RouteOptions` gains `handler_idle`, and `idle` changes meaning. `idle` is the wire bound: it runs only
   while a read or a write is pending and is reset by every partial read and write. `handler_idle` bounds an
   exchange held with nothing pending; unset it equals `idle`, so a route that sets only `idle` is closed when it
