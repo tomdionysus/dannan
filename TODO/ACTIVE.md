@@ -60,11 +60,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        a renamed parameter was added to two tests. Gate at 6b65d333, so with all three: build 0, dannan_tests 2637/2637, docs 0.
      - Next: land the two as two squashes in that order, each record in COMPLETED.md (build/rec.py, build/land-d5.txt, build/land-d7.txt); push to both
        remotes; develop's hosted CI green, the asan jobs above all (the sanitizers have not run on D5 or D7).
-  - **Lir's prefix guard**: designed, section 5c, proposed. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
+  - **Lir's prefix guard**: designed, section 5c, not built. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
     coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
     a prefix and named guards together, a version byte in R. Next: its tests, red first, then the code, on a branch off develop once D5 and D7 have landed.
-    Open, asked of Lir: whether the register written may be in another slot than the prefix (left out unless Lir needs it). Told to Lir: the figures
-    (build/prefix-cost/cost.log, small.log), and that a guard is refused once for each name forgotten in its slot between its read and its write.
+    Nothing is open: Lir agreed to all of it on 2026-12-16 (the register written is in the prefix's slot; it keeps its own forgets rare there). The contract
+    must say plainly that names under the prefix in another slot are not seen, as nothing fails when a caller gets that wrong. Dagda has early word of the
+    load by prefix; owed to it: the exact signature, once on develop. Lir builds nothing on this yet. Figures: build/prefix-cost/cost.log, small.log.
   5. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
