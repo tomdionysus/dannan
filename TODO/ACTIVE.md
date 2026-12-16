@@ -50,20 +50,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      in 9ae4bfe2 (COMPLETED.md). Run 49805971731, at b849e610, is the first with the mends; the push of D5 and D7 queues the next.
   3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
   4. **Aonbharr's D5 and D7** have landed (8352d798, 45cd4c86; COMPLETED.md). The sanitizers have not run on either: hosted CI's asan and tsan jobs will.
-  - **Lir's prefix guard**: designed, section 5c, not built. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
+  - **Lir's prefix guard**: designed (section 5c), written, not yet tested. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
     coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
-    a prefix and named guards together, a version byte in R. Next: its tests, red first, then the code, on `feature/prefix-guard` (build/wt-progress), off develop.
-    **Where it is (2026-12-16):** steps (1) to (3) are written and committed there as work in progress (`agree/prefix.{h,cpp}`, the rules in `caspaxos.cpp`,
-    `AcceptorStore::load_prefix` with its default and `MemoryStore`'s); step (1)'s tests were seen red on its stub (9 of 11); those of (2) and (3) run red on theirs, then
-    the branch's tip green (`build/prefix-red23.log`, `prefix-green.log`). Step (4), the wire (`PrefixMessage`, `PrefixAnswer`, the trailing prefix and
-    revision), and the attempt's half of step (5) (`Attempt::guard_prefix`, the `comparing` phase, `told_prefix`, `prefix_before`) are written with their tests and not
-    built yet. `serve` (the revision and
-    `Held::under`), the paged `agree_prefix` request, its advert and the hash in the constructor are written and committed, not built. Next in step (5), in `agreement.cpp`: the Run's
-    comparing, the reader of R, `Guarded` with a prefix, and the public calls, with their tests beside the guarded change's. The end of section 5c
-    is what to build from. In order, each with its tests red first: (1) R as a pure function (`agree/prefix.h`), its hash through the crypto port, not named
-    directly; (2) `on_prepare` and `on_accept` with a prefix (caspaxos.cpp); (3) `load_prefix` in AcceptorStore and MemoryStore; (4) the wire: `agree_prefix`, the prefix in
-    Prepare and Accept, its advert; (5) the Attempt and `Guarded` (agreement.cpp), reading R, the public calls; (6) Registers, the simulator, the fuzz
-    targets, docs, CHANGELOG, LLMS.yaml; (7) broken copies, the gate, landing. Plan and design changes are made on develop, as a landing keeps develop's TODO.
+    a prefix and named guards together, a version byte in R. On `feature/prefix-guard` (build/wt-progress), off develop.
+    **Where it is (2026-12-16):** steps (1) to (5) are written and committed there as work in progress, with their tests; only step (1) has been compiled and seen
+    red (9 of 11 on its stub). Steps (2) and (3) run red on their stubs, then the branch green (`build/prefix-red23.log`, `prefix-green.log`). Step (5)'s runtime half is in
+    `agreement.cpp` (`ask_prefix`, `Run::compare`, `PrefixReading`, `Guarded::read_prefix`), its tests in `agree_prefix_guard_test.cpp` (suite PrefixGuardedChange), not run yet.
+    Next: (a) read those runs and fix what they show; (b) run PrefixGuardedChange, and broken copies for steps (4) and (5); (c) step (6): whether Registers offers
+    the guard (its names have one slot each by its own function, so a prefix may span slots), the simulator, the fuzz targets (`decode_prefix`,
+    `decode_prefix_answer`, seeds with a prefix), the guide, upgrading, CHANGELOG, LLMS.yaml, the reference; (d) merge develop, the gate, landing.
+    Section 5c's end is what it is built from. Plan and design changes are made on develop, as a landing keeps develop's TODO.
     Nothing is open: Lir agreed to all of it on 2026-12-16 (the register written is in the prefix's slot; it keeps its own forgets rare there). The contract
     must say plainly that names under the prefix in another slot are not seen, as nothing fails when a caller gets that wrong. Dagda has early word of the
     load by prefix; owed to it: the exact signature, once on develop. Lir builds nothing on this yet. Figures: build/prefix-cost/cost.log, small.log.
@@ -595,6 +591,9 @@ once they are on apt.
 - **The prefix guard in the attempt (2026-12-16):** the attempt is given its revision as a function, so it holds no hash. Promisers all at R hold the guard; all alike at another
   revision, with no earlier accept outstanding, fail it without asking more; otherwise each promiser is asked for its page and the highest of each name is judged. A promiser that does not tell ends the
   attempt for another ballot. An answer with no revision where one was asked for counts as a refusal. With an earlier accept outstanding a failed guard ends as outcome unknown, by the rule every run already has.
+- **A transaction that locked a name under the prefix fails the guard, even aborted (2026-12-16):** giving the name back writes it, so its `changed_at` moves and
+  R with it. A named guard passes there, as it can be taken as held at the version the lock was laid over; a prefix is compared as a digest, and doing the same would mean
+  working R out with the lock's base in place of the name's version at every acceptor. The refusal is safe, happens once, and gives the new R. The header says so.
 - **The prefix guard's public calls (2026-12-16):** `change()` with guards gains an overload taking a `PrefixGuard` after them, and `read_prefix()` reads R. Both answer an `Outcome`, so there is one form of
   evidence: the read sets `names`, `changed_at` and `prefix_revision`; a refusal sets `guard_failed`, `prefix_failed` and the `prefix_revision` now held.
 - **The prefix guard in the runtime (2026-12-16, by reading, not built):**
