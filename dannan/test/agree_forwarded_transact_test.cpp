@@ -388,7 +388,7 @@ TEST(ForwardedTransact, ASlotComeBackIsFoundWhereNoMemberMakesSteps) {
   Outside o;
   const auto back = ReplicaSet::of(o.cluster.ids({0, 4, 5}), o.sets[1].version + 1);
   const auto moved = o.ran([&](auto done) {
-    o.cluster.agreement(1).transfer(Cluster::space, 1, o.sets[1].nodes, o.sets[1].version, back.nodes, back.version, 5000ms, o.world.io.get_executor(), done);
+    o.cluster.agreement(4).transfer(Cluster::space, 1, o.sets[1].nodes, o.sets[1].version, back.nodes, back.version, 5000ms, o.world.io.get_executor(), done);
   });
   ASSERT_TRUE(moved.committed) << moved.why;
   o.cluster.refused = [](size_t to, net::MessageType type) -> std::optional<net::Message> {
@@ -412,7 +412,7 @@ TEST(ForwardedTransact, ASlotComeBackIsNotLookedForPastTheMovesAllowed) {
   Outside o;
   const auto back = ReplicaSet::of(o.cluster.ids({0, 4, 5}), o.sets[1].version + 1);
   const auto moved = o.ran([&](auto done) {
-    o.cluster.agreement(1).transfer(Cluster::space, 1, o.sets[1].nodes, o.sets[1].version, back.nodes, back.version, 5000ms, o.world.io.get_executor(), done);
+    o.cluster.agreement(4).transfer(Cluster::space, 1, o.sets[1].nodes, o.sets[1].version, back.nodes, back.version, 5000ms, o.world.io.get_executor(), done);
   });
   ASSERT_TRUE(moved.committed) << moved.why;
   o.cluster.tuning_for = [](size_t) {
