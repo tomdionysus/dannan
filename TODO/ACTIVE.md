@@ -53,17 +53,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   5. **Lir's prefix guard** has landed (37397b0f; COMPLETED.md). Two things it settled, both in the contract: a value written as it was
      keeps its version, so it fails no guard; and a guard failed by a name created in between may be told `unknown` too, which a strict `read()` settles, as it
      always sends an accept, and `read_prefix()` does not. Lir builds nothing on it yet; Lir and Dagda are told (2026-12-16).
-  6. **What is left before the tag:** item 2's green run; the "To decide" and other open items under "0.16.0, after the 0.15.0 tag" checked against what
-     has landed; LLMS.yaml rationalised (Agreement's long description; `compression.h` lacks its authority; versions only at the version step);
+  6. **What is left before the tag:** item 2's green run; five items the maintainer was not asked about on 2026-12-15 and so are still 0.16.0's
+     (small calls behind bulk on a relayed session, a clock offset's age, D11's constants, Host and the absolute form, the sanitized packages): asked on 2026-12-16; LLMS.yaml rationalised (Agreement's long description; `compression.h` lacks its authority; versions only at the version step);
      the full matrix (ASan, UBSan, TSan) once; then the maintainer's own yes.
-  5. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
+  7. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
      recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **The maintainer, 2026-12-15: no patch.** The
      docs line is written (docs/upgrading.md, the 0.15.0 section). No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
      and their other worktrees, searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
      the coordinating session tells it.
-  6. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
+  8. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
@@ -140,12 +140,10 @@ waits in the queue. Sync to a Pi with `rsync -rlpc` (not `-a`), or ninja may reb
 release only if Mimir needs a change here. Known limits, documented: a machine suspended clock and all can still count a stale promise;
 two moves out of one set that each hold one acceptor block each other.
 
-**0.16.0, after the 0.15.0 tag:**
+**The list kept since the 0.15.0 tag.** Most of it is 0.17.0's (Decisions, "0.17.0 opens"); of these only D11 and the clock offset's age are still 0.16.0's.
 - To decide: a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read the steady clock; and
   Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over.
 - `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
-- `agree::Registers` takes a caller's slot function, defaulting to `slot_of` (Mimir's ask; the
-  maintainer, 2026-12-08).
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.** Two
   reports: each route under the prefix missing from `paths`, and each documented path and method
   with no route. `{name}` segments compare by position; a `{name...}` tail is one segment; no
@@ -183,12 +181,6 @@ two moves out of one set that each hold one acceptor block each other.
   `Fanout::unsubscribe`. Confirmed by reading: each subscribe and unsubscribe copies, sorts and encodes every prefix left on the channel,
   under `_advertising` (`Fanout::readvertise`). Proposed: one advert for a burst of changes, so no caller changes; what a returned
   `subscribe()` promises about the advert is to be kept. A test that counts the adverts first.
-- **Agreement: a message too large to send is told as silence** (the same question). An accept over the
-  session's outbound bound (120 MiB at the defaults) is refused before it is sent, `send_accept_to`
-  drops the reason, and the change retries to its deadline. Report it at once, naming the bound; a
-  failing test first. `max_value` (256 MiB) is above what a default session carries, and a transfer's
-  accept has no byte bound. **The maintainer, 2026-12-15: build it in 0.16.0**, after the standing 400, whose rule for a
-  peer's refusal it matches.
 
 **Who waits on what**
 - **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
@@ -201,7 +193,7 @@ two moves out of one set that each hold one acceptor block each other.
   - its 0.9.0 takes the clock removal (05d2a0f) and the Ports commit (6d8b2ca), after its 0.8.3;
     its gate waits on the 0.15.0 tag;
   - its v2 store-key pin comes with its v20 migration.
-- **Ilmarinen**: U1 in 0.15.0; check_openapi in 0.16.0.
+- **Ilmarinen**: U1 in 0.15.0; check_openapi in 0.17.0.
 - **Manannan**: moves `dnssec.nsec3` onto `crypto::Relaxation` (on 54be95c).
 - **Aonbharr**:
   - D11 in 0.16.0;
