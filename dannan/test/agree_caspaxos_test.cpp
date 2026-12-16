@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "dannan/agree/caspaxos.h"
+#include "dannan/agree/prefix.h"
 #include "dannan/agree/transaction.h"
 #include "dannan/agree/wire.h"
 
@@ -70,6 +71,23 @@ struct Acceptors {
         }
     return out;
   }
+  // What is held under a request's prefix, as a store's load of it gives.
+  Held load_under(const identity::NodeId& at, const Bytes& prefix) {
+    Held out{slots[at], floor[at], {}, {}};
+    for (const auto& [name, state] : held[at])
+      if (under(bytes(name), prefix)) {
+        out.names.push_back(bytes(name));
+        out.states.push_back(state);
+      }
+    return out;
+  }
+  // A plain request's load: its names, its guards, and the highest under its prefix.
+  template <typename Request>
+  Held load_for(const identity::NodeId& at, const Request& request) {
+    auto out = load(at, with_guards(request.names, request.guards), request.to.has_value());
+    if (request.prefix) out.under = highest_under(load_under(at, *request.prefix));
+    return out;
+  }
   // A delta here is bytes appended to the value held (the rule has checked its base).
   void keep(const identity::NodeId& at, const Held& kept) {
     slots[at] = kept.slot;
@@ -90,12 +108,12 @@ struct Acceptors {
     }
   }
   PrepareAnswer prepare(const identity::NodeId& at, const identity::NodeId& from, const Prepare& request) {
-    auto step = on_prepare(at, from, request, load(at, with_guards(request.names, request.guards), request.to.has_value()), founders);
+    auto step = on_prepare(at, from, request, load_for(at, request), founders);
     if (step.keep) keep(at, *step.keep);
     return step.answer;
   }
   AcceptAnswer accept(const identity::NodeId& at, const identity::NodeId& from, const Accept& request) {
-    auto step = on_accept(at, from, request, load(at, with_guards(request.names, request.guards), request.to.has_value()), founders);
+    auto step = on_accept(at, from, request, load_for(at, request), founders);
     if (step.keep) keep(at, *step.keep);
     return step.answer;
   }
@@ -2476,6 +2494,106 @@ TEST(AgreementGuard, InterleavingReadAtYAndZSeesTOldAndTNeverCommits) {
     drive(run_of.acceptors, later, node(1), majority, majority);
     ASSERT_EQ(later.phase(), Attempt::Phase::committed);
     EXPECT_FALSE(later.values()[0]);
+  }
+}
+
+// The prefix guard's rules at the acceptor (0.16.0; TODO/2026-12-13-0.16.0-design.md section 5c): the prepare holds every
+// name of the slot by the slot's promise, written yet or not, and the accept checks only names under the prefix.
+
+Prepare plain(Ballot b, const std::string& name, std::optional<std::string> prefix = std::nullopt) {
+  Prepare out{three, std::nullopt, slot, b, {bytes(name)}};
+  if (prefix) out.prefix = bytes(*prefix);
+  return out;
+}
+Accept write(Ballot b, const std::string& name, std::optional<std::string> prefix = std::nullopt) {
+  Accept out{three, std::nullopt, slot, b, {bytes(name)}, {bytes("v")}, {b}};
+  if (prefix) out.prefix = bytes(*prefix);
+  return out;
+}
+
+TEST(AgreementPrefixGuard, ItsPrepareHoldsBackAnOlderWriteOfANameNotYetWritten) {
+  Acceptors acceptors;
+  // Prepared first, so only its accept is still to come when the guarded change prepares.
+  ASSERT_FALSE(acceptors.prepare(node(1), node(3), plain(ballot(4, 3), "a/new")).refused);
+  const auto refused = acceptors.prepare(node(1), node(2), plain(ballot(3, 2), "k", "a/"));
+  ASSERT_TRUE(refused.refused) << "a name promised above, though never written";
+  EXPECT_EQ(refused.refused->higher, ballot(4, 3));
+  EXPECT_EQ(acceptors.slots[node(1)].promised, Ballot{}) << "a refusal keeps nothing";
+  ASSERT_FALSE(acceptors.prepare(node(1), node(2), plain(ballot(5, 2), "k", "a/")).refused);
+  EXPECT_EQ(acceptors.slots[node(1)].promised, ballot(5, 2));
+  for (const auto* name : {"a/new", "a/other", "b/beside"}) {
+    const auto late = acceptors.accept(node(1), node(3), write(ballot(4, 3), name));
+    ASSERT_TRUE(late.refused) << name;
+    EXPECT_EQ(late.refused->higher, ballot(5, 2)) << name;
+  }
+  // Above it every one goes on at once.
+  EXPECT_FALSE(acceptors.prepare(node(1), node(3), plain(ballot(6, 3), "a/new")).refused);
+  EXPECT_FALSE(acceptors.accept(node(1), node(3), write(ballot(6, 3), "a/new")).refused);
+}
+
+TEST(AgreementPrefixGuard, ItsPreparePassesPromisesUnderThePrefixAndNotBesideIt) {
+  Acceptors acceptors;
+  ASSERT_FALSE(acceptors.prepare(node(1), node(3), plain(ballot(9, 3), "b/beside")).refused);
+  ASSERT_FALSE(acceptors.prepare(node(1), node(2), plain(ballot(5, 2), "k", "a/")).refused);
+  // The change beside it, prepared above, is not held up.
+  EXPECT_FALSE(acceptors.accept(node(1), node(3), write(ballot(9, 3), "b/beside")).refused);
+  EXPECT_FALSE(acceptors.accept(node(1), node(2), write(ballot(5, 2), "k", "a/")).refused);
+}
+
+TEST(AgreementPrefixGuard, ItsAcceptIsTakenAtTheSlotsPromiseAndAPlainOneIsNot) {
+  Acceptors acceptors;
+  ASSERT_FALSE(acceptors.prepare(node(1), node(2), plain(ballot(5, 2), "k", "a/")).refused);
+  const auto unguarded = acceptors.accept(node(1), node(2), write(ballot(5, 2), "k"));
+  ASSERT_TRUE(unguarded.refused) << "a plain accept at the slot's promise is a transfer's ballot";
+  EXPECT_FALSE(acceptors.accept(node(1), node(2), write(ballot(5, 2), "k", "a/")).refused);
+  EXPECT_EQ(acceptors.slots[node(1)].promised, ballot(5, 2));
+  // A transfer, or another guarded change, prepared above refuses it.
+  ASSERT_FALSE(acceptors.prepare(node(2), node(2), plain(ballot(5, 2), "k", "a/")).refused);
+  ASSERT_FALSE(acceptors.prepare(node(2), node(3), plain(ballot(6, 3), "j", "c/")).refused);
+  const auto passed = acceptors.accept(node(2), node(2), write(ballot(5, 2), "k", "a/"));
+  ASSERT_TRUE(passed.refused);
+  EXPECT_EQ(passed.refused->higher, ballot(6, 3));
+}
+
+TEST(AgreementPrefixGuard, ItsAcceptIsRefusedOnceANameUnderThePrefixIsPromisedAbove) {
+  Acceptors acceptors;
+  ASSERT_FALSE(acceptors.prepare(node(1), node(2), plain(ballot(5, 2), "k", "a/")).refused);
+  ASSERT_FALSE(acceptors.prepare(node(1), node(3), plain(ballot(6, 3), "b/beside")).refused);
+  ASSERT_FALSE(acceptors.prepare(node(1), node(3), plain(ballot(7, 3), "a/new")).refused);
+  const auto answer = acceptors.accept(node(1), node(2), write(ballot(5, 2), "k", "a/"));
+  ASSERT_TRUE(answer.refused);
+  EXPECT_EQ(answer.refused->why, "a name under the guard's prefix is promised above the ballot");
+  EXPECT_EQ(answer.refused->higher, ballot(7, 3)) << "the one beside it is not counted";
+  EXPECT_TRUE(state_of(acceptors, 1, "k").accepted.zero());
+}
+
+TEST(AgreementPrefixGuard, AnAcceptorThatMissedThePrepareTakesTheAcceptAndPromisesNothingForTheSlot) {
+  Acceptors acceptors;
+  EXPECT_FALSE(acceptors.accept(node(3), node(2), write(ballot(5, 2), "a/k", "a/")).refused);
+  EXPECT_EQ(acceptors.slots[node(3)].promised, Ballot{});
+  EXPECT_EQ(state_of(acceptors, 3, "a/k").accepted, ballot(5, 2));
+  // Sent again after a promise since: taken already, and said so.
+  ASSERT_FALSE(acceptors.prepare(node(3), node(1), plain(ballot(8, 1), "a/new")).refused);
+  EXPECT_FALSE(acceptors.accept(node(3), node(2), write(ballot(5, 2), "a/k", "a/")).refused);
+}
+
+TEST(AgreementPrefixGuard, OnlyAPlainChangesPreparedAcceptHasOne) {
+  Acceptors acceptors;
+  const auto wider = ReplicaSet::of({node(1), node(2), node(3), node(4)}, 2);
+  Prepare moving{three, wider, slot, ballot(5, 2), {}};
+  moving.prefix = bytes("a/");
+  const auto prepared = acceptors.prepare(node(1), node(2), moving);
+  ASSERT_TRUE(prepared.refused);
+  EXPECT_EQ(prepared.refused->why, "a transfer is never guarded");
+  for (const bool fast : {false, true}) {
+    auto accept = write(ballot(5, 2), "k", "a/");
+    if (fast)
+      accept.fast_from = ballot(4, 2);
+    else
+      accept.to = wider;
+    const auto answer = acceptors.accept(node(1), node(2), accept);
+    ASSERT_TRUE(answer.refused);
+    EXPECT_EQ(answer.refused->why, "only a plain change's prepared accept is guarded");
   }
 }
 

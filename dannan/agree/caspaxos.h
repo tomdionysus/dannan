@@ -154,6 +154,8 @@ struct DANNAN_API Held {
   Ballot floor;
   std::vector<Name> names;
   std::vector<AcceptorState> states;
+  /// For a request with a prefix: the highest ballot promised or accepted of any name under it (highest_under()).
+  Ballot under{};
 };
 
 // One name's state as a prepare answer carries it: the value only when the prepare wanted
@@ -214,6 +216,9 @@ struct DANNAN_API Prepare {
   /// Raises the slot's stamp floor to this once promised, and asks to be told it (0.16.0): zero asks
   /// alone. The forget floor is told with it. Sent only to nodes whose stores keep both floors.
   std::optional<uint64_t> raise_stamp{};
+  /// A plain change's prefix guard (PrefixGuard): the ballot must pass every promise under it, and the slot's
+  /// promise rises to it, so that no older change of any name of the slot, written yet or not, is accepted after.
+  std::optional<Bytes> prefix{};
 };
 
 // A refusal names why: a higher ballot to pass, or the set this acceptor serves the slot by
@@ -240,6 +245,8 @@ struct DANNAN_API PrepareAnswer {
   std::optional<uint64_t> stamp_floor{};
   /// The slot's forget floor, told with the stamp floor and never without it.
   Ballot forget_floor{};
+  /// The revision of the prepare's prefix here (prefix.h), when promised and asked for.
+  Bytes revision{};
 };
 
 struct DANNAN_API Accept {
@@ -282,6 +289,9 @@ struct DANNAN_API Accept {
   /// Raises the slot's forget floor to the highest its promisers told, so no later read is told a lower one, and
   /// a transfer's new set holds it. Carried with raise_stamp and never without it; below the accept's ballot.
   Ballot forget_floor{};
+  /// The prepare's prefix: refused where any name under it is promised above the ballot, and taken at the slot's
+  /// promise as well as above it, since its own prepare raised that. Nothing is kept for it.
+  std::optional<Bytes> prefix{};
 };
 
 // Refused; or, for an accept whose deltas this acceptor could not take (its state not at a
