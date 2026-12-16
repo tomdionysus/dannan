@@ -53,11 +53,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - **Lir's prefix guard**: designed (section 5c), written, not yet tested. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
     coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
     a prefix and named guards together, a version byte in R. On `feature/prefix-guard` (build/wt-progress), off develop.
-    **Where it is (2026-12-16):** steps (1) to (6) are written and committed there as work in progress, with their tests and docs; only step (1) has been compiled and seen
-    red (9 of 11 on its stub). Steps (2) and (3) run red on their stubs, then the branch green (`build/prefix-red23.log`, `prefix-green.log`). Step (5)'s runtime half is in
-    `agreement.cpp` (`ask_prefix`, `Run::compare`, `PrefixReading`, `Guarded::read_prefix`), its tests in `agree_prefix_guard_test.cpp` (suite PrefixGuardedChange), not run yet.
-    Step (6): the facade's `change()` with a prefix guard and `read_prefix()`, the fuzz decoders and seeds, the guide, upgrading, CHANGELOG and LLMS.yaml.
-    It builds in Release with no warning. Run of 2026-12-16 14:48Z: all 156 pass. Two things its first runs settled:
+    **Where it is (2026-12-16):** all of it is written there, with its tests, fuzz decoders and docs, and passes in Release. Two things its first runs settled:
     a value written as it was keeps its version by design, so it fails no guard (now a test of its own); and the proposer's own acceptor takes its accept before
     the others refuse it, so a guard failed by a name created in between is told `unknown` too. Both ends of that are forced: a strict read without the
     proposer settles it as never made, one with it as made, ordered before the creation. `read()` always sends an accept, so it settles it; what sends none
@@ -65,10 +61,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     Broken copies, 2026-12-16 15:30Z: 19 of 23 red at first. Each of the other four is met by a new test (a change that never was; a node whose old advert is
     still seen; a page repeated; an empty prefix without a majority) and is red. The check in `ask_prefix` for an empty page with more to come never ran, as
     the decoder refuses one, and is removed; its copy now breaks the decoder.
-    Next: (a) the stubs' red run, going since 15:20Z (build/prefix-stub.log); its outcome in one line into build/prefix-stub.txt, which rec.py reads;
-    (b) copies 6 and 7 of build/breaks-prefix.py once on the changed code, copy 6 wanting a decoder test if none fails; (c) `tools/ci.sh check`;
-    (d) merge develop, the gate, landing (message build/land-prefix.txt, tag `prefix`, gate log build/gate-prefix.log);
-    (e) send Dagda the signature of `load_prefix()` and tell Lir.
+    The stubs' red run: 6 tests red, as the design wants.
+    Next: (a) copies 6 and 7 again and then the gate, one background run since 16:02Z (build/prefix-last-red.log, build/gate-prefix.log), develop merged in;
+    (b) landing with build/land.sh (message build/land-prefix.txt, tag `prefix`, gate log build/gate-prefix.log);
+    (c) send Dagda the signature of `load_prefix()` and tell Lir.
     Section 5c's end is what it is built from. Plan and design changes are made on develop, as a landing keeps develop's TODO.
     Nothing is open: Lir agreed to all of it on 2026-12-16 (the register written is in the prefix's slot; it keeps its own forgets rare there). The contract
     must say plainly that names under the prefix in another slot are not seen, as nothing fails when a caller gets that wrong. Dagda has early word of the
