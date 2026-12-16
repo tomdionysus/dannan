@@ -83,7 +83,8 @@ each of its steps in a slot whose set does not hold that node is made by a membe
 turn:
 
 - One that refuses (it does not serve the space, or is of 0.15 and knows no steps) did nothing, and is passed for the
-  next. With no member that makes steps, nothing is written, and `Outcome::serving` names the set.
+  next. Where every member refused, the slot's acceptors are asked where it is now, and the step follows it there, perhaps
+  to this node. If it has not moved, nothing is written, and `Outcome::serving` names the set.
 - One that goes silent while it lays a lock ends the transaction: not committed, not `unknown`, and `why` names
   the member. No other is asked to lay it, as the silent one may yet do so, late. Begin it again.
 - One that goes silent at any later step is passed for the next, which makes the step again to no further effect.

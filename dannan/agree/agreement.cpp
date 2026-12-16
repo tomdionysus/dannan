@@ -4578,7 +4578,8 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
   void ask() {
     const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now());
     if (left.count() <= 0) pass_over("the deadline passed");
-    if (left.count() <= 0 || member == set.nodes.size()) return unanswered();
+    if (left.count() <= 0) return unanswered();
+    if (member == set.nodes.size()) return maybe ? unanswered() : look(left);
     forwarded = true;
     core->send(
         set.nodes[member], net::message::agree_step, encode(StepMessage{space, core->current_fingerprint(), set, slot, step, left}), left,
@@ -4586,6 +4587,18 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
           asio::post(self->executor, [self, reply = std::move(reply), why = std::move(why)]() mutable { self->heard(std::move(reply), std::move(why)); });
         },
         core->tuning.first_round);
+  }
+
+  // Every member refused, so nothing was done. One that makes no steps says nothing of where the slot is, but every
+  // acceptor does: read there, and followed if it moved, perhaps back to this node.
+  void look(std::chrono::milliseconds left) {
+    if (reroutes >= core->tuning.registers_moves) return unanswered();
+    any_change_on(core, space, slot, {step.names.empty() ? step.guards.at(0).name : step.names[0]}, set.nodes, set.version, identity_change(), {}, left,
+                  executor, [self = shared_from_this()](Outcome found) {
+                    if (found.committed || !found.serving || found.serving->version <= self->set.version) return self->unanswered();
+                    ++self->reroutes;
+                    self->start(std::move(*found.serving));
+                  });
   }
 
   void pass_over(const std::string& why) { passed += (passed.empty() ? "" : "; ") + why; }
