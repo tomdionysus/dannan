@@ -46,11 +46,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
      whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80), the forwarded transact (474b4fde), the sanitizer faults (9ae4bfe2), D5 (8352d798), D7 (45cd4c86).
-  2. **Develop's hosted CI must be green.** It is at df8e2ae1 (run 49667770865, all 15 jobs). At 50139d15 the two asan jobs failed, for two faults mended
-     in 9ae4bfe2 (COMPLETED.md). Run 49805971731, at b849e610, the first with the mends, passed all 15 jobs, both asan jobs among them (2026-12-16). Run 49807968271, at db5c2f38, is the
-     first with D5 and D7, and is going.
+  2. **Develop's hosted CI is green** at db5c2f38, with D5 and D7: run 49807968271, all 15 jobs, asan and tsan among them (2026-12-16).
+     The prefix guard's landing needs its own green run.
   3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
-  4. **Aonbharr's D5 and D7** have landed (8352d798, 45cd4c86; COMPLETED.md). The sanitizers have not run on either: hosted CI's asan and tsan jobs will.
+  4. **Aonbharr's D5 and D7** have landed (8352d798, 45cd4c86; COMPLETED.md). Hosted CI's asan and tsan jobs passed with both.
   - **Lir's prefix guard**: designed (section 5c), written, not yet tested. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
     coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
     a prefix and named guards together, a version byte in R. On `feature/prefix-guard` (build/wt-progress), off develop.
