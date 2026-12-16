@@ -57,13 +57,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        the rest of the design's tests (`ForwardedTransact`, 21), the comments, CHANGELOG, LLMS.yaml, upgrading.md and the guide; develop is merged in.
      - Seen: at 0ed6bf6f build 0 and 282 of 283 (all 21 `ForwardedTransact` tests pass). Three older tests stated the refusal this item removes; their
        members now make no steps, and three new tests state the new behaviour.
-     - **A regression found, to be mended before landing:** `RegistersTxn.ATransactionLearnsWhereItsSlotsAre`. A slot moved away and came back to this
-       node; the facade still holds the set without it, and that set's members are of 0.15, which refuse a step (501) and say nothing of where the slot is.
-       Develop read such a part first (`find()`, registers.cpp) and so learned; the branch took that out. Planned mend, to be checked: where every member
-       refused and none was silent, `Agreement::Stepping` asks the slot's acceptors for its present set, then goes on there, bounded by `registers_moves`
-       and the deadline. To check also: whether `names()` from outside has the same hole.
-     - Next, in order: the mend, with a test at the Agreement level and a broken copy of its own; the suites passing; the broken copies
-       (build/breaks-5b.py, 34 before the mend's, none run yet), each red; develop's tip merged; the gate; land.
+     - A regression against 0.15 found there (`RegistersTxn.ATransactionLearnsWhereItsSlotsAre`) and mended at 58bf4431, with three tests
+       (Decisions, 2026-12-16). Not yet seen to build.
+     - Going: the suites, then the 36 broken copies (build/breaks-5b.py), each to be red: build/fwd8.log and build/fwd8-red.log, claim `fwd`.
+     - Next, in order: develop's tip merged; the gate; land as one squash; COMPLETED.md.
      - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
      - **A names page is asked of the next member after a silent one**, unlike a lock: a page changes nothing, so a second asking does no harm. The member's
        silence is bounded by `page_wait` and `first_round` together, since it waits `page_wait` itself on a replica that is gone.
@@ -588,6 +585,11 @@ once they are on apt.
 
 ## Decisions
 
+- **A slot whose members all refuse a step is looked for at its acceptors (2026-12-16, 5b).** Members of 0.15 refuse a step and say nothing of where the
+  slot is, so a node whose slot had come back to it was refused for as long as it held the old set, where 0.15's facade read the slot first and learned.
+  Where every member refused and none was silent, an identity round on the old set finds the newer one, and the step follows, within `registers_moves` and
+  the deadline. Reason: it costs a round only in that case, where 0.15's read cost one on every transaction from outside. `names()` from outside keeps
+  0.15's refusal there: 0.15 never looked either, and any other operation on the slot teaches the facade.
 - **A set whose members make no steps is refused as in 0.15 (2026-12-16, 5b).** A member of 0.15 answers a step with 501. Where every member of a set
   without this node does, nothing was done, and the transaction is refused in 0.15's words with the set told (`serving`). Reason: it is the design's
   rule for a cluster part-way through an upgrade, and the old tests of that refusal stay true of it.
