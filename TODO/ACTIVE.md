@@ -103,7 +103,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        the slot's names) till its deadline: the same `Watch`, cleared in `tell()`; a fetch begun again that waited for retained memory kept its `answer` and
        `refusal` after room was made: the winner of `over` now takes them. Tests `RunRelease.AFinishedSweepKeepsNothingOfItsCallerPastItsAnswer` and
        `FetchRestart.AWaitEndedByRoomKeepsNothingOfItsAnswerTillTheDeadline`, both red on the old code (holds-red.log). CHANGELOG entry written (no API change, so
-       nothing in upgrading.md or LLMS.yaml). Next: the bench at 1M names, figures in the guide.
+       nothing in upgrading.md or LLMS.yaml). Committed f973decb; accepted by the coordinating session, which takes the finding (from 0.9.0 to
+       0.15.0, CHANGELOG) to the maintainer with the 0.15.x patch question: do not patch on our own.
+     - **The 1M bench (2026-12-20, build/bench-1m.log):** 100k peak RSS 1.17 GB to 277 MB; 1M reached, peak 1.96 GB, writes 238 s, the pass 8.7 s,
+       read_prefix() 156 s (84 times 100k's). About 667 B a name stays in the heap: the deadline waits still pending (600 s deadline), a known
+       bound of calls a second times the deadline as `Schedule` has no cancel; not for 0.16.0 unless a caller grows it past that (tell the coordinating session first).
+     - **In hand: read_prefix() is quadratic** (agreed with the coordinating session): `ask_prefix` (agreement.cpp:1510) copies what it has gathered
+       at each page (`told = so_far` in a callback that is not `mutable`): n * n / 2048 entry copies. Not in a release. Mend: the callback `mutable`,
+       moving `so_far`, `ask` and `done` on. Test written, not yet run: dannan/test/agree_prefix_read_cost_test.cpp,
+       `PrefixReadCost.WhatAReadAllocatesANameDoesNotGrowWithThePages` (a per-thread operator new count; per name at 16 and 64 pages within 4), and
+       its CMakeLists line. Red on the copy, then the mend, green, the bench again at 1M, the figures into design 5c (BENCH_1M there) and the guide.
      - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
   6. **A clock offset's age has landed** (e6d5f140; COMPLETED.md; gate 2709 passed). Its sim test first read an expired sample: in the sim the members take longer
      than 60 s to fall silent, so the test sets a five-minute lifetime and checks the sample before reading its age.
