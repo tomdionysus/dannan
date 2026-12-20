@@ -123,9 +123,22 @@
   slot was written, cleared or created since `read_prefix()` gave the revision, a digest of every name under it and its version,
   made by the port `crypto::Hash` (the last argument of `Agreement`'s constructor). Each acceptor gives its revision with the
   promise; where they differ the prefix's names are paged (`agree_prefix`, message 38, answered by 124) and the majority's
-  revision worked out; each checks again at the accept. A refusal tells `prefix_failed` and the revision held now. Names in
-  other slots are not seen. `AcceptorStore::load_prefix()` has a default. Refused unless every replica of the set publishes
+  revision worked out; each checks again at the accept. A refusal tells `prefix_failed` and the revision held now. `Registers`
+  takes a separator byte, its constructor's last argument, and places a name by the part before the first one, so every name under a prefix
+  that holds it is in one slot; any other prefix is refused. `Registers::misplaced()` tells the names kept in another slot than the
+  facade places them in, and no prefix is guarded by until a whole pass has found none. `AcceptorStore::load_prefix()` has a default. Refused unless every replica of the set publishes
   `Agreement::prefix_advert(space)`; an unguarded message's bytes do not change.
+- Fixed, agreement: every finished call (a change, read, transfer, forget or catch-up) was kept, with its change function and its
+  caller's, until its deadline, as the deadline's timer, which cannot be cancelled, owned it, from 0.9.0 to 0.15.0: about 10 KB a call, so a node making
+  1000 calls a second under a 30-second deadline held some 300 MB for nothing, and a million names written under a long deadline ran
+  out of memory (`std::bad_alloc` under a 9 GB cap, at about 10 KB a name). The timer now holds a call only until it finishes. A sweep (`txn_sweep()`) was kept the same way, with its resolver
+  and the names of the slot in hand; and a fetch begun again that waited for retained memory kept its answer, and what that holds,
+  until the fetch's deadline after room was made. Neither does now. A call nothing else answers is still told at its deadline.
+- Added, agreement: `AcceptorStore::load_page(slot, prefix, after, limit, done)`, a page of a slot's names in name order. A names
+  page (recovery, repair, `Registers::names()` and `misplaced()`) and a prefix page (`read_prefix()`) read the store through it, a
+  store page at a time, going on past names the page leaves out; each read the whole slot or prefix per page before, so going
+  through a slot of n names read about n * n / limit states. The default sorts and cuts `load_prefix()`; `MemoryStore` walks the
+  page alone.
 - Added, the applied window's release and grouped encoding (Mimir's ask B): `AppliedWindow::release(issuer,
   open)` keeps a rising watermark per issuer (`OperationIssuer`, an id's node and epoch; `OperationId::issuer()`
   and `counter()`) and drops that issuer's ids below it, leaving no span; a note of one is `Noted::released`,

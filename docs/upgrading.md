@@ -71,6 +71,12 @@ that.
 - `agree::AcceptorStore` gains `load_prefix(slot, prefix, done)`, for the prefix guard: the slot's record and every name
   under the prefix with its versions, values not needed. Its default loads the whole slot and drops the rest, so nothing need
   change; a store that keeps its names in order overrides it to walk the prefix's range alone.
+- `agree::AcceptorStore` gains `load_page(slot, prefix, after, limit, done)`: what `load_prefix()` gives, but only the names
+  after `after`, in name order (`agree::name_before()`), at most `limit` of them, fewer saying the prefix ends there. Every
+  names page (recovery, repair, `Registers::names()`, `Registers::misplaced()`) and every prefix page (`Registers::read_prefix()`)
+  now reads the store through it. Its default calls `load_prefix()` and sorts and cuts the answer, so nothing need change, but
+  each page then costs the whole prefix, and going through a slot of n names about n * n / limit states: a store that keeps
+  its names in order overrides it to answer from the page alone, as `MemoryStore` does.
 - A transaction's lock is written in a second format (`agree::Intent::base`), 40 bytes longer, where every replica of
   the name's set publishes `Agreement::stamps_advert(space)`, and in 0.15's elsewhere. A 0.15 node outside that set that reads
   such a name is told that it cannot read the lock; it never takes one for a value.
@@ -112,7 +118,9 @@ that.
   `Registers::read_prefix()`; an overload of each `change` taking one after its guards; `Outcome` gains `prefix_failed` and
   `prefix_revision`; `Agreement::prefix_advert(space)`. `Agreement`'s constructor takes a `const crypto::Hash*` last, none by default: a
   program that makes its own `Agreement` passes one to serve or use a prefix guard, the same algorithm on every node of the
-  cluster. `Node` passes its suite's. Refused until every replica of the set publishes the advert.
+  cluster. `Node` passes its suite's. Refused until every replica of the set publishes the advert. Through `Registers` it needs the
+  constructor's new last argument, a separator byte, by which names are placed. Giving one to a space that already has
+  names changes the slots they are looked for in: `Registers::misplaced()` tells which are left behind, and the guard is refused until it finds none.
 - `http::RouteOptions` gains `handler_idle`, and `idle` changes meaning. `idle` is the wire bound: it runs only
   while a read or a write is pending and is reset by every partial read and write. `handler_idle` bounds an
   exchange held with nothing pending; unset it equals `idle`, so a route that sets only `idle` is closed when it

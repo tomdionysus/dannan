@@ -38,7 +38,7 @@ inline constexpr AlgorithmId ml_kem_768 = 0x0201;
 inline constexpr AlgorithmId x25519_ml_kem_768 = 0x11EC;
 
 // Signatures: TLS signature-scheme codepoints where they exist.
-/// RSA PKCS#1 v1.5 with SHA-256: verify only, forced by WebAuthn.
+/// RSA PKCS#1 v1.5 with SHA-256: verify only, forced by WebAuthn, and by DKIM and ARC rsa-sha256 (RFC 6376, 8617).
 inline constexpr AlgorithmId rs256 = 0x0401;
 /// ECDSA on P-256 with SHA-256, classical.
 inline constexpr AlgorithmId es256 = 0x0403;
