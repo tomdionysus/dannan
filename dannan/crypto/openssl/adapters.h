@@ -159,7 +159,7 @@ class DANNAN_API EvpSigner final : public Signer {
 };
 
 /// Every EvpSigner algorithm, plus rs256 and rs512 for the external systems that force them
-/// (WebAuthn's RS256 credentials, DNSSEC algorithm 10): verifying a third party's signature only.
+/// (WebAuthn's RS256 credentials, DKIM and ARC rsa-sha256, DNSSEC algorithm 10): verifying a third party's signature only.
 class DANNAN_API EvpVerifier final : public Verifier {
  public:
   /// For the algorithm `id`.
