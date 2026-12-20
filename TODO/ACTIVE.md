@@ -64,11 +64,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - The earlier shape (separator, `misplaced()`, no refusal) passed its 226 tests (2026-12-16). Stopped there by the maintainer that day; resumed 2026-12-20 to support the projects waiting on 0.16.0.
      - Written, its tests not yet run: that refusal until a clean pass (the coordinating session, 2026-12-16). The last whole pass counts; one cut short changes nothing.
        The guide, CHANGELOG, LLMS.yaml and upgrading.md say so.
-     - Next: its green run, the broken copies (build/breaks-slot.py), then **the pass measured** (asked for by the coordinating session, before the tag): `dannan-bench names`, one node, Release, the
-       memory store, at Lir's 100,000 retained topics (its requirements) and at 1M, spread over the slots and in few groups. The figures go in the guide beside the rule; a bad large one goes to the coordinating session first.
-     - **Found by reading, to be measured:** `serve_names()` loads and sorts every name of the slot for each page of 1024, so paging a slot of n names costs about n * n / 1024, and
-       a page that takes longer than `page_wait` (1 s) is asked again until the deadline, so a large enough slot is never listed. `names()`, the recovery and the repair page the same way. A separator puts a whole group in one slot, so it meets this first.
-       The likely mend is a store call that answers a page in order (`MemoryStore::each_held()` already walks so), with a default for stores that have none. Not decided.
+     - **Green, 2026-12-20:** 227 of `Registers*:*Prefix*:*Guarded*` on the current tree. The 16 broken copies (build/breaks-slot.py) were running on the build
+       cluster at the compaction: read build/slot-red-all.log.
+     - **Measured** (`dannan-bench names`, one node, Release, memory store, 256 slots): 100k names in 1000 groups, the pass 0.53 s; 10 groups 2.4 s; one group 20.8 s,
+       and read_prefix() of it 21.5 s (10k in one group: 0.23 s). Quadratic within a slot, as read: `serve_names()` loads the whole slot per page, and
+       `serve_prefix()` loads the whole prefix per page through `load_prefix()`. 1M names not reached: bad_alloc writing them under a 9 GB cap; about 10 KB a name
+       (1.05 GB peak at 100k, 5-byte values). **Whose memory that is is still to be found** (the coordinating session: if the store's or the agreement's, a 0.16.0 finding).
+     - **The page mend, agreed by the coordinating session (2026-12-20):** `AcceptorStore` gains one call, a page of a slot's names under a prefix after a cursor, at most
+       `limit`, in name order, no value but an intent; its default goes over `load_prefix()` (sort and cut), `MemoryStore` walks its ordered map. `serve_names()` and
+       `serve_prefix()` page through it, so names(), misplaced(), recovery, repair and read_prefix() do. `serve_names()` drops names of an older set after the store's page,
+       so it loads on until the page is full or the slot ends. The guard check at change time still loads its whole prefix at once (it must, in one turn).
+       Next: the counting-store test, seen red (an Agreement alone over a counting MemoryStore wrapper, as agree_registers_test.cpp's `Alone`; paging a slot of n names reads
+       about n states, not n * n / 1024), then the call, then the figures again with one group at 100k and 1M; then the exact signature to dagda-ee (it settles AcceptorStore
+       for DurableStore's rebase).
      - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
   6. **What is left before the tag:** item 2's green run; the five items the maintainer was asked about on 2026-12-16 (Decisions), all 0.16.0's, in this order: a clock offset's age (red test first);
      Host and the absolute form (tests first, a note in upgrading.md); D11's constants; small calls behind bulk on a relayed session (proven by a test first, then what it shows is mended); the sanitized packages as they are. Then LLMS.yaml rationalised (Agreement's long description; `compression.h` lacks its authority; versions only at the version step);
@@ -98,8 +106,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   period after a whole-cluster stop, extents in the first version. No go-ahead to build, and nothing new is asked of Dannan.
   It does lean on the forwarded transact (0.16.0, landed) where lease and key are in slots no one node serves. Mimir 0.3.0
   now waits for large objects (the maintainer, as Mimir says, 2026-12-16), so for the forwarded transact: tell Mimir if it leaves 0.16.0.
-- **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
-  maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
+- **0.16.0 heads the maintainer's main focus (2026-12-20, relayed):** mail for athenasip.org on the cluster with Anghammarad. The path is
+  0.16.0, then Dagda 0.9.0 (built on 0.16.0, the maintainer's ruling), then Anghammarad's store, which rests on `Registers::apply` forwarding a
+  compare-and-set (on develop since 474b4fde). Owed to the coordinating session: an early note once the surface is settled (the separator and
+  `read_prefix()`, and any Store method the page mend adds), so dagda-ee can repin; and anything that differs from Anghammarad's asks, when they come.
+- **Who waits on the 0.16.0 tag (asked 2026-12-15; the coordinating session, 2026-12-20: Mimir, Manannan 0.6.0, Ath, Aonbharr, Ilmarinen 0.2.0 and Dagda 0.9.0):** Mimir 0.3.0 (Mimir, 2026-12-20: it ships on Dagda 0.9.0, which builds on 0.16.0; large values move to
+  Mimir 0.4.0 and need the forwarded transact, as does a multi-slot EXEC over differing replica sets); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
   coordinating session). Mimir will say whether its batching needs the count of drops.
 - **Before the 0.16.0 tag** (the coordinating session, 2026-12-16): develop's hosted CI green; the full matrix (ASan, UBSan, TSan) once, as
@@ -587,6 +599,9 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-20, a store pages a slot's names (the coordinating session):** one new `AcceptorStore` call answers a page in order after a cursor, with a default over
+  `load_prefix()`. Reason: it removes the quadratic cost within one slot at its cause, rather than hiding it, and an existing store compiles and stays correct.
+- **2026-12-20, SNI certificates and DNSSEC validation stay in 0.17.0** (the coordinating session): mail for athenasip.org does not need them first.
 - **2026-12-16, the five items not asked about on 2026-12-15 (the maintainer, by dialog):** a clock offset's age, small calls behind bulk on a
   relayed session, Host and the absolute form, and D11's constants all stay in 0.16.0. The third changes what HTTP accepts, and that is confirmed. The sanitized packages were the maintainer's own
   choice before, so they were not asked again.
