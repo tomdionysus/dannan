@@ -80,9 +80,12 @@ of the roster, the node is not ready and `now()` throws the same error, with ano
 that clock right can then bring on the third rule, if the node stamped while it was fast.
 
 The second rule ends by itself once the clock is right, within about eight heartbeats, if enough peers
-answer. A silent peer still counts with the last offset measured, and in 0.15.0 that offset may be from when
-this node's clock was wrong. So if the clock is right, peers are down and the log still has no line saying
-that the clock is back within bounds, restart the node: the offsets are kept in memory only.
+answer. A silent peer still counts with the last offset measured, while that is younger than
+`cluster.clock_sample_ms` (a minute). That offset may be from when this node's clock was wrong, so a clock put
+right while its peers are down is back within bounds a minute after they fell silent at the latest. A peer
+whose answers are all older counts as one not yet probed, and so does a peer neither agreed nor active, whose
+offsets the node no longer keeps. `Nodes::clock_sample(peer)` gives an offset with its age, and
+`/api/v1/dannan/clock` gives `age_ms` beside each `offset_ms`, for a host that will not act on old evidence.
 
 **What the operator does.** The log has one WARN when it begins, and the check `dannan.clock` reads
 degraded until it ends.

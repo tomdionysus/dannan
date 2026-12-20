@@ -280,6 +280,14 @@ struct Connection : std::enable_shared_from_this<Connection> {
     } catch (const std::invalid_argument& why) {
       return core_answer(Status::bad_request, why.what());
     }
+    // RFC 9112 3.2: Host once, valid, and in HTTP/1.1 present; an absolute-form target's authority
+    // is the host whatever it says (3.2.2).
+    const auto hosts = request.equal_range(bhttp::field::host);
+    const auto host_lines = std::distance(hosts.first, hosts.second);
+    if (host_lines > 1) return core_answer(Status::bad_request, "the request has more than one Host");
+    if (host_lines == 0 && request.version() >= 11) return core_answer(Status::bad_request, "the request has no Host");
+    if (host_lines == 1 && !detail::valid_host(hosts.first->value())) return core_answer(Status::bad_request, "the request's Host is not a host");
+    auto host = target.authority ? std::move(*target.authority) : host_lines == 1 ? std::string(hosts.first->value()) : std::string();
     if (shared->readiness && target.path == "/health" && (request.method() == Verb::get || request.method() == Verb::head)) return health();
     auto matched = shared->router.match(request.method(), target.segments);
     if (shared->in_flight.load() >= shared->options.in_flight) {
@@ -319,7 +327,7 @@ struct Connection : std::enable_shared_from_this<Connection> {
     const auto peer = stream->peer().address();
     auto client = detail::forwarded_client(request, peer, shared->options.trusted_proxies);
     auto scheme = detail::forwarded_scheme(request, peer, shared->options.trusted_proxies, stream->is_tls() ? "https" : "http");
-    auto exchange = std::make_shared<Exchange>(shared_from_this(), request, std::move(client), std::move(scheme), std::move(target.path),
+    auto exchange = std::make_shared<Exchange>(shared_from_this(), request, std::move(client), std::move(scheme), std::move(host), std::move(target.path),
                                                std::move(matched.parameters), std::move(target.query), options.body_limit);
     {
       contract::Lock lock(serials_mutex);
@@ -1056,12 +1064,13 @@ void Server::Shared::finish_stop_locked(std::unique_lock<std::mutex>& lock) {
 
 // --- The exchange -----------------------------------------------------------
 
-Exchange::Exchange(std::shared_ptr<detail::Connection> connection, Request head, asio::ip::address client, std::string scheme, std::string path,
-                   std::map<std::string, std::string> parameters, std::multimap<std::string, std::string> query, uint64_t body_limit)
+Exchange::Exchange(std::shared_ptr<detail::Connection> connection, Request head, asio::ip::address client, std::string scheme, std::string host,
+                   std::string path, std::map<std::string, std::string> parameters, std::multimap<std::string, std::string> query, uint64_t body_limit)
     : _connection(std::move(connection)),
       _head(std::move(head)),
       _client(std::move(client)),
       _scheme(std::move(scheme)),
+      _host(std::move(host)),
       _path(std::move(path)),
       _parameters(std::move(parameters)),
       _query(std::move(query)),

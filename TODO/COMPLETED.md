@@ -4,6 +4,30 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Host checked, and the absolute form taken, in 0.16.0 (2026-12-20)
+
+One squash onto develop, f4cfe09c, from feature/host-target (the maintainer's 2026-12-16 answer: in 0.16.0).
+
+- The HTTP server answers 400 to an HTTP/1.1 request with no Host, and to any with several Host lines or an invalid one, before any route or
+  /health (RFC 9112 3.2). An absolute-form target (http or https, no userinfo) is served, its authority taken as the host (3.2.2).
+- `http::Exchange::host()`: the target's authority, else Host, else empty. `Exchange`'s constructor, which only the server calls, takes it after the scheme.
+- Red check: with the Host check and the absolute branch taken out, 3 tests fail (the two new ones and the strict-target test turned round).
+- Gate on a build machine, at 914a16ef: build 0, dannan_tests 2711 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+
+Docs: CHANGELOG, upgrading.md.
+
+## A clock offset has an age, in 0.16.0 (2026-12-20)
+
+One squash onto develop, e6d5f140, from feature/clock-age (Lugh's ask of 2026-12-11; the decision of 2026-12-20 in the plan).
+
+- A sample expires after `NodeConfig::clock_sample_lifetime` (`cluster.clock_sample_ms`, 60 s by default); the shortest round trip of those
+  not expired is believed, and a peer with none counts as not yet probed. Samples are kept for agreed members and active peers only.
+- `Nodes::clock_sample()` gives the believed offset with its age; the admin route shows it. `membership::ClockOffsets` takes a time source and the lifetime.
+- Red check: a copy with the lifetime ignored, in what is dropped and in what is believed, fails 4 tests (3 ClockOffsets, 1 SimClock).
+- Gate on a build machine, at 8fb2a74d: build 0, dannan_tests 2709 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+
+Docs: CHANGELOG, LLMS.yaml, config.md, guide/clocks.md, upgrading.md.
+
 ## The prefix guard (Lir's), in 0.16.0 (2026-12-16)
 
 One squash onto develop, 37397b0f, from feature/prefix-guard (TODO/2026-12-13-0.16.0-design.md, section 5c, reviewed by Lir).
