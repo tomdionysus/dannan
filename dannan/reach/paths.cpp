@@ -757,6 +757,11 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
     while (!_closed && !_waiting.empty() && _sending < relay_pipeline_chunks) {
       auto outcome = net::Client::Paced::gone;
       Paths::with(_owner, [&](Paths& paths) {
+        // Begun on CONTROL with no DATA lane to the relay yet: up to DATA once it is, never
+        // down. The far end restores the order by number, and the relay holds the close until
+        // its count has come.
+        if (_lane == net::Lane::data && _carrier.load() != net::Lane::data && paths.carrier_to(_relay, net::Lane::data) == net::Lane::data)
+          _carrier.store(net::Lane::data);
         outcome = paths._client.send_paced(_relay, _carrier.load(), {m::relay_data, encode(_waiting.front()), {}}, _frame, _strand,
                                            [self = shared_from_this()](bool written) {
                                              --self->_sending;
@@ -1346,7 +1351,8 @@ net::Handled Paths::relay_open(const NodeRecord& from, const net::Message& reque
   {
     contract::Lock lock(_mutex);
     ++_stats.circuits_relayed;
-    if (const auto found = _circuits.find(circuit); found != _circuits.end()) found->second.to_b.carrier = carrier_b;
+    // advance() may have moved it up already; never down.
+    if (const auto found = _circuits.find(circuit); found != _circuits.end() && carrier_b == net::Lane::data) found->second.to_b.carrier = carrier_b;
   }
   return reply(m::relay_open_reply, encode(RelayOpenReply{circuit, {}, token}));
 }
@@ -1430,6 +1436,10 @@ net::Handled Paths::relay_data(const NodeRecord& from, const net::Message& reque
 void Paths::advance(uint64_t circuit, bool toward_b) {
   // One thread at a time hands a leg's messages to the session, so they are taken
   // and queued in the same order; another that wants it asks this one to look again.
+  identity::NodeId leg_peer;
+  // A DATA circuit's leg begun on CONTROL, its DATA lane to that end not up then: it moves
+  // up as soon as the lane is, never down.
+  bool below_data = false;
   {
     contract::Lock lock(_mutex);
     const auto found = _circuits.find(circuit);
@@ -1440,6 +1450,8 @@ void Paths::advance(uint64_t circuit, bool toward_b) {
       return;
     }
     leg.advancing = true;
+    leg_peer = toward_b ? found->second.b : found->second.a;
+    below_data = found->second.lane == net::Lane::data && leg.carrier != net::Lane::data;
   }
   const auto done = [&] {
     contract::Lock lock(_mutex);
@@ -1463,6 +1475,8 @@ void Paths::advance(uint64_t circuit, bool toward_b) {
     std::optional<RelayData> chunk;
     std::optional<RelayClose> close;
     bool idle = false;
+    // Asked outside the lock, as relay_open() asks it.
+    const bool data_up = below_data && carrier_to(leg_peer, net::Lane::data) == net::Lane::data;
     {
       contract::Lock lock(_mutex);
       const auto found = _circuits.find(circuit);
@@ -1470,6 +1484,10 @@ void Paths::advance(uint64_t circuit, bool toward_b) {
       auto& c = found->second;
       auto& leg = toward_b ? c.to_b : c.to_a;
       peer = toward_b ? c.b : c.a;
+      if (data_up) {
+        leg.carrier = net::Lane::data;
+        below_data = false;
+      }
       if (leg.lost || leg.in_flight >= relay_pipeline_chunks) {
         idle = true;
       } else if (leg.credit) {
