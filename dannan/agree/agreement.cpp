@@ -1685,10 +1685,14 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     return std::min(core->tuning.first_round * (int64_t{1} << doublings), left());
   }
 
-  // The deadline on the injected time, through the core's schedule.
+  // The deadline on the injected time, through the core's schedule. The schedule cannot be cancelled, and its wait lives until
+  // the deadline (a timer, or a simulation's event), so it holds the run weakly: a finished run, its change and its caller's
+  // functions go at once, not a deadline later (0.16.0).
   void arm_watch() {
     const auto remaining = std::max(std::chrono::ceil<std::chrono::milliseconds>(deadline - core->time->now()), std::chrono::milliseconds(0));
-    core->schedule(remaining, [self = shared_from_this()] {
+    core->schedule(remaining, [weak = weak_from_this()] {
+      const auto self = weak.lock();
+      if (!self) return;
       asio::post(self->strand, [self] {
         if (self->finished) return;
         if (self->late()) return self->fail(self->attempt ? self->attempt->why() : std::string(), true);
