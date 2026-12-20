@@ -8,6 +8,12 @@ that.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- The HTTP server answers 400 to an HTTP/1.1 request without Host, and to any with several Host lines or an
+  invalid one (RFC 9112 3.2). A client that sends none (a hand-written probe or health check, say) must send one;
+  an empty `Host:` is valid. A target in absolute form is now served, its authority taken as the host.
+  `http::Exchange::host()` gives that host; `Exchange`'s constructor, which only the server calls, takes it after
+  the scheme.
+
 - `sched::ClassWaits` serves by class, then arrival. A limit written on it (Dagda's DATA credit and device slots)
   changes at its repin: `available()` returns `ClassWaits::Fit`, `wait_shared` when it waits on figures it shares
   (the waiter then holds back those behind it), `wait_own` when it waits on its own share or ceiling, `reserved`
