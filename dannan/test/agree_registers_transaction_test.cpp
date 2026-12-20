@@ -924,8 +924,17 @@ TEST(RegistersPrefixGuard, AFacadeWithoutASeparatorGuardsByNoPrefix) {
   Bench t{76};
   auto registers = t.on(0);
   const auto never = [](Outcome) { ADD_FAILURE() << "told, though it threw"; };
-  EXPECT_THROW(registers.read_prefix(bytes("p/"), 5000ms, t.executor(), never), std::invalid_argument);
-  EXPECT_THROW(registers.change(bytes("p/k"), {}, PrefixGuard{bytes("p/"), Bytes(33, 1)}, appended, 5000ms, t.executor(), never), std::invalid_argument);
+  // Refused for having no separator, not for a prefix that lacks one: without one there is none to look for.
+  const auto refused_for_no_separator = [](const auto& ask) {
+    try {
+      ask();
+      ADD_FAILURE() << "not refused";
+    } catch (const std::invalid_argument& e) {
+      EXPECT_NE(std::string(e.what()).find("needs a facade with a separator"), std::string::npos) << e.what();
+    }
+  };
+  refused_for_no_separator([&] { registers.read_prefix(bytes("p/"), 5000ms, t.executor(), never); });
+  refused_for_no_separator([&] { registers.change(bytes("p/k"), {}, PrefixGuard{bytes("p/"), Bytes(33, 1)}, appended, 5000ms, t.executor(), never); });
   t.quiet();
   EXPECT_FALSE(t.read(registers, bytes("p/k")).values.at(0));
 }
