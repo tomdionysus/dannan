@@ -105,9 +105,69 @@ std::vector<std::string> forwarded_values(const Request& head, std::string_view 
 
 }  // namespace
 
+namespace {
+
+bool hex(char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
+
+// RFC 3986's reg-name: unreserved, sub-delims, and percent-escapes.
+bool reg_name(std::string_view name) {
+  for (size_t i = 0; i < name.size(); ++i) {
+    const auto c = name[i];
+    if (c == '%') {
+      if (i + 2 >= name.size() || !hex(name[i + 1]) || !hex(name[i + 2])) return false;
+      i += 2;
+      continue;
+    }
+    if (std::isalnum(static_cast<unsigned char>(c)) || std::string_view("-._~!$&'()*+,;=").find(c) != std::string_view::npos) continue;
+    return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+bool valid_host(std::string_view host) {
+  std::string_view name = host;
+  std::string_view port;
+  if (!host.empty() && host.front() == '[') {
+    const auto close = host.find(']');
+    if (close == std::string_view::npos) return false;
+    boost::system::error_code error;
+    (void)asio::ip::make_address_v6(std::string(host.substr(1, close - 1)), error);
+    if (error) return false;
+    const auto rest = host.substr(close + 1);
+    if (!rest.empty() && rest.front() != ':') return false;
+    port = rest.empty() ? rest : rest.substr(1);
+    name = {};
+  } else if (const auto colon = host.find(':'); colon != std::string_view::npos) {
+    name = host.substr(0, colon);
+    port = host.substr(colon + 1);
+  }
+  return reg_name(name) && std::all_of(port.begin(), port.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
 Target parse_target(std::string_view target) {
+  std::optional<std::string> authority;
+  // Absolute form: the scheme, "://", the authority, then the path (none means "/").
+  const auto colon = target.find("://");
+  if (colon != std::string_view::npos && (boost::beast::iequals(target.substr(0, colon), "http") || boost::beast::iequals(target.substr(0, colon), "https"))) {
+    const auto rest = target.substr(colon + 3);
+    const auto end = rest.find_first_of("/?");
+    const auto named = rest.substr(0, end);
+    if (named.empty() || named.find('@') != std::string_view::npos || !valid_host(named))
+      throw std::invalid_argument("an absolute-form request target names a host, and no user");
+    authority = std::string(named);
+    const auto tail = end == std::string_view::npos ? std::string_view() : rest.substr(end);
+    if (tail.empty() || tail.front() != '/') {
+      auto out = parse_target("/" + std::string(tail));
+      out.authority = std::move(authority);
+      return out;
+    }
+    target = tail;
+  }
   if (target.empty() || target.front() != '/') throw std::invalid_argument("a request target in origin form begins with '/'");
   Target out;
+  out.authority = std::move(authority);
   const auto question = target.find('?');
   const auto raw_path = target.substr(0, question);
   const auto segments = split(raw_path.substr(1), '/');

@@ -8,6 +8,11 @@ that.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- The HTTP server answers 400 to an HTTP/1.1 request without Host, and to any with several Host lines or an
+  invalid one (RFC 9112 3.2). A client that sends none (a hand-written probe or health check, say) must send one;
+  an empty `Host:` is valid. A target in absolute form is now served, its authority taken as the host.
+  `http::Exchange::host()` gives that host; `Exchange`'s constructor, which only the server calls, takes it after
+  the scheme.
 - `Nodes` gains `clock_sample(peer)`, the clock offset with how long ago it was measured: a test double of
   `Nodes` implements it. `membership::ClockOffsets` is constructed with a `contract::TimeSource` and the
   lifetime of a sample (`NodeConfig::clock_sample_lifetime`, a minute by default); an offset older is not

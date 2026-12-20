@@ -1,5 +1,9 @@
 # Unreleased
 
+- Fixed, HTTP: the server served an HTTP/1.1 request with no Host, and one with several or an invalid one, and
+  refused a target in absolute form (RFC 9112 3.2 and 3.2.2). Each of the first is now 400 before any route or
+  `/health`; an absolute-form target (`http://` or `https://`, no userinfo) is taken, and its authority is the
+  request's host whatever Host says. New: `Exchange::host()`, the host the request is for, as sent.
 - Fixed, clocks: a clock put right while its peers were silent stayed out of bounds until enough of them answered, as
   each silent member counted with the last offset measured, from when the clock was wrong (Lugh's reading). A clock
   probe's answer is believed for `NodeConfig::clock_sample_lifetime` (`cluster.clock_sample_ms`, a minute) and no
