@@ -99,13 +99,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        wait, glibc's heap in use over 1000 writes of one name (red on the weak hold, about 3.3 KB). Green, 443 of
        `RunRelease*:Registers*:*Prefix*:*Guarded*:*StorePage*:*AgreementMemoryStore*:Agreement*:*Sim*`. Massif, 5000 writes: peak 57.7 MB to 13.75 MB; nothing
        of `any_change_on` or `Run` above 2%.
-       Next: forget rounds (4859, a strong self till the deadline)
-       and a fetch waiting on retained memory (1092: the ledger's notifier holds the wait only until it fires, so the deadline's task must clear the wait's fields,
-       not be made weak); CHANGELOG, upgrading.md, LLMS note. Then the bench at 1M names.
+       **The same fault twice more, mended, uncommitted, green run on a build machine (holds-green.log):** a sweep's wait owned the `Sweeping` (its resolver,
+       the slot's names) till its deadline: the same `Watch`, cleared in `tell()`; a fetch begun again that waited for retained memory kept its `answer` and
+       `refusal` after room was made: the winner of `over` now takes them. Tests `RunRelease.AFinishedSweepKeepsNothingOfItsCallerPastItsAnswer` and
+       `FetchRestart.AWaitEndedByRoomKeepsNothingOfItsAnswerTillTheDeadline`, both red on the old code (holds-red.log). CHANGELOG entry written (no API change, so
+       nothing in upgrading.md or LLMS.yaml). Next: green, commit, push; tell the coordinating session; the bench at 1M names, figures in the guide.
      - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
   6. **A clock offset's age has landed** (e6d5f140; COMPLETED.md; gate 2709 passed). Its sim test first read an expired sample: in the sim the members take longer
      than 60 s to fall silent, so the test sets a five-minute lifetime and checks the sample before reading its age.
-     **Host and the absolute form: written and pushed, not yet built**, on `feature/host-target` (build/wt-compress, 68d34499, off develop 6dbf085c).
+     **Host and the absolute form: green, 63 of `HttpServer*:*HttpTarget*:*Target*` (2026-12-20); red running (the Host check and the absolute branch taken out, build/host-red/)**, on `feature/host-target` (build/wt-compress, 68d34499, off develop 6dbf085c).
      `detail::parse_target` takes absolute form (http or https in any case, no userinfo; no path means "/") and gives its authority; `detail::valid_host`
      checks uri-host and port; `headed()` answers 400 to an HTTP/1.1 request with no Host, and to several Host lines or an invalid one, before /health;
      `Exchange::host()` is the target's authority, else Host, else empty. Tests: `HttpServer.AMissingRepeatedOrInvalidHostIs400`,
