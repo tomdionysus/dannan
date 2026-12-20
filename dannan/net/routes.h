@@ -32,6 +32,36 @@ enum class MessageType : uint16_t {};
 /// (the maintainer, 2026-11-04).
 inline constexpr uint16_t first_user_type = 512;
 
+/// Each hosted system's block of message types (D11, 0.16.0), registered here before it numbers
+/// one, so two systems in one process never send the same number; the coordinating session assigns
+/// them, and a new system asks for the next block. Each block is closed. Dannan reads no meaning
+/// into them and refuses none: the record is for the systems, not a check.
+namespace hosted_types {
+/// Dagda's protocol-23 store numbers, scattered through 515-637.
+inline constexpr uint16_t dagda_store_first = 512;
+inline constexpr uint16_t dagda_store_last = 767;
+/// Dagda's own: its store types from 768, its heads types from 784.
+inline constexpr uint16_t dagda_first = 768;
+inline constexpr uint16_t dagda_last = 799;
+inline constexpr uint16_t mimir_first = 800;
+inline constexpr uint16_t mimir_last = 831;
+/// Mimir 0.2.2's two types inside Dagda's 512-767, held until Mimir 0.3.0 moves them to 800 and 801;
+/// after that 512-767 is Dagda's alone.
+inline constexpr uint16_t mimir_held_first = 600;
+inline constexpr uint16_t mimir_held_last = 601;
+inline constexpr uint16_t anghammarad_first = 832;
+inline constexpr uint16_t anghammarad_last = 863;
+inline constexpr uint16_t aonbharr_first = 864;
+inline constexpr uint16_t aonbharr_last = 895;
+/// The first number no block holds.
+inline constexpr uint16_t unassigned_first = 896;
+static_assert(dagda_store_first == first_user_type && dagda_store_first <= dagda_store_last && dagda_store_last < dagda_first && dagda_first <= dagda_last &&
+                  dagda_last < mimir_first && mimir_first <= mimir_last && mimir_last < anghammarad_first && anghammarad_first <= anghammarad_last &&
+                  anghammarad_last < aonbharr_first && aonbharr_first <= aonbharr_last && aonbharr_last < unassigned_first,
+              "hosted message-type blocks overlap");
+static_assert(mimir_held_first >= dagda_store_first && mimir_held_last <= dagda_store_last, "Mimir's held types lie in Dagda's store block");
+}  // namespace hosted_types
+
 /// The lane a session carries. Each session carries exactly one. Wire values are fixed.
 enum class Lane : uint8_t {
   /// Membership, heads, leases, notices and small calls.

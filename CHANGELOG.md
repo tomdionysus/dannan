@@ -3,6 +3,10 @@
 - New: the hosted owner record closes Ilmarinen's range at 287 (`sched::ilmarinen_owners_last`) and registers
   Aonbharr's, 288 to 303 (`sched::aonbharr_owners_first`, `sched::aonbharr_owners_last`). No hosted range is open
   at the top now; a new system registers the next one here.
+- New: a record of the hosted systems' message-type blocks, `net::hosted_types`: Dagda's protocol-23 store numbers
+  512 to 767, Dagda's own 768 to 799, Mimir 800 to 831, Anghammarad 832 to 863, Aonbharr 864 to 895, and 896 on
+  unassigned. Mimir 0.2.2's 600 and 601 are recorded as held until Mimir 0.3.0 moves them to 800 and 801. The
+  record refuses nothing; numbers from 512 still register freely.
 
 - New, HTTP: URLs that carry their own permission (`dannan/http/signed_url.h`). `http::UrlSigner` signs a `UrlGrant`: a method, a path
   or everything under a prefix, the time it expires, the query's parameters, and one client where wanted. `check(exchange, now)` gives

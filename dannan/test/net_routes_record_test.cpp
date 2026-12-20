@@ -82,6 +82,29 @@ TEST(RouteTable, UserTypesStartAt512) {
   EXPECT_FALSE(routes.is_core(MessageType{512}));
 }
 
+// The hosted systems' message-type blocks are a record other projects number by (D11, 0.16.0):
+// each closed, and a bound moved is a collision in a process hosting two of them.
+TEST(RouteTable, TheHostedTypeBlocksAreTheRegisteredOnes) {
+  using namespace hosted_types;
+  EXPECT_EQ(dagda_store_first, 512);
+  EXPECT_EQ(dagda_store_last, 767);
+  EXPECT_EQ(dagda_first, 768);
+  EXPECT_EQ(dagda_last, 799);
+  EXPECT_EQ(mimir_first, 800);
+  EXPECT_EQ(mimir_last, 831);
+  EXPECT_EQ(mimir_held_first, 600);
+  EXPECT_EQ(mimir_held_last, 601);
+  EXPECT_EQ(anghammarad_first, 832);
+  EXPECT_EQ(anghammarad_last, 863);
+  EXPECT_EQ(aonbharr_first, 864);
+  EXPECT_EQ(aonbharr_last, 895);
+  EXPECT_EQ(unassigned_first, 896);
+  // The record refuses nothing: a number in another system's block, or in none, registers as before.
+  auto routes = RouteTable::with_dannan_types();
+  EXPECT_NO_THROW(routes.add(MessageType{dagda_first}, {"x", Lanes::control, Frames::control_only, false}));
+  EXPECT_NO_THROW(routes.add(MessageType{unassigned_first}, {"y", Lanes::control, Frames::control_only, false}));
+}
+
 // Core types are Dannan's and keep Dannan's rules; every other number is a
 // user type, under the user's control (the maintainer, 2026-11-03). One nobody on this
 // node registered is not policed: it travels on either lane in any class and
