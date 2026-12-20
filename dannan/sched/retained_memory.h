@@ -55,10 +55,18 @@ inline constexpr uint16_t hosted_owner_base = static_cast<uint16_t>(MemoryOwner:
 inline constexpr uint16_t dagda_owners_first = hosted_owner_base + 1;
 /// Dagda's last: hosted_first + 15.
 inline constexpr uint16_t dagda_owners_last = hosted_owner_base + 15;
-/// Ilmarinen: from hosted_first + 16 (its piece cache), open at the top until a later system
-/// registers after it.
+/// Ilmarinen's first: hosted_first + 16, its piece cache.
 inline constexpr uint16_t ilmarinen_owners_first = hosted_owner_base + 16;
-static_assert(dagda_owners_first > hosted_owner_base && dagda_owners_last < ilmarinen_owners_first, "hosted owner ranges overlap");
+/// Ilmarinen's last: hosted_first + 31 (closed in 0.16.0, when Aonbharr registered after it).
+inline constexpr uint16_t ilmarinen_owners_last = hosted_owner_base + 31;
+/// Aonbharr's first: hosted_first + 32 (0.16.0).
+inline constexpr uint16_t aonbharr_owners_first = hosted_owner_base + 32;
+/// Aonbharr's last: hosted_first + 47.
+inline constexpr uint16_t aonbharr_owners_last = hosted_owner_base + 47;
+static_assert(dagda_owners_first > hosted_owner_base && dagda_owners_first <= dagda_owners_last && dagda_owners_last < ilmarinen_owners_first &&
+                  ilmarinen_owners_first <= ilmarinen_owners_last && ilmarinen_owners_last < aonbharr_owners_first &&
+                  aonbharr_owners_first <= aonbharr_owners_last,
+              "hosted owner ranges overlap");
 
 /// The ledger as it stands, for Status.
 struct DANNAN_API RetainedMemoryStats {
