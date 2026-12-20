@@ -195,6 +195,10 @@ struct DANNAN_API NodeConfig {
   std::chrono::milliseconds thread_restart_backoff_max{60000};
   /// The longest a clock probe waits for its answer (the heartbeat's when shorter).
   std::chrono::milliseconds clock_probe_deadline{2000};
+  /// How long a clock probe's answer is believed (0.16.0): one older is no evidence, so a peer whose
+  /// probes all are counts as not yet probed, and a clock mended while its peers are silent is back
+  /// once their old answers are.
+  std::chrono::milliseconds clock_sample_lifetime{60000};
   /// How long before its certificate expires the node says it is degraded.
   std::chrono::milliseconds certificate_warning = std::chrono::hours(24 * 7);
   /// How long a dial may take.
