@@ -1,5 +1,10 @@
 # Unreleased
 
+- Fixed, relays: a DATA circuit opened before an end's DATA lane to the relay was up carried its bulk on CONTROL
+  for as long as it lived, at the relay and at that end, in front of the pings on the CONTROL session (law 1). It
+  now moves onto DATA, at each hop, once that lane is up; never back down. New: `reach::PathStats::end_circuits`,
+  the circuits a node is an end of and the lane each takes to its relay, so all four carriers can be read.
+
 - New, HTTP: URLs that carry their own permission (`dannan/http/signed_url.h`). `http::UrlSigner` signs a `UrlGrant`: a method, a path
   or everything under a prefix, the time it expires, the query's parameters, and one client where wanted. `check(exchange, now)` gives
   back what was granted, or why not: unsigned or unreadable, not matching, or expired. It is HMAC-SHA3-256 under a key of 32 bytes or
