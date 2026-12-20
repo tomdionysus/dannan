@@ -110,10 +110,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        bound of calls a second times the deadline as `Schedule` has no cancel; not for 0.16.0 unless a caller grows it past that (tell the coordinating session first).
      - **In hand: read_prefix() is quadratic** (agreed with the coordinating session): `ask_prefix` (agreement.cpp:1510) copies what it has gathered
        at each page (`told = so_far` in a callback that is not `mutable`): n * n / 2048 entry copies. Not in a release. Mend: the callback `mutable`,
-       moving `so_far`, `ask` and `done` on. Test written, not yet run: dannan/test/agree_prefix_read_cost_test.cpp,
-       `PrefixReadCost.WhatAReadAllocatesANameDoesNotGrowWithThePages` (a per-thread operator new count; per name at 16 and 64 pages within 4), and
-       its CMakeLists line. Red on the copy, then the mend, green, the bench again at 1M, the figures into design 5c (BENCH_1M there) and the guide.
-     - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
+       moving `so_far`, `ask` and `done` on. **Mended, a45cc4ab:** dannan/test/agree_prefix_read_cost_test.cpp,
+       `PrefixReadCost.WhatAReadAllocatesANameDoesNotGrowWithThePages` (a per-thread operator new count), red on the copy (18.6 allocations a name at 16
+       pages, 42.6 at 64; cost-red.log), green with 238 others (cost-green.log). 1M again (bench-1m-moved.log): read_prefix() 156 s to 4.2 s, the pass 4.3 s,
+       peak 1.9 GB; in design 5c and the guide.
+     - Next: `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
   6. **A clock offset's age has landed** (e6d5f140; COMPLETED.md; gate 2709 passed). Its sim test first read an expired sample: in the sim the members take longer
      than 60 s to fall silent, so the test sets a five-minute lifetime and checks the sample before reading its age.
      **Host and the absolute form: gated, landing (2026-12-20).** Green 63 of `HttpServer*:*HttpTarget*:*Target*`; red 3 with the Host check and the absolute branch taken out (build/host-red/); develop merged in (914a16ef); gate 2711 passed, docs 0; on `feature/host-target` (build/wt-compress).

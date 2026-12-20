@@ -181,6 +181,9 @@ at the read.
 - It is for a prefix of few names: each replica walks every name under the prefix twice for a change, and a read pages through
   them. A store that can walk its names in order answers from the prefix's range alone (`AcceptorStore::load_prefix()`), and a
   page from the page alone (`AcceptorStore::load_page()`); the defaults load the slot. Only names and versions cross the wire, and for a change only where the replicas' revisions differ.
+- Measured on one node (Release, `MemoryStore`, 256 slots, every name under one prefix; `dannan-bench names`): at 100,000 names the
+  `misplaced()` pass takes 0.69 s and a `read_prefix()` 0.51 s; at 1,000,000, 4.3 s and 4.2 s, with 1.9 GB resident at the peak.
+  Both grow with the names, as does the whole-space pass with the space.
 - It takes no fast path. `transact()` takes no prefix guard.
 - Every replica of the slot's set must publish `Agreement::prefix_advert(space)`, as a 0.16.0 node does while its store keeps
   the floors (`AcceptorStore::keeps_stamp_floor()`) and it has a hash; otherwise the call is refused before anything is sent.
