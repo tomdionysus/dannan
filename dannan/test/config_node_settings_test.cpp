@@ -128,9 +128,10 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.paths.observers",
                           "cluster.leave_notice_ms",
                           "cluster.silent_vote_timeout_ms",
-                          "cluster.external_ip.peer_wait_ms"})
+                          "cluster.external_ip.peer_wait_ms",
+                          "cluster.clock_sample_ms"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 92u);
+  EXPECT_EQ(reader.settings.size(), 93u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
