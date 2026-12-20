@@ -1,5 +1,10 @@
 # Unreleased
 
+- Fixed, HTTP: the server served an HTTP/1.1 request with no Host, and one with several or an invalid one, and
+  refused a target in absolute form (RFC 9112 3.2 and 3.2.2). Each of the first is now 400 before any route or
+  `/health`; an absolute-form target (`http://` or `https://`, no userinfo) is taken, and its authority is the
+  request's host whatever Host says. New: `Exchange::host()`, the host the request is for, as sent.
+
 - New, HTTP: URLs that carry their own permission (`dannan/http/signed_url.h`). `http::UrlSigner` signs a `UrlGrant`: a method, a path
   or everything under a prefix, the time it expires, the query's parameters, and one client where wanted. `check(exchange, now)` gives
   back what was granted, or why not: unsigned or unreadable, not matching, or expired. It is HMAC-SHA3-256 under a key of 32 bytes or
