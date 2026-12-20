@@ -242,6 +242,16 @@ struct DANNAN_API CircuitStats {
   net::Lane carrier_b = net::Lane::control;
 };
 
+// A circuit this node is an end of, for Status (0.16.0).
+struct DANNAN_API CircuitEndStats {
+  uint64_t circuit = 0;
+  identity::NodeId relay;
+  identity::NodeId far_end;
+  net::Lane lane = net::Lane::control;
+  // The lane to the relay its bytes take now.
+  net::Lane carrier = net::Lane::control;
+};
+
 struct DANNAN_API PathStats {
   uint64_t punches_tried = 0;
   uint64_t punches_made = 0;
@@ -266,6 +276,8 @@ struct DANNAN_API PathStats {
   uint64_t relay_closes_expired = 0;
   uint64_t finishes_expired = 0;
   std::vector<CircuitStats> circuits;
+  // The circuits this node is an end of (0.16.0).
+  std::vector<CircuitEndStats> end_circuits;
 };
 
 // Level 0 for one node: the path maker the client asks (make_path), the
