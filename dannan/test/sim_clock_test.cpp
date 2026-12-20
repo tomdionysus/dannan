@@ -184,6 +184,33 @@ TEST(SimClock, ANodeAloneAmongDepartedMembersIssues) {
   EXPECT_NO_THROW((void)nodes.node(2).context().hlc().now());
 }
 
+// A clock offset has an age (Lugh, 2026-12-11). Node 2's wall is a minute fast, so it is out of bounds; the other two
+// fall silent, not departed, and node 2's wall is put right. Their last offsets were measured against the wrong wall,
+// so they are no evidence once older than NodeConfig::clock_sample_lifetime: node 2 is back, and writes alone.
+// Meanwhile a host reads how old the evidence is.
+TEST(SimClock, AMendedClockIsBackOnceSilentMembersOffsetsHaveExpired) {
+  World world(16);
+  SimNodes nodes(world, 3);
+  ASSERT_TRUE(world.run_until([&] { return joined(nodes) && all_measured(nodes); }, 2'000'000));
+  nodes.step_wall(2, 60'000);
+  ASSERT_TRUE(world.run_until([&] { return !in_bounds(nodes, 2); }, 2'000'000));
+  nodes.stop(0);
+  nodes.stop(1);
+  auto& view = nodes.node(2).context().nodes();
+  ASSERT_TRUE(world.run_until([&] { return view.partition().reachable == 1; }, 2'000'000));
+  nodes.step_wall(2, -60'000);
+  const auto mended = world.now_ms();
+  const auto age = view.clock_sample(nodes.id(0))->age;
+  world.run_until([] { return false; }, 5'000);
+  EXPECT_FALSE(in_bounds(nodes, 2)) << "a silent member still counts while its offset is fresh";
+  // Whole milliseconds each, so within one.
+  EXPECT_NEAR(static_cast<double>(view.clock_sample(nodes.id(0))->age.count()), static_cast<double>(age.count() + (world.now_ms() - mended)), 1.0);
+  ASSERT_TRUE(world.run_until([&] { return in_bounds(nodes, 2); }, 2'000'000));
+  EXPECT_LE(world.now_ms(), mended + 60'000);
+  EXPECT_FALSE(view.clock_sample(nodes.id(0)));
+  EXPECT_FALSE(view.clock_offset(nodes.id(1)));
+}
+
 // The port says every TimeSource is thread-safe, and a component ends its waits on threads of its own
 // (Lir, 2026-12-10: Dagda's, while the world stepped; a crash). An unwatch begun while another wait
 // is being added waits for it, rather than change the map under it.
