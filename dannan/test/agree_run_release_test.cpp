@@ -12,6 +12,10 @@
 
 #include <gtest/gtest.h>
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 #include <boost/asio/io_context.hpp>
 #include <chrono>
 #include <functional>
@@ -38,9 +42,14 @@ identity::NodeId node(uint8_t b) {
 
 Bytes text(const std::string& of) { return Bytes(of.begin(), of.end()); }
 
-// One node, its own genesis set, nobody to call; every wait it schedules is kept and never run, as a deadline's timer is
-// that has not yet come due.
+// One node, its own genesis set unless told another, nobody to call: a peer's call is answered at once with nothing, or with
+// `answering` false dropped unanswered. Every wait it schedules is kept and never run, as a deadline's timer is that has not yet
+// come due.
 struct OneNode {
+  explicit OneNode(std::vector<identity::NodeId> set = {node(1)}) : genesis(std::move(set)) { agreement.serve("s", "s", store); }
+
+  std::vector<identity::NodeId> genesis;
+  bool answering = true;
   boost::asio::io_context io;
   test::SteppedTime time;
   std::vector<std::function<void()>> waits;
@@ -48,15 +57,15 @@ struct OneNode {
   Agreement agreement{io.get_executor(),
                       node(1),
                       node(9),
-                      Agreement::Table{default_slots, ReplicaSet::of({node(1)}, 0)},
-                      [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
-                         std::function<void(std::optional<net::Bytes>, Unanswered)> done) { done(std::nullopt, {}); },
+                      Agreement::Table{default_slots, ReplicaSet::of(genesis, 0)},
+                      [this](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
+                             std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
+                        if (answering) done(std::nullopt, {});
+                      },
                       [](const identity::NodeId&, const std::string&) { return true; },
                       &time,
                       [this](std::chrono::milliseconds, std::function<void()> task) { waits.push_back(std::move(task)); }};
   Registers registers{agreement, "s", &time, TxnClock{}, slot_of, '/'};
-
-  OneNode() { agreement.serve("s", "s", store); }
 };
 
 TEST(RunRelease, ACommittedChangeKeepsNothingOfItsCallerPastItsAnswer) {
@@ -104,6 +113,68 @@ TEST(RunRelease, AWaitThatComesDueAfterTheCallIsGoneDoesNothing) {
   one.io.restart();
   one.io.run();
   EXPECT_EQ(answers, 1u);
+}
+
+// The deadline is what answers a call nothing else will: a wait that let its call go before the call had finished would leave a
+// caller whose peer's transport dropped its question unanswered for ever.
+TEST(RunRelease, ACallNothingAnswersIsStillToldAtItsDeadline) {
+  OneNode two({node(1), node(2)});
+  two.answering = false;
+  std::optional<Outcome> told;
+  two.registers.change(
+      text("g/4"),
+      [](std::optional<Bytes>) {
+        Changed out;
+        out.values = {text("v")};
+        return out;
+      },
+      600s, two.io.get_executor(), [&](Outcome out) { told = std::move(out); });
+  two.io.run();
+  ASSERT_FALSE(told) << "a quorum of two was reached with the peer silent";
+  two.time.advance(601s);
+  auto waits = std::move(two.waits);
+  for (auto& wait : waits) wait();
+  two.io.restart();
+  two.io.run();
+  ASSERT_TRUE(told) << "the call was let go before its deadline answered it";
+  EXPECT_FALSE(told->committed);
+}
+
+#if defined(__GLIBC__)
+size_t heap_in_use() { return mallinfo2().uordblks; }
+#endif
+
+// The call's own storage goes too, not only what it owned: a call made with its count in one allocation would leave the whole of
+// itself, some 3 KB, behind the weak reference its pending wait holds.
+TEST(RunRelease, AFinishedCallLeavesLessThanAKilobyteBehindItsPendingWait) {
+#if !defined(__GLIBC__)
+  GTEST_SKIP() << "the heap in use is read through glibc's mallinfo2";
+#else
+  OneNode one;
+  const auto write = [&one] {
+    std::optional<Outcome> told;
+    one.registers.change(
+        text("g/3"),
+        [](std::optional<Bytes>) {
+          Changed out;
+          out.values = {text("v")};
+          return out;
+        },
+        600s, one.io.get_executor(), [&](Outcome out) { told = std::move(out); });
+    one.io.restart();
+    one.io.run();
+    ASSERT_TRUE(told && told->committed);
+  };
+  // One name over and over, so the store and the fast path's cache hold one entry however many writes are made.
+  for (int i = 0; i < 50; ++i) write();
+  constexpr size_t writes = 1000;
+  one.waits.reserve(one.waits.size() + 4 * writes);
+  const auto before = heap_in_use();
+  for (size_t i = 0; i < writes; ++i) write();
+  const auto after = heap_in_use();
+  ASSERT_GE(one.waits.size(), writes);
+  EXPECT_LT(after > before ? (after - before) / writes : 0, 1024u) << "bytes left per finished write while its wait is pending";
+#endif
 }
 
 }  // namespace
