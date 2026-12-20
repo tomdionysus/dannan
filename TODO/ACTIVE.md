@@ -54,79 +54,33 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      keeps its version, so it fails no guard; and a guard failed by a name created in between may be told `unknown` too, which a strict `read()` settles, as it
      always sends an accept, and `read_prefix()` does not. Lir builds nothing on it yet. Dagda has the signature of
      `load_prefix()`, and stays on 0.15.0 for its 0.9.0. The coordinating session has the word on Lir's behalf.
-     **In hand: its mend before the tag** (the coordinating session, 2026-12-16; by reading, the hole is real). `Registers::change()` with a prefix looks only in
-     the changed name's slot, and `slot_of()`, or a caller's function, may put names under the prefix in others: the guard then holds, silently wrong. On
-     `feature/prefix-slot`, in build/wt-progress:
-     - Built: `Registers` takes a separator byte last, and a name is placed by the part before the first one. A prefix must hold it, so its names are in one slot by construction,
-       nested prefixes included; any other prefix, and a change in another slot than the prefix's, is refused. `read_prefix()` has no slot argument.
-     - Built: `Registers::misplaced()`, one pass over every slot's names, tells those kept elsewhere than the facade places them. No prefix is guarded by until a whole pass has found none.
-     - The red test was seen: with `slot_of()`, a name written under the prefix in another slot, and the guarded change committed.
-     - The earlier shape (separator, `misplaced()`, no refusal) passed its 226 tests (2026-12-16). Stopped there by the maintainer that day; resumed 2026-12-20 to support the projects waiting on 0.16.0.
-     - Written, its tests not yet run: that refusal until a clean pass (the coordinating session, 2026-12-16). The last whole pass counts; one cut short changes nothing.
-       The guide, CHANGELOG, LLMS.yaml and upgrading.md say so.
-     - **Green and red, 2026-12-20:** 227 of `Registers*:*Prefix*:*Guarded*`; all 16 broken copies (build/breaks-slot.py) red. Copy 1 (no-separator check removed)
-       first passed: the code reads the empty separator and throws the other refusal, so the test now asserts the reason (committed, 7f3e281a).
-     - **Measured** (`dannan-bench names`, one node, Release, memory store, 256 slots): 100k names in 1000 groups, the pass 0.53 s; 10 groups 2.4 s; one group 20.8 s,
-       and read_prefix() of it 21.5 s (10k in one group: 0.23 s). Quadratic within a slot, as read: `serve_names()` loads the whole slot per page, and
-       `serve_prefix()` loads the whole prefix per page through `load_prefix()`. 1M names not reached: bad_alloc writing them under a 9 GB cap; about 10 KB a name
-       (1.05 GB peak at 100k, 5-byte values). **Whose memory that is is still to be found** (the coordinating session: if the store's or the agreement's, a 0.16.0 finding).
-     - **The page mend, agreed by the coordinating session (2026-12-20):** `AcceptorStore` gains one call, a page of a slot's names under a prefix after a cursor, at most
-       `limit`, in name order, no value but an intent; its default goes over `load_prefix()` (sort and cut), `MemoryStore` walks its ordered map. `serve_names()` and
-       `serve_prefix()` page through it, so names(), misplaced(), recovery, repair and read_prefix() do. `serve_names()` drops names of an older set after the store's page,
-       so it loads on until the page is full or the slot ends. The guard check at change time still loads its whole prefix at once (it must, in one turn).
-       **Built and committed, 2026-12-20:** green, 235 of `Registers*:*Prefix*:*Guarded*:*NamesPage*:*StorePage*:*AgreementMemoryStore*`; red without the new
-       agreement.cpp, both cost tests, `StorePage.PagingASlotsNamesReadsEachNameAboutOnce` and `StorePage.PagingAPrefixReadsEachNameUnderItAboutOnce`. The first build stopped on two warnings in the new code (a range-loop copy, a local shadowing `genesis`), mended:
-       `AcceptorStore::load_page(slot, prefix, after, limit, done)` with its default (prefix.cpp) and `MemoryStore`'s walk; agreement.cpp's `gather()`, which
-       `serve_names()` and `serve_prefix()` page through, asking limit + 1 a store page and going on past names left out; and dannan/test/agree_store_page_test.cpp
-       (a `CountingStore` over MemoryStore; paging 5120 names, and a prefix of them, reads at most 2n states; pages go on past an older set's names and past promise-only
-       names; a full last page says so; the default and MemoryStore's own give the same page for 336 asks). It needs a line in dannan/test/CMakeLists.txt.
-       The CHANGELOG, upgrading.md and the guide's cost line already describe it (uncommitted in wt-progress).
-       `dannan-bench names` (uncommitted in wt-progress) now prints the resident set with everything held, with the facade and the agreement gone, and the bytes the store's
-       states hold: whose the 10 KB a name is. Then the figures again with one group at 100k and 1M; then the exact signature to dagda-ee (it settles AcceptorStore
-       for DurableStore's rebase).
-     - **Figures with the page call (2026-12-20, a build machine, 100k names in one group):** the pass 20.8 s to 0.55 s, read_prefix() 21.5 s to 1.6 s. 1M not yet run
-       (the machine had 4 GB free).
-     - **Whose the 10 KB a name is: the agreement's, a finding for 0.16.0 (2026-12-20).** Massif over 5000 writes (bench, build/massif-5k.log): at the peak each
-       finished write still held 3.3 KB under `any_change_on`, 2.1 KB under `Run::begin`, 0.4 KB under `Attempt::on_prepare`; the heap kept 986 MB in use with the
-       registers, agreement and store all gone (bench `heap_*` fields). Cause: `Run::arm_watch()` (agreement.cpp:1689) gives the core's schedule a task holding
-       `shared_from_this()` until the deadline, and the schedule cannot be cancelled (the default `after_on` arms a timer living till then; the simulation keeps an
-       event): every finished call, its change and its caller's functions live for their whole deadline (600 s in the bench). Told to the coordinating session
-       with the figures, the page call's deviation and the API note (2026-12-20); no answer yet.
-       **Mended (2026-12-20):** the deadline's wait holds a small `Watch`, which owns the run until it finishes and is cleared then, in a turn of its own. A weak
-       hold (01aea556, superseded) was wrong: a run whose peers' questions were dropped went before its deadline could answer it, and make_shared kept the whole
-       run behind the weak reference. dannan/test/agree_run_release_test.cpp, four tests: a committed change keeps nothing of its caller (red on the old code); a
-       late wait answers nothing; a call nothing answers is told at its deadline (red on the weak hold); a finished call leaves under 1 KB behind its pending
-       wait, glibc's heap in use over 1000 writes of one name (red on the weak hold, about 3.3 KB). Green, 443 of
-       `RunRelease*:Registers*:*Prefix*:*Guarded*:*StorePage*:*AgreementMemoryStore*:Agreement*:*Sim*`. Massif, 5000 writes: peak 57.7 MB to 13.75 MB; nothing
-       of `any_change_on` or `Run` above 2%.
-       **The same fault twice more, mended (green, 486 with `*Sweep*:*Transaction*:FetchRestart*` added, holds-green.log):** a sweep's wait owned the `Sweeping` (its resolver,
-       the slot's names) till its deadline: the same `Watch`, cleared in `tell()`; a fetch begun again that waited for retained memory kept its `answer` and
-       `refusal` after room was made: the winner of `over` now takes them. Tests `RunRelease.AFinishedSweepKeepsNothingOfItsCallerPastItsAnswer` and
-       `FetchRestart.AWaitEndedByRoomKeepsNothingOfItsAnswerTillTheDeadline`, both red on the old code (holds-red.log). CHANGELOG entry written (no API change, so
-       nothing in upgrading.md or LLMS.yaml). Committed f973decb; accepted by the coordinating session, which takes the finding (from 0.9.0 to
-       0.15.0, CHANGELOG) to the maintainer with the 0.15.x patch question: do not patch on our own.
-     - **The 1M bench (2026-12-20, build/bench-1m.log):** 100k peak RSS 1.17 GB to 277 MB; 1M reached, peak 1.96 GB, writes 238 s, the pass 8.7 s,
-       read_prefix() 156 s (84 times 100k's). About 667 B a name stays in the heap: the deadline waits still pending (600 s deadline), a known
-       bound of calls a second times the deadline as `Schedule` has no cancel; not for 0.16.0 unless a caller grows it past that (tell the coordinating session first).
-     - **In hand: read_prefix() is quadratic** (agreed with the coordinating session): `ask_prefix` (agreement.cpp:1510) copies what it has gathered
-       at each page (`told = so_far` in a callback that is not `mutable`): n * n / 2048 entry copies. Not in a release. Mend: the callback `mutable`,
-       moving `so_far`, `ask` and `done` on. **Mended, a45cc4ab:** dannan/test/agree_prefix_read_cost_test.cpp,
-       `PrefixReadCost.WhatAReadAllocatesANameDoesNotGrowWithThePages` (a per-thread operator new count), red on the copy (18.6 allocations a name at 16
-       pages, 42.6 at 64; cost-red.log), green with 238 others (cost-green.log). 1M again (bench-1m-moved.log): read_prefix() 156 s to 4.2 s, the pass 4.3 s,
-       peak 1.9 GB; in design 5c and the guide.
-     - Next: `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
+     **Its mend, gating (2026-12-20), on `feature/prefix-slot` (build/wt-progress), develop merged in (039e478b), pushed.** The hole (by reading, real): a prefix guard
+     looked only in the changed name's slot, and names under the prefix could be placed in others. What the branch holds, each part red then green:
+     - `Registers` takes a separator byte last; a name is placed by the part before the first one, so a prefix holding it is in one slot; any other prefix, or a
+       change outside the prefix's slot, is refused. `read_prefix()` has no slot. `Registers::misplaced()` must find a whole pass clean before any prefix is guarded
+       (7f3e281a; 227 green, all 16 broken copies of build/breaks-slot.py red).
+     - The page call, `AcceptorStore::load_page(slot, prefix, after, limit, done)`, default over `load_prefix()`, `MemoryStore` walks its map; names(), misplaced(),
+       recovery, repair and read_prefix() page through it (235 green; both `StorePage` cost tests red without it). dagda-ee has the signature.
+     - The run-release mends (c901a4f4, f973decb): a deadline's wait held the whole run, a sweep and a waiting fetch till the deadline; now a small `Watch`
+       (486 green; four tests red on the old code). The fault dates from 0.9.0 (CHANGELOG); the coordinating session takes the 0.15.x patch question to the maintainer.
+     - `read_prefix()` was quadratic (`ask_prefix` copied what it gathered at each page); moved on, a45cc4ab (`PrefixReadCost.*`, 18.6 against 42.6 allocations a name
+       red; 239 green).
+     - Figures (`dannan-bench names`, one node, one group): 100k, the pass 0.69 s, read_prefix() 0.51 s, peak 251 MB (was 20.8 s, 21.5 s, 1.17 GB); 1M, 4.3 s,
+       4.2 s, peak 1.9 GB (1M was out of reach before). In design 5c and the guide. 667 B a name of pending deadline waits stays: a known bound (5c).
+     - Next: the gate (a core held), landing with land.sh (rec.py's `prefix` template names feature/prefix-guard: correct it to feature/prefix-slot), the gate counts
+       to the coordinating session, which holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
   6. **A clock offset's age has landed** (e6d5f140; COMPLETED.md; gate 2709 passed). Its sim test first read an expired sample: in the sim the members take longer
      than 60 s to fall silent, so the test sets a five-minute lifetime and checks the sample before reading its age.
-     **Host and the absolute form: gated, landing (2026-12-20).** Green 63 of `HttpServer*:*HttpTarget*:*Target*`; red 3 with the Host check and the absolute branch taken out (build/host-red/); develop merged in (914a16ef); gate 2711 passed, docs 0; on `feature/host-target` (build/wt-compress).
+     **Host and the absolute form have landed** (f4cfe09c; COMPLETED.md; gate 2711 passed, docs 0). Green 63 of `HttpServer*:*HttpTarget*:*Target*`; red 3 with the Host check and the absolute branch taken out (build/host-red/); develop merged in (914a16ef); gate 2711 passed, docs 0; on `feature/host-target` (build/wt-compress).
      `detail::parse_target` takes absolute form (http or https in any case, no userinfo; no path means "/") and gives its authority; `detail::valid_host`
      checks uri-host and port; `headed()` answers 400 to an HTTP/1.1 request with no Host, and to several Host lines or an invalid one, before /health;
      `Exchange::host()` is the target's authority, else Host, else empty. Tests: `HttpServer.AMissingRepeatedOrInvalidHostIs400`,
      `HttpServer.AnAbsoluteFormTargetIsTakenAndItsAuthorityIsTheHost`, and `TheTargetIsSplitAndDecodedStrictly`'s absolute-form line turned round (it asserted the
-     old refusal). CHANGELOG and upgrading.md written. Left: the squash onto develop and its record (rec.py `host`).
+     old refusal). CHANGELOG and upgrading.md written.
      **D11: written and pushed, to gate and land**, on `feature/d11-owners` (build/wt-ranges, da9d9560 and 28852b3a): owners Ilmarinen 272-287, Aonbharr 288-303
      (confirmed: Ilmarinen uses only 272); `net::hosted_types`, the message-type blocks (Decisions, 2026-12-20). Each pinned by a static_assert and a test
      (`RetainedMemory.TheHostedOwnerRangesAreTheRegisteredOnes`, `RouteTable.TheHostedTypeBlocksAreTheRegisteredOnes`). Not built yet.
-  7. **What is left before the tag:** item 2's green run; the five items the maintainer was asked about on 2026-12-16 (Decisions), all 0.16.0's, in this order: Host and D11 (item 6; the clock offset's age has landed); small calls behind bulk on a relayed session (written, item 462's entry); the sanitized packages as they are. Then LLMS.yaml rationalised (written and pushed on `feature/llms-0.16`, 7523b836: Agreement's description tightened, `compression.h` given its authority; versions only at the version step; land after the prefix mend, whose branch also edits the Agreement entry);
+  7. **What is left before the tag:** item 2's green run; the five items the maintainer was asked about on 2026-12-16 (Decisions), all 0.16.0's, in this order: D11 (item 6; the clock offset's age and Host have landed); small calls behind bulk on a relayed session (written, item 462's entry); the sanitized packages as they are. Then LLMS.yaml rationalised (written and pushed on `feature/llms-0.16`, 7523b836: Agreement's description tightened, `compression.h` given its authority; versions only at the version step; land after the prefix mend, whose branch also edits the Agreement entry);
      the full matrix (ASan, UBSan, TSan) once; then the maintainer's own yes.
   8. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
@@ -658,6 +612,11 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-20, the pending deadline waits stay in 0.16.0 (the coordinating session):** a finished call leaves about 667 B behind until its deadline,
+  as `Schedule` has no cancel: a bound of calls a second times the deadline, recorded in design 5c. Reason: no caller grows it past that bound; if one is
+  found, tell the coordinating session before mending. The run itself, its change and its caller's functions are released at once (c901a4f4).
+- **2026-12-20, a prefix read's cost is proved by counting allocations (the coordinating session):** the red proof of the quadratic copy is a per-thread
+  replaced `operator new` count, armed only inside its test on the simulation's one thread. Reason: deterministic, where a timing would not be.
 - **2026-12-20, a clock offset expires; a silent member is not forgotten:** a probe's answer is believed for
   `NodeConfig::clock_sample_lifetime` (a minute by default, `cluster.clock_sample_ms`); the node keeps samples for agreed members and active peers
   and forgets the rest. Reason: forgetting a peer once it is no longer active (dead_after) would undo the partition design's rule (2026-12-08, step 8)
