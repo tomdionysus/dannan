@@ -1,5 +1,12 @@
 # Unreleased
 
+- Fixed, clocks: a clock put right while its peers were silent stayed out of bounds until enough of them answered, as
+  each silent member counted with the last offset measured, from when the clock was wrong (Lugh's reading). A clock
+  probe's answer is believed for `NodeConfig::clock_sample_lifetime` (`cluster.clock_sample_ms`, a minute) and no
+  longer; a peer with none newer counts as not yet probed, and one neither agreed nor active is forgotten. New:
+  `Nodes::clock_sample(peer)`, the offset with its age, `age_ms` in `/api/v1/dannan/clock`, and
+  `membership::ClockOffsets` takes a time source and the lifetime.
+
 - New, HTTP: URLs that carry their own permission (`dannan/http/signed_url.h`). `http::UrlSigner` signs a `UrlGrant`: a method, a path
   or everything under a prefix, the time it expires, the query's parameters, and one client where wanted. `check(exchange, now)` gives
   back what was granted, or why not: unsigned or unreadable, not matching, or expired. It is HMAC-SHA3-256 under a key of 32 bytes or

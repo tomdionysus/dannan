@@ -8,6 +8,11 @@ that.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- `Nodes` gains `clock_sample(peer)`, the clock offset with how long ago it was measured: a test double of
+  `Nodes` implements it. `membership::ClockOffsets` is constructed with a `contract::TimeSource` and the
+  lifetime of a sample (`NodeConfig::clock_sample_lifetime`, a minute by default); an offset older is not
+  believed, so `clock_offset()` may give nothing where it gave a stale figure before.
+
 - `sched::ClassWaits` serves by class, then arrival. A limit written on it (Dagda's DATA credit and device slots)
   changes at its repin: `available()` returns `ClassWaits::Fit`, `wait_shared` when it waits on figures it shares
   (the waiter then holds back those behind it), `wait_own` when it waits on its own share or ceiling, `reserved`

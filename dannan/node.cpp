@@ -188,6 +188,7 @@ class Node::NodesNoun final : public Nodes {
     return _node._net ? _node._net->peer_latencies() : decltype(latencies()){};
   }
   std::optional<std::chrono::milliseconds> clock_offset(const identity::NodeId& node) const override { return _node._clock_offsets.offset(node); }
+  std::optional<membership::ClockOffsets::Measured> clock_sample(const identity::NodeId& node) const override { return _node._clock_offsets.measured(node); }
   bool clock_in_bounds() const override { return !_node._hlc->out_of_bounds(); }
   std::vector<membership::IdentityReset> identity_resets() const override { return _node._members.identity_resets(); }
   bool apply_identity_reset(const membership::IdentityReset& reset) override { return _node.apply_identity_reset(reset); }
@@ -691,6 +692,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _inbound(_config.inbound, _files, _config.state_path, _wall, _config.reprobe_while_capable, _config.reprobe_while_incapable, _config.heartbeat),
       _members(initial_self(_config, _identity.id, _identity.durability_epoch, _inbound.capable()), _config.dead_after, _steady, _wall,
                storage::Location(_files, _config.state_path / "membership" / "known-nodes.bin"), _config.forget_after, _config.roster_limits),
+      _clock_offsets(*_steady, _config.clock_sample_lifetime),
       _agreed(_identity.id, storage::Location(_files, _config.state_path / "membership" / "agreed-nodes.bin")),
       _telemetry(_identity.id, _config.fresh_id ? _config.fresh_id() : identity::NodeId::random(_suite.entropy), _steady, _wall,
                  storage::Location(_files, _config.state_path / "telemetry" / "last-known.bin"), _config.telemetry_layout, _config.telemetry_persistence),
@@ -1978,8 +1980,13 @@ void Node::probe_clocks(asio::any_io_executor on, std::function<void()> done) {
   // As the membership pass: a peer that takes no inbound connection and has no session open to it
   // is not dialled for a probe, so a probe never asks level 0 for a path.
   std::vector<NodeRecord> peers;
+  // Kept: the agreed members, a silent one included (judge_clock() counts it until its samples
+  // expire), and the active peers; a peer neither keeps no samples.
+  auto kept = _agreed.members();
   for (auto& node : _members.active())
-    if (node.id != _identity.id && (node.inbound_capable() || _net->has_route(node.id, net::Lane::control))) peers.push_back(std::move(node));
+    if (kept.insert(node.id), node.id != _identity.id && (node.inbound_capable() || _net->has_route(node.id, net::Lane::control)))
+      peers.push_back(std::move(node));
+  _clock_offsets.retain(kept);
   struct Round {
     std::atomic<size_t> left;
     std::function<void()> done;
@@ -2019,7 +2026,8 @@ void Node::probe_clocks(asio::any_io_executor on, std::function<void()> done) {
 void Node::judge_clock() {
   // Against the members not departed (the partition design, 2026-12-08, step 8): a departed member's
   // last offset is no evidence, and a node alone among departed members must still issue. A draining
-  // member is still reachable, so its clock still counts; a silent one counts with its last offset.
+  // member is still reachable, so its clock still counts; a silent one counts with its last offset
+  // while that is within NodeConfig::clock_sample_lifetime.
   auto judged = _agreed.members();
   {
     contract::Lock lock(_watch_mutex);
