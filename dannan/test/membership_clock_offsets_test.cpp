@@ -169,7 +169,7 @@ TEST(ClockOffsets, AMendedClockIsBackOnceTheSilentPeersSamplesExpire) {
   test::SteppedTime time;
   ClockOffsets offsets(time, 30s);
   const std::set<identity::NodeId> roster{id(1), id(2), id(3), id(4), id(5)};
-  for (const uint8_t peer : {2, 3, 4}) probe(offsets, peer, 1'000'000, 3'000, 10);
+  for (const uint8_t peer : std::initializer_list<uint8_t>{2, 3, 4}) probe(offsets, peer, 1'000'000, 3'000, 10);
   EXPECT_TRUE(offsets.out_of_bounds(id(1), roster, 2s));
   time.advance(30s);
   EXPECT_TRUE(offsets.out_of_bounds(id(1), roster, 2s));
@@ -205,7 +205,7 @@ TEST(ClockOffsets, TheBelievedSamplesAgeIsTold) {
 TEST(ClockOffsets, OnlyThePeersGivenAreKept) {
   test::SteppedTime time;
   ClockOffsets offsets(time, 1h);
-  for (const uint8_t peer : {2, 3, 4}) probe(offsets, peer, 1'000'000, 10, 2);
+  for (const uint8_t peer : std::initializer_list<uint8_t>{2, 3, 4}) probe(offsets, peer, 1'000'000, 10, 2);
   offsets.retain({id(3), id(9)});
   EXPECT_FALSE(offsets.offset(id(2)));
   EXPECT_TRUE(offsets.offset(id(3)));
