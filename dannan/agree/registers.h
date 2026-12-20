@@ -93,7 +93,9 @@ struct DANNAN_API NamesPage {
 
 /// A name kept in a slot its space's placement does not give it (0.16.0).
 struct DANNAN_API Misplaced {
+  /// The slot it is kept in.
   Slot slot = 0;
+  /// The name.
   Name name;
   /// Where the facade places it; none where its slot function answers past the table.
   std::optional<Slot> belongs;
@@ -103,6 +105,7 @@ struct DANNAN_API Misplaced {
 struct DANNAN_API PlacementCheck {
   /// Every slot was looked at. False: `misplaced` is what was found before it ended, and proves nothing of the rest.
   bool checked = false;
+  /// Each name kept elsewhere than the facade places it, empty when none is.
   std::vector<Misplaced> misplaced;
   /// Not checked: the slot it ended in, and why.
   std::string why;

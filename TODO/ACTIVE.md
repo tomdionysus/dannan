@@ -612,6 +612,15 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-20, message types are 64 bits, and Dannan keeps no registry of hosted numbers (the maintainer: "I think it's a nobrainer").**
+  `MessageType` widens from 16 to 64 bits in wire 4, which has not shipped; a hosted type is named, its number fixed by the wire spec from the name, and a
+  second registration of one number on a node is refused. Reason: the maintainer does not want a registry at Dannan, and D11's closed blocks were one (and
+  against "registered freely", 2026-11-04); 16 bits is too small to hash names into, 64 bits makes collisions irrelevant for 6 bytes a frame (header 28 to 34,
+  overhead 56 to 62) and no masking, where 48 would need a width check for 2 bytes less. D11's message-type blocks are not landed.
+  The details (the maintainer, by dialog, the same day): the number is the first 8 bytes, big-endian, of SHA-256 of "system/message", fixed in the wire spec
+  and not chosen through the crypto port; registration is by name only, no explicit numbers (every consumer moves at its repin to 0.16.0); the frame magic
+  shrinks to 2 bytes so the header stays 32; retained-memory owners widen to 64 bits from the system's name by the same hash, and the owner ranges on develop
+  (retained_memory.h) and D11's go.
 - **2026-12-20, the pending deadline waits stay in 0.16.0 (the coordinating session):** a finished call leaves about 667 B behind until its deadline,
   as `Schedule` has no cancel: a bound of calls a second times the deadline, recorded in design 5c. Reason: no caller grows it past that bound; if one is
   found, tell the coordinating session before mending. The run itself, its change and its caller's functions are released at once (c901a4f4).
