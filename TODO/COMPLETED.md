@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Host checked, and the absolute form taken, in 0.16.0 (2026-12-20)
+
+One squash onto develop, f4cfe09c, from feature/host-target (the maintainer's 2026-12-16 answer: in 0.16.0).
+
+- The HTTP server answers 400 to an HTTP/1.1 request with no Host, and to any with several Host lines or an invalid one, before any route or
+  /health (RFC 9112 3.2). An absolute-form target (http or https, no userinfo) is served, its authority taken as the host (3.2.2).
+- `http::Exchange::host()`: the target's authority, else Host, else empty. `Exchange`'s constructor, which only the server calls, takes it after the scheme.
+- Red check: with the Host check and the absolute branch taken out, 3 tests fail (the two new ones and the strict-target test turned round).
+- Gate on a build machine, at 914a16ef: build 0, dannan_tests 2711 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+
+Docs: CHANGELOG, upgrading.md.
+
 ## A clock offset has an age, in 0.16.0 (2026-12-20)
 
 One squash onto develop, e6d5f140, from feature/clock-age (Lugh's ask of 2026-12-11; the decision of 2026-12-20 in the plan).
