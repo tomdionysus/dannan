@@ -625,6 +625,11 @@ once they are on apt.
   travel), and the wire spec says so with the odds. Reason: a cluster runs the same software on every node, so a collision shows at registration first, and
   at a thousand types the chance of any is about 3 in 100 trillion. The coordinating session's other asks are taken: exact name rules with test vectors in the
   spec and a test of them; a wire-3 frame and random bytes refused cleanly at the header, red first.
+  No mixed roll (the maintainer, by dialog, the same day): `min_wire_version` becomes 4, so a 0.16 node does not talk to a 0.15 node; going to 0.16.0 is a
+  whole-cluster restart, for Dannan and every hosted system. Reason: wire 3's 16-bit field cannot carry a hashed type, and the maintainer chose a clean
+  break over a 16-bit alias for the roll or core-only mixed sessions. Every upgrading.md line saying "a rolling upgrade needs nothing" for 0.16.0 changes,
+  and wire 3's code paths (no told total, the joined untold message) go. Names: any well-formed name the caller gives, message types and owners alike;
+  no prefix is fixed or reserved by the library; the collision refusal is the only guard (no nanny code; Dagda's ask, 2026-12-20).
 - **2026-12-20, the pending deadline waits stay in 0.16.0 (the coordinating session):** a finished call leaves about 667 B behind until its deadline,
   as `Schedule` has no cancel: a bound of calls a second times the deadline, recorded in design 5c. Reason: no caller grows it past that bound; if one is
   found, tell the coordinating session before mending. The run itself, its change and its caller's functions are released at once (c901a4f4).
