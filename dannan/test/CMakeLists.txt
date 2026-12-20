@@ -30,6 +30,9 @@ add_executable(dannan_tests
   agree_forwarded_transact_test.cpp
   agree_txn_step_test.cpp
   agree_registers_transaction_test.cpp
+  agree_store_page_test.cpp
+  agree_run_release_test.cpp
+  agree_prefix_read_cost_test.cpp
   encoding_zlib_test.cpp
   contract_completion_test.cpp
   contract_test.cpp
