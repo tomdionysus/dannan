@@ -95,6 +95,12 @@ class DANNAN_API AcceptorStore {
   /// is held. The default loads the whole slot, values and all, and drops the rest: a store that can walk its
   /// names in order answers from the prefix's range alone.
   virtual void load_prefix(Slot slot, std::span<const uint8_t> prefix, std::function<void(Held)> done);
+  /// A page of it (0.16.0): what load_prefix() gives, but only the names after `after` (none: from the first), in name order
+  /// (name_before()), and at most `limit` of them; fewer than `limit` say the prefix ends there. A names page, and so a recovery, a
+  /// repair, Registers::names() and Registers::misplaced(), and a prefix page, and so Registers::read_prefix(), ask for a slot page
+  /// by page. The default calls load_prefix() and sorts and cuts what it gives, so each page costs the whole prefix, and going
+  /// through a slot of n names about n * n / limit: a store that walks its names in order answers from the page alone.
+  virtual void load_page(Slot slot, std::span<const uint8_t> prefix, const std::optional<Name>& after, size_t limit, std::function<void(Held)> done);
   /// What keep() did: everything, or nothing.
   struct Kept {
     /// Kept, durably.

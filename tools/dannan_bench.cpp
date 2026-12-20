@@ -53,6 +53,9 @@
 #include <optional>
 #include <string>
 #include <thread>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include <vector>
 
 #include "dannan/agree/agreement.h"
@@ -88,6 +91,18 @@ uint64_t peak_rss_bytes() {
 #else
   return static_cast<uint64_t>(usage.ru_maxrss) * 1024;
 #endif
+}
+
+// The resident set now, after handing freed memory back where the allocator can; 0 where it cannot be read (macOS).
+uint64_t rss_bytes() {
+#if defined(__GLIBC__)
+  ::malloc_trim(0);
+#endif
+  std::ifstream statm("/proc/self/statm");
+  uint64_t size = 0;
+  uint64_t resident = 0;
+  if (!(statm >> size >> resident)) return 0;
+  return resident * static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
 }
 
 struct Percentiles {
@@ -258,8 +273,11 @@ void measure_names(asio::any_io_executor executor, const contract::TimeSource& t
   epoch.bytes.fill(9);
   std::mutex mutex;
   std::map<std::string, net::Bytes> adverts;
+  const auto rss_start = rss_bytes();
   const auto store = std::make_shared<agree::MemoryStore>(executor, true);
-  agree::Agreement agreement(
+  // Held so they can go before the store does, to see whose memory is whose.
+  std::optional<agree::Agreement> agreement;
+  agreement.emplace(
       executor, self, epoch, agree::Agreement::Table{agree::default_slots, agree::ReplicaSet::of({self}, 0)},
       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
          std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) { done(std::nullopt, {}); },
@@ -278,14 +296,15 @@ void measure_names(asio::any_io_executor executor, const contract::TimeSource& t
         return out;
       },
       {}, {}, nullptr, &hash);
-  agreement.serve("bench", "bench", store);
-  agree::Registers registers(agreement, "bench", &time, {}, agree::slot_of, '/');
+  agreement->serve("bench", "bench", store);
+  std::optional<agree::Registers> registers;
+  registers.emplace(*agreement, "bench", &time, agree::TxnClock{}, agree::slot_of, '/');
   const auto text = [](const std::string& of) { return agree::Bytes(of.begin(), of.end()); };
   const auto since = [](Clock::time_point from) { return std::chrono::duration<double>(Clock::now() - from).count(); };
   const auto writing = Clock::now();
   for (uint64_t i = 0; i < names; ++i) {
     std::promise<agree::Outcome> written;
-    registers.change(
+    registers->change(
         text("g" + std::to_string(i % groups) + "/" + std::to_string(i)),
         [&](std::optional<agree::Bytes>) {
           agree::Changed out;
@@ -299,7 +318,7 @@ void measure_names(asio::any_io_executor executor, const contract::TimeSource& t
   const auto write_s = since(writing);
   const auto passing = Clock::now();
   std::promise<agree::PlacementCheck> checked;
-  registers.misplaced(deadline, executor, [&](agree::PlacementCheck out) { checked.set_value(std::move(out)); });
+  registers->misplaced(deadline, executor, [&](agree::PlacementCheck out) { checked.set_value(std::move(out)); });
   const auto pass = checked.get_future().get();
   const auto pass_s = since(passing);
   std::string why = pass.why;
@@ -308,17 +327,38 @@ void measure_names(asio::any_io_executor executor, const contract::TimeSource& t
   if (pass.checked) {
     const auto reading = Clock::now();
     std::promise<agree::Outcome> told;
-    registers.read_prefix(text("g0/"), deadline, executor, [&](agree::Outcome out) { told.set_value(std::move(out)); });
+    registers->read_prefix(text("g0/"), deadline, executor, [&](agree::Outcome out) { told.set_value(std::move(out)); });
     const auto read = told.get_future().get();
     read_s = since(reading);
     under = read.names.size();
     if (!read.committed) why = read.why;
   }
+  // Whose the memory is: all of it with everything held, then with the facade and the agreement gone and the store
+  // left, then the bytes the store's states themselves hold.
+  const auto rss_held = rss_bytes();
+  registers.reset();
+  agreement.reset();
+  const auto rss_store = rss_bytes();
+  uint64_t state_bytes = 0;
+  uint64_t held = 0;
+  for (agree::Slot slot = 0; slot < agree::default_slots; ++slot) {
+    std::promise<agree::Held> loaded;
+    store->load(slot, {}, true, true, [&](agree::Held got) { loaded.set_value(std::move(got)); });
+    const auto got = loaded.get_future().get();
+    for (size_t i = 0; i < got.names.size(); ++i) {
+      const auto& state = got.states[i];
+      state_bytes += got.names[i].size() + sizeof(agree::AcceptorState) + (state.value ? state.value->size() : 0) + state.summary.size();
+      ++held;
+    }
+  }
   std::printf(
       "{\"mode\":\"names\",\"names\":%llu,\"groups\":%llu,\"slots\":%u,\"write_s\":%.1f,\"checked\":%s,\"misplaced\":%zu,\"pass_s\":%.3f,"
-      "\"under_prefix\":%zu,\"read_prefix_s\":%.4f,\"why\":\"%s\",\"peak_rss_bytes\":%llu}\n",
+      "\"under_prefix\":%zu,\"read_prefix_s\":%.4f,\"why\":\"%s\",\"peak_rss_bytes\":%llu,\"rss_start\":%llu,\"rss_held\":%llu,"
+      "\"rss_store_alone\":%llu,\"held\":%llu,\"state_bytes\":%llu}\n",
       static_cast<unsigned long long>(names), static_cast<unsigned long long>(groups), agree::default_slots, write_s, pass.checked ? "true" : "false",
-      pass.misplaced.size(), pass_s, under, read_s, why.c_str(), static_cast<unsigned long long>(peak_rss_bytes()));
+      pass.misplaced.size(), pass_s, under, read_s, why.c_str(), static_cast<unsigned long long>(peak_rss_bytes()), static_cast<unsigned long long>(rss_start),
+      static_cast<unsigned long long>(rss_held), static_cast<unsigned long long>(rss_store), static_cast<unsigned long long>(held),
+      static_cast<unsigned long long>(state_bytes));
   std::fflush(stdout);
 }
 

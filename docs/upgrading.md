@@ -61,6 +61,12 @@ that.
 - `agree::AcceptorStore` gains `load_prefix(slot, prefix, done)`, for the prefix guard: the slot's record and every name
   under the prefix with its versions, values not needed. Its default loads the whole slot and drops the rest, so nothing need
   change; a store that keeps its names in order overrides it to walk the prefix's range alone.
+- `agree::AcceptorStore` gains `load_page(slot, prefix, after, limit, done)`: what `load_prefix()` gives, but only the names
+  after `after`, in name order (`agree::name_before()`), at most `limit` of them, fewer saying the prefix ends there. Every
+  names page (recovery, repair, `Registers::names()`, `Registers::misplaced()`) and every prefix page (`Registers::read_prefix()`)
+  now reads the store through it. Its default calls `load_prefix()` and sorts and cuts the answer, so nothing need change, but
+  each page then costs the whole prefix, and going through a slot of n names about n * n / limit states: a store that keeps
+  its names in order overrides it to answer from the page alone, as `MemoryStore` does.
 - A transaction's lock is written in a second format (`agree::Intent::base`), 40 bytes longer, where every replica of
   the name's set publishes `Agreement::stamps_advert(space)`, and in 0.15's elsewhere. A 0.15 node outside that set that reads
   such a name is told that it cannot read the lock; it never takes one for a value.

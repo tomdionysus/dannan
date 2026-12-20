@@ -74,13 +74,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `limit`, in name order, no value but an intent; its default goes over `load_prefix()` (sort and cut), `MemoryStore` walks its ordered map. `serve_names()` and
        `serve_prefix()` page through it, so names(), misplaced(), recovery, repair and read_prefix() do. `serve_names()` drops names of an older set after the store's page,
        so it loads on until the page is full or the slot ends. The guard check at change time still loads its whole prefix at once (it must, in one turn).
-       **Written; its red and green runs under way on the cluster (2026-12-20, -j1)**: all but agreement.cpp is in wt-progress (uncommitted), with the CMakeLists line;
-       the run copies build/page-call/'s agreement.cpp in after the red build (logs build/page-red.log, build/page-green.log):
+       **Built and committed, 2026-12-20:** green, 235 of `Registers*:*Prefix*:*Guarded*:*NamesPage*:*StorePage*:*AgreementMemoryStore*`; red without the new
+       agreement.cpp, both cost tests, `StorePage.PagingASlotsNamesReadsEachNameAboutOnce` and `StorePage.PagingAPrefixReadsEachNameUnderItAboutOnce`. The first build stopped on two warnings in the new code (a range-loop copy, a local shadowing `genesis`), mended:
        `AcceptorStore::load_page(slot, prefix, after, limit, done)` with its default (prefix.cpp) and `MemoryStore`'s walk; agreement.cpp's `gather()`, which
        `serve_names()` and `serve_prefix()` page through, asking limit + 1 a store page and going on past names left out; and dannan/test/agree_store_page_test.cpp
        (a `CountingStore` over MemoryStore; paging 5120 names, and a prefix of them, reads at most 2n states; pages go on past an older set's names and past promise-only
        names; a full last page says so; the default and MemoryStore's own give the same page for 336 asks). It needs a line in dannan/test/CMakeLists.txt.
-       The red run is `*ReadsEachNameAboutOnce*` without agreement.cpp; the green run, with it, is `Registers*:*Prefix*:*Guarded*:*NamesPage*:*StorePage*:*AgreementMemoryStore*`.
        The CHANGELOG, upgrading.md and the guide's cost line already describe it (uncommitted in wt-progress).
        `dannan-bench names` (uncommitted in wt-progress) now prints the resident set with everything held, with the facade and the agreement gone, and the bytes the store's
        states hold: whose the 10 KB a name is. Then the figures again with one group at 100k and 1M; then the exact signature to dagda-ee (it settles AcceptorStore

@@ -117,6 +117,11 @@
   that holds it is in one slot; any other prefix is refused. `Registers::misplaced()` tells the names kept in another slot than the
   facade places them in, and no prefix is guarded by until a whole pass has found none. `AcceptorStore::load_prefix()` has a default. Refused unless every replica of the set publishes
   `Agreement::prefix_advert(space)`; an unguarded message's bytes do not change.
+- Added, agreement: `AcceptorStore::load_page(slot, prefix, after, limit, done)`, a page of a slot's names in name order. A names
+  page (recovery, repair, `Registers::names()` and `misplaced()`) and a prefix page (`read_prefix()`) read the store through it, a
+  store page at a time, going on past names the page leaves out; each read the whole slot or prefix per page before, so going
+  through a slot of n names read about n * n / limit states. The default sorts and cuts `load_prefix()`; `MemoryStore` walks the
+  page alone.
 - Added, the applied window's release and grouped encoding (Mimir's ask B): `AppliedWindow::release(issuer,
   open)` keeps a rising watermark per issuer (`OperationIssuer`, an id's node and epoch; `OperationId::issuer()`
   and `counter()`) and drops that issuer's ids below it, leaving no span; a note of one is `Noted::released`,
