@@ -620,6 +620,11 @@ once they are on apt.
   and not chosen through the crypto port; registration is by name only, no explicit numbers (every consumer moves at its repin to 0.16.0); the frame magic
   shrinks to 2 bytes so the header stays 32; retained-memory owners widen to 64 bits from the system's name by the same hash, and the owner ranges on develop
   (retained_memory.h) and D11's go.
+  Across nodes (the maintainer, by dialog, the same day): a duplicate number on one node is refused at registration, the error naming both names; a frame
+  whose number the receiver has no handler for is refused and counted; two nodes holding different names on one number are not detected (the names do not
+  travel), and the wire spec says so with the odds. Reason: a cluster runs the same software on every node, so a collision shows at registration first, and
+  at a thousand types the chance of any is about 3 in 100 trillion. The coordinating session's other asks are taken: exact name rules with test vectors in the
+  spec and a test of them; a wire-3 frame and random bytes refused cleanly at the header, red first.
 - **2026-12-20, the pending deadline waits stay in 0.16.0 (the coordinating session):** a finished call leaves about 667 B behind until its deadline,
   as `Schedule` has no cancel: a bound of calls a second times the deadline, recorded in design 5c. Reason: no caller grows it past that bound; if one is
   found, tell the coordinating session before mending. The run itself, its change and its caller's functions are released at once (c901a4f4).
