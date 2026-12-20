@@ -92,11 +92,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `shared_from_this()` until the deadline, and the schedule cannot be cancelled (the default `after_on` arms a timer living till then; the simulation keeps an
        event): every finished call, its change and its caller's functions live for their whole deadline (600 s in the bench). Told to the coordinating session
        with the figures, the page call's deviation and the API note (2026-12-20); no answer yet.
-       **Mended, uncommitted:** the watch holds the run weakly (`weak_from_this()`, locked when it comes due). dannan/test/agree_run_release_test.cpp: red on the
-       old code (`RunRelease.ACommittedChangeKeepsNothingOfItsCallerPastItsAnswer`; the other, a late wait answers nothing, passes both ways and guards the mend);
-       green, 301 of `RunRelease*:Registers*:*Prefix*:*Guarded*:*StorePage*:*AgreementMemoryStore*:Agreement*`. Massif after, 5000 writes: peak 57.7 MB to 29.1 MB,
-       still 16.6 MB (3.3 KB a write) under `any_change_on` from `Registers::Call::changing`: something else still holds each call's change past its answer.
-       Next: find that holder (read `any_change_on` and `Registers::Call`), test, mend; then the sim tests; then forget rounds (4859, a strong self till the deadline)
+       **Mended (2026-12-20):** the deadline's wait holds a small `Watch`, which owns the run until it finishes and is cleared then, in a turn of its own. A weak
+       hold (01aea556, superseded) was wrong: a run whose peers' questions were dropped went before its deadline could answer it, and make_shared kept the whole
+       run behind the weak reference. dannan/test/agree_run_release_test.cpp, four tests: a committed change keeps nothing of its caller (red on the old code); a
+       late wait answers nothing; a call nothing answers is told at its deadline (red on the weak hold); a finished call leaves under 1 KB behind its pending
+       wait, glibc's heap in use over 1000 writes of one name (red on the weak hold, about 3.3 KB). Green, 443 of
+       `RunRelease*:Registers*:*Prefix*:*Guarded*:*StorePage*:*AgreementMemoryStore*:Agreement*:*Sim*`. Massif, 5000 writes: peak 57.7 MB to 13.75 MB; nothing
+       of `any_change_on` or `Run` above 2%.
+       Next: forget rounds (4859, a strong self till the deadline)
        and a fetch waiting on retained memory (1092: the ledger's notifier holds the wait only until it fires, so the deadline's task must clear the wait's fields,
        not be made weak); CHANGELOG, upgrading.md, LLMS note. Then the bench at 1M names.
      - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.

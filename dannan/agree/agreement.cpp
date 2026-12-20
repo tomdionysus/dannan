@@ -1685,20 +1685,32 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     return std::min(core->tuning.first_round * (int64_t{1} << doublings), left());
   }
 
-  // The deadline on the injected time, through the core's schedule. The schedule cannot be cancelled, and its wait lives until
-  // the deadline (a timer, or a simulation's event), so it holds the run weakly: a finished run, its change and its caller's
-  // functions go at once, not a deadline later (0.16.0).
+  // What the deadline's wait holds: the run until it finishes, then nothing. The schedule cannot be cancelled and its wait
+  // lives until the deadline (a timer, or a simulation's event), so a wait owning the run would keep every finished run, its
+  // change and its caller's functions a deadline long; one holding it weakly would let go a run nothing else holds, one whose
+  // peers' questions were dropped, before the deadline could answer it (0.16.0). Touched on the strand only.
+  struct Watch {
+    std::shared_ptr<Run> run;
+  };
+  std::shared_ptr<Watch> watch = std::make_shared<Watch>();
+
+  // The deadline on the injected time, through the core's schedule.
   void arm_watch() {
     const auto remaining = std::max(std::chrono::ceil<std::chrono::milliseconds>(deadline - core->time->now()), std::chrono::milliseconds(0));
-    core->schedule(remaining, [weak = weak_from_this()] {
-      const auto self = weak.lock();
-      if (!self) return;
-      asio::post(self->strand, [self] {
-        if (self->finished) return;
+    watch->run = shared_from_this();
+    core->schedule(remaining, [held = watch, on = strand] {
+      asio::post(on, [held] {
+        const auto self = held->run;
+        if (!self || self->finished) return;
         if (self->late()) return self->fail(self->attempt ? self->attempt->why() : std::string(), true);
         self->arm_watch();
       });
     });
+  }
+
+  // A finished run is let go by its wait, in a turn of its own, so nothing of it is on the stack when it goes.
+  void let_watch_go() {
+    asio::post(strand, [held = watch] { held->run.reset(); });
   }
 
   // The owner's change and its reduction run within `step`: what one throws fails its change and
@@ -2226,6 +2238,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     if (attempt->prepare().to) out.names = attempt->names();
     asio::post(reply, [done = std::move(done), out = std::move(out)] { done(out); });
     core->notify(space, slot, *attempt);
+    let_watch_go();
   }
 
   void fail(std::string why, bool timed_out) {
@@ -2239,6 +2252,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     out.prefix_failed = attempt && attempt->prefix_failed();
     out.why = timed_out ? "not committed within the deadline" + (why.empty() ? std::string() : ": " + why) : std::move(why);
     asio::post(reply, [done = std::move(done), out = std::move(out)] { done(out); });
+    let_watch_go();
   }
 
   static void start(const std::shared_ptr<Run>& run) {
