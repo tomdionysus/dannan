@@ -90,11 +90,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        finished write still held 3.3 KB under `any_change_on`, 2.1 KB under `Run::begin`, 0.4 KB under `Attempt::on_prepare`; the heap kept 986 MB in use with the
        registers, agreement and store all gone (bench `heap_*` fields). Cause: `Run::arm_watch()` (agreement.cpp:1689) gives the core's schedule a task holding
        `shared_from_this()` until the deadline, and the schedule cannot be cancelled (the default `after_on` arms a timer living till then; the simulation keeps an
-       event): every finished call, its change and its caller's functions live for their whole deadline (600 s in the bench). Not yet told to the coordinating session.
-       **Red test written, not built:** dannan/test/agree_run_release_test.cpp (a schedule that keeps its waits; a committed change's function must be released;
-       a wait coming due after the call does nothing). Needs its CMakeLists line. Mend: the watch holds the run weakly; then massif again to see what is left
-       (make_shared keeps sizeof(Run) with a weak reference; if that matters, allocate the run apart from its count). Other schedules that hold a caller till a
-       deadline, to look at: agreement.cpp:1092 (a fetch waiting on retained memory), 4859 (forget rounds).
+       event): every finished call, its change and its caller's functions live for their whole deadline (600 s in the bench). Told to the coordinating session
+       with the figures, the page call's deviation and the API note (2026-12-20); no answer yet.
+       **Mended, uncommitted:** the watch holds the run weakly (`weak_from_this()`, locked when it comes due). dannan/test/agree_run_release_test.cpp: red on the
+       old code (`RunRelease.ACommittedChangeKeepsNothingOfItsCallerPastItsAnswer`; the other, a late wait answers nothing, passes both ways and guards the mend);
+       green, 301 of `RunRelease*:Registers*:*Prefix*:*Guarded*:*StorePage*:*AgreementMemoryStore*:Agreement*`. Massif after, 5000 writes: peak 57.7 MB to 29.1 MB,
+       still 16.6 MB (3.3 KB a write) under `any_change_on` from `Registers::Call::changing`: something else still holds each call's change past its answer.
+       Next: find that holder (read `any_change_on` and `Registers::Call`), test, mend; then the sim tests; then forget rounds (4859, a strong self till the deadline)
+       and a fetch waiting on retained memory (1092: the ledger's notifier holds the wait only until it fires, so the deadline's task must clear the wait's fields,
+       not be made weak); CHANGELOG, upgrading.md, LLMS note. Then the bench at 1M names.
      - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
   6. **A clock offset's age has landed** (e6d5f140; COMPLETED.md; gate 2709 passed). Its sim test first read an expired sample: in the sim the members take longer
      than 60 s to fall silent, so the test sets a five-minute lifetime and checks the sample before reading its age.
