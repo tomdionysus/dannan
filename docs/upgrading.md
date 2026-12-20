@@ -8,6 +8,8 @@ that.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- Ilmarinen's hosted memory owners end at 287 (`sched::ilmarinen_owners_last`); Aonbharr's are 288 to 303.
+
 - `sched::ClassWaits` serves by class, then arrival. A limit written on it (Dagda's DATA credit and device slots)
   changes at its repin: `available()` returns `ClassWaits::Fit`, `wait_shared` when it waits on figures it shares
   (the waiter then holds back those behind it), `wait_own` when it waits on its own share or ceiling, `reserved`

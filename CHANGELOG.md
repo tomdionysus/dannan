@@ -1,5 +1,9 @@
 # Unreleased
 
+- New: the hosted owner record closes Ilmarinen's range at 287 (`sched::ilmarinen_owners_last`) and registers
+  Aonbharr's, 288 to 303 (`sched::aonbharr_owners_first`, `sched::aonbharr_owners_last`). No hosted range is open
+  at the top now; a new system registers the next one here.
+
 - New, HTTP: URLs that carry their own permission (`dannan/http/signed_url.h`). `http::UrlSigner` signs a `UrlGrant`: a method, a path
   or everything under a prefix, the time it expires, the query's parameters, and one client where wanted. `check(exchange, now)` gives
   back what was granted, or why not: unsigned or unreadable, not matching, or expired. It is HMAC-SHA3-256 under a key of 32 bytes or

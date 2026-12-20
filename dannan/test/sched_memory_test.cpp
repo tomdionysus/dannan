@@ -299,6 +299,18 @@ TEST(MemoryLimit, TheFloorIsTheCallers) {
   EXPECT_EQ(plan.parts[0].bytes, (2ull << 20) * (10ull << 20) / (2002ull << 20));
 }
 
+// The hosted systems' owner ranges are a record other projects number by (D11, 0.16.0): each is
+// closed, and a number moved is a collision in a process hosting two of them.
+TEST(RetainedMemory, TheHostedOwnerRangesAreTheRegisteredOnes) {
+  EXPECT_EQ(hosted_owner_base, 256);
+  EXPECT_EQ(dagda_owners_first, 257);
+  EXPECT_EQ(dagda_owners_last, 271);
+  EXPECT_EQ(ilmarinen_owners_first, 272);
+  EXPECT_EQ(ilmarinen_owners_last, 287);
+  EXPECT_EQ(aonbharr_owners_first, 288);
+  EXPECT_EQ(aonbharr_owners_last, 303);
+}
+
 // Macha's rule for the reassembly reserve: a queued lower waiter does not shut
 // reassembly out of it, a queued foreground does, and it is bounded, not absolute.
 TEST(RetainedMemory, ReassemblyUsesItsReserveBesideALowerWaiter) {
