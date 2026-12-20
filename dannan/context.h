@@ -31,6 +31,7 @@
 #include "dannan/identity/key_custody.h"
 #include "dannan/identity/revocations.h"
 #include "dannan/membership/agreed_roster.h"
+#include "dannan/membership/clock_offsets.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/net/client.h"
 #include "dannan/net/fanout.h"
@@ -159,8 +160,12 @@ class DANNAN_API Nodes {
   /// Every measured round trip.
   virtual std::map<identity::NodeId, std::chrono::milliseconds> latencies() const = 0;
   /// This node's clock offset to `node`, from the clock probes made each heartbeat (positive: the
-  /// peer's clock is ahead); nothing before a probe has come back.
+  /// peer's clock is ahead); nothing before a probe has come back, or once every answer kept is
+  /// older than NodeConfig::clock_sample_lifetime.
   virtual std::optional<std::chrono::milliseconds> clock_offset(const identity::NodeId& node) const = 0;
+  /// The same offset with how long ago its probe came back (0.16.0), for a host that will not act on
+  /// a clock judged from old evidence.
+  virtual std::optional<membership::ClockOffsets::Measured> clock_sample(const identity::NodeId& node) const = 0;
   /// Whether this node's clock is within bounds: false while its offset is past
   /// NodeConfig::clock_offset_bound against more than half of the agreed roster, itself counted at
   /// zero, and then it issues no hybrid-clock stamp (hlc().now() throws
