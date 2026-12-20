@@ -1508,9 +1508,10 @@ void ask_prefix(const SharedCore& core, const identity::NodeId& node, PrefixMess
   core->send(
       node, net::message::agree_prefix, std::move(request), left,
       [core, node, ask = std::move(ask), until, round, steps, moving, done = std::move(done), so_far = std::move(so_far)](std::optional<net::Bytes> answer,
-                                                                                                                          Unanswered unanswered) {
-        asio::post(steps, [core, node, ask, until, round, steps, moving, done, told = so_far, answer = std::move(answer),
-                           unanswered = std::move(unanswered)]() mutable {
+                                                                                                                          Unanswered unanswered) mutable {
+        // What is gathered so far is moved on, never copied: a copy a page makes n names cost n * n / page.
+        asio::post(steps, [core, node, ask = std::move(ask), until, round, steps, moving = std::move(moving), done = std::move(done), told = std::move(so_far),
+                           answer = std::move(answer), unanswered = std::move(unanswered)]() mutable {
           const auto untold = [&done](std::string why, std::optional<ReplicaSet> serving = std::nullopt) {
             PrefixTold out;
             out.serving = std::move(serving);
