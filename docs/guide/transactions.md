@@ -178,9 +178,9 @@ at the read.
   locked a name under the prefix, even one aborted. Keep forgets rare in a slot guarded this way.
 - A live transaction's lock under the prefix ends the change at once, told `guard_held`, as on a guard's name. `read_prefix()`
   waits for it, until its deadline. The facade aborts a holder past its lifetime.
-- It is for a prefix of few names: each replica walks every name under the prefix twice for a change, and once for a read. A store
-  that can walk its names in order answers from the prefix's range alone (`AcceptorStore::load_prefix()`); the default loads the
-  slot. Only names and versions cross the wire, and for a change only where the replicas' revisions differ.
+- It is for a prefix of few names: each replica walks every name under the prefix twice for a change, and a read pages through
+  them. A store that can walk its names in order answers from the prefix's range alone (`AcceptorStore::load_prefix()`), and a
+  page from the page alone (`AcceptorStore::load_page()`); the defaults load the slot. Only names and versions cross the wire, and for a change only where the replicas' revisions differ.
 - It takes no fast path. `transact()` takes no prefix guard.
 - Every replica of the slot's set must publish `Agreement::prefix_advert(space)`, as a 0.16.0 node does while its store keeps
   the floors (`AcceptorStore::keeps_stamp_floor()`) and it has a hash; otherwise the call is refused before anything is sent.

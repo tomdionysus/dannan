@@ -66,6 +66,22 @@ void AcceptorStore::load_prefix(Slot slot, std::span<const uint8_t> prefix, std:
   });
 }
 
+void AcceptorStore::load_page(Slot slot, std::span<const uint8_t> prefix, const std::optional<Name>& after, size_t limit, std::function<void(Held)> done) {
+  load_prefix(slot, prefix, [after, limit, done = std::move(done)](Held held) {
+    std::vector<size_t> order;
+    for (size_t i = 0; i < held.names.size() && i < held.states.size(); ++i)
+      if (!after || name_before(*after, held.names[i])) order.push_back(i);
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return name_before(held.names[a], held.names[b]); });
+    if (order.size() > limit) order.resize(limit);
+    Held out{held.slot, held.floor, {}, {}};
+    for (const auto i : order) {
+      out.names.push_back(std::move(held.names[i]));
+      out.states.push_back(std::move(held.states[i]));
+    }
+    done(std::move(out));
+  });
+}
+
 PrefixHeld held_under(const Held& loaded, uint64_t version) {
   PrefixHeld out{loaded.slot.forget_floor, {}};
   for (size_t i = 0; i < loaded.names.size(); ++i) {
