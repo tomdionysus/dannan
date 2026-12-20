@@ -203,14 +203,12 @@ interfaces:
     kind: api
     direction: provides
     description: >-
-      Linearizable registers, changed by a function of their present value and
-      committed by a majority of a named set of nodes, with no leader (CASPaxos). The
-      hosted system gives the store that keeps each node's part, or uses the
-      one in memory. Several names, in any slots, can be changed together, all or
-      none, and only if other names, in any slots, are unchanged since they were
-      read. One name can be changed only if nothing under a prefix in its slot was
-      written, cleared or created since the prefix was read. The node that asks need not be in the sets that serve them: their members
-      make the steps for it, and the outcome names them. Admission keeps the sets that serve the slots in step with the
+      Linearizable registers with no leader (CASPaxos): a change is a function of the
+      present value, committed by a majority of its slot's set. The hosted system gives
+      each node's store, or uses the one in memory. A transaction changes names in any
+      slots, all or none, guarded by names unchanged since they were read; one change
+      can be guarded by a prefix in its slot. A node outside the serving sets asks their
+      members, and the outcome names them. Admission keeps the sets in step with the
       cluster's members.
     requirements:
       - A majority of the set can be reached. The minority side of a split is told that it cannot commit.
@@ -318,6 +316,7 @@ interfaces:
       - path: dannan/http/caching.h
         authority: normative
       - path: dannan/http/compression.h
+        authority: normative
       - path: dannan/http/signed_url.h
         authority: normative
       - path: dannan/http/client.h
