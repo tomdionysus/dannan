@@ -190,7 +190,11 @@ TEST(SimClock, ANodeAloneAmongDepartedMembersIssues) {
 // Meanwhile a host reads how old the evidence is.
 TEST(SimClock, AMendedClockIsBackOnceSilentMembersOffsetsHaveExpired) {
   World world(16);
-  SimNodes nodes(world, 3);
+  SimNodes nodes(world, 3, {}, 0, 0, false);
+  // Longer than the members take to fall silent here, so their offsets are still fresh when the wall is put right.
+  constexpr int64_t lifetime = 300'000;
+  nodes.configure = [=](size_t, NodeConfig& config) { config.clock_sample_lifetime = std::chrono::milliseconds(lifetime); };
+  nodes.start_all();
   ASSERT_TRUE(world.run_until([&] { return joined(nodes) && all_measured(nodes); }, 2'000'000));
   nodes.step_wall(2, 60'000);
   ASSERT_TRUE(world.run_until([&] { return !in_bounds(nodes, 2); }, 2'000'000));
@@ -200,13 +204,16 @@ TEST(SimClock, AMendedClockIsBackOnceSilentMembersOffsetsHaveExpired) {
   ASSERT_TRUE(world.run_until([&] { return view.partition().reachable == 1; }, 2'000'000));
   nodes.step_wall(2, -60'000);
   const auto mended = world.now_ms();
-  const auto age = view.clock_sample(nodes.id(0))->age;
+  const auto before = view.clock_sample(nodes.id(0));
+  ASSERT_TRUE(before) << "expired before the wall was put right";
   world.run_until([] { return false; }, 5'000);
   EXPECT_FALSE(in_bounds(nodes, 2)) << "a silent member still counts while its offset is fresh";
+  const auto after = view.clock_sample(nodes.id(0));
+  ASSERT_TRUE(after);
   // Whole milliseconds each, so within one.
-  EXPECT_NEAR(static_cast<double>(view.clock_sample(nodes.id(0))->age.count()), static_cast<double>(age.count() + (world.now_ms() - mended)), 1.0);
+  EXPECT_NEAR(static_cast<double>(after->age.count()), static_cast<double>(before->age.count() + (world.now_ms() - mended)), 1.0);
   ASSERT_TRUE(world.run_until([&] { return in_bounds(nodes, 2); }, 2'000'000));
-  EXPECT_LE(world.now_ms(), mended + 60'000);
+  EXPECT_LE(world.now_ms(), mended + lifetime);
   EXPECT_FALSE(view.clock_sample(nodes.id(0)));
   EXPECT_FALSE(view.clock_offset(nodes.id(1)));
 }
