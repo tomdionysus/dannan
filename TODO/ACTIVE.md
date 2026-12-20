@@ -107,12 +107,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
   6. **A clock offset's age has landed** (e6d5f140; COMPLETED.md; gate 2709 passed). Its sim test first read an expired sample: in the sim the members take longer
      than 60 s to fall silent, so the test sets a five-minute lifetime and checks the sample before reading its age.
-     **Host and the absolute form: green, 63 of `HttpServer*:*HttpTarget*:*Target*` (2026-12-20); red running (the Host check and the absolute branch taken out, build/host-red/)**, on `feature/host-target` (build/wt-compress, 68d34499, off develop 6dbf085c).
+     **Host and the absolute form: gated, landing (2026-12-20).** Green 63 of `HttpServer*:*HttpTarget*:*Target*`; red 3 with the Host check and the absolute branch taken out (build/host-red/); develop merged in (914a16ef); gate 2711 passed, docs 0; on `feature/host-target` (build/wt-compress).
      `detail::parse_target` takes absolute form (http or https in any case, no userinfo; no path means "/") and gives its authority; `detail::valid_host`
      checks uri-host and port; `headed()` answers 400 to an HTTP/1.1 request with no Host, and to several Host lines or an invalid one, before /health;
      `Exchange::host()` is the target's authority, else Host, else empty. Tests: `HttpServer.AMissingRepeatedOrInvalidHostIs400`,
      `HttpServer.AnAbsoluteFormTargetIsTakenAndItsAuthorityIsTheHost`, and `TheTargetIsSplitAndDecodedStrictly`'s absolute-form line turned round (it asserted the
-     old refusal). CHANGELOG and upgrading.md written. To do: build; red is the two new tests on develop's code; green on `HttpServer*`; ci check; gate; land.
+     old refusal). CHANGELOG and upgrading.md written. Left: the squash onto develop and its record (rec.py `host`).
      **D11: written and pushed, to gate and land**, on `feature/d11-owners` (build/wt-ranges, da9d9560 and 28852b3a): owners Ilmarinen 272-287, Aonbharr 288-303
      (confirmed: Ilmarinen uses only 272); `net::hosted_types`, the message-type blocks (Decisions, 2026-12-20). Each pinned by a static_assert and a test
      (`RetainedMemory.TheHostedOwnerRangesAreTheRegisteredOnes`, `RouteTable.TheHostedTypeBlocksAreTheRegisteredOnes`). Not built yet.
