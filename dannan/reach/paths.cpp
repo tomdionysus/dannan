@@ -603,7 +603,9 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
         _frame(lane == net::Lane::data ? sched::FrameType::loader : sched::FrameType::control) {}
 
   const identity::NodeId& relay() const noexcept { return _relay; }
-  net::Lane carrier() const noexcept { return _carrier; }
+  const identity::NodeId& far_end() const noexcept { return _far_end; }
+  net::Lane lane() const noexcept { return _lane; }
+  net::Lane carrier() const noexcept { return _carrier.load(); }
   // How many of this end's chunks the relay's session has taken.
   uint64_t chunks_sent() const noexcept { return _taken.load(); }
 
@@ -687,7 +689,7 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   void far_end_moved() {
     Paths::with(_owner, [&](Paths& paths) {
       paths._client.note_path_progress(_far_end, _lane);
-      paths._client.note_path_progress(_relay, _carrier);
+      paths._client.note_path_progress(_relay, _carrier.load());
     });
   }
   // One read at a time, none past the window, and none while the relay's session
@@ -755,7 +757,7 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
     while (!_closed && !_waiting.empty() && _sending < relay_pipeline_chunks) {
       auto outcome = net::Client::Paced::gone;
       Paths::with(_owner, [&](Paths& paths) {
-        outcome = paths._client.send_paced(_relay, _carrier, {m::relay_data, encode(_waiting.front()), {}}, _frame, _strand,
+        outcome = paths._client.send_paced(_relay, _carrier.load(), {m::relay_data, encode(_waiting.front()), {}}, _frame, _strand,
                                            [self = shared_from_this()](bool written) {
                                              --self->_sending;
                                              if (!written) return self->ended("the relay's session ended");
@@ -850,9 +852,9 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   const identity::NodeId _relay;
   const identity::NodeId _far_end;
   const net::Lane _lane;
-  // The lane to the relay this circuit's bytes and its close go on, fixed at
-  // the start: they may not overtake each other.
-  const net::Lane _carrier;
+  // The lane to the relay this circuit's bytes and its close go on. Read by other threads
+  // (Status, a close), so atomic.
+  std::atomic<net::Lane> _carrier;
   const sched::FrameType _frame;
   std::array<uint8_t, relay_chunk_bytes> _buffer{};
   std::deque<net::Bytes> _out;
@@ -1710,6 +1712,7 @@ PathStats Paths::stats() const {
   auto out = _stats;
   out.ends = _ends.size();
   for (const auto& [circuit, c] : _circuits) out.circuits.push_back({circuit, c.a, c.b, c.lane, c.bytes, c.to_a.carrier, c.to_b.carrier});
+  for (const auto& [circuit, pump] : _ends) out.end_circuits.push_back({circuit, pump->relay(), pump->far_end(), pump->lane(), pump->carrier()});
   return out;
 }
 
