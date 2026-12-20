@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A clock offset has an age, in 0.16.0 (2026-12-20)
+
+One squash onto develop, e6d5f140, from feature/clock-age (Lugh's ask of 2026-12-11; the decision of 2026-12-20 in the plan).
+
+- A sample expires after `NodeConfig::clock_sample_lifetime` (`cluster.clock_sample_ms`, 60 s by default); the shortest round trip of those
+  not expired is believed, and a peer with none counts as not yet probed. Samples are kept for agreed members and active peers only.
+- `Nodes::clock_sample()` gives the believed offset with its age; the admin route shows it. `membership::ClockOffsets` takes a time source and the lifetime.
+- Red check: a copy with the lifetime ignored, in what is dropped and in what is believed, fails 4 tests (3 ClockOffsets, 1 SimClock).
+- Gate on a build machine, at 8fb2a74d: build 0, dannan_tests 2709 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+
+Docs: CHANGELOG, LLMS.yaml, config.md, guide/clocks.md, upgrading.md.
+
 ## The prefix guard (Lir's), in 0.16.0 (2026-12-16)
 
 One squash onto develop, 37397b0f, from feature/prefix-guard (TODO/2026-12-13-0.16.0-design.md, section 5c, reviewed by Lir).
