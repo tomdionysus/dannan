@@ -4,6 +4,24 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A prefix in one slot, names paged, runs released, in 0.16.0 (2026-12-20)
+
+One squash onto develop, 5d8f775d, from feature/prefix-slot (the coordinating session's mend before the tag, 2026-12-16; design 5c, "As built").
+
+- `Registers` takes a separator byte last and places a name by the part before the first one, so a prefix holding it is in one slot; any other prefix,
+  or a change outside the prefix's slot, is refused. `read_prefix()` takes no slot. No prefix is guarded until `Registers::misplaced()` has made one whole
+  pass and found every name where the facade places it. Red: the guard held with a name under the prefix in another slot; 16 of 16 broken copies (build/breaks-slot.py).
+- `AcceptorStore::load_page(slot, prefix, after, limit, done)`, with a default over `load_prefix()`; `MemoryStore` walks its map. names(), misplaced(),
+  recovery, repair and read_prefix() page through it. Red: both `StorePage` cost tests without it.
+- A finished call, sweep or waiting fetch no longer holds its run, its caller's functions or its answer till the deadline (a small `Watch`); the fault dates
+  from 0.9.0 (CHANGELOG). Red: four `RunRelease`/`FetchRestart` tests on the old code. About 667 B a call stays till its deadline, a known bound.
+- `read_prefix()` moves its pages on instead of copying them a page. Red: `PrefixReadCost` 18.6 against 42.6 allocations a name at 16 and 64 pages.
+- One node, one group: 100k names, the pass 0.69 s, read_prefix() 0.51 s, peak 251 MB (were 20.8 s, 21.5 s, 1.17 GB); 1M, 4.3 s, 4.2 s, peak 1.9 GB.
+- Gate on a build machine, at ad784d87: build 0, dannan_tests 2734 passed, none failed, docs 1 (three members of the new structs undocumented). At 6cc95e57, those
+  three comments added and nothing else outside TODO: docs 0. ci.sh check 0. 6cc95e57 is what landed.
+
+Docs: CHANGELOG, LLMS.yaml, upgrading.md, guide/transactions.md, design 5c.
+
 ## Host checked, and the absolute form taken, in 0.16.0 (2026-12-20)
 
 One squash onto develop, f4cfe09c, from feature/host-target (the maintainer's 2026-12-16 answer: in 0.16.0).
