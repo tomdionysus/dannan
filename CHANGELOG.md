@@ -117,6 +117,12 @@
   that holds it is in one slot; any other prefix is refused. `Registers::misplaced()` tells the names kept in another slot than the
   facade places them in, and no prefix is guarded by until a whole pass has found none. `AcceptorStore::load_prefix()` has a default. Refused unless every replica of the set publishes
   `Agreement::prefix_advert(space)`; an unguarded message's bytes do not change.
+- Fixed, agreement: every finished call (a change, read, transfer, forget or catch-up) was kept, with its change function and its
+  caller's, until its deadline, as the deadline's timer, which cannot be cancelled, owned it: about 10 KB a call, so a node making
+  1000 calls a second under a 30-second deadline held some 300 MB for nothing, and a million names written under a long deadline ran
+  out of memory. The timer now holds a call only until it finishes. A sweep (`txn_sweep()`) was kept the same way, with its resolver
+  and the names of the slot in hand; and a fetch begun again that waited for retained memory kept its answer, and what that holds,
+  until the fetch's deadline after room was made. Neither does now. A call nothing else answers is still told at its deadline.
 - Added, agreement: `AcceptorStore::load_page(slot, prefix, after, limit, done)`, a page of a slot's names in name order. A names
   page (recovery, repair, `Registers::names()` and `misplaced()`) and a prefix page (`read_prefix()`) read the store through it, a
   store page at a time, going on past names the page leaves out; each read the whole slot or prefix per page before, so going

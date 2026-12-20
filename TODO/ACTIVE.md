@@ -99,11 +99,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        wait, glibc's heap in use over 1000 writes of one name (red on the weak hold, about 3.3 KB). Green, 443 of
        `RunRelease*:Registers*:*Prefix*:*Guarded*:*StorePage*:*AgreementMemoryStore*:Agreement*:*Sim*`. Massif, 5000 writes: peak 57.7 MB to 13.75 MB; nothing
        of `any_change_on` or `Run` above 2%.
-       **The same fault twice more, mended, uncommitted, green run on a build machine (holds-green.log):** a sweep's wait owned the `Sweeping` (its resolver,
+       **The same fault twice more, mended (green, 486 with `*Sweep*:*Transaction*:FetchRestart*` added, holds-green.log):** a sweep's wait owned the `Sweeping` (its resolver,
        the slot's names) till its deadline: the same `Watch`, cleared in `tell()`; a fetch begun again that waited for retained memory kept its `answer` and
        `refusal` after room was made: the winner of `over` now takes them. Tests `RunRelease.AFinishedSweepKeepsNothingOfItsCallerPastItsAnswer` and
        `FetchRestart.AWaitEndedByRoomKeepsNothingOfItsAnswerTillTheDeadline`, both red on the old code (holds-red.log). CHANGELOG entry written (no API change, so
-       nothing in upgrading.md or LLMS.yaml). Next: green, commit, push; tell the coordinating session; the bench at 1M names, figures in the guide.
+       nothing in upgrading.md or LLMS.yaml). Next: the bench at 1M names, figures in the guide.
      - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
   6. **A clock offset's age has landed** (e6d5f140; COMPLETED.md; gate 2709 passed). Its sim test first read an expired sample: in the sim the members take longer
      than 60 s to fall silent, so the test sets a five-minute lifetime and checks the sample before reading its age.

@@ -140,6 +140,20 @@ TEST(RunRelease, ACallNothingAnswersIsStillToldAtItsDeadline) {
   EXPECT_FALSE(told->committed);
 }
 
+// A sweep is waited on the same way, and keeps nothing of its caller's, its resolver, past its answer either.
+TEST(RunRelease, AFinishedSweepKeepsNothingOfItsCallerPastItsAnswer) {
+  OneNode one;
+  const auto token = std::make_shared<int>(7);
+  std::optional<Agreement::Swept> swept;
+  one.agreement.txn_sweep(
+      "s", {}, 0, 600s, one.io.get_executor(), [&swept](Agreement::Swept out) { swept = std::move(out); },
+      [token](Slot, const TxnId&, TxnState, uint64_t, std::function<void(std::string)> done) { done({}); });
+  one.io.run();
+  ASSERT_TRUE(swept);
+  ASSERT_FALSE(one.waits.empty());
+  EXPECT_EQ(token.use_count(), 1) << "a finished sweep is still held by a wait that has not come due";
+}
+
 #if defined(__GLIBC__)
 size_t heap_in_use() { return mallinfo2().uordblks; }
 #endif

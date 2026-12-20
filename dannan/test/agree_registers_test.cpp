@@ -2932,6 +2932,20 @@ TEST(FetchRestart, AWaitForMemoryEndsWhenRoomIsMade) {
   EXPECT_EQ(holder.charged(), 3 * max_piece);
 }
 
+// A wait ended by room keeps nothing of the fetch's answer for the rest of its deadline, which may be long (0.16.0).
+TEST(FetchRestart, AWaitEndedByRoomKeepsNothingOfItsAnswerTillTheDeadline) {
+  Holder holder(true, 4 * max_piece, keeping(max_piece), 8 * max_piece);
+  auto taken = holder.memory->try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::deferred_reply, 6 * max_piece);
+  ASSERT_TRUE(taken);
+  const auto told = holder.serve(holder.fetch(0, 4 * max_piece, 5000ms));
+  EXPECT_FALSE(*told);
+  taken->reset();
+  holder.settle();
+  ASSERT_TRUE(*told);
+  ASSERT_FALSE(holder.waiting.empty()) << "the deadline's wait is still pending";
+  EXPECT_EQ(told.use_count(), 1) << "the fetch's answer is still held by its deadline's wait";
+}
+
 // 2(v): the copy kept for a fetch begun again is charged for what is past fetch_keep_bytes, answers the fetch's
 // every later piece from its one load, and gives its bytes back to the ledger at the last.
 TEST(FetchRestart, TheKeptCopyIsChargedPastTheBudgetAndGivenBackAtTheLastPiece) {
