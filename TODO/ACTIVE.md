@@ -64,8 +64,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - The earlier shape (separator, `misplaced()`, no refusal) passed its 226 tests (2026-12-16). Stopped there by the maintainer that day; resumed 2026-12-20 to support the projects waiting on 0.16.0.
      - Written, its tests not yet run: that refusal until a clean pass (the coordinating session, 2026-12-16). The last whole pass counts; one cut short changes nothing.
        The guide, CHANGELOG, LLMS.yaml and upgrading.md say so.
-     - **Green, 2026-12-20:** 227 of `Registers*:*Prefix*:*Guarded*` on the current tree. The 16 broken copies (build/breaks-slot.py) were running on the build
-       cluster at the compaction: read build/slot-red-all.log.
+     - **Green, 2026-12-20:** 227 of `Registers*:*Prefix*:*Guarded*` on the current tree. The 16 broken copies (build/breaks-slot.py) are running on the build
+       cluster (from 17:12Z; copy 0 rebuilt whole): read build/slot-red-red.log, whose last line counts the red. Every copy must be red.
      - **Measured** (`dannan-bench names`, one node, Release, memory store, 256 slots): 100k names in 1000 groups, the pass 0.53 s; 10 groups 2.4 s; one group 20.8 s,
        and read_prefix() of it 21.5 s (10k in one group: 0.23 s). Quadratic within a slot, as read: `serve_names()` loads the whole slot per page, and
        `serve_prefix()` loads the whole prefix per page through `load_prefix()`. 1M names not reached: bad_alloc writing them under a 9 GB cap; about 10 KB a name
@@ -74,14 +74,34 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `limit`, in name order, no value but an intent; its default goes over `load_prefix()` (sort and cut), `MemoryStore` walks its ordered map. `serve_names()` and
        `serve_prefix()` page through it, so names(), misplaced(), recovery, repair and read_prefix() do. `serve_names()` drops names of an older set after the store's page,
        so it loads on until the page is full or the slot ends. The guard check at change time still loads its whole prefix at once (it must, in one turn).
-       Next: the counting-store test, seen red (an Agreement alone over a counting MemoryStore wrapper, as agree_registers_test.cpp's `Alone`; paging a slot of n names reads
-       about n states, not n * n / 1024), then the call, then the figures again with one group at 100k and 1M; then the exact signature to dagda-ee (it settles AcceptorStore
+       **Written, not yet built (2026-12-20), held in build/page-call/ while the 16 broken copies run** (each copy resyncs wt-progress, so nothing compiled may change there until they end):
+       `AcceptorStore::load_page(slot, prefix, after, limit, done)` with its default (prefix.cpp) and `MemoryStore`'s walk; agreement.cpp's `gather()`, which
+       `serve_names()` and `serve_prefix()` page through, asking limit + 1 a store page and going on past names left out; and dannan/test/agree_store_page_test.cpp
+       (a `CountingStore` over MemoryStore; paging 5120 names, and a prefix of them, reads at most 2n states; pages go on past an older set's names and past promise-only
+       names; a full last page says so; the default and MemoryStore's own give the same page for 336 asks). It needs a line in dannan/test/CMakeLists.txt.
+       Order once the copies end: copy all but agreement.cpp into wt-progress, build, see the two cost tests red; then agreement.cpp, green; then the filter run.
+       The CHANGELOG, upgrading.md and the guide's cost line already describe it (uncommitted in wt-progress).
+       `dannan-bench names` (uncommitted in wt-progress) now prints the resident set with everything held, with the facade and the agreement gone, and the bytes the store's
+       states hold: whose the 10 KB a name is. Then the figures again with one group at 100k and 1M; then the exact signature to dagda-ee (it settles AcceptorStore
        for DurableStore's rebase).
      - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
-  6. **What is left before the tag:** item 2's green run; the five items the maintainer was asked about on 2026-12-16 (Decisions), all 0.16.0's, in this order: a clock offset's age (red test first);
-     Host and the absolute form (tests first, a note in upgrading.md); D11's constants; small calls behind bulk on a relayed session (proven by a test first, then what it shows is mended); the sanitized packages as they are. Then LLMS.yaml rationalised (Agreement's long description; `compression.h` lacks its authority; versions only at the version step);
+  6. **A clock offset's age: written and pushed, not yet built**, on `feature/clock-age` (build/wt-cond, 08b9049a, off develop 6dbf085c). `ClockOffsets` dates each sample
+     with the steady clock and believes none older than the lifetime; `retain()` keeps agreed members and active peers; `Nodes::clock_sample()` and `age_ms` in
+     `/api/v1/dannan/clock` give the age. Tests: five in membership_clock_offsets_test.cpp, the config key, the route's `age_ms`, and
+     `SimClock.AMendedClockIsBackOnceSilentMembersOffsetsHaveExpired`. To do: build on the cluster; the red proof is that sim test with the lifetime made
+     a day in a copy (stays out of bounds); then green, `tools/ci.sh check`, gate, land.
+     **Host and the absolute form: written and pushed, not yet built**, on `feature/host-target` (build/wt-compress, 68d34499, off develop 6dbf085c).
+     `detail::parse_target` takes absolute form (http or https in any case, no userinfo; no path means "/") and gives its authority; `detail::valid_host`
+     checks uri-host and port; `headed()` answers 400 to an HTTP/1.1 request with no Host, and to several Host lines or an invalid one, before /health;
+     `Exchange::host()` is the target's authority, else Host, else empty. Tests: `HttpServer.AMissingRepeatedOrInvalidHostIs400`,
+     `HttpServer.AnAbsoluteFormTargetIsTakenAndItsAuthorityIsTheHost`, and `TheTargetIsSplitAndDecodedStrictly`'s absolute-form line turned round (it asserted the
+     old refusal). CHANGELOG and upgrading.md written. To do: build; red is the two new tests on develop's code; green on `HttpServer*`; ci check; gate; land.
+     **D11: written and pushed, to gate and land**, on `feature/d11-owners` (build/wt-ranges, da9d9560 and 28852b3a): owners Ilmarinen 272-287, Aonbharr 288-303
+     (confirmed: Ilmarinen uses only 272); `net::hosted_types`, the message-type blocks (Decisions, 2026-12-20). Each pinned by a static_assert and a test
+     (`RetainedMemory.TheHostedOwnerRangesAreTheRegisteredOnes`, `RouteTable.TheHostedTypeBlocksAreTheRegisteredOnes`). Not built yet.
+  7. **What is left before the tag:** item 2's green run; the five items the maintainer was asked about on 2026-12-16 (Decisions), all 0.16.0's, in this order: a clock offset's age, Host and D11 (item 6); small calls behind bulk on a relayed session (written, item 462's entry); the sanitized packages as they are. Then LLMS.yaml rationalised (written and pushed on `feature/llms-0.16`, 7523b836: Agreement's description tightened, `compression.h` given its authority; versions only at the version step; land after the prefix mend, whose branch also edits the Agreement entry);
      the full matrix (ASan, UBSan, TSan) once; then the maintainer's own yes.
-  7. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
+  8. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
      recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **The maintainer, 2026-12-15: no patch.** The
@@ -450,6 +470,18 @@ Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` an
     relayed session ends. `Node::diagnostics().paths.circuits` at the relay shows its two; the ends' own are shown nowhere, nor logged.
   - If it proves to be the live cause, the coordinating session wants the mend earlier than 0.16.0 and asks its size then. Nothing goes into
     0.15.0 or 0.14.3 without its word. Ilmarinen is asked to read the carriers.
+  - **Written and pushed, not yet built (2026-12-20):** `feature/relay-carrier` (build/wt-body, off develop 6dbf085c): 1c7b379a the test
+    `LevelZero.ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp` and `PathStats::end_circuits` (the red build); 5c168d4a the mend, as below. CHANGELOG and
+    upgrading.md written. To do: build 1c7b379a and see the test red on its last assert only; then 5c168d4a green on `LevelZero*`; ci check; gate; land.
+  - **Read again, 2026-12-20:** the relay fixes each leg's carrier in `relay_open()` (paths.cpp:1308 and 1343, by
+    `carrier_to()`, after `await_data_lane()`), and each end's `Pump` fixes its `_carrier` in `open_end()` (paths.cpp:1101, a const member read by `carry()`,
+    `far_end_moved()` and `close_end()` from other threads). Changing carrier mid-circuit is safe by the design: the far end restores chunk order by number,
+    and the relay holds a close until its count of chunks has come (advance(), paths.cpp:1455 and 1498). The test, in reach_paths_test.cpp on the `Cluster`
+    fixture: `tune` sets `dial_hook` refusing `Lane::data` while a flag is held; a small DATA echo a to b opens the DATA circuit with CONTROL carriers (asserted);
+    the flag is let go and both ends' DATA routes to the hub are awaited; then a bulk echo, and the hub's `carrier_a`/`carrier_b` and each end's carrier must be
+    DATA. The ends' carriers need showing: a `PathStats::end_circuits` (circuit, relay, far end, lane, carrier). The mend: `advance()` asks `carrier_to()`
+    again (outside the lock) while a DATA leg's carrier is CONTROL, and moves it up; the pump's carrier becomes an atomic and moves up likewise in `carry()`.
+    The first half (up to 2 MiB already in a circuit ahead of a small call) is a stream's nature, as a direct session's socket buffer is; not mended.
   - **The "did not answer within 2500 ms" lines are no evidence of it (Dagda, 2026-12-11, by reading, no test yet):** most are Dagda's own
     cancellations of offers still running once a commit has its majority, logged as a silent peer; 0.7.0 and 0.8.5 alike, mended in its
     0.8.6. Whether a small call waits behind a bulk copy through a middle node stays open; Dagda 0.8.6 brings a test of three nodes in a row.
@@ -599,9 +631,18 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-20, a clock offset expires; a silent member is not forgotten:** a probe's answer is believed for
+  `NodeConfig::clock_sample_lifetime` (a minute by default, `cluster.clock_sample_ms`); the node keeps samples for agreed members and active peers
+  and forgets the rest. Reason: forgetting a peer once it is no longer active (dead_after) would undo the partition design's rule (2026-12-08, step 8)
+  that a silent member still counts; expiry alone ends Lugh's case, a clock mended while its peers are silent, within a minute.
 - **2026-12-20, a store pages a slot's names (the coordinating session):** one new `AcceptorStore` call answers a page in order after a cursor, with a default over
   `load_prefix()`. Reason: it removes the quadratic cost within one slot at its cause, rather than hiding it, and an existing store compiles and stays correct.
 - **2026-12-20, SNI certificates and DNSSEC validation stay in 0.17.0** (the coordinating session): mail for athenasip.org does not need them first.
+- **2026-12-20, D11 (the coordinating session, deciding as coordinator; Aonbharr's request gives no counts):** hosted memory owners Ilmarinen 272-287 and
+  Aonbharr 288-303, each closed, none open at the top. Message types get a registry of hosted blocks like the owners', because "from 512" was claimed by both
+  Anghammarad's design and Aonbharr's spec. The blocks, each closed: Dagda's protocol-23 store numbers 512-767, Dagda's own 768-799, Mimir 800-831,
+  Anghammarad 832-863, Aonbharr 864-895, 896 on unassigned (a new project asks here, and the coordinating session is told). Mimir 0.2.2's 600 and 601 are
+  recorded as held until Mimir 0.3.0 moves them, rather than carved out: a registry with holes is the fragile kind. The record refuses nothing (no nanny code).
 - **2026-12-16, the five items not asked about on 2026-12-15 (the maintainer, by dialog):** a clock offset's age, small calls behind bulk on a
   relayed session, Host and the absolute form, and D11's constants all stay in 0.16.0. The third changes what HTTP accepts, and that is confirmed. The sanitized packages were the maintainer's own
   choice before, so they were not asked again.
