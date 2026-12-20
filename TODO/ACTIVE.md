@@ -61,6 +61,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        nested prefixes included; any other prefix, and a change in another slot than the prefix's, is refused. `read_prefix()` has no slot argument.
      - Built: `Registers::misplaced()`, one pass over every slot's names, tells those kept elsewhere than the facade places them. No prefix is guarded by until a whole pass has found none.
      - The red test was seen: with `slot_of()`, a name written under the prefix in another slot, and the guarded change committed.
+     - The earlier shape (separator, `misplaced()`, no refusal) passed its 226 tests (2026-12-16). Stopped there by the maintainer that day; resumed 2026-12-20 to support the projects waiting on 0.16.0.
      - Written, its tests not yet run: that refusal until a clean pass (the coordinating session, 2026-12-16). The last whole pass counts; one cut short changes nothing.
        The guide, CHANGELOG, LLMS.yaml and upgrading.md say so.
      - Next: its green run, the broken copies (build/breaks-slot.py), then **the pass measured** (asked for by the coordinating session, before the tag): `dannan-bench names`, one node, Release, the
