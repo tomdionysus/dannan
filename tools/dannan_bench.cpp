@@ -105,6 +105,15 @@ uint64_t rss_bytes() {
   return resident * static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
 }
 
+// The heap's bytes in use, freed blocks not counted however the allocator keeps them; 0 where it cannot be read.
+uint64_t heap_bytes() {
+#if defined(__GLIBC__)
+  return static_cast<uint64_t>(::mallinfo2().uordblks);
+#else
+  return 0;
+#endif
+}
+
 struct Percentiles {
   double p50 = 0;
   double p99 = 0;
@@ -274,10 +283,9 @@ void measure_names(asio::any_io_executor executor, const contract::TimeSource& t
   std::mutex mutex;
   std::map<std::string, net::Bytes> adverts;
   const auto rss_start = rss_bytes();
-  const auto store = std::make_shared<agree::MemoryStore>(executor, true);
+  auto store = std::make_shared<agree::MemoryStore>(executor, true);
   // Held so they can go before the store does, to see whose memory is whose.
-  std::optional<agree::Agreement> agreement;
-  agreement.emplace(
+  auto agreement = std::unique_ptr<agree::Agreement>(new agree::Agreement(
       executor, self, epoch, agree::Agreement::Table{agree::default_slots, agree::ReplicaSet::of({self}, 0)},
       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
          std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) { done(std::nullopt, {}); },
@@ -295,7 +303,7 @@ void measure_names(asio::any_io_executor executor, const contract::TimeSource& t
         if (const auto found = adverts.find(key); found != adverts.end()) out.emplace_back(self, found->second);
         return out;
       },
-      {}, {}, nullptr, &hash);
+      {}, {}, nullptr, &hash));
   agreement->serve("bench", "bench", store);
   std::optional<agree::Registers> registers;
   registers.emplace(*agreement, "bench", &time, agree::TxnClock{}, agree::slot_of, '/');
@@ -336,9 +344,11 @@ void measure_names(asio::any_io_executor executor, const contract::TimeSource& t
   // Whose the memory is: all of it with everything held, then with the facade and the agreement gone and the store
   // left, then the bytes the store's states themselves hold.
   const auto rss_held = rss_bytes();
+  const auto heap_held = heap_bytes();
   registers.reset();
   agreement.reset();
   const auto rss_store = rss_bytes();
+  const auto heap_store = heap_bytes();
   uint64_t state_bytes = 0;
   uint64_t held = 0;
   for (agree::Slot slot = 0; slot < agree::default_slots; ++slot) {
@@ -351,14 +361,17 @@ void measure_names(asio::any_io_executor executor, const contract::TimeSource& t
       ++held;
     }
   }
+  store.reset();
+  const auto heap_none = heap_bytes();
   std::printf(
       "{\"mode\":\"names\",\"names\":%llu,\"groups\":%llu,\"slots\":%u,\"write_s\":%.1f,\"checked\":%s,\"misplaced\":%zu,\"pass_s\":%.3f,"
       "\"under_prefix\":%zu,\"read_prefix_s\":%.4f,\"why\":\"%s\",\"peak_rss_bytes\":%llu,\"rss_start\":%llu,\"rss_held\":%llu,"
-      "\"rss_store_alone\":%llu,\"held\":%llu,\"state_bytes\":%llu}\n",
+      "\"rss_store_alone\":%llu,\"held\":%llu,\"state_bytes\":%llu,\"heap_held\":%llu,\"heap_store_alone\":%llu,\"heap_none\":%llu}\n",
       static_cast<unsigned long long>(names), static_cast<unsigned long long>(groups), agree::default_slots, write_s, pass.checked ? "true" : "false",
       pass.misplaced.size(), pass_s, under, read_s, why.c_str(), static_cast<unsigned long long>(peak_rss_bytes()), static_cast<unsigned long long>(rss_start),
       static_cast<unsigned long long>(rss_held), static_cast<unsigned long long>(rss_store), static_cast<unsigned long long>(held),
-      static_cast<unsigned long long>(state_bytes));
+      static_cast<unsigned long long>(state_bytes), static_cast<unsigned long long>(heap_held), static_cast<unsigned long long>(heap_store),
+      static_cast<unsigned long long>(heap_none));
   std::fflush(stdout);
 }
 

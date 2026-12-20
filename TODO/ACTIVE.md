@@ -84,6 +84,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `dannan-bench names` (uncommitted in wt-progress) now prints the resident set with everything held, with the facade and the agreement gone, and the bytes the store's
        states hold: whose the 10 KB a name is. Then the figures again with one group at 100k and 1M; then the exact signature to dagda-ee (it settles AcceptorStore
        for DurableStore's rebase).
+     - **Figures with the page call (2026-12-20, a build machine, 100k names in one group):** the pass 20.8 s to 0.55 s, read_prefix() 21.5 s to 1.6 s. 1M not yet run
+       (the machine had 4 GB free).
+     - **Whose the 10 KB a name is: the agreement's, a finding for 0.16.0 (2026-12-20).** Massif over 5000 writes (bench, build/massif-5k.log): at the peak each
+       finished write still held 3.3 KB under `any_change_on`, 2.1 KB under `Run::begin`, 0.4 KB under `Attempt::on_prepare`; the heap kept 986 MB in use with the
+       registers, agreement and store all gone (bench `heap_*` fields). Cause: `Run::arm_watch()` (agreement.cpp:1689) gives the core's schedule a task holding
+       `shared_from_this()` until the deadline, and the schedule cannot be cancelled (the default `after_on` arms a timer living till then; the simulation keeps an
+       event): every finished call, its change and its caller's functions live for their whole deadline (600 s in the bench). Not yet told to the coordinating session.
+       **Red test written, not built:** dannan/test/agree_run_release_test.cpp (a schedule that keeps its waits; a committed change's function must be released;
+       a wait coming due after the call does nothing). Needs its CMakeLists line. Mend: the watch holds the run weakly; then massif again to see what is left
+       (make_shared keeps sizeof(Run) with a weak reference; if that matters, allocate the run apart from its count). Other schedules that hold a caller till a
+       deadline, to look at: agreement.cpp:1092 (a fetch waiting on retained memory), 4859 (forget rounds).
      - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
   6. **A clock offset's age has landed** (e6d5f140; COMPLETED.md; gate 2709 passed). Its sim test first read an expired sample: in the sim the members take longer
      than 60 s to fall silent, so the test sets a five-minute lifetime and checks the sample before reading its age.
