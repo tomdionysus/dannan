@@ -36,7 +36,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-**In progress, 2026-12-16 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
+**In progress, 2026-12-20 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
@@ -64,8 +64,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - The earlier shape (separator, `misplaced()`, no refusal) passed its 226 tests (2026-12-16). Stopped there by the maintainer that day; resumed 2026-12-20 to support the projects waiting on 0.16.0.
      - Written, its tests not yet run: that refusal until a clean pass (the coordinating session, 2026-12-16). The last whole pass counts; one cut short changes nothing.
        The guide, CHANGELOG, LLMS.yaml and upgrading.md say so.
-     - **Green, 2026-12-20:** 227 of `Registers*:*Prefix*:*Guarded*` on the current tree. The 16 broken copies (build/breaks-slot.py) are running on the build
-       cluster (from 17:12Z; copy 0 rebuilt whole): read build/slot-red-red.log, whose last line counts the red. Every copy must be red.
+     - **Green and red, 2026-12-20:** 227 of `Registers*:*Prefix*:*Guarded*`; all 16 broken copies (build/breaks-slot.py) red. Copy 1 (no-separator check removed)
+       first passed: the code reads the empty separator and throws the other refusal, so the test now asserts the reason (committed, 7f3e281a).
      - **Measured** (`dannan-bench names`, one node, Release, memory store, 256 slots): 100k names in 1000 groups, the pass 0.53 s; 10 groups 2.4 s; one group 20.8 s,
        and read_prefix() of it 21.5 s (10k in one group: 0.23 s). Quadratic within a slot, as read: `serve_names()` loads the whole slot per page, and
        `serve_prefix()` loads the whole prefix per page through `load_prefix()`. 1M names not reached: bad_alloc writing them under a 9 GB cap; about 10 KB a name
@@ -74,22 +74,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `limit`, in name order, no value but an intent; its default goes over `load_prefix()` (sort and cut), `MemoryStore` walks its ordered map. `serve_names()` and
        `serve_prefix()` page through it, so names(), misplaced(), recovery, repair and read_prefix() do. `serve_names()` drops names of an older set after the store's page,
        so it loads on until the page is full or the slot ends. The guard check at change time still loads its whole prefix at once (it must, in one turn).
-       **Written, not yet built (2026-12-20), held in build/page-call/ while the 16 broken copies run** (each copy resyncs wt-progress, so nothing compiled may change there until they end):
+       **Written; its red and green runs under way on the cluster (2026-12-20, -j1)**: all but agreement.cpp is in wt-progress (uncommitted), with the CMakeLists line;
+       the run copies build/page-call/'s agreement.cpp in after the red build (logs build/page-red.log, build/page-green.log):
        `AcceptorStore::load_page(slot, prefix, after, limit, done)` with its default (prefix.cpp) and `MemoryStore`'s walk; agreement.cpp's `gather()`, which
        `serve_names()` and `serve_prefix()` page through, asking limit + 1 a store page and going on past names left out; and dannan/test/agree_store_page_test.cpp
        (a `CountingStore` over MemoryStore; paging 5120 names, and a prefix of them, reads at most 2n states; pages go on past an older set's names and past promise-only
        names; a full last page says so; the default and MemoryStore's own give the same page for 336 asks). It needs a line in dannan/test/CMakeLists.txt.
-       Order once the copies end: copy all but agreement.cpp into wt-progress, build, see the two cost tests red; then agreement.cpp, green; then the filter run.
+       The red run is `*ReadsEachNameAboutOnce*` without agreement.cpp; the green run, with it, is `Registers*:*Prefix*:*Guarded*:*NamesPage*:*StorePage*:*AgreementMemoryStore*`.
        The CHANGELOG, upgrading.md and the guide's cost line already describe it (uncommitted in wt-progress).
        `dannan-bench names` (uncommitted in wt-progress) now prints the resident set with everything held, with the facade and the agreement gone, and the bytes the store's
        states hold: whose the 10 KB a name is. Then the figures again with one group at 100k and 1M; then the exact signature to dagda-ee (it settles AcceptorStore
        for DurableStore's rebase).
      - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
-  6. **A clock offset's age: written and pushed, not yet built**, on `feature/clock-age` (build/wt-cond, 08b9049a, off develop 6dbf085c). `ClockOffsets` dates each sample
-     with the steady clock and believes none older than the lifetime; `retain()` keeps agreed members and active peers; `Nodes::clock_sample()` and `age_ms` in
-     `/api/v1/dannan/clock` give the age. Tests: five in membership_clock_offsets_test.cpp, the config key, the route's `age_ms`, and
-     `SimClock.AMendedClockIsBackOnceSilentMembersOffsetsHaveExpired`. To do: build on the cluster; the red proof is that sim test with the lifetime made
-     a day in a copy (stays out of bounds); then green, `tools/ci.sh check`, gate, land.
+  6. **A clock offset's age has landed** (e6d5f140; COMPLETED.md; gate 2709 passed). Its sim test first read an expired sample: in the sim the members take longer
+     than 60 s to fall silent, so the test sets a five-minute lifetime and checks the sample before reading its age.
      **Host and the absolute form: written and pushed, not yet built**, on `feature/host-target` (build/wt-compress, 68d34499, off develop 6dbf085c).
      `detail::parse_target` takes absolute form (http or https in any case, no userinfo; no path means "/") and gives its authority; `detail::valid_host`
      checks uri-host and port; `headed()` answers 400 to an HTTP/1.1 request with no Host, and to several Host lines or an invalid one, before /health;
@@ -99,7 +97,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      **D11: written and pushed, to gate and land**, on `feature/d11-owners` (build/wt-ranges, da9d9560 and 28852b3a): owners Ilmarinen 272-287, Aonbharr 288-303
      (confirmed: Ilmarinen uses only 272); `net::hosted_types`, the message-type blocks (Decisions, 2026-12-20). Each pinned by a static_assert and a test
      (`RetainedMemory.TheHostedOwnerRangesAreTheRegisteredOnes`, `RouteTable.TheHostedTypeBlocksAreTheRegisteredOnes`). Not built yet.
-  7. **What is left before the tag:** item 2's green run; the five items the maintainer was asked about on 2026-12-16 (Decisions), all 0.16.0's, in this order: a clock offset's age, Host and D11 (item 6); small calls behind bulk on a relayed session (written, item 462's entry); the sanitized packages as they are. Then LLMS.yaml rationalised (written and pushed on `feature/llms-0.16`, 7523b836: Agreement's description tightened, `compression.h` given its authority; versions only at the version step; land after the prefix mend, whose branch also edits the Agreement entry);
+  7. **What is left before the tag:** item 2's green run; the five items the maintainer was asked about on 2026-12-16 (Decisions), all 0.16.0's, in this order: Host and D11 (item 6; the clock offset's age has landed); small calls behind bulk on a relayed session (written, item 462's entry); the sanitized packages as they are. Then LLMS.yaml rationalised (written and pushed on `feature/llms-0.16`, 7523b836: Agreement's description tightened, `compression.h` given its authority; versions only at the version step; land after the prefix mend, whose branch also edits the Agreement entry);
      the full matrix (ASan, UBSan, TSan) once; then the maintainer's own yes.
   8. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
