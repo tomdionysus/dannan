@@ -966,18 +966,21 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       auto told = wait->refusal("a fetch begun again would keep " + std::to_string(wait->excess) +
                                 " bytes past fetch_keep_bytes, more than this node's retained-memory ledger may ever hold for it, or the node is stopping");
       if (first) return told;
-      wait->answer(std::move(told));
+      std::exchange(wait->answer, nullptr)(std::move(told));
       return std::nullopt;
     }
     if (!attempt.lease || wait->over.exchange(true)) return std::nullopt;
     auto charge = std::make_shared<std::vector<sched::RetainedMemoryLedger::Lease>>();
     charge->push_back(std::move(*attempt.lease));
+    // The winner takes what the wait held: its deadline's task, still pending, keeps nothing of the fetch's (0.16.0).
+    auto answer = std::exchange(wait->answer, nullptr);
+    auto refusal = std::exchange(wait->refusal, nullptr);
     const auto space = wait->space.lock();
     if (!space) {
-      wait->answer(wait->refusal("this node no longer serves the space"));
+      answer(refusal("this node no longer serves the space"));
       return std::nullopt;
     }
-    load_piece(space, wait->from, std::move(wait->fetch), wait->answer, wait->refusal, std::move(charge));
+    load_piece(space, wait->from, std::move(wait->fetch), std::move(answer), std::move(refusal), std::move(charge));
     return std::nullopt;
   }
 
@@ -4872,9 +4875,20 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     return std::max(std::chrono::milliseconds(0), std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now()));
   }
 
+  // What the deadline's wait holds: the sweep until it is told, then nothing, as a run's (0.16.0). Touched on `steps` only.
+  struct Watch {
+    std::shared_ptr<Sweeping> sweep;
+  };
+  std::shared_ptr<Watch> watch = std::make_shared<Watch>();
+
   void start() {
     // A store may never answer, and a forget has a deadline for each of its rounds: told by this one.
-    core->schedule(left(), [self = shared_from_this()] { asio::post(self->steps, [self] { self->stop("the deadline passed"); }); });
+    watch->sweep = shared_from_this();
+    core->schedule(left(), [held = watch, on = steps] {
+      asio::post(on, [held] {
+        if (const auto self = held->sweep) self->stop("the deadline passed");
+      });
+    });
     next();
   }
 
@@ -4882,6 +4896,8 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     if (!done) return;
     asio::post(executor, [done = std::move(done), out = out] { done(out); });
     done = nullptr;
+    // Let go in a turn of its own, so nothing of the sweep is on the stack when it goes.
+    asio::post(steps, [held = watch] { held->sweep.reset(); });
   }
   void stop(const std::string& why) {
     out.why = why + " at slot " + std::to_string(slot) + (out.why.empty() ? "" : "; before it, " + out.why);
