@@ -86,6 +86,13 @@ Membership make(Clocks& clocks, const std::filesystem::path& path = {}, std::chr
   return Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, path.empty() ? storage::Location() : storage::Location(clocks.files, path), forget);
 }
 
+// The arrival a node is active by; empty when it is not active.
+std::optional<uint64_t> arrival(const Membership& members, const identity::NodeId& id) {
+  for (const auto& [record, number] : members.arrived())
+    if (record.id == id) return number;
+  return std::nullopt;
+}
+
 bool listed(const std::vector<NodeRecord>& nodes, const identity::NodeId& id) {
   return std::any_of(nodes.begin(), nodes.end(), [&](const NodeRecord& n) { return n.id == id; });
 }
@@ -106,6 +113,75 @@ TEST(Membership, DirectLivenessCountsAndGossipDoesNot) {
   EXPECT_FALSE(members.directly_reachable(node(3).id));
   EXPECT_TRUE(listed(members.all(), gossiped.id));
   EXPECT_TRUE(listed(members.active(), node(1).id));
+}
+
+// An arrival is a node going from not active to active, however it is heard: the number holds while
+// the node stays active and is a new one after a silence, whoever looked in between.
+TEST(Membership, ANodeHeardAgainAfterASilenceHasANewArrival) {
+  Clocks clocks;
+  auto members = make(clocks);
+  const auto pass = [&](std::chrono::seconds time) {
+    clocks.steady.advance(time);
+    clocks.wall.advance(time);
+  };
+  const auto spoken = [&](uint8_t n) {
+    auto record = node(n, "10.0.0." + std::to_string(n));
+    record.seen_unix_ms = clocks.wall.unix_ms();
+    return record;
+  };
+  EXPECT_EQ(arrival(members, node(1).id), 0u);  // self
+  members.observe(spoken(2), true);
+  members.observe(spoken(3));
+  const auto direct = arrival(members, node(2).id), gossiped = arrival(members, node(3).id);
+  ASSERT_TRUE(direct && gossiped);
+  EXPECT_NE(*direct, *gossiped);
+
+  // Exactly dead_after is still active, so hearing it then is no arrival.
+  pass(30s);
+  members.observe(spoken(2), true);
+  members.observe(spoken(3));
+  EXPECT_EQ(arrival(members, node(2).id), direct);
+  EXPECT_EQ(arrival(members, node(3).id), gossiped);
+
+  auto stale = spoken(3);
+  stale.seen_unix_ms += 500;
+  pass(31s);
+  EXPECT_FALSE(arrival(members, node(2).id));
+  members.observe(stale);
+  EXPECT_FALSE(arrival(members, node(3).id)) << "a stamp from before the silence brings nobody back";
+  members.observe(spoken(2), true);
+  members.observe(spoken(3));
+  const auto direct_again = arrival(members, node(2).id), gossiped_again = arrival(members, node(3).id);
+  ASSERT_TRUE(direct_again && gossiped_again);
+  EXPECT_GT(*direct_again, std::max(*direct, *gossiped));
+  EXPECT_GT(*gossiped_again, *direct_again);
+}
+
+// A number counted per node would start again with the entry; this one is never used twice.
+TEST(Membership, ANodeDroppedAndMetAgainHasANewArrival) {
+  Clocks clocks;
+  auto members = make(clocks, {}, 60s);
+  members.observe(node(2, "10.0.0.2"), true);
+  const auto first = arrival(members, node(2).id);
+  clocks.steady.advance(61s);
+  clocks.wall.advance(61s);
+  ASSERT_EQ(members.forget_unseen(), 1u);
+  members.observe(node(2, "10.0.0.2"), true);
+  const auto second = arrival(members, node(2).id);
+  ASSERT_TRUE(first && second);
+  EXPECT_GT(*second, *first);
+
+  IdentityReset reset;
+  reset.host = "10.0.0.2";
+  reset.port = 7437;
+  reset.stale_node_id = node(2).id;
+  reset.epoch = 1;
+  reset.reset_unix_ms = clocks.wall.unix_ms();
+  ASSERT_TRUE(members.apply_identity_reset(reset));
+  ASSERT_FALSE(arrival(members, node(2).id));
+  members.observe(node(2, "10.0.0.2"), true);
+  ASSERT_TRUE(arrival(members, node(2).id));
+  EXPECT_GT(*arrival(members, node(2).id), *second);
 }
 
 // Order 114's follow-up: a record carries the wall time its node last spoke for itself, and gossip
