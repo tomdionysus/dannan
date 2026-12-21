@@ -207,6 +207,9 @@ struct DANNAN_API PathsConfig {
   // far end's endpoint the broker answered. A crossed punch (its own port as its target, the
   // fault hosted CI met) is made on demand by answering the first with that port.
   std::function<net::Endpoint(uint16_t local_port, const net::Endpoint& target)> punch_target_hook;
+  // Tests only: told on the waiting thread as a wait for a DATA lane to `peer` begins, before it
+  // looks at the time again, with how long it may last: a test steps its clock past it.
+  std::function<void(const identity::NodeId& peer, std::chrono::milliseconds bound)> lane_wait_hook;
   // How long both ends keep trying a simultaneous open.
   std::chrono::milliseconds punch_window{3000};
   // Whether this node forwards circuits for others. CONTROL circuits are

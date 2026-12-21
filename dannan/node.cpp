@@ -1017,6 +1017,7 @@ void Node::start() {
     // Chunks that have not come within the liveness window are not coming.
     paths.finish_wait = _config.relay_finish_wait.value_or(_config.dead_after);
     paths.drop_hook = _config.relay_drop_hook;
+    paths.lane_wait_hook = _config.lane_wait_hook;
     paths.punch_target_hook = _config.punch_target_hook;
     paths.socket = _config.peer_socket;
     paths.punch_attempt_timeout = _config.punch_attempt_timeout;
