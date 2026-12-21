@@ -87,34 +87,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        - `WorkStats::unrecognised`, and timings of their own for only the first 256 types not registered here (`net::unregistered_types_kept`).
        - upgrading.md, CHANGELOG, LLMS.yaml, overview.md, guide/delivery.md and guide/nodes.md say all of this.
      - **Next, in order:**
-       1. Build on a cluster machine once the missed return's runs are done, and mend what does not compile. Then the suite.
+       1. Build on a cluster machine (first build started 2026-12-21, `build/types-first.out`), and mend what does not compile. Then the suite.
        2. See the refusal's tests red, one mutation of the built tree at a time: the mismatch thrown before `prove()` (`AStrangerWithAnotherRange*`,
           `AnAcceptorTellsAStranger*`); `checked_refusal`'s proof not checked (`AForgedOrReplayed*`); each `fetch_add` out and `WireNotices::first` always true
           (`WireVersions.*`); the backoff check out of `ensure_lane` (`LaneUpkeep*`). And `read_header` skipping 20 (above).
        3. Gate, land; then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr, with the answer to
           Dagda's point about names the caller chooses.
-     - **A return nobody is told of (Ilmarinen's finding, read and proven by test 2026-12-21; a 0.16.0 item by the coordinating session, red test first, on its own
-       branch from develop):** a peer silent past `dead_after` and heard again before the next `topology_changed()` is told to no watcher, though `active()` had
-       dropped it: `_told` still holds it. The same by gossip (`Node::merge`). It breaks context.h's own words (`left`: not heard of for dead_after). Same in
-       0.14.x, 0.15.0 and develop; 47628860 does not touch it. The window is one membership pass in 0.14.x; since 0.15.0 the health step re-reads too, at most
-       once a second.
-       - To be told: `left` with the record last held, then `joined` with the new one, in that order. No new kind: a consumer waiting on `joined` needs no change,
-         and the record's incarnation says whether it was a restart.
-       - Accepted by the coordinating session, 2026-12-21, for 0.16.0. The mend's branch carries a CHANGELOG entry under 0.16.0 as a behaviour change, and a line in
-         upgrading.md: consumers now see a `left` and `joined` pair after a short silence where they saw nothing before.
-       - On `fix/missed-return` (worktree build/wt-return, from develop 60ec1da3): da632637 the red tests (`sim_return_test.cpp`), c5979d74 the mend with its unit tests,
-         CHANGELOG, upgrading.md and guide (local, not pushed). Seen red 2026-12-21, all four `SimReturn.*`, past their own guards that the case is
-         forced: nothing told (three), or only the restarted record (one). The mend is building on a cluster machine (`build/return-green.out`,
-         `SimReturn.*:Membership.*`). Then the suite, gate, land, and tell the coordinating session, Ilmarinen and Dagda.
-       - Forcing it (Ilmarinen's mechanism): a membership pass books the next only when its exchanges are over. In SimNodes, three nodes, node 0's telemetry interval an
-         hour (its health step also re-reads) and its exchange budget long; cut 0 from 2, hold node 0's `members` requests, wait past `dead_after`. Direct: unblock.
-         By gossip: keep the cut and release the held request to node 1, whose fresh answer `merge()` takes. (An advertise push does not merge its reply.)
-       - Tests: the return heard directly, and by gossip; a restart in the gap (`left` with the old incarnation, `joined` with the new); an advert watcher told
-         the withdrawal, then the value.
-       - Mend: `Membership::observe()` gives a node a fresh arrival number, never reused, each time it goes from not active to active; `topology_changed()`
-         compares it with the one last told, from the same reading as the records. A forgotten or reset node that returns is covered too. A return also gives
-         a stood-down member its vote back, as any join does. The partition watch tells readings, so a return that leaves the reading as it was tells it nothing.
-       - Ilmarinen's own forced test runs on 0.14.2 when its gate ends; it will send the result.
      - **Told to others 2026-12-21, by reading:** 0.14.x lists a dead node active after gossip as 0.15.0 does (mended by 47628860); at 0.14.1 majorities count only
        the replica set given, and founding.cpp does not exist there.
   2. **Small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body; 1c7b379a the red test, 5c168d4a the mend), pushed, not built. Red on
