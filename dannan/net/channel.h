@@ -35,7 +35,7 @@
 // Every primitive is the credentials' Suite's (TODO/2026-12-06-crypto-ports.md,
 // "The wire: handshake v3"); nothing here names an algorithm.
 //
-// Handshake, wire version 3 only (every cluster restarts onto it together).
+// The handshake (its labels are the third form's, unchanged at wire 4).
 // The client's hello says the wire versions it speaks, its frame limit, the
 // lane, its node id, a fresh nonce, the Suite's key exchange (its id and an
 // ephemeral public key), why it connects (with the path token of a punched or
@@ -60,25 +60,21 @@
 // transcript, both node ids and both nonces. The session id is the client's
 // nonce.
 //
-// Frames. A 28-byte header (magic, frame type, flags, message type, payload
-// size, counter, request id), a 12-byte nonce, a 16-byte tag, then the
+// Frames. A 32-byte header (magic, frame type, flags, payload size, message
+// type, counter, request id), a 12-byte nonce, a 16-byte tag, then the
 // payload under the Suite's frames Aead (a 32-byte key) with the header as
 // associated data. Each direction counts its frames from 1; a frame out of
-// sequence is refused. At wire 4 the first fragment of a message of more than
-// one begins its payload with the message's total size (u64), so the reader
-// takes one buffer for the whole at once and copies each fragment in as it
-// arrives; at wire 3 no fragment says it, and the reader joins the message
-// once its last fragment is in, one fragment per turn of the session's strand.
+// sequence is refused. The first fragment of a message of more than one begins
+// its payload with the message's total size (u64), so the reader takes one
+// buffer for the whole at once and copies each fragment in as it arrives.
 namespace dannan::net {
 
-/// The wire versions this build speaks. Rolling upgrades: a node speaks a
-/// range, the server picks the highest common version, and nothing is
-/// negotiated below a node's own minimum.
-inline constexpr uint16_t min_wire_version = 3;
-/// The newest wire version this build speaks. 4 (0.16.0): a first fragment tells its message's total.
+/// The oldest wire version this build speaks. A node speaks a range, and the server picks the
+/// highest version both ends share. 4 alone since 0.16.0: message types are 64 bits, and no table
+/// translates between those and wire 3's 16, so a cluster restarts onto it together.
+inline constexpr uint16_t min_wire_version = 4;
+/// The newest wire version this build speaks.
 inline constexpr uint16_t max_wire_version = 4;
-/// The first wire version whose first fragments tell their message's total.
-inline constexpr uint16_t told_total_wire_version = 4;
 /// What a told total takes of a first fragment's payload.
 inline constexpr size_t told_total_size = 8;
 inline constexpr size_t min_frame_size = 4 * 1024;
@@ -87,7 +83,7 @@ inline constexpr size_t max_frame_size = 4 * 1024 * 1024;
 /// bytes), the key exchange's key or ciphertext and the node record, with room for a larger
 /// signature algorithm (SLH-DSA).
 inline constexpr size_t max_handshake_blob = 64 * 1024;
-inline constexpr size_t frame_header_size = 28;
+inline constexpr size_t frame_header_size = 32;
 inline constexpr size_t frame_overhead = frame_header_size + 12 + 16;
 
 struct DANNAN_API Endpoint {
@@ -255,7 +251,7 @@ struct DANNAN_API WireFragment {
   bool first = false;
   bool last = false;
   Bytes payload;
-  // The message's whole size, which the first fragment of a message of more than one tells at wire 4 (0.16.0).
+  // The message's whole size, which the first fragment of a message of more than one tells.
   std::optional<uint64_t> total{};
 };
 
@@ -266,10 +262,10 @@ class DANNAN_API FrameSealer {
   // without a Suite or a table.
   FrameSealer(const Established& session, std::shared_ptr<const RouteTable> routes);
   ~FrameSealer();
-  // The frame as it goes on the wire, telling `total` ahead of the payload (wire 4). Throws
+  // The frame as it goes on the wire, telling `total` ahead of the payload. Throws
   // std::invalid_argument for a payload over the negotiated limit (a told total counted in it), a
   // type the table forbids on this lane in this class, or a total that is missing from, or told by, a
-  // fragment that is not the first of a message of more than one at wire 4.
+  // fragment that is not the first of a message of more than one.
   Bytes seal(uint64_t request_id, sched::FrameType frame, MessageType type, bool first, bool last, std::span<const uint8_t> payload,
              std::optional<uint64_t> total = std::nullopt);
   uint64_t counter() const noexcept { return _counter; }
@@ -280,7 +276,6 @@ class DANNAN_API FrameSealer {
   std::array<uint8_t, 32> _key;
   Lane _lane;
   size_t _max_frame;
-  bool _told_totals;
   std::shared_ptr<const RouteTable> _routes;
   uint64_t _counter = 0;
 };
@@ -300,7 +295,7 @@ class DANNAN_API FrameOpener {
   // payload). Throws FrameRefused.
   size_t header(std::span<const uint8_t, frame_header_size> header);
   // Opens the body of the frame whose header was just accepted, lifting a told total off a first
-  // fragment's payload (wire 4). Throws FrameRefused if it does not authenticate, or if such a
+  // fragment's payload. Throws FrameRefused if it does not authenticate, or if such a
   // fragment has no room for its total.
   WireFragment open(std::span<const uint8_t> body);
   uint64_t counter() const noexcept { return _counter; }
@@ -310,7 +305,6 @@ class DANNAN_API FrameOpener {
   std::array<uint8_t, 32> _key;
   Lane _lane;
   size_t _max_frame;
-  bool _told_totals;
   std::shared_ptr<const RouteTable> _routes;
   std::shared_ptr<sched::BufferPool> _buffers;
   uint64_t _counter = 0;

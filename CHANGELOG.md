@@ -51,13 +51,12 @@
 - Fixed: an end of a relayed circuit pays credit in whole batches. Chunks that landed while a credit was being
   written were paid as an odd amount, so where a sender held by its window stopped depended on timing, up to seven
   chunks short of the window. Nothing was lost, and the wire is unchanged.
-- Changed, wire: version 4. The first fragment of a message of more than one tells its total (a u64 at the head of
-  its payload, counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in
-  and gives it back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match.
-  A 64 MiB message no longer waits for its last fragment and then copies 64 MiB in one turn of the session's strand.
-  Wire 3 is still spoken: with a 0.15 peer nothing is told, and the message is joined one fragment per turn once
-  its last fragment is in, so the session's other requests and reads go on between them and each fragment is
-  progress for the call it answers.
+- Breaking, wire: version 4 alone, so every node of a cluster stops and starts again together (docs/upgrading.md). A
+  message type is 64 bits, in a header of 32 bytes (a frame costs 60 bytes, where it cost 56).
+- Changed, wire: the first fragment of a message of more than one tells its total (a u64 at the head of its payload,
+  counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in and gives it
+  back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match. A 64 MiB
+  message no longer waits for its last fragment and then copies 64 MiB in one turn of the session's strand.
 - Added, the admin server kit (`dannan::admin`; docs/guide/admin.md): a Tir service's admin API on
   `dannan::http`, as Tir Admin's contract states it. `admin::Api` adds routes, each with its scope, behind one
   `admin::Verifier`, and before each handler answers the preflight, resolves the bearer credential (401

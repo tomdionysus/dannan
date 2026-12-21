@@ -66,13 +66,23 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        returns a constant. `RouteTable` and the ledger each hold one. `Routes` and `RouteTable::add` take the registration alone (its name is the type) and
        return the `MessageType`; `retire` takes the name. The ledger gains `add_owner(name)`, which gives the same owner for the same name again, and its stats
        and Status carry the names. An owner charged without one is still charged, and shown by number.
-     - **Written, not yet built (2026-12-21):** `contract/names.h`, `names.cpp`, `names_test.cpp` (rules, vectors, OpenSSL at every length, the forced duplicate). Nothing
-       uses them yet. The header's tests are in net_channel_test.cpp (`Frames`), ahead of its code. Next: the header and versions in channel.h and
-       channel.cpp (and the version test `TheWireIsVersionsThreeAndFour`), then `RouteTable`, `Routes`, the ledger, and their callers.
+     - **Written, not yet built (2026-12-21):**
+       - `contract/names.h`, `names.cpp`, `names_test.cpp` (rules, vectors, OpenSSL at every length, the forced duplicate). Nothing uses them yet.
+       - The 32-byte header and wire 4 alone in channel.h and channel.cpp, with `Frames` and `Channel` tests in net_channel_test.cpp (a wire-3 hello is made by
+         hand there, `hello_speaking`). `MessageType` is still 16 bits in routes.h, so it does not compile until the next step.
+       - upgrading.md, CHANGELOG, LLMS.yaml and guide/nodes.md say wire 4 alone and a whole-cluster restart; the "a rolling upgrade needs nothing" lines are gone.
+         upgrading.md's "what an operator sees" is to gain the log lines once they exist.
+     - **Next, in order:**
+       1. routes.h and routes.cpp: `MessageType : uint64_t`; `RouteTable` holds a `NameTable` (its numbering an argument of `with_dannan_types`, for the forced
+          duplicate); `MessageType add(Registration)`; `retire(name)`; `first_user_type` goes, for `contract::first_named_number`; an unknown type is written
+          by `number_text`; a constexpr `message_type("system/message")` for constants and `case` labels. Its tests in net_routes_record_test.cpp first.
+       2. `Routes` (context.h) and `RoutesNoun` (node.cpp) the same; a counter for a type with no handler (501); then every caller (tests, examples, tools, README).
+       3. The ledger: `MemoryOwner` 64 bits, `add_owner(name)`, names in stats and Status, D11's ranges out.
+       4. Wire 3's join path out: `MessageAssembler`'s untold join (`join_some`, `_waiting` in session.cpp), `OutboundQueue::next`'s flag, their tests (behaviour removed).
+       5. The proven refusal, its logs, counts and tests (the design). Then the fuzz harness (handshake_fuzz.cpp), build, gate, land.
      - Red tests: the name rules and their vectors; a forced duplicate naming both names; an unknown number refused and counted; a wire-3 frame and random
        bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
-     - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml, upgrading.md (whole-cluster restart, in place of 0.16.0's "a rolling upgrade
-       needs nothing" lines). Then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr.
+     - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml. Then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr.
      - **A return nobody is told of (Ilmarinen's finding, read 2026-12-21; not yet proven; a 0.16.0 item by the coordinating session, red test first, on its own
        branch from develop):** a peer silent past `dead_after` and heard again before the next `topology_changed()` is told to no watcher, though `active()` had
        dropped it: `_told` still holds it. The same by gossip (`Node::merge`). It breaks context.h's own words (`left`: not heard of for dead_after). Same in

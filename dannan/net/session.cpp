@@ -468,7 +468,7 @@ void Session::write_next() {
     // Once the send side is shut nothing more is written: what is left is unwanted by the far end, which has finished.
     if (_closed || _writing || _send_shut) return;
     const auto before = _queue.reports_dropped();
-    fragment = _queue.next(_established.max_frame, _established.version >= told_total_wire_version);
+    fragment = _queue.next(_established.max_frame, true);
     if (fragment)
       _writing = true;
     else

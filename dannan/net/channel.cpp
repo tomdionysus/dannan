@@ -13,8 +13,8 @@
 namespace dannan::net {
 namespace {
 
-// "DN", wire 1.
-constexpr uint32_t frame_magic = 0x444e0001;
+// "DN". The version is the handshake's; a wire-3 frame's next byte is 0, which is no frame type.
+constexpr uint16_t frame_magic = 0x444e;
 constexpr uint8_t flag_first = 0x01;
 constexpr uint8_t flag_last = 0x02;
 constexpr size_t frame_key_size = 32;
@@ -432,7 +432,6 @@ FrameSealer::FrameSealer(const Established& session, std::shared_ptr<const Route
       _key(session.keys.tx),
       _lane(session.lane),
       _max_frame(session.max_frame),
-      _told_totals(session.version >= told_total_wire_version),
       _routes(std::move(routes)) {
   if (!_routes) throw std::invalid_argument("FrameSealer: a route table is required");
 }
@@ -441,10 +440,10 @@ FrameSealer::~FrameSealer() { identity::cleanse(_key); }
 
 Bytes FrameSealer::seal(uint64_t request_id, sched::FrameType frame, MessageType type, bool first, bool last, std::span<const uint8_t> payload,
                         std::optional<uint64_t> total) {
-  const bool tells = _told_totals && first && !last;
+  const bool tells = first && !last;
   if (total.has_value() != tells)
     throw std::invalid_argument(tells ? "the first fragment of a message of more than one tells its total"
-                                      : "only the first fragment of a message of more than one tells a total, at wire 4");
+                                      : "only the first fragment of a message of more than one tells a total");
   if (total && *total <= payload.size()) throw std::invalid_argument("a told total is more than its first fragment");
   const size_t size = payload.size() + (total ? told_total_size : 0);
   if (size > _max_frame) throw std::invalid_argument("frame payload exceeds the negotiated limit");
@@ -452,11 +451,11 @@ Bytes FrameSealer::seal(uint64_t request_id, sched::FrameType frame, MessageType
     throw std::invalid_argument("message " + _routes->name(type) + " may not travel as " + sched::frame_type_name(frame) + " on the " + lane_name(_lane) +
                                 " lane");
   Writer header;
-  header.u32(frame_magic);
+  header.u16(frame_magic);
   header.u8(static_cast<uint8_t>(frame));
   header.u8(static_cast<uint8_t>((first ? flag_first : 0) | (last ? flag_last : 0)));
-  header.u16(static_cast<uint16_t>(type));
   header.u32(static_cast<uint32_t>(size));
+  header.u64(static_cast<uint64_t>(type));
   header.u64(++_counter);
   header.u64(request_id);
   auto out = header.take();
@@ -483,7 +482,6 @@ FrameOpener::FrameOpener(const Established& session, std::shared_ptr<const Route
       _key(session.keys.rx),
       _lane(session.lane),
       _max_frame(session.max_frame),
-      _told_totals(session.version >= told_total_wire_version),
       _routes(std::move(routes)),
       _buffers(std::move(buffers)) {
   if (!_routes) throw std::invalid_argument("FrameOpener: a route table is required");
@@ -493,13 +491,13 @@ FrameOpener::~FrameOpener() { identity::cleanse(_key); }
 
 size_t FrameOpener::header(std::span<const uint8_t, frame_header_size> bytes) {
   Reader reader(bytes);
-  if (reader.u32() != frame_magic) throw FrameRefused("bad frame magic");
+  if (reader.u16() != frame_magic) throw FrameRefused("bad frame magic");
   const auto frame = sched::decode_frame_type(reader.u8());
   if (!frame) throw FrameRefused("bad frame type");
   const auto flags = reader.u8();
   if (flags & ~(flag_first | flag_last)) throw FrameRefused("bad frame flags");
-  const MessageType type{reader.u16()};
   const auto size = reader.u32();
+  const MessageType type{reader.u64()};
   const auto counter = reader.u64();
   const auto request_id = reader.u64();
   if (size > _max_frame || counter != _counter + 1) throw FrameRefused("bad frame sequence");
@@ -528,7 +526,7 @@ WireFragment FrameOpener::open(std::span<const uint8_t> body) {
                        _pending.payload, _header))
     throw FrameRefused("frame failed authentication");
   ++_counter;
-  if (_told_totals && _pending.first && !_pending.last) {
+  if (_pending.first && !_pending.last) {
     if (_pending.payload.size() < told_total_size) throw FrameRefused("a first fragment without room for its total");
     _pending.total = Reader(std::span<const uint8_t>(_pending.payload).first(told_total_size)).u64();
     _pending.payload.erase(_pending.payload.begin(), _pending.payload.begin() + told_total_size);

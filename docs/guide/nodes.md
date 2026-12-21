@@ -45,8 +45,8 @@ allow. A client served the ECDSA certificate is let in under the Relaxation `cer
 per handshake, counted in `ListenerCounters::classical_certificates`; refusing it turns away only
 those clients. A reload swaps both pairs or neither, and an RSA key in either is refused.
 
-Both are proofs within wire version 3, the only one 0.15.0 speaks. A node of 0.14 or earlier cannot talk
-to one of 0.15.0, so every node of a cluster stops and restarts together (docs/upgrading.md).
+Both are proofs within wire version 4, the only one 0.16.0 speaks. A node of 0.15 or earlier cannot talk
+to one of 0.16.0, so every node of a cluster stops and restarts together (docs/upgrading.md).
 
 ## Crypto is the root's choice
 
