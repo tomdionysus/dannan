@@ -397,7 +397,7 @@ TEST_F(Channel, AForgedOrReplayedRefusalIsNotBelieved) {
     altered.back() ^= 1;
     return altered;
   })) << "a signature altered";
-  cluster.revoked.push_back(cluster.revoke(b.id, 1, "lost"));
+  cluster.revoked.push_back(cluster.revoke(b.id, server.certificate->own.serial(), "lost"));
   EXPECT_FALSE(believed(client, a, by_server)) << "a revoked node's certificate";
 }
 
@@ -579,7 +579,8 @@ TEST_F(Channel, AnAckOutsideTheRangeIsRefused) {
     ack[0] = 0;
     ack[1] = 0;
   });
-  EXPECT_NE(zero.find("outside our range"), std::string::npos) << zero;
+  // Version 0 opens a refusal (wire 4), which an ack's fields are not.
+  EXPECT_NE(zero.find("malformed handshake"), std::string::npos) << zero;
 }
 
 TEST_F(Channel, ANegotiatedFrameAboveTheLimitIsRefused) {

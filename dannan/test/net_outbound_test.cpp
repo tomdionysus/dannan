@@ -342,11 +342,11 @@ TEST(Outbound, UrgentWorkOvertakesATransferBetweenItsFrames) {
   EXPECT_EQ(queue.next(4096)->request_id, 3u);
 }
 
-// Equal classes share the lane frame by frame.
+// Equal classes share the lane frame by frame. Each message fills two frames, its told total included.
 TEST(Outbound, EqualClassesTakeTurnsByFrame) {
   OutboundQueue queue;
-  queue.push(1, FrameType::loader, msg(8192), false);
-  queue.push(3, FrameType::loader, msg(8192), false);
+  queue.push(1, FrameType::loader, msg(8192 - told_total_size), false);
+  queue.push(3, FrameType::loader, msg(8192 - told_total_size), false);
   EXPECT_EQ(drain(queue, 4096), (std::vector<uint64_t>{1, 3, 1, 3}));
 }
 
