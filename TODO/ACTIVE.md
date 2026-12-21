@@ -46,7 +46,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **In hand: 64-bit message types and owners, registered by name, wire 4 only** (Decisions, 2026-12-20, with every rule and build ask), on
      `feature/named-types` (build/wt-progress, from develop at 60ec1da3). `MessageType` is in 51 files, about 400 places. In order:
-     - **Mapped (2026-12-21), no code or test written:**
+     - **Mapped (2026-12-21):**
        - Header, 32 bytes: magic u16, frame u8, flags u8, size u32, type u64, counter u64, request id u64 (`FrameSealer::seal`, `FrameOpener::header`, channel.cpp).
        - Registration: `RouteTable::add` and `retire` (routes.cpp), `Routes` (context.h), `RoutesNoun` (node.cpp). Core numbers stay 1 to 511.
        - A type with no handler is answered 501 already (`Handled::unrecognised()`, the end of the node's dispatch in node.cpp); no counter was found, so one is to add.
@@ -66,6 +66,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        returns a constant. `RouteTable` and the ledger each hold one. `Routes` and `RouteTable::add` take the registration alone (its name is the type) and
        return the `MessageType`; `retire` takes the name. The ledger gains `add_owner(name)`, which gives the same owner for the same name again, and its stats
        and Status carry the names. An owner charged without one is still charged, and shown by number.
+     - **Written, not yet built (2026-12-21):** `contract/names.h`, `names.cpp`, `names_test.cpp` (rules, vectors, OpenSSL at every length, the forced duplicate). Nothing
+       uses them yet. Next: the header and versions in channel.cpp, then `RouteTable`, `Routes`, the ledger, and their callers.
      - Red tests: the name rules and their vectors; a forced duplicate naming both names; an unknown number refused and counted; a wire-3 frame and random
        bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
      - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml, upgrading.md (whole-cluster restart, in place of 0.16.0's "a rolling upgrade
@@ -79,7 +81,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          and the record's incarnation says whether it was a restart.
        - Accepted by the coordinating session, 2026-12-21, for 0.16.0. The mend's branch carries a CHANGELOG entry under 0.16.0 as a behaviour change, and a line in
          upgrading.md: consumers now see a `left` and `joined` pair after a short silence where they saw nothing before.
-       - Being built on `fix/missed-return` (worktree build/wt-return, from develop 60ec1da3), red tests first in a new `sim_return_test.cpp`.
+       - On `fix/missed-return` (worktree build/wt-return, from develop 60ec1da3): da632637 the red tests (`sim_return_test.cpp`), c5979d74 the mend with its unit tests,
+         CHANGELOG, upgrading.md and guide (local, not pushed). The red run of da632637 is building on a cluster machine (`build/return-red.out`); it must be seen red before the
+         mend is built. Then the suite, gate, land, and tell the coordinating session, Ilmarinen and Dagda.
        - Forcing it (Ilmarinen's mechanism): a membership pass books the next only when its exchanges are over. In SimNodes, three nodes, node 0's telemetry interval an
          hour (its health step also re-reads) and its exchange budget long; cut 0 from 2, hold node 0's `members` requests, wait past `dead_after`. Direct: unblock.
          By gossip: keep the cut and release the held request to node 1, whose fresh answer `merge()` takes. (An advertise push does not merge its reply.)
