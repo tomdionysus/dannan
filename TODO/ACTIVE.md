@@ -45,9 +45,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **In hand: 64-bit message types and owners, registered by name, wire 4 only** (Decisions, 2026-12-20, with every rule and build ask), on
-     `feature/named-types` (build/wt-progress, from develop at 60ec1da3). Nothing written yet. `MessageType` is in 51 files, about 400 places. In order:
-     - Map it: `dannan/net/routes.h` (the type, `first_user_type`, `RouteTable`), `channel.cpp` (`FrameSealer::seal`, the opener), `channel.h` (sizes, wire
-       versions), `sched/retained_memory.h` (owners and their ranges), the dialler's behaviour after a refused handshake, and 0.15.0's.
+     `feature/named-types` (build/wt-progress, from develop at 60ec1da3). `MessageType` is in 51 files, about 400 places. In order:
+     - **Mapped (2026-12-21), no code or test written:**
+       - Header, 32 bytes: magic u16, frame u8, flags u8, size u32, type u64, counter u64, request id u64 (`FrameSealer::seal`, `FrameOpener::header`, channel.cpp).
+       - Registration: `RouteTable::add` and `retire` (routes.cpp), `Routes` (context.h), `RoutesNoun` (node.cpp). Core numbers stay 1 to 511.
+       - A type with no handler is answered 501 already (`Handled::unrecognised()`, the end of the node's dispatch in node.cpp); no counter was found, so one is to add.
+       - Backoff exists: `Client::observe_dial_locked`, 250 ms doubling to 4 s, honoured by `ensure_lane`. Pin it with a test, add none. 0.15.0's own is not
+         confirmed: the diff against its tag was cut short.
+       - A refused handshake is logged at debug only (`Server::established`), and not counted.
+     - **Two findings, to send to the coordinating session:** only the accepting node can log both version ranges, as a refusing server closes without saying why
+       (0.15's too, to confirm), so a 0.16 dialler sees a closed connection and can log only its own range and the likely cause. And `server_handshake` checks the
+       version before the proof, so a warning there could be raised by a stranger: check the proof first.
+     - **Open, to settle in the wire spec:** the exact name rules (leaning: `system/message`, printable ASCII without spaces, case-sensitive, no length limit);
+       a registration step for memory owners, which are only charged by number today, so nothing can refuse a duplicate; a simple way for a test to force a
+       duplicate number.
      - Red tests: the name rules and their vectors; a forced duplicate naming both names; an unknown number refused and counted; a wire-3 frame and random
        bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
      - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml, upgrading.md (whole-cluster restart, in place of 0.16.0's "a rolling upgrade
