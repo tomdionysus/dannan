@@ -72,6 +72,10 @@ struct DANNAN_API RosterSnapshot {
 /// One change to the active roster: a node heard of anew, one not heard of for dead_after, or one
 /// whose place, capabilities, path class, adverts or incarnation changed. A new incarnation is a
 /// restart.
+///
+/// A node silent for longer than dead_after and heard again is told as `left` and then `joined`,
+/// however soon it was heard and whether or not this node looked at its roster in between; the two
+/// records' incarnations say whether it restarted.
 struct DANNAN_API RosterChange {
   /// What happened.
   enum class Kind : uint8_t {

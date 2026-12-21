@@ -4,6 +4,20 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A peer's return told, in 0.16.0 (2026-12-21)
+
+One squash onto develop, a46273bb, from fix/missed-return (Ilmarinen's finding; the shape accepted by the coordinating session, 2026-12-21).
+
+- A peer silent past `dead_after` and heard again before the next roster reading was told to no watcher. It is now told as `left`, with the record last
+  held, then `joined` with the new one; an advert watcher is told the withdrawal, then the value. No new kind. A behaviour change: consumers now see the pair
+  after a short silence where they saw nothing before.
+- `Membership` numbers each arrival, roster-wide and never reused (`arrived()`); `Node::topology_changed()` compares it with the one last told.
+- Red: four `SimReturn` tests on the old code (heard directly, by gossip, across a restart, and an advert watcher). A fifth, two peers lost together
+  (Ilmarinen's case, seen by it on 0.14.2 too), is red with the comparison taken out. Two `Membership` tests of the arrival number came with the mend.
+- Gate on a build machine, at d730137e: build 0, dannan_tests 2741 passed, none failed, docs 0. ci.sh check 0. d730137e is what landed.
+
+Docs: CHANGELOG, upgrading.md, guide/membership.md.
+
 ## A prefix in one slot, names paged, runs released, in 0.16.0 (2026-12-20)
 
 One squash onto develop, 5d8f775d, from feature/prefix-slot (the coordinating session's mend before the tag, 2026-12-16; design 5c, "As built").
