@@ -651,8 +651,22 @@ TEST(LevelZero, ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp) {
     Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 30s, tune);
     ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
     const auto hub = cluster.hub->context().identity().id();
+    // The lane that is not held is up, at both its ends.
+    const auto up = (opener ? cluster.b : cluster.a)->context().identity().id();
+    ASSERT_TRUE(eventually([&] {
+      return (opener ? cluster.b : cluster.a)->context().nodes().path(hub, net::Lane::data).has_value() &&
+             cluster.hub->context().nodes().path(up, net::Lane::data).has_value();
+    }));
     const auto first = cluster.echo(*cluster.a, *cluster.b, true);
     ASSERT_TRUE(first.reply) << first.failure;
+    const auto data_circuits = [&] {
+      std::vector<uint64_t> out;
+      for (const auto& circuit : cluster.hub->diagnostics().paths.circuits)
+        if (circuit.lane == net::Lane::data) out.push_back(circuit.circuit);
+      return out;
+    };
+    const auto opened = data_circuits();
+    ASSERT_EQ(opened.size(), 1u);
     // The relay's toward the opener and toward the other end, then the opener's own and the other end's.
     const auto carriers = [&] {
       Carriers out;
@@ -677,7 +691,7 @@ TEST(LevelZero, ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp) {
     ASSERT_TRUE(bulk.reply) << bulk.failure;
     EXPECT_EQ(bulk.reply->payload, payload);
     // Still the one circuit, now on DATA at every hop.
-    EXPECT_EQ(cluster.hub->diagnostics().paths.circuits_relayed, 2u);
+    EXPECT_EQ(data_circuits(), opened);
     EXPECT_EQ(carriers(), Carriers(4, data));
   }
 }

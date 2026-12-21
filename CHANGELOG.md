@@ -4,8 +4,9 @@
   for as long as it lived, at the relay and at that end, in front of the pings on the CONTROL session (law 1). It
   now moves onto DATA, at each hop, once that lane is up; never back down. New: `reach::PathStats::end_circuits`,
   the circuits a node is an end of and the lane each takes to its relay, so all four carriers can be read.
-- Fixed, relays: a DATA circuit asked for while neither end's DATA lane to the relay was up was never made. The opener,
-  the relay and the far end each waited up to a connect timeout for a lane, and together outlasted the time the opener
+- Fixed, relays: a DATA circuit asked for while the far end's DATA lane to the relay was down, or both ends' were, was
+  not made: the far end's handshake is timed from the offer, and the relay waited for that lane after it. The relay now
+  waits for neither lane, and takes one when it lands. The opener, the relay and the far end also each waited up to a connect timeout for a lane, and together outlasted the time the opener
   gave them. An open now has one deadline, the caller's: `reach::Paths::make_path` and `net::ClientOptions::make_path`
   take it as `within`, `relay_open` and `relay_offer` carry what is left of it (wire 4), and no wait inside passes it. A
   wait for a lane takes at most half of what is left, so there is time to go on by CONTROL; punches leave half for the

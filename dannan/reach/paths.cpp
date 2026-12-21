@@ -1330,8 +1330,8 @@ net::Handled Paths::relay_open(const NodeRecord& from, const net::Message& reque
   if (!target || !_client.has_route(asked.target, net::Lane::control)) return refuse("the relay has no session with the target");
   const auto circuit = random_circuit(_config.credentials.suite->entropy);
   const auto token = random_token(_config.credentials.suite->entropy);
-  // The opener dialled its DATA lane before asking; it may not have landed here.
-  if (asked.lane == net::Lane::data) await_data_lane(from.id, until);
+  // Each end has waited for its own lane; the relay waits for neither, since the far end's
+  // handshake is timed from the offer. A lane that lands later is taken then (advance()).
   const auto carrier_a = carrier_to(from.id, asked.lane);
   {
     contract::Lock lock(_mutex);
@@ -1366,9 +1366,8 @@ net::Handled Paths::relay_open(const NodeRecord& from, const net::Message& reque
     _circuits.erase(circuit);
     return refuse(why);
   }
-  // The target has its lane by now, or will not soon. It sends nothing before
-  // the opener's hello, which waits on this reply, so nothing has gone yet.
-  if (asked.lane == net::Lane::data) await_data_lane(asked.target, until);
+  // The target sends nothing before the opener's hello, which waits on this reply, so
+  // nothing has gone yet.
   const auto carrier_b = carrier_to(asked.target, asked.lane);
   {
     contract::Lock lock(_mutex);
