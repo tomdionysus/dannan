@@ -109,8 +109,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      the same code, so its ASan jobs are expected to fail the same way; read it when it ends, for anything else.
      - `fix/run-cycle` (build/wt-cycle, from 037c1adf), pushed, never compiled: fc2575f6 two red tests (`RunRelease.AnUnansweredCall*`, `RunRelease.AnUnfinishedSweep*`),
        d2c5ae6a the mend: the wait alone owns the `Watch`, the run and the sweep refer to it weakly.
+     - 1a12c07d adds `RunRelease.ARunningNodeKeepsNoCallPastItsDeadline`, asked for by the coordinating session: 64 calls a silent peer never answers, none still held
+       once their deadline passes with the node up. Expected green on 5d8f775d, as the deadline frees them; if red there, a running node grows and the coordinating session
+       must be told. Either way see it red once with `let_watch_go` doing nothing.
      - Next: see both red at fc2575f6 and green at d2c5ae6a, the gate, land, merge into `feature/named-types`; then hosted ASan on develop green, which is what
        proves the leak gone. No CHANGELOG entry: no release has it.
+     - **From 2026-12-21, after every push to develop:** follow the hosted run to its end and tell the coordinating session when it is red (its order: this one stood
+       red for a day unread). A landing is not finished until its run is green.
   5. The sanitized packages, as they are. The full matrix (ASan, UBSan, TSan) once. Then the maintainer's own yes, asked by dialog, before any version step.
   6. **Landed for 0.16.0** (COMPLETED.md): progress frames, the standing 400, a message too large to send, the whole-bounds hook, the stamp and forget floors, guards
      across several slots, a peer's return told (a46273bb, gate 2741), Aonbharr's D1, D2, D3, D5 and D7, the forwarded transact, Lir's prefix guard (37397b0f) and its mend (5d8f775d, gate 2734), the
