@@ -159,6 +159,7 @@ struct Node {
     server_options.log = tuning.log;
     // A node's limits are its own, both ends: the tests set them through the client's options.
     server_options.session_limits = tuning.session_limits;
+    server_options.socket = tuning.socket;
     server = std::make_unique<Server>(
         io.context, "127.0.0.1", 0, server_options,
         [this](const membership::NodeRecord& peer, FrameType, const Message& request, Answer& answer) {
@@ -2002,6 +2003,14 @@ Bytes answer_to(Io& io, const Node& node, const Bytes& hello) {
   return answer;
 }
 
+// The system's own congestion control, so a kernel without the default one adds no warning to those counted.
+ClientOptions warning_of_handshakes_only(std::shared_ptr<test::RecordingSink> log) {
+  ClientOptions tuning;
+  tuning.log = std::move(log);
+  tuning.socket.congestion_control.clear();
+  return tuning;
+}
+
 TEST(WireVersions, ANoticeIsGivenOncePerPeerUntilItAgreesAndOfSoManyAtOnce) {
   WireNotices notices(2);
   EXPECT_TRUE(notices.first("a"));
@@ -2019,8 +2028,7 @@ TEST(WireVersions, ANoticeIsGivenOncePerPeerUntilItAgreesAndOfSoManyAtOnce) {
 TEST(WireVersions, AnAcceptorTellsAProvenPeerAndWarnsOnce) {
   Io io;
   auto log = std::make_shared<test::RecordingSink>();
-  ClientOptions tuning;
-  tuning.log = log;
+  auto tuning = warning_of_handshakes_only(log);
   Node here(io, tuning);
   const auto key = cluster_key(io.crypto.suite());
   membership::NodeRecord old;
@@ -2052,8 +2060,7 @@ TEST(WireVersions, AnAcceptorTellsAProvenPeerAndWarnsOnce) {
 TEST(WireVersions, AnAcceptorTellsAStrangerNothing) {
   Io io;
   auto log = std::make_shared<test::RecordingSink>();
-  ClientOptions tuning;
-  tuning.log = log;
+  auto tuning = warning_of_handshakes_only(log);
   Node here(io, tuning);
   membership::NodeRecord stranger;
   stranger.id = identity::NodeId::random();
@@ -2069,8 +2076,7 @@ TEST(WireVersions, AnAcceptorTellsAStrangerNothing) {
 TEST(WireVersions, ADiallerToldTheVersionsWarnsOnce) {
   Io io;
   auto log = std::make_shared<test::RecordingSink>();
-  ClientOptions tuning;
-  tuning.log = log;
+  auto tuning = warning_of_handshakes_only(log);
   Node here(io, tuning);
   const auto key = cluster_key(io.crypto.suite());
   std::atomic<bool> upgraded{false};
@@ -2110,8 +2116,7 @@ TEST(WireVersions, ADiallerToldTheVersionsWarnsOnce) {
 TEST(WireVersions, ADiallerClosedOnWithoutAWordSaysItsOwnVersions) {
   Io io;
   auto log = std::make_shared<test::RecordingSink>();
-  ClientOptions tuning;
-  tuning.log = log;
+  auto tuning = warning_of_handshakes_only(log);
   Node here(io, tuning);
   const auto far = FarEnd::start(io, [](std::span<const uint8_t>) { return Bytes{}; });
   for (uint64_t dials = 1; dials <= 3; ++dials) {
