@@ -45,6 +45,10 @@ struct DANNAN_API TransportTraffic {
   std::array<std::atomic<uint64_t>, classes> out_bytes{};
   // Retirements whose peer never closed within retire_linger, closed outright at the bound (0.16.0).
   std::atomic<uint64_t> retire_lingers_cut{0};
+  // Handshakes this node refused, or was refused in, because the two ends share no wire version, each peer
+  // proven; and its own dials that the peer closed without a word (0.16.0).
+  std::atomic<uint64_t> wire_mismatches{0};
+  std::atomic<uint64_t> handshakes_closed{0};
   void note(bool outbound, sched::FrameType frame, uint64_t bytes) noexcept {
     const auto index = static_cast<size_t>(frame);
     if (index < classes) (outbound ? out_bytes : in_bytes)[index].fetch_add(bytes, std::memory_order_release);

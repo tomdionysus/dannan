@@ -80,11 +80,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        - Found on the way: `Session::read_header` skipped 20 bytes to the request id, the old header's place, so with the 32-byte header a reply's bytes were no
          progress for its call. It now reads the header's last field. To do: see a test fail with the 20 (a slow reply's progress, net_session_test.cpp); if none
          does, write one.
+       - The proven refusal (channel.cpp `refusal_blob`, `checked_refusal`), sent by `async_accept_handshake`; `WireVersionMismatch`, `HandshakeClosed`; both ends'
+         warnings through `net/wire_notices.h`; `wire_mismatches` and `handshakes_closed` in `TransportTraffic` and `TrafficTotals`. upgrading.md has the log lines.
        - `WorkStats::unrecognised`, and timings of their own for only the first 256 types not registered here (`net::unregistered_types_kept`).
-       - upgrading.md, CHANGELOG, LLMS.yaml, overview.md, guide/delivery.md and guide/nodes.md say all of this. upgrading.md's "a node missed out" is to gain
-         the log lines once they exist.
+       - upgrading.md, CHANGELOG, LLMS.yaml, overview.md, guide/delivery.md and guide/nodes.md say all of this.
      - **Next, in order:**
-       1. The proven refusal, its logs, counts and tests (the design). Then the fuzz harness (handshake_fuzz.cpp:123), build, gate, land.
+       1. Tests of the proven refusal (the list ends the design's section); none is written. In net_channel_test.cpp, beside `hello_speaking`: the throw's type,
+          peer, range and refusal; a stranger's mismatched range is a plain `HandshakeRefused`; a refusal believed by key and by certificate; one forged, or made
+          for another hello, not believed; its body opens with version 0. In net_client_test.cpp: a raw wire-3 dialler against a server (warned once, counted twice);
+          a client against a listener that sends a refusal, and one that closes (warned once, counted each time); lane upkeep on stepped time never dials inside the
+          backoff. Red by taking each piece out of the tree built, one at a time.
+       2. A refusal in the fuzz corpus (handshake_fuzz.cpp, "handshake_ack"); the frame target needs no change (read).
+       3. Build, gate, land.
      - Red tests: the name rules and their vectors; a forced duplicate naming both names; an unknown number refused and counted; a wire-3 frame and random
        bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
      - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml. Then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr.
@@ -651,6 +658,8 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-21, a peer that shares no wire version is proven from the hello's leading fields alone, and `admit` is not asked of it.** A later wire may lay the
+  rest of the hello out otherwise, and decoding it first would hide the mismatch. Lost: nothing a member of the cluster may not know, the range itself.
 - **2026-12-21, a message of more than one fragment that tells no total is refused.** Wire 4 always tells it, so the untold join, its strand turns and its
   copying had no peer left to serve; a peer that omits it is at fault, and its session ends as for any other bad fragment.
 - **2026-12-21, `RetainedMemoryStats::owner_names` names only the owners holding bytes now, Dannan's own included.** Beside the figures it explains, it is bounded

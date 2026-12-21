@@ -230,6 +230,12 @@ void Server::established(const std::shared_ptr<Handshaking>& connection, std::ex
     if (error) {
       try {
         std::rethrow_exception(error);
+      } catch (const WireVersionMismatch& mismatch) {
+        _options.traffic->wire_mismatches.fetch_add(1, std::memory_order_relaxed);
+        const auto who = to_string(*mismatch.peer);
+        if (_wire_notices.first(who))
+          _log.warn("node " + who.substr(0, 12) + " at " + connection->remote.host + " refused: it speaks wire version " + to_string(mismatch.theirs) +
+                    ", this node " + to_string(mismatch.ours));
       } catch (const std::exception& failure) {
         _log.debug(std::string("RPC session: ") + failure.what());
       } catch (...) {
@@ -240,6 +246,7 @@ void Server::established(const std::shared_ptr<Handshaking>& connection, std::ex
     connection->close();
     return end_operation();
   }
+  _wire_notices.agreed(to_string(session.peer.id));
   // One copy of the peer's record for the session, shared by its requests.
   const auto peer = std::make_shared<const membership::NodeRecord>(session.peer);
   SessionHandlers handlers;
