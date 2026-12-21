@@ -22,6 +22,7 @@
 #include <boost/asio/strand.hpp>
 #include <boost/asio/write.hpp>
 #include <future>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -110,6 +111,10 @@ asio::ip::tcp::endpoint any_on(const asio::ip::tcp::endpoint& to, uint16_t port)
   return {to.protocol() == asio::ip::tcp::v6() ? asio::ip::address(asio::ip::address_v6::any()) : asio::ip::address(asio::ip::address_v4::any()), port};
 }
 
+uint32_t wire_ms(std::chrono::milliseconds within) {
+  return static_cast<uint32_t>(std::clamp<int64_t>(within.count(), 0, std::numeric_limits<uint32_t>::max()));
+}
+
 net::Handled reply(net::MessageType type, net::Bytes payload) { return net::Handled::processed({type, std::move(payload), {}}); }
 
 net::Handled punch_refused(const std::string& why) { return reply(m::punch_reply, encode(PunchReply{false, why, {}, {}})); }
@@ -148,6 +153,7 @@ net::Bytes encode(const RelayOpen& value) {
   net::Writer writer;
   writer.fixed(value.target.bytes);
   writer.u8(static_cast<uint8_t>(value.lane));
+  writer.u32(wire_ms(value.within));
   return writer.take();
 }
 
@@ -165,6 +171,7 @@ net::Bytes encode(const RelayOffer& value) {
   writer.fixed(value.from.bytes);
   writer.u8(static_cast<uint8_t>(value.lane));
   writer.fixed(value.token);
+  writer.u32(wire_ms(value.within));
   return writer.take();
 }
 
@@ -235,6 +242,7 @@ RelayOpen decode_relay_open(std::span<const uint8_t> bytes) {
     RelayOpen out;
     out.target.bytes = reader.fixed<16>();
     out.lane = get_lane(reader);
+    out.within = std::chrono::milliseconds(reader.u32());
     return out;
   });
 }
@@ -256,6 +264,7 @@ RelayOffer decode_relay_offer(std::span<const uint8_t> bytes) {
     out.from.bytes = reader.fixed<16>();
     out.lane = get_lane(reader);
     out.token = reader.fixed<16>();
+    out.within = std::chrono::milliseconds(reader.u32());
     return out;
   });
 }
@@ -964,21 +973,22 @@ std::optional<NodeRecord> Paths::known(const identity::NodeId& id) const {
   return std::nullopt;
 }
 
-void Paths::make_path(const identity::NodeId& peer, net::Lane lane, std::function<void(std::string)> failed) {
+void Paths::make_path(const identity::NodeId& peer, net::Lane lane, std::chrono::milliseconds within, std::function<void(std::string)> failed) {
+  const auto begun = _config.time->now();
   {
     contract::Lock lock(_mutex);
     if (_stopped) return asio::post(_io, [failed] { failed("the node is stopping"); });
-    _queue.push_back([this, peer, lane, failed] {
+    _queue.push_back([this, peer, lane, begun, within, failed] {
       const auto self = _self();
       const auto record = known(peer);
       if (!record) return failed("the peer is not known");
       std::string why;
       if (self.path_class != membership::PathClass::relay_only && record->path_class != membership::PathClass::relay_only) {
-        why = try_punch(self, *record, lane);
+        why = try_punch(self, *record, lane, begun + within / 2);
         if (why.empty()) return;
         why = "punch: " + why + "; ";
       }
-      const auto relayed = try_relay(*record, lane);
+      const auto relayed = try_relay(*record, lane, begun + within);
       if (relayed.empty()) return;
       failed(why + "relay: " + relayed);
     });
@@ -987,15 +997,15 @@ void Paths::make_path(const identity::NodeId& peer, net::Lane lane, std::functio
 }
 
 std::string Paths::adopt_and_wait(int descriptor, int family, const identity::NodeId& peer, net::Lane lane, net::Role role, net::Purpose purpose,
-                                  net::PathToken token) {
+                                  net::PathToken token, contract::TimePoint until) {
   auto verdict = std::make_shared<std::promise<std::string>>();
   auto future = verdict->get_future();
   _client.adopt(descriptor, family, peer, lane, role, purpose, token, [verdict](std::string why) { verdict->set_value(std::move(why)); });
-  if (future.wait_for(_config.connect_timeout + std::chrono::seconds(2)) != std::future_status::ready) return "the handshake did not finish";
+  if (future.wait_for(left(until, _config.connect_timeout + std::chrono::seconds(2))) != std::future_status::ready) return "the handshake did not finish";
   return future.get();
 }
 
-std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net::Lane lane) {
+std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net::Lane lane, contract::TimePoint until) {
   std::string why = "no broker";
   for (const auto& broker : _roster()) {
     if (broker.id == self.id || broker.id == peer.id || !broker.inbound_capable() || !_client.has_route(broker.id, net::Lane::control)) continue;
@@ -1003,14 +1013,15 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
     // another punch's (hosted CI saw both). That says nothing of whether the pair can be
     // punched, so it is tried again from fresh ports; anything else goes to the next broker.
     for (int attempt = 0; attempt < _config.punch_attempts; ++attempt) {
+      if (_config.time->now() >= until) return why + "; no time is left to punch";
       bool crossed = false;
       {
         contract::Lock lock(_mutex);
         ++_stats.punches_tried;
       }
       try {
-        const auto [port, seen] = observe_from(_io, _config.credentials, self, 0, {broker.host, broker.port}, broker.id, _config.connect_timeout);
-        const auto outcome = _caller(broker, m::punch_request, encode(PunchRequest{peer.id, lane, seen}), _config.connect_timeout * 3);
+        const auto [port, seen] = observe_from(_io, _config.credentials, self, 0, {broker.host, broker.port}, broker.id, left(until, _config.connect_timeout));
+        const auto outcome = _caller(broker, m::punch_request, encode(PunchRequest{peer.id, lane, seen}), left(until, _config.connect_timeout * 3));
         if (!outcome.reply || outcome.reply->type != m::punch_reply) {
           why = "broker " + to_string(broker.id) + ": " + (outcome.reply ? "refused" : outcome.failure);
           break;
@@ -1024,7 +1035,7 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
         auto future = opened->get_future();
         const auto target = _config.punch_target_hook ? _config.punch_target_hook(port, answer.at) : answer.at;
         simultaneous_open(
-            _io, port, target, _config.punch_window, _config.credentials.suite->entropy,
+            _io, port, target, left(until, _config.punch_window), _config.credentials.suite->entropy,
             [opened](int descriptor, int family, std::string reason) { opened->set_value({descriptor, family, std::move(reason)}); }, {},
             PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause});
         auto [descriptor, family, failure] = future.get();
@@ -1033,7 +1044,7 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
           break;
         }
         const auto role = self.id < peer.id ? net::Role::dialler : net::Role::acceptor;
-        why = adopt_and_wait(descriptor, family, peer.id, lane, role, net::Purpose::punched, answer.token);
+        why = adopt_and_wait(descriptor, family, peer.id, lane, role, net::Purpose::punched, answer.token, until);
         if (why.empty()) {
           contract::Lock lock(_mutex);
           ++_stats.punches_made;
@@ -1051,11 +1062,12 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
   return why;
 }
 
-std::string Paths::try_relay(const NodeRecord& peer, net::Lane lane) {
+std::string Paths::try_relay(const NodeRecord& peer, net::Lane lane, contract::TimePoint until) {
   std::string why = "no relay";
   const auto self = _self();
   for (const auto& relay : _roster()) {
     if (relay.id == self.id || relay.id == peer.id || !relay.relays() || !_client.has_route(relay.id, net::Lane::control)) continue;
+    if (_config.time->now() >= until) return why + "; no time is left to ask a relay";
     {
       contract::Lock lock(_mutex);
       ++_stats.relays_tried;
@@ -1063,9 +1075,10 @@ std::string Paths::try_relay(const NodeRecord& peer, net::Lane lane) {
     try {
       if (lane == net::Lane::data) {
         _client.open_lane(relay, net::Lane::data);
-        await_data_lane(relay.id);
+        await_data_lane(relay.id, until);
       }
-      const auto outcome = _caller(relay, m::relay_open, encode(RelayOpen{peer.id, lane}), _config.connect_timeout * 3);
+      const auto within = left(until, _config.connect_timeout * 3);
+      const auto outcome = _caller(relay, m::relay_open, encode(RelayOpen{peer.id, lane, within}), within);
       if (!outcome.reply || outcome.reply->type != m::relay_open_reply) {
         why = "relay " + to_string(relay.id) + ": " + (outcome.reply ? "refused" : outcome.failure);
         continue;
@@ -1082,7 +1095,7 @@ std::string Paths::try_relay(const NodeRecord& peer, net::Lane lane) {
         why = "the node is stopping";
         break;
       }
-      why = adopt_and_wait(session_end, family, peer.id, lane, net::Role::dialler, net::Purpose::relayed, answer.token);
+      why = adopt_and_wait(session_end, family, peer.id, lane, net::Role::dialler, net::Purpose::relayed, answer.token, until);
       if (why.empty()) {
         contract::Lock lock(_mutex);
         ++_stats.relays_made;
@@ -1210,9 +1223,15 @@ void Paths::send_until_taken(identity::NodeId peer, net::Lane lane, net::Message
   if (outcome == net::Client::Paced::full) shortly([peer, lane, message = std::move(message)](Paths& paths) { paths.send_until_taken(peer, lane, message); });
 }
 
-void Paths::await_data_lane(const identity::NodeId& peer) const {
-  const auto until = _config.time->now() + _config.connect_timeout;
-  while (!_client.has_route(peer, net::Lane::data) && _config.time->now() < until) {
+std::chrono::milliseconds Paths::left(contract::TimePoint until, std::chrono::milliseconds cap) const {
+  const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(until - _config.time->now());
+  return std::max(std::chrono::milliseconds(1), std::min(remaining, cap));
+}
+
+void Paths::await_data_lane(const identity::NodeId& peer, contract::TimePoint until) const {
+  const auto now = _config.time->now();
+  const auto enough = now + std::min<contract::Clock::duration>(_config.connect_timeout, (until - now) / 2);
+  while (!_client.has_route(peer, net::Lane::data) && _config.time->now() < enough) {
     {
       contract::Lock lock(_mutex);
       if (_stopped) return;
@@ -1304,6 +1323,7 @@ net::Handled Paths::relay_open(const NodeRecord& from, const net::Message& reque
   } catch (const net::DecodeError& error) {
     return net::Handled::failed(400, "invalid_request", error.what());
   }
+  const auto until = _config.time->now() + asked.within;
   const auto refuse = [](const std::string& why) { return reply(m::relay_open_reply, encode(RelayOpenReply{0, why, {}})); };
   if (!_config.relay) return refuse("this node relays for nobody");
   const auto target = known(asked.target);
@@ -1311,7 +1331,7 @@ net::Handled Paths::relay_open(const NodeRecord& from, const net::Message& reque
   const auto circuit = random_circuit(_config.credentials.suite->entropy);
   const auto token = random_token(_config.credentials.suite->entropy);
   // The opener dialled its DATA lane before asking; it may not have landed here.
-  if (asked.lane == net::Lane::data) await_data_lane(from.id);
+  if (asked.lane == net::Lane::data) await_data_lane(from.id, until);
   const auto carrier_a = carrier_to(from.id, asked.lane);
   {
     contract::Lock lock(_mutex);
@@ -1327,7 +1347,9 @@ net::Handled Paths::relay_open(const NodeRecord& from, const net::Message& reque
     _circuits[circuit] = Circuit{from.id, asked.target, asked.lane, 0, {}, {}};
     _circuits[circuit].to_a.carrier = carrier_a;
   }
-  const auto outcome = _caller(*target, m::relay_offer, encode(RelayOffer{circuit, from.id, asked.lane, token}), _config.connect_timeout * 2);
+  // A target that never answers leaves time to tell the opener so.
+  const auto within = left(until, std::min(_config.connect_timeout * 2, left(until, asked.within) * 3 / 4));
+  const auto outcome = _caller(*target, m::relay_offer, encode(RelayOffer{circuit, from.id, asked.lane, token, within}), within);
   std::string why;
   if (!outcome.reply || outcome.reply->type != m::relay_offer_reply) {
     why = "the target did not answer: " + (outcome.reply ? std::string("refused") : outcome.failure);
@@ -1346,7 +1368,7 @@ net::Handled Paths::relay_open(const NodeRecord& from, const net::Message& reque
   }
   // The target has its lane by now, or will not soon. It sends nothing before
   // the opener's hello, which waits on this reply, so nothing has gone yet.
-  if (asked.lane == net::Lane::data) await_data_lane(asked.target);
+  if (asked.lane == net::Lane::data) await_data_lane(asked.target, until);
   const auto carrier_b = carrier_to(asked.target, asked.lane);
   {
     contract::Lock lock(_mutex);
@@ -1364,10 +1386,11 @@ net::Handled Paths::relay_offer(const NodeRecord& from, const net::Message& requ
   } catch (const net::DecodeError& error) {
     return net::Handled::failed(400, "invalid_request", error.what());
   }
+  const auto until = _config.time->now() + offer.within;
   const auto refuse = [](const std::string& why) { return reply(m::relay_offer_reply, encode(RelayOfferReply{false, why})); };
   if (offer.lane == net::Lane::data) {
     _client.open_lane(from, net::Lane::data);
-    await_data_lane(from.id);
+    await_data_lane(from.id, until);
   }
   int session_end = -1;
   int family = AF_UNIX;
@@ -1715,7 +1738,7 @@ void Paths::sweep() {
       if (_stopped) return;
       ++_stats.upgrades_tried;
       _queue.push_back([this, peer, lane] {
-        if (try_punch(_self(), peer, lane).empty()) {
+        if (try_punch(_self(), peer, lane, contract::TimePoint::max()).empty()) {
           contract::Lock counted(_mutex);
           ++_stats.upgrades_made;
         }

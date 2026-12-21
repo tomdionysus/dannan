@@ -124,6 +124,8 @@ TEST(LevelZero, ThePayloadsRoundTrip) {
   EXPECT_EQ(punch.at.port, 6);
   EXPECT_EQ(punch.token, token);
   EXPECT_EQ(decode_relay_open(encode(RelayOpen{id(4), net::Lane::data})).target, id(4));
+  EXPECT_EQ(decode_relay_open(encode(RelayOpen{id(4), net::Lane::data, 1234ms})).within, 1234ms);
+  EXPECT_EQ(decode_relay_offer(encode(RelayOffer{9, id(4), net::Lane::data, token, 987ms})).within, 987ms);
   const auto opened = decode_relay_open_reply(encode(RelayOpenReply{77, "", token}));
   EXPECT_EQ(opened.circuit, 77u);
   EXPECT_EQ(opened.token, token);

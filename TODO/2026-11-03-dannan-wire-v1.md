@@ -252,8 +252,12 @@ its NAT mapping for `P` is stable and is what the broker observed.
 **Relay.** A circuit carries one end-to-end session's bytes through a
 relay R; R sees only ciphertext.
 
-1. A sends R `relay_open{id target B, u8 lane, fixed16 token}`.
-2. R sends B `relay_offer{u64 circuit, id from A, u8 lane, fixed16 token}`
+1. A sends R `relay_open{id target B, u8 lane, u32 within_ms}`. `within_ms`, here and
+   in the offer, is what is left of the time the whole open has (the caller's, wire 4):
+   the receiver ends every wait of its own inside it, counted from arrival, and waits
+   for a DATA lane at most half of what is left, so a circuit whose DATA lanes to R are
+   down is still made in time, on CONTROL.
+2. R sends B `relay_offer{u64 circuit, id from A, u8 lane, fixed16 token, u32 within_ms}`
    over B's CONTROL session; B answers `relay_offer_reply`.
 3. R answers A `relay_open_reply{circuit}`. A and B each attach a local
    socketpair to the circuit and run the normal handshake and Session over
