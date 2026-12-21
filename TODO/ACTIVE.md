@@ -52,6 +52,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        (wire 4, `within_ms`); an end's wait for its own lane takes at most half of what is left; punches leave half for the relays.
      - The relay waits for neither end's lane: with only the far end's lane down, the far end's handshake timed out while the relay waited (seen 2026-12-21).
      - The deadline's test steps its clock by hand, past each wait as `lane_wait_hook` tells of it, for the far end's lane down and for both down.
+     - **The handshake's timer bypasses the port (found 2026-12-21, asked for by the coordinating session; in 0.16.0 with this).** `Client::adopt`
+       (net/client.cpp:1350) arms `Dialling::timer`, a bare `asio::steady_timer`, though `ClientOptions::time` is there; `ask_for_path` (client.cpp:631) arms
+       `path_timeout` the same way, while the `within` it hands the path maker is counted on injected time. To do, red first: a test on stepped time in
+       which only the far end's lane is down and the clock is stepped past the relay's wait, so the far end's handshake expires and the open fails with
+       "handshake timed out" on the code where the relay waits; then both waits on `contract::TimeWait` over `ClientOptions::time`, cancelled by `stop()`
+       as now (stop aborts the attempts, so a clock that stands still does not hold it). The relay carrier's test then steps its clock too.
+       Left on real timers by the decision of 2026-12-10 ("their waits on real sockets are not"): a dial (client.cpp:1015), the waits for a peer's session or
+       reverse dial (541, 557), the observation, a punch. Moving those reopens that decision, so it is the maintainer's to say.
      - Runs, into build/deadline-runs2.log (build/deadline-chain.sh): red without the deadline (build/dlred/wt-body), red without the carrier's mend
        (build/red/wt-body), green. Next: gate, a landing text and a rec.py key for both, land; the reds, greens and suite count to the coordinating session.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
