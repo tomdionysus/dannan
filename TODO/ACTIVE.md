@@ -87,7 +87,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        - `WorkStats::unrecognised`, and timings of their own for only the first 256 types not registered here (`net::unregistered_types_kept`).
        - upgrading.md, CHANGELOG, LLMS.yaml, overview.md, guide/delivery.md and guide/nodes.md say all of this.
      - **Next, in order:**
-       1. Build on a cluster machine (first build started 2026-12-21, `build/types-first.out`), and mend what does not compile. Then the suite.
+       1. Build on a cluster machine (first full build running since 2026-12-21 17:51Z, develop at 531341ca merged in; the first try was stopped at step 29 of 150 with no error; result in `build/types-first.out`), and mend what does not compile. Then the suite.
        2. See the refusal's tests red, one mutation of the built tree at a time: the mismatch thrown before `prove()` (`AStrangerWithAnotherRange*`,
           `AnAcceptorTellsAStranger*`); `checked_refusal`'s proof not checked (`AForgedOrReplayed*`); each `fetch_add` out and `WireNotices::first` always true
           (`WireVersions.*`); the backoff check out of `ensure_lane` (`LaneUpkeep*`). And `read_header` skipping 20 (above).
