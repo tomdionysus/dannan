@@ -160,8 +160,8 @@ anywhere. This replaces "user from 512, registered freely".
 
 ### The frame header from wire 4
 
-32 bytes, big-endian, the whole of it the frame's associated data; then the 12-byte nonce, the payload and the 16-byte tag, so 60
-bytes a frame beside its payload:
+32 bytes, big-endian, the whole of it the frame's associated data; then the 12-byte nonce, the 16-byte tag and the sealed payload, so
+60 bytes a frame beside its payload:
 
 ```
 u16 magic (0x444e, "DN")   u8 frame   u8 flags   u32 size
@@ -169,7 +169,7 @@ u64 type   u64 counter   u64 request id
 ```
 
 The version is the handshake's to settle, so the magic no longer carries one. A wire-3 frame begins `444e 0001`: its first two
-bytes pass, and it is refused by its frame and flags or, past those, by the tag.
+bytes pass, and its next reads as frame type 0, which there is none of (they are 1 to 5), so it is always refused at the header.
 
 ## 5. Path classes and candidates
 
