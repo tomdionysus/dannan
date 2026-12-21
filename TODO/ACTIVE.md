@@ -52,16 +52,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        (wire 4, `within_ms`); an end's wait for its own lane takes at most half of what is left; punches leave half for the relays.
      - The relay waits for neither end's lane: with only the far end's lane down, the far end's handshake timed out while the relay waited (seen 2026-12-21).
      - The deadline's test steps its clock by hand, past each wait as `lane_wait_hook` tells of it, for the far end's lane down and for both down.
-     - **The handshake's timer bypasses the port (found 2026-12-21, asked for by the coordinating session; in 0.16.0 with this).** `Client::adopt`
-       (net/client.cpp:1350) arms `Dialling::timer`, a bare `asio::steady_timer`, though `ClientOptions::time` is there; `ask_for_path` (client.cpp:631) arms
-       `path_timeout` the same way, while the `within` it hands the path maker is counted on injected time. To do, red first: a test on stepped time in
-       which only the far end's lane is down and the clock is stepped past the relay's wait, so the far end's handshake expires and the open fails with
-       "handshake timed out" on the code where the relay waits; then both waits on `contract::TimeWait` over `ClientOptions::time`, cancelled by `stop()`
-       as now (stop aborts the attempts, so a clock that stands still does not hold it). The relay carrier's test then steps its clock too.
-       Left on real timers by the decision of 2026-12-10 ("their waits on real sockets are not"): a dial (client.cpp:1015), the waits for a peer's session or
-       reverse dial (541, 557), the observation, a punch. Moving those reopens that decision, so it is the maintainer's to say.
-     - Runs, into build/deadline-runs2.log (build/deadline-chain.sh): red without the deadline (build/dlred/wt-body), red without the carrier's mend
-       (build/red/wt-body), green. Next: gate, a landing text and a rec.py key for both, land; the reds, greens and suite count to the coordinating session.
+     - **The handshake and the path wait on the client's time** (asked for by the coordinating session, accepted 2026-12-21): branch
+       `feature/handshake-on-port` (build/timer/wt-timer, bcad8c82, pushed), on top of this one. `Client::adopt`'s handshake bound and
+       `ask_for_path`'s `path_timeout` were bare `asio::steady_timer`s; both are now `contract::TimeWait`s on `ClientOptions::time`, taken
+       when the call is made. Tests `LevelZeroWaits.*` (net_client_test.cpp, end of file), ten-minute bounds ended only by the step. The
+       relay carrier's test now steps its clock too (`SteppedLaneWaits`). The handshake timeout the carrier's test met in real time cannot be
+       forced by stepping on today's code: with one deadline the relay's old wait was at most the handshake's bound, a tie at best, so the
+       client tests are the timer's red.
+     - **Runs** (a cluster machine, chained): build/deadline-runs2.log (red without the deadline, build/dlred/wt-body; red without the carrier's mend,
+       build/red/wt-body; green), then build/timer-runs.log (timerred, build/timerred/wt-timerred; timergreen). Expected: dlred red on who
+       waited, carred red on the carriers, timerred red on both `LevelZeroWaits` tests, the greens all pass.
+     - Next: fast-forward `feature/relayed-open-deadline` to the timer branch, gate it, write one landing text and rec.py key for the
+       whole (land-carrier.txt covers the carrier only), land, follow the hosted run; the reds, greens, suite count and hosted result to
+       the coordinating session.
+     - **Left on real timers**, by the decision of 2026-12-10: a dial (client.cpp:1015), the waits for a peer's session or reverse dial (541,
+       557), a path's observation, a punch. The coordinating session is taking them to the maintainer as a conflict with the IoC rule; they
+       stay as they are until he answers.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
   4. **Develop's hosted CI is green** at 091f2b53 (run 50891208845, 2026-12-21, all 15 jobs), told to the coordinating session.
@@ -601,6 +607,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A level 0 path's wait and its adopted handshake are bounded on the client's time** (2026-12-21, asked for by the coordinating
+  session under the maintainer's IoC rule, which puts every timer behind the port): the path maker counts the same deadline on
+  `ClientOptions::time`, so one deadline runs on one clock, and a stepped clock ends them. This narrows the decision of 2026-12-10
+  for these two waits only; a dial, the reverse waits, the observation and a punch stay on real timers until the maintainer answers.
 
 - **2026-12-21, the relay waits for neither end's DATA lane as a circuit opens.** Each end waits for its own, inside the open's deadline; the far end's handshake is
   timed from the offer, so a wait at the relay after it spent the handshake's time. A lane that comes later is taken when it is up. Agreed by the coordinating session.
