@@ -4,6 +4,21 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 64-bit types and owners registered by name, wire 4 alone, in 0.16.0 (2026-12-21)
+
+One squash onto develop, 7aa5cdf5, from feature/named-types (the maintainer's decisions of 2026-12-20 in the plan; the design's "Wire 4"; the wire spec, section 4).
+
+- A message type and a memory owner are 64-bit numbers worked out from a name (the first 8 bytes of its SHA-256), so Dannan keeps no registry of ranges.
+  Two names on one number are refused where the second is registered. `contract/names.h`, `net::message_type()`, `sched::memory_owner()`.
+- The frame header is 32 bytes; a message of several fragments always tells its total. Wire 4 is the only one spoken: a whole cluster stops to move.
+- A proven peer of another wire is sent a proven refusal naming the versions, and each end warns once per peer and counts. A stranger is told nothing. A dialler
+  closed on without a word (0.15.0's way) logs its own versions and what the other may be.
+- Five tests went with wire 3's behaviour, two in net_session_test.cpp and three in net_assembler_test.cpp; the last three have a wire-4 test each instead.
+- Red: ten mutations of the built tree, each failing the test meant for it (build/types-mutate.py).
+- Gate on a build machine, at 09a9b9cc: build 0, dannan_tests 2772 passed, none failed, docs 0. ci.sh check 0. 09a9b9cc is what landed, outside TODO.
+
+Docs: CHANGELOG, LLMS.yaml, upgrading.md, overview.md, guide/delivery.md, guide/nodes.md, README, the wire spec.
+
 ## An unfinished call goes with its node, in 0.16.0 (2026-12-21)
 
 One squash onto develop, de5d6301, from fix/run-cycle. A leak the prefix mend (5d8f775d) brought in, found by hosted ASan; no release has it.
