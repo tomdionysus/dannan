@@ -61,9 +61,13 @@ struct DANNAN_API PunchReply {  // to either: whether it goes ahead, and the oth
   net::Endpoint at;
   net::PathToken token{};
 };
+// `within`, here and in RelayOffer: what is left of the time the whole open has. Whoever takes the
+// message ends every wait of its own inside it, counted from when it arrived; on the wire as whole
+// milliseconds in 32 bits (0.16.0).
 struct DANNAN_API RelayOpen {  // to a relay: open a circuit to `target`
   identity::NodeId target;
   net::Lane lane = net::Lane::control;
+  std::chrono::milliseconds within{0};
 };
 struct DANNAN_API RelayOpenReply {
   uint64_t circuit = 0;  // zero: refused
@@ -75,6 +79,7 @@ struct DANNAN_API RelayOffer {  // from the relay to the target
   identity::NodeId from;
   net::Lane lane = net::Lane::control;
   net::PathToken token{};
+  std::chrono::milliseconds within{0};
 };
 struct DANNAN_API RelayOfferReply {
   bool accepted = false;
@@ -299,8 +304,10 @@ class DANNAN_API Paths {
   Paths& operator=(const Paths&) = delete;
 
   // The client's make_path: queued for a worker, which tries a punch
-  // through each broker, then each relay, and adopts the first stream made.
-  void make_path(const identity::NodeId& peer, net::Lane lane, std::function<void(std::string)> failed);
+  // through each broker, then each relay, and adopts the first stream made. `within` is how
+  // long the caller waits for it, counted from this call: no wait inside outlasts it, at
+  // the relay and the far end included, and the punches leave half of it for the relays.
+  void make_path(const identity::NodeId& peer, net::Lane lane, std::chrono::milliseconds within, std::function<void(std::string)> failed);
 
   // The handlers, by type.
   net::Handled punch_request(const membership::NodeRecord& from, const net::Message& request);
@@ -359,11 +366,11 @@ class DANNAN_API Paths {
   };
 
   void work(std::stop_token stop);
-  std::string try_punch(const membership::NodeRecord& self, const membership::NodeRecord& peer, net::Lane lane);
-  std::string try_relay(const membership::NodeRecord& peer, net::Lane lane);
-  // Adopts `descriptor` and waits for the handshake's verdict.
+  std::string try_punch(const membership::NodeRecord& self, const membership::NodeRecord& peer, net::Lane lane, contract::TimePoint until);
+  std::string try_relay(const membership::NodeRecord& peer, net::Lane lane, contract::TimePoint until);
+  // Adopts `descriptor` and waits for the handshake's verdict, not past `until`.
   std::string adopt_and_wait(int descriptor, int family, const identity::NodeId& peer, net::Lane lane, net::Role role, net::Purpose purpose,
-                             net::PathToken token);
+                             net::PathToken token, contract::TimePoint until);
   // An end of a circuit at this node: its pump, registered before any byte
   // can arrive for it.
   std::shared_ptr<Pump> open_end(uint64_t circuit, const identity::NodeId& relay, const identity::NodeId& far_end, net::Lane lane, int* session_end,
@@ -385,8 +392,11 @@ class DANNAN_API Paths {
   // The lane a circuit's bytes take to `peer`: the one the circuit is for, so
   // bulk never waits in front of CONTROL's pings, or CONTROL with no route on it.
   net::Lane carrier_to(const identity::NodeId& peer, net::Lane lane) const;
-  // Waits, within the connect timeout, for a DATA route to `peer`.
-  void await_data_lane(const identity::NodeId& peer) const;
+  // Waits for a DATA route to `peer`, within the connect timeout and half of what is left
+  // before `until`, so there is always time to go on by CONTROL without one.
+  void await_data_lane(const identity::NodeId& peer, contract::TimePoint until) const;
+  // What is left before `until`, at most `cap` and at least a millisecond, as a call's deadline.
+  std::chrono::milliseconds left(contract::TimePoint until, std::chrono::milliseconds cap) const;
   // Runs `f` shortly, if this object has not stopped by then.
   void shortly(std::function<void(Paths&)> f);
   // Runs `f` once the node's time reaches `at`, if this object has not stopped by then. A wait

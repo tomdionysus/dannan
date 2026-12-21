@@ -631,7 +631,7 @@ void Client::ask_for_path(const RouteKey& key, const std::shared_ptr<asio::stead
     timer->expires_after(_options.path_timeout);
     timer->async_wait([this, key, timer](const boost::system::error_code&) { reverse_expired(key, timer); });
   });
-  _options.make_path(key.first, key.second, [this, key, timer](std::string why) {
+  _options.make_path(key.first, key.second, _options.path_timeout, [this, key, timer](std::string why) {
     abandon_wait(key, timer, "no path to peer " + to_string(key.first) + " for the " + lane_name(key.second) + " lane: " + why);
   });
 }

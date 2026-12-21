@@ -205,8 +205,9 @@ struct DANNAN_API ClientOptions {
   // asked to dial back (it takes no inbound connection, and neither does
   // this node, or it has no session here to ask over). The maker hands the
   // path to adopt() when it has one, or calls `failed` with why not; the
-  // calls wait for it within path_timeout. Null: such calls fail at once.
-  std::function<void(const identity::NodeId& peer, Lane lane, std::function<void(std::string)> failed)> make_path;
+  // calls wait for it within path_timeout, which the maker is told as `within`. Null: such
+  // calls fail at once.
+  std::function<void(const identity::NodeId& peer, Lane lane, std::chrono::milliseconds within, std::function<void(std::string)> failed)> make_path;
   std::chrono::milliseconds path_timeout{15000};
 };
 

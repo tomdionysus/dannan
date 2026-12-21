@@ -4,6 +4,12 @@
   for as long as it lived, at the relay and at that end, in front of the pings on the CONTROL session (law 1). It
   now moves onto DATA, at each hop, once that lane is up; never back down. New: `reach::PathStats::end_circuits`,
   the circuits a node is an end of and the lane each takes to its relay, so all four carriers can be read.
+- Fixed, relays: a DATA circuit asked for while neither end's DATA lane to the relay was up was never made. The opener,
+  the relay and the far end each waited up to a connect timeout for a lane, and together outlasted the time the opener
+  gave them. An open now has one deadline, the caller's: `reach::Paths::make_path` and `net::ClientOptions::make_path`
+  take it as `within`, `relay_open` and `relay_offer` carry what is left of it (wire 4), and no wait inside passes it. A
+  wait for a lane takes at most half of what is left, so there is time to go on by CONTROL; punches leave half for the
+  relays.
 - New, wire: a node that shares no wire version with a peer says so. Once the peer has proved itself, the accepting node sends
   a proven refusal naming the versions it speaks, then closes; before, it closed without a word, so only one end could log
   why. Both ends warn once for a peer and count every time (`wire_mismatches` in `Node::traffic()`). A dial closed without an

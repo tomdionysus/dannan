@@ -996,9 +996,9 @@ void Node::start() {
       _server->scheduler().promote(peer, id, frame);
     };
     client_options.inbound.cancelled = [this](const identity::NodeId& peer, uint64_t id) { _server->scheduler().cancel(peer, id); };
-    client_options.make_path = [this](const identity::NodeId& peer, net::Lane lane, std::function<void(std::string)> failed) {
+    client_options.make_path = [this](const identity::NodeId& peer, net::Lane lane, std::chrono::milliseconds within, std::function<void(std::string)> failed) {
       if (_paths)
-        _paths->make_path(peer, lane, std::move(failed));
+        _paths->make_path(peer, lane, within, std::move(failed));
       else
         failed("level 0 is not running");
     };
