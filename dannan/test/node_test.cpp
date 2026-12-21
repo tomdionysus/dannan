@@ -1606,10 +1606,13 @@ TEST(Node, ABudgetBelowOneUnitIsRefused) {
 TEST(Node, ABudgetChargesTheHostedOwnerNamed) {
   Pair pair;
   auto& budget = pair.a->context().budget();
-  const auto payload = static_cast<sched::MemoryOwner>(static_cast<uint16_t>(sched::MemoryOwner::hosted_first) + 3);
+  const auto payload = budget.add_owner("test/payload");
+  EXPECT_EQ(payload, sched::memory_owner("test/payload"));
   auto lease = budget.reserve(sched::WorkClass::foreground, payload, 4096);
   ASSERT_TRUE(lease);
   EXPECT_EQ(budget.stats().owner_bytes.at(payload), 4096u);
+  EXPECT_EQ(budget.stats().owner_names.at(payload), "test/payload");
+  EXPECT_THROW((void)budget.add_owner("payload"), std::invalid_argument);
   lease.reset();
   const auto after = budget.stats().owner_bytes;
   EXPECT_TRUE(!after.contains(payload) || after.at(payload) == 0u);
@@ -1631,7 +1634,7 @@ TEST(Node, ABudgetWaitsForRoomUnderADeadlineAndACancel) {
     c.reassembly_reserve_bytes = 8ull << 20;
   });
   auto& budget = pair.a->context().budget();
-  const auto owner = sched::MemoryOwner::hosted_first;
+  const auto owner = budget.add_owner("test/reads");
   // Take all the loader class may hold, a MiB at a time.
   std::vector<sched::RetainedMemoryLedger::Lease> held;
   while (auto lease = budget.reserve(sched::WorkClass::loader, owner, 1ull << 20)) held.push_back(std::move(*lease));

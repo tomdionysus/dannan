@@ -97,7 +97,7 @@ void Session::read_header() {
                      }
                      // A byte of a reply is progress for the call awaiting it.
                      Reader peek(self->_header);
-                     peek.view(20);
+                     peek.view(frame_header_size - sizeof(uint64_t));  // the request id is the header's last field
                      const auto request_id = peek.u64();
                      if (request_id && self->ours(request_id)) {
                        contract::Lock lock(self->_mutex);
@@ -137,32 +137,10 @@ void Session::admit() {
     auto fragment = std::move(*_waiting);
     _waiting.reset();
     if (auto frame = _assembler.push(std::move(fragment))) deliver(std::move(*frame));
-    if (_assembler.joining() && !_join_posted) {
-      _join_posted = true;
-      asio::post(_strand, [self = shared_from_this()] { self->join_step(); });
-    }
   } catch (const std::exception& refused) {
     return fail(refused.what());
   }
   read_header();
-}
-
-void Session::join_step() {
-  _join_posted = false;
-  if (is_closed()) return;
-  // One fragment a turn, so the strand serves reads and other requests between them, and each is
-  // progress for the call whose reply it is.
-  auto frame = _assembler.join_some();
-  if (frame) {
-    deliver(std::move(*frame));
-  } else if (const auto id = _assembler.joining_id(); id && ours(*id)) {
-    contract::Lock lock(_mutex);
-    if (const auto found = _pending.find(*id); found != _pending.end()) found->second.moved(_options.time->now());
-  }
-  if (_assembler.joining() && !_join_posted && !is_closed()) {
-    _join_posted = true;
-    asio::post(_strand, [self = shared_from_this()] { self->join_step(); });
-  }
 }
 
 void Session::read_ended(const boost::system::error_code& error) {
@@ -468,7 +446,7 @@ void Session::write_next() {
     // Once the send side is shut nothing more is written: what is left is unwanted by the far end, which has finished.
     if (_closed || _writing || _send_shut) return;
     const auto before = _queue.reports_dropped();
-    fragment = _queue.next(_established.max_frame, true);
+    fragment = _queue.next(_established.max_frame);
     if (fragment)
       _writing = true;
     else

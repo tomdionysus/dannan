@@ -176,6 +176,11 @@ between the two is refused at the handshake: the lanes each keeps up are tried a
     constant, so it may still be a `case` label. `net::MessageType` is a `uint64_t`: a cast to `uint16_t` cuts it.
   - `retire(type)` becomes `retire("my-system/put")`. `net::first_user_type` is gone.
   - Logs and evidence give a type by that name, and one the node does not know as sixteen hex digits.
+- Memory owners are named the same way. `static_cast<sched::MemoryOwner>(hosted_first + n)` becomes
+  `sched::memory_owner("my-system/payload")`, a constant; `budget().add_owner("my-system/payload")`, once, puts the name
+  beside the figure in `RetainedMemoryStats::owner_names` and refuses two names on one number. `MemoryOwner` is a
+  `uint64_t`; `hosted_first`, `hosted_owner_base` and the `dagda_owners_*` and `ilmarinen_owners_first` constants are gone.
+  A program that implements `Budget` itself (a test double) implements `add_owner`.
 - Wire version 4, and no other (above). The first fragment of a message of more than one tells the message's total,
   so the reader takes one buffer for it at once and copies each fragment in as it arrives, rather than joining the
   whole at the last fragment. The frame header is 32 bytes, for a 64-bit message type.
