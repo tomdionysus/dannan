@@ -214,7 +214,10 @@ struct Client::Dialling {
   asio::ip::tcp::resolver resolver;
   asio::ip::tcp::socket tcp;
   std::optional<Session::Socket> socket;
+  // A dial's bound, on a real timer (the decision of 2026-12-10).
   asio::steady_timer timer;
+  // An adopted path's bound, on the client's time (0.16.0): the path it came by was bounded there.
+  std::shared_ptr<contract::TimeWait> bound;
   // On the strand.
   bool timed_out = false;
   bool finished = false;
@@ -620,7 +623,11 @@ void Client::reverse_expired(const RouteKey& key, const std::shared_ptr<asio::st
 }
 
 void Client::ask_for_path(const RouteKey& key, const std::shared_ptr<asio::steady_timer>& timer) {
-  asio::post(_health_strand, [this, key, timer] {
+  // On the client's time, as the maker's `within` is: one deadline, one clock (0.16.0). Taken
+  // before the maker is asked, so a step after it always counts. The timer only carries the end,
+  // from this bound or from whatever cancels it first, and the bound goes with it.
+  const auto at = _options.time->now() + _options.path_timeout;
+  asio::post(_health_strand, [this, key, timer, at] {
     bool stopped;
     {
       contract::Lock lock(_mutex);
@@ -628,8 +635,12 @@ void Client::ask_for_path(const RouteKey& key, const std::shared_ptr<asio::stead
       if (!stopped) _reverse_timers.insert(timer);
     }
     if (stopped) return end_operation();
-    timer->expires_after(_options.path_timeout);
-    timer->async_wait([this, key, timer](const boost::system::error_code&) { reverse_expired(key, timer); });
+    auto bound = contract::TimeWait::start(_health_strand, *_options.time, at, [timer] { timer->cancel(); });
+    timer->expires_at(asio::steady_timer::time_point::max());
+    timer->async_wait([this, key, timer, bound](const boost::system::error_code&) {
+      bound->cancel();
+      reverse_expired(key, timer);
+    });
   });
   _options.make_path(key.first, key.second, _options.path_timeout, [this, key, timer](std::string why) {
     abandon_wait(key, timer, "no path to peer " + to_string(key.first) + " for the " + lane_name(key.second) + " lane: " + why);
@@ -1330,7 +1341,8 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
     if (attempt->finished) return;
     attempt->finished = true;
     const EndsOperation held([this] { end_operation(); });
-    attempt->timer.cancel();
+    if (attempt->bound) attempt->bound->cancel();
+    attempt->bound.reset();
     {
       contract::Lock lock(_mutex);
       _dialling.erase(attempt);
@@ -1338,7 +1350,10 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
     }
     if (done) asio::post(_io, [done, why = std::move(why)] { done(why); });
   };
-  asio::dispatch(attempt->strand, [this, attempt, finish, descriptor, family, peer, lane, role, purpose, token] {
+  // On the client's time, as the path that brought the stream was bounded (0.16.0); taken now, so
+  // a step after this call always counts.
+  const auto at = _options.time->now() + _options.connect_timeout;
+  asio::dispatch(attempt->strand, [this, attempt, finish, descriptor, family, peer, lane, role, purpose, token, at] {
     boost::system::error_code error;
     attempt->socket.emplace(attempt->strand);
     attempt->socket->assign(Session::Socket::protocol_type(family, SOCK_STREAM), descriptor, error);
@@ -1347,9 +1362,8 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
       attempt->socket.reset();
       return finish("adopt: " + error.message());
     }
-    attempt->timer.expires_after(_options.connect_timeout);
-    attempt->timer.async_wait([attempt](const boost::system::error_code& timer_error) {
-      if (timer_error || attempt->finished) return;
+    attempt->bound = contract::TimeWait::start(attempt->strand, *_options.time, at, [attempt] {
+      if (attempt->finished) return;
       attempt->timed_out = true;
       attempt->abort();
     });

@@ -205,7 +205,8 @@ struct DANNAN_API ClientOptions {
   // asked to dial back (it takes no inbound connection, and neither does
   // this node, or it has no session here to ask over). The maker hands the
   // path to adopt() when it has one, or calls `failed` with why not; the
-  // calls wait for it within path_timeout, which the maker is told as `within`. Null: such
+  // calls wait for it within path_timeout, which the maker is told as `within`; both count on
+  // `time` (0.16.0). Null: such
   // calls fail at once.
   std::function<void(const identity::NodeId& peer, Lane lane, std::chrono::milliseconds within, std::function<void(std::string)> failed)> make_path;
   std::chrono::milliseconds path_timeout{15000};
@@ -277,7 +278,8 @@ class DANNAN_API Client {
   // relayed), given as its descriptor, which the client owns from here. The
   // handshake runs as `role` with `purpose` and `token` within the connect
   // timeout, the other end must be `peer`, and the session becomes an
-  // ordinary route, placing the calls that waited for one. `done`, if
+  // ordinary route, placing the calls that waited for one. The timeout
+  // counts on `time`, as the path's own bounds do (0.16.0). `done`, if
   // given, is posted with why not, empty on success.
   void adopt(int descriptor, int family, const identity::NodeId& peer, Lane lane, Role role, Purpose purpose, PathToken token,
              std::function<void(std::string)> done = {});
