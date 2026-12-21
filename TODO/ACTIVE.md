@@ -102,24 +102,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      `LevelZero.ACircuitBegunOnControl*`, green on `LevelZero*`, gate, land.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
-  4. **Develop's hosted CI is red: a leak from the prefix mend (5d8f775d), only in unreleased code; mend it ahead of items 2 and 3.** Found 2026-12-21 in run
-     50680330849 (c053be0a), ASan on both architectures: every test passes, then LeakSanitizer reports 302830 bytes in 26768 allocations, none leaked directly, so a
-     cycle. By reading: in agreement.cpp `Run` owned its `Watch` and the `Watch` the run (the sweep the same), so one unfinished when its node stops with the wait
-     unrun is never freed. Before the prefix mend the dropped wait freed it. The last green run is 7075e6a5 (2026-12-20). Run 50843922878 (037c1adf, the missed return) has
-     the same code, so its ASan jobs are expected to fail the same way; read it when it ends, for anything else.
-     - `fix/run-cycle` (build/wt-cycle, from 037c1adf), pushed, never compiled: fc2575f6 two red tests (`RunRelease.AnUnansweredCall*`, `RunRelease.AnUnfinishedSweep*`),
-       d2c5ae6a the mend: the wait alone owns the `Watch`, the run and the sweep refer to it weakly.
-     - 1a12c07d adds `RunRelease.ARunningNodeKeepsNoCallPastItsDeadline`, asked for by the coordinating session: 64 calls a silent peer never answers, none still held
-       once their deadline passes with the node up. Expected green on 5d8f775d, as the deadline frees them; if red there, a running node grows and the coordinating session
-       must be told. Either way see it red once with `let_watch_go` doing nothing.
-     - Next: see both red at fc2575f6 and green at d2c5ae6a, the gate, land, merge into `feature/named-types`; then hosted ASan on develop green, which is what
-       proves the leak gone. No CHANGELOG entry: no release has it.
+  4. **Develop's hosted CI:** red on ASan alone from the prefix mend (5d8f775d) to 037c1adf, a leak at stop. Mended by de5d6301 (gate 2745, COMPLETED.md); run 50859076496
+     (531341ca) is the first with it, and its ASan jobs green are what proves the leak gone. Its result goes to the coordinating session either way.
      - **From 2026-12-21, after every push to develop:** follow the hosted run to its end and tell the coordinating session when it is red (its order: this one stood
        red for a day unread). A landing is not finished until its run is green.
   5. The sanitized packages, as they are. The full matrix (ASan, UBSan, TSan) once. Then the maintainer's own yes, asked by dialog, before any version step.
   6. **Landed for 0.16.0** (COMPLETED.md): progress frames, the standing 400, a message too large to send, the whole-bounds hook, the stamp and forget floors, guards
      across several slots, a peer's return told (a46273bb, gate 2741), Aonbharr's D1, D2, D3, D5 and D7, the forwarded transact, Lir's prefix guard (37397b0f) and its mend (5d8f775d, gate 2734), the
-     clock offset's age (e6d5f140), Host and the absolute form (f4cfe09c). **D11 will not land** (`feature/d11-owners`): item 1 replaces it.
+     clock offset's age (e6d5f140), a stopped node's unfinished calls let go (de5d6301), Host and the absolute form (f4cfe09c). **D11 will not land** (`feature/d11-owners`): item 1 replaces it.
   7. A gate runs with `J=1` when one core is claimed: build/gate-on.sh defaults to two jobs.
   8. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
