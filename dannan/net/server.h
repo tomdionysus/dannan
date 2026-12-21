@@ -25,6 +25,7 @@
 #include "dannan/net/scheduler.h"
 #include "dannan/net/session.h"
 #include "dannan/net/socket_options.h"
+#include "dannan/net/wire_notices.h"
 #include "dannan/status/log.h"
 
 namespace dannan::net {
@@ -134,6 +135,7 @@ class DANNAN_API Server {
   bool _stopped DANNAN_GUARDED_BY(_mutex) = false;
   // The congestion control's absence is warned of once.
   std::atomic<bool> _warned_of_congestion_control{false};
+  WireNotices _wire_notices;
 };
 
 }  // namespace dannan::net

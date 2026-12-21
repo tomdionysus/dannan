@@ -138,10 +138,10 @@ class DANNAN_API OutboundQueue {
   void cancel_outgoing(uint64_t request_id);
 
   // The next fragment to write, at most `max_frame` bytes of payload, or
-  // none. Its payload stays valid until written(). With `told_totals` the
-  // first fragment of a message of more than one tells the total, which
-  // takes told_total_size of its frame.
-  std::optional<Fragment> next(size_t max_frame, bool told_totals = false);
+  // none. Its payload stays valid until written(). The first fragment of a
+  // message of more than one tells the total, which takes told_total_size of
+  // its frame.
+  std::optional<Fragment> next(size_t max_frame);
   // The fragment from next() has been written.
   void written();
   // The session is closing: every waiting notification is told it was not

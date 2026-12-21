@@ -311,15 +311,15 @@ class Node::NodesNoun final : public Nodes {
 class Node::RoutesNoun final : public Routes {
  public:
   explicit RoutesNoun(Node& node) : _node(node) {}
-  void add(net::MessageType type, net::Registration registration, net::RequestHandler handler) override {
+  net::MessageType add(net::Registration registration, net::RequestHandler handler) override {
     if (_node._started) throw std::logic_error("a type's wire rules are fixed once the node has started");
-    if (_node._table.is_core(type)) throw std::logic_error("message type " + std::to_string(static_cast<uint16_t>(type)) + " is one of Dannan's");
-    _node._table.add(type, std::move(registration));
+    const auto type = _node._table.add(std::move(registration));
     if (handler) bind(type, std::move(handler));
+    return type;
   }
-  void retire(net::MessageType type) override {
+  void retire(const std::string& name) override {
     if (_node._started) throw std::logic_error("message types are retired before the node starts");
-    _node._table.retire(type);
+    _node._table.retire(name);
   }
   void bind(net::MessageType type, net::RequestHandler handler) override {
     if (!handler) return bind_deferred(type, {});
@@ -333,7 +333,7 @@ class Node::RoutesNoun final : public Routes {
                   });
   }
   void bind_deferred(net::MessageType type, net::DeferringHandler handler) override {
-    if (_node._table.is_core(type)) throw std::logic_error("message type " + std::to_string(static_cast<uint16_t>(type)) + " is one of Dannan's");
+    if (_node._table.is_core(type)) throw std::logic_error("message type " + _node._table.name(type) + " is one of Dannan's");
     contract::WriteLock lock(_node._handlers_mutex);
     _node._handlers[type] = std::move(handler);
   }
@@ -496,8 +496,9 @@ class Node::BudgetNoun final : public Budget {
       throw std::invalid_argument("a unit of " + std::string(sched::work_class_name(work)) + " work (" + std::to_string(unit_bytes) +
                                   " bytes) does not fit the node's budget for it (" + std::to_string(room) + " bytes)");
   }
+  sched::MemoryOwner add_owner(const std::string& name) override { return _node._memory.add_owner(name); }
   std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, uint64_t bytes) override {
-    return _node._memory.try_acquire(work, sched::MemoryOwner::hosted_first, bytes);
+    return _node._memory.try_acquire(work, sched::MemoryOwner::hosted, bytes);
   }
   std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, sched::MemoryOwner owner, uint64_t bytes) override {
     return _node._memory.try_acquire(work, hosted(owner), bytes);
@@ -513,9 +514,9 @@ class Node::BudgetNoun final : public Budget {
 
  private:
   static sched::MemoryOwner hosted(sched::MemoryOwner owner) {
-    if (static_cast<uint16_t>(owner) < static_cast<uint16_t>(sched::MemoryOwner::hosted_first))
-      throw std::invalid_argument("memory owner " + std::to_string(static_cast<uint16_t>(owner)) + " is Dannan's; a hosted system numbers its own from " +
-                                  std::to_string(static_cast<uint16_t>(sched::MemoryOwner::hosted_first)));
+    if (static_cast<uint64_t>(owner) < contract::first_named_number)
+      throw std::invalid_argument("memory owner " + contract::number_text(static_cast<uint64_t>(owner)) +
+                                  " is Dannan's; a hosted system names its own (Budget::add_owner)");
     return owner;
   }
 
@@ -1263,6 +1264,8 @@ status::TrafficTotals Node::traffic() const {
     out.out_bytes[i] = _traffic->out_bytes[i].load(std::memory_order_relaxed);
   }
   out.retire_lingers_cut = _traffic->retire_lingers_cut.load(std::memory_order_relaxed);
+  out.wire_mismatches = _traffic->wire_mismatches.load(std::memory_order_relaxed);
+  out.handshakes_closed = _traffic->handshakes_closed.load(std::memory_order_relaxed);
   return out;
 }
 

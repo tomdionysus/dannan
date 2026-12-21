@@ -79,8 +79,8 @@ using namespace dannan;
 using namespace std::chrono_literals;
 namespace asio = boost::asio;
 
-constexpr net::MessageType echo_control{1024};
-constexpr net::MessageType echo_data{1025};
+constexpr net::MessageType echo_control = net::message_type("tools/echo_control");
+constexpr net::MessageType echo_data = net::message_type("tools/echo_data");
 
 std::atomic<bool> stopping{false};
 std::mutex output;
@@ -323,8 +323,8 @@ int main(int argc, char** argv) {
     const auto answer = [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
       return net::Handled::processed({net::message::ok, request.payload, {}});
     };
-    node.context().routes().add(echo_control, {"echo_control", net::Lanes::control, net::Frames::any, false}, answer);
-    node.context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
+    node.context().routes().add({"tools/echo_control", net::Lanes::control, net::Frames::any, false}, answer);
+    node.context().routes().add({"tools/echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
     node.start();
     for (const auto& revocation : config::node_revocations(options.settings)) node.context().identity().revoke(revocation);
     say("{\"event\":\"listening\",\"id\":" + quoted(identity::to_string(node.context().identity().id())) + ",\"port\":" + std::to_string(node.port()) + "}");

@@ -55,6 +55,7 @@ set(DANNAN_DOC_HEADERS
   http/upgrade.h
   contract/completion.h
   contract/hlc.h
+  contract/names.h
   contract/time_source.h
   contract/time_wait.h
   identity/clock_ceiling.h

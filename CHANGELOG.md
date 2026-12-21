@@ -1,5 +1,10 @@
 # Unreleased
 
+- New, wire: a node that shares no wire version with a peer says so. Once the peer has proved itself, the accepting node sends
+  a proven refusal naming the versions it speaks, then closes; before, it closed without a word, so only one end could log
+  why. Both ends warn once for a peer and count every time (`wire_mismatches` in `Node::traffic()`). A dial closed without an
+  answer is warned of with this node's own versions, as possibly a node before 0.16.0, and counted in `handshakes_closed`.
+  New: `net::WireVersionMismatch` and `net::HandshakeClosed`, both `HandshakeRefused`.
 - Fixed, the roster watch: a peer silent past `dead_after` and heard again, directly or by gossip, before the node next looked at its
   roster was told to nobody, though a `left` and a `joined` are promised (Ilmarinen's reading). It is now told as `left`, with the
   record last held, then `joined`, with the new one; an advert watcher is told the withdrawal, then the value. **Behaviour change:** a
@@ -56,13 +61,21 @@
 - Fixed: an end of a relayed circuit pays credit in whole batches. Chunks that landed while a credit was being
   written were paid as an odd amount, so where a sender held by its window stopped depended on timing, up to seven
   chunks short of the window. Nothing was lost, and the wire is unchanged.
-- Changed, wire: version 4. The first fragment of a message of more than one tells its total (a u64 at the head of
-  its payload, counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in
-  and gives it back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match.
-  A 64 MiB message no longer waits for its last fragment and then copies 64 MiB in one turn of the session's strand.
-  Wire 3 is still spoken: with a 0.15 peer nothing is told, and the message is joined one fragment per turn once
-  its last fragment is in, so the session's other requests and reads go on between them and each fragment is
-  progress for the call it answers.
+- Breaking, wire: version 4 alone, so every node of a cluster stops and starts again together (docs/upgrading.md). A
+  message type is 64 bits, in a header of 32 bytes (a frame costs 60 bytes, where it cost 56).
+- Breaking, API: a hosted system registers its message types by name, `system/message`, and the name gives the 64-bit
+  number (`net::message_type(name)`, a constant). `Routes::add(registration, handler)` returns the type and
+  `Routes::retire(name)` takes the name; `net::first_user_type` is gone, and nobody chooses a number. Two names on one
+  number on a node are refused, the error giving both. `net::WorkStats::unrecognised` counts what arrived of types
+  nothing here handles, and only the first 256 such types have timings of their own.
+- Breaking, API: a hosted system names its memory owners the same way. `sched::MemoryOwner` is 64 bits,
+  `sched::memory_owner(name)` is the owner a name stands for, and `Budget::add_owner(name)` takes the name into use, so
+  `RetainedMemoryStats::owner_names` gives it beside the figure. `MemoryOwner::hosted_first` and the ranges kept for Dagda
+  and Ilmarinen are gone; `Budget::reserve(work, bytes)` charges `MemoryOwner::hosted`.
+- Changed, wire: the first fragment of a message of more than one tells its total (a u64 at the head of its payload,
+  counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in and gives it
+  back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match. A 64 MiB
+  message no longer waits for its last fragment and then copies 64 MiB in one turn of the session's strand.
 - Added, the admin server kit (`dannan::admin`; docs/guide/admin.md): a Tir service's admin API on
   `dannan::http`, as Tir Admin's contract states it. `admin::Api` adds routes, each with its scope, behind one
   `admin::Verifier`, and before each handler answers the preflight, resolves the bearer credential (401

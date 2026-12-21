@@ -135,7 +135,7 @@ void OutboundQueue::cancel_outgoing(uint64_t request_id) {
   if (_in_flight && !_in_flight->reply && _in_flight->request_id == request_id) _cancelled_outgoing.insert(request_id);
 }
 
-std::optional<OutboundQueue::Fragment> OutboundQueue::next(size_t max_frame, bool told_totals) {
+std::optional<OutboundQueue::Fragment> OutboundQueue::next(size_t max_frame) {
   if (_in_flight) return std::nullopt;
   for (;;) {
     if (_queue.empty()) return std::nullopt;
@@ -161,7 +161,7 @@ std::optional<OutboundQueue::Fragment> OutboundQueue::next(size_t max_frame, boo
   Fragment out;
   out.first = item.offset == 0;
   out.last = remaining <= max_frame;
-  if (told_totals && out.first && !out.last) {
+  if (out.first && !out.last) {
     out.total = payload.size();
     max_frame -= told_total_size;
   }

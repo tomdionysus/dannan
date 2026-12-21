@@ -22,8 +22,8 @@ const char* lane_name(Lane lane) noexcept {
   return "unknown";
 }
 
-RouteTable RouteTable::with_dannan_types() {
-  RouteTable table;
+RouteTable RouteTable::with_dannan_types(contract::NameTable::Number number) {
+  RouteTable table{contract::NameTable(std::move(number))};
   using enum Lanes;
   using enum Frames;
   // ping rides both lanes, so a DATA lane's dead NAT mapping is noticed.
@@ -119,21 +119,21 @@ RouteTable RouteTable::with_dannan_types() {
 
 void RouteTable::add_core(MessageType type, Registration registration) { _types.emplace(type, std::move(registration)); }
 
-void RouteTable::retire(MessageType type) {
-  const auto number = static_cast<uint16_t>(type);
-  if (number < first_user_type) throw std::invalid_argument("message type " + std::to_string(number) + " is Dannan's; user types start at 512");
-  if (_types.contains(type)) throw std::invalid_argument("message type " + std::to_string(number) + " is in use");
+void RouteTable::retire(const std::string& name) {
+  const MessageType type{_names.add(name)};
+  if (_types.contains(type)) throw std::invalid_argument("message type " + name + " is in use");
   _retired.insert(type);
 }
 
-void RouteTable::add(MessageType type, Registration registration) {
-  const auto number = static_cast<uint16_t>(type);
-  if (number < first_user_type) throw std::invalid_argument("message type " + std::to_string(number) + " is Dannan's; user types start at 512");
-  if (_retired.contains(type)) throw std::invalid_argument("message type " + std::to_string(number) + " is retired");
-  if (_types.contains(type)) throw std::invalid_argument("message type " + std::to_string(number) + " is already registered as " + _types.at(type).name);
+MessageType RouteTable::add(Registration registration) {
+  const auto& name = registration.name;
+  const MessageType type{_names.add(name)};
+  if (_retired.contains(type)) throw std::invalid_argument("message type " + name + " is retired");
+  if (_types.contains(type)) throw std::invalid_argument("message type " + name + " is already registered");
   if (registration.on_session && (!registration.notification || registration.fast_control || registration.ordered))
-    throw std::invalid_argument("message type " + std::to_string(number) + ": only a plain notification may be handled on the session");
+    throw std::invalid_argument("message type " + name + ": only a plain notification may be handled on the session");
   _types.emplace(type, std::move(registration));
+  return type;
 }
 
 const Registration* RouteTable::find(MessageType type) const noexcept {
@@ -160,7 +160,7 @@ bool RouteTable::allowed(MessageType type, Lane lane, sched::FrameType frame) co
   return false;
 }
 
-bool RouteTable::is_core(MessageType type) const noexcept { return static_cast<uint16_t>(type) < first_user_type; }
+bool RouteTable::is_core(MessageType type) const noexcept { return static_cast<uint64_t>(type) < contract::first_named_number; }
 
 bool RouteTable::is_notification(MessageType type) const noexcept {
   const auto* registration = find(type);
@@ -184,7 +184,7 @@ bool RouteTable::is_on_session(MessageType type) const noexcept {
 
 std::string RouteTable::name(MessageType type) const {
   const auto* registration = find(type);
-  return registration ? registration->name : std::to_string(static_cast<uint16_t>(type));
+  return registration ? registration->name : contract::number_text(static_cast<uint64_t>(type));
 }
 
 }  // namespace dannan::net

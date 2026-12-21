@@ -101,6 +101,9 @@ struct DANNAN_API Timing {
   uint64_t deferred = 0;
 };
 
+/// How many types not registered on this node have timings of their own.
+inline constexpr size_t unregistered_types_kept = 256;
+
 /// The scheduler's state and counts, for Status.
 struct DANNAN_API WorkStats {
   /// Ordered jobs queued now.
@@ -127,7 +130,10 @@ struct DANNAN_API WorkStats {
   size_t sessions = 0;
   /// Timings per frame type.
   std::map<sched::FrameType, Timing> frame_timings;
-  /// Timings per message type.
+  /// Requests and notifications of a type nothing here handles: each request answered 501.
+  uint64_t unrecognised = 0;
+  /// Timings per message type: every type registered here, and the first unregistered_types_kept a
+  /// peer sent that are not. A type is 64 bits off the wire, so the rest are only in `unrecognised`.
   std::map<MessageType, Timing> message_timings;
 };
 
@@ -351,6 +357,8 @@ class DANNAN_API RequestScheduler {
   mutable contract::Mutex _timing_mutex;
   std::map<sched::FrameType, Timing> _frame_timings DANNAN_GUARDED_BY(_timing_mutex);
   std::map<MessageType, Timing> _message_timings DANNAN_GUARDED_BY(_timing_mutex);
+  size_t _unregistered_kept DANNAN_GUARDED_BY(_timing_mutex) = 0;
+  uint64_t _unrecognised DANNAN_GUARDED_BY(_timing_mutex) = 0;
 
   std::vector<std::jthread> _workers;
   /// @endcond
