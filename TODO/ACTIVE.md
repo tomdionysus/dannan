@@ -67,6 +67,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
      - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml, upgrading.md (whole-cluster restart, in place of 0.16.0's "a rolling upgrade
        needs nothing" lines). Then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr.
+     - **A return nobody is told of (Ilmarinen's finding, read 2026-12-21; not yet proven; a 0.16.0 item by the coordinating session, red test first, on its own
+       branch from develop):** a peer silent past `dead_after` and heard again before the next `topology_changed()` is told to no watcher, though `active()` had
+       dropped it: `_told` still holds it. The same by gossip (`Node::merge`). It breaks context.h's own words (`left`: not heard of for dead_after). Same in
+       0.14.x, 0.15.0 and develop; 47628860 does not touch it. The window is one membership pass in 0.14.x; since 0.15.0 the health step re-reads too, at most
+       once a second.
+       - To be told: `left` with the record last held, then `joined` with the new one, in that order. No new kind: a consumer waiting on `joined` needs no change,
+         and the record's incarnation says whether it was a restart.
+       - Mend (leaning): `Membership` counts, under its own lock in `observe()`, a node refreshed after a lapse past `dead_after`; `topology_changed()` compares
+         the count with the one last told. Comparing `active()` before and after in the caller would race.
+       - Red tests, stepped clocks: the return heard directly, and by gossip; a restart in the gap; an advert watcher told of the withdrawal and the value.
+         Check what the partition watchers should see.
+     - **Told to others 2026-12-21, by reading:** 0.14.x lists a dead node active after gossip as 0.15.0 does (mended by 47628860); at 0.14.1 majorities count only
+       the replica set given, and founding.cpp does not exist there.
   2. **Small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body; 1c7b379a the red test, 5c168d4a the mend), pushed, not built. Red on
      `LevelZero.ACircuitBegunOnControl*`, green on `LevelZero*`, gate, land.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
