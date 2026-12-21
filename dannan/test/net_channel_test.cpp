@@ -8,8 +8,8 @@
 // The authenticated channel, sans I/O: the inventory's transport rows "frame
 // size negotiated at the handshake, bounded by config", "authenticated
 // encrypted channel: AEAD per fragment with counters, a session id", and
-// the handshake, now wire 3 through the Suite (TODO/2026-12-06-crypto-ports.md,
-// "The wire: handshake v3"): a version range, the highest common version
+// the handshake, wire 4 through the Suite (TODO/2026-12-06-crypto-ports.md,
+// "The wire: handshake v3", whose handshake wire 4 keeps): a version range, the highest common version
 // chosen, the observed address in the ack, and the path token of a punched or
 // relayed connection inside the hello.
 

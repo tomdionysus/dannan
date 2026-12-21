@@ -78,8 +78,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          `OutboundQueue::next(max_frame)` always tells it. Five tests went with the behaviour, two in net_session_test.cpp and three in net_assembler_test.cpp;
          the last three have a wire-4 test each in their place, and `AMessageOfOneFragmentIsWholeAtOnce` is new: say so with the counts at the landing.
        - Found on the way: `Session::read_header` skipped 20 bytes to the request id, the old header's place, so with the 32-byte header a reply's bytes were no
-         progress for its call. It now reads the header's last field. To do: see a test fail with the 20 (a slow reply's progress, net_session_test.cpp); if none
-         does, write one.
+         progress for its call. It now reads the header's last field.
        - The proven refusal (channel.cpp `refusal_blob`, `checked_refusal`), sent by `async_accept_handshake`; `WireVersionMismatch`, `HandshakeClosed`; both ends'
          warnings through `net/wire_notices.h`; `wire_mismatches` and `handshakes_closed` in `TransportTraffic` and `TrafficTotals`. upgrading.md has the log lines.
          Tests: `Channel.*` (the throw, byte for byte the layout by hand, strangers, belief by key and certificate, forgeries) and `WireVersions.*` in
@@ -87,11 +86,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        - `WorkStats::unrecognised`, and timings of their own for only the first 256 types not registered here (`net::unregistered_types_kept`).
        - upgrading.md, CHANGELOG, LLMS.yaml, overview.md, guide/delivery.md and guide/nodes.md say all of this.
      - **Next, in order:**
-       1. The whole suite again. The first (2026-12-21, at 35887d11): built, 2764 passed, 8 failed, every one by the test's own expectation: type names now
-          `test/...` (5), a told total's 8 bytes in the frame count, version 0 now a refusal, and a revocation of the wrong serial. The tests are mended.
-       2. See the refusal's tests red, one mutation of the built tree at a time: the mismatch thrown before `prove()` (`AStrangerWithAnotherRange*`,
-          `AnAcceptorTellsAStranger*`); `checked_refusal`'s proof not checked (`AForgedOrReplayed*`); each `fetch_add` out and `WireNotices::first` always true
-          (`WireVersions.*`); the backoff check out of `ensure_lane` (`LaneUpkeep*`). And `read_header` skipping 20 (above).
+       1. Done 2026-12-21: the suite, 2772 passed, none failed. The first run had 8 red, each by the test's own expectation, mended.
+       2. Done 2026-12-21: ten mutations of the built tree (build/types-mutate.py), each seen red: a refusal before the proof; its MAC, signature and certificate
+          unchecked; each of the three counts out; every notice a first; no backoff in `ensure_lane`; and `read_header` skipping 20, which
+          `Session.AReplyArrivingFragmentByFragmentCountsAsProgress` already catches, so no new test was needed.
        3. Gate, land; then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr, with the answer to
           Dagda's point about names the caller chooses.
      - **Told to others 2026-12-21, by reading:** 0.14.x lists a dead node active after gossip as 0.15.0 does (mended by 47628860); at 0.14.1 majorities count only
