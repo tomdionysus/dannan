@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "dannan/net/channel.h"
 #include "dannan/net/outbound.h"
 
 namespace {
