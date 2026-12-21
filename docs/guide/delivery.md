@@ -5,10 +5,17 @@ A hosted system talks to its peers in two ways.
 ## Calls
 
 A **call** goes to one peer and gets one reply (dannan::Routes::call). A hosted system registers its
-message types before the node starts, on every node that sends or answers them, with their rules:
+message types before the node starts, on every node that sends or answers them, each by its name,
+`system/message`, with its rules:
 which lane (CONTROL or DATA), which frame types, whether a peer's requests run one at a time. A
 handler answers by returning, or takes the request's dannan::net::Answer and gives it later from any
 thread, holding no worker while it waits.
+
+The name is the whole of a type's identity: its 64-bit number is worked out from it
+(dannan::net::message_type, a constant), so a system chooses its own and agrees nothing with Dannan or
+any other. Begin it with the system's own name. A name is printable ASCII with no space, and renaming a
+type makes it another type. Two names on one number, which a thousand types meet about 3 times in 100
+trillion, are refused when the second is registered, and the error gives both: rename one.
 
 Every call has a deadline. When it passes, the caller is told, the peer is told to stop, and a reply
 that comes later is dropped. A call's work class (control, foreground, read-ahead, loader,

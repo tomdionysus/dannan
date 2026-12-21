@@ -244,8 +244,8 @@ class DANNAN_API Nodes {
 
 /// Message types and calls.
 ///
-/// A hosted system registers its types (their wire rules) before the node starts, on every node
-/// that calls or answers them; Dannan's core types are not its to take. Handlers are bound and
+/// A hosted system registers its types, by name with their wire rules, before the node starts, on every node
+/// that calls or answers them. Handlers are bound and
 /// unbound at any time, as a subsystem starts and stops; a type with no handler is answered 501.
 /// Every member is thread-safe.
 class DANNAN_API Routes {
@@ -257,11 +257,16 @@ class DANNAN_API Routes {
   /// calls or answers it, not only where it is handled: a caller without its rules sends it on the
   /// control lane, and a peer whose rules put it on the data lane refuses the frame by ending the
   /// session, failing every call on it.
-  /// @throws std::logic_error after the node starts, or for a core type.
-  /// @throws std::invalid_argument for a number taken or retired.
-  virtual void add(net::MessageType type, net::Registration registration, net::RequestHandler handler = {}) = 0;
-  /// Marks a number as no longer used; add() refuses it from then on. Before start.
-  virtual void retire(net::MessageType type) = 0;
+  ///
+  /// The registration's name, "system/message", is what the type is: its number comes from the name
+  /// (net::message_type()), so nothing is agreed with Dannan or any other system.
+  /// @return the type, to call and bind with.
+  /// @throws std::logic_error after the node starts.
+  /// @throws std::invalid_argument for a name that is not well formed, taken or retired, or whose
+  ///   number another name holds on this node (the error gives both: choose another for one).
+  virtual net::MessageType add(net::Registration registration, net::RequestHandler handler = {}) = 0;
+  /// Marks a name as no longer used; add() refuses it from then on. Before start.
+  virtual void retire(const std::string& name) = 0;
   /// Binds the handler for a registered type; replaces one bound.
   virtual void bind(net::MessageType type, net::RequestHandler handler) = 0;
   /// Binds a handler that may answer later (P8): it moves the request's net::Answer out, returns

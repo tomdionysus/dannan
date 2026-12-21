@@ -84,12 +84,13 @@ membership::NodeRecord record(const std::string& host) {
   return node;
 }
 
-constexpr MessageType news_for_test{1100};
+constexpr MessageType put_object = message_type("test/put_object");
+constexpr MessageType news_for_test = message_type("test/news_for_test");
 
 std::shared_ptr<const RouteTable> table() {
   auto routes = RouteTable::with_dannan_types();
-  routes.add(news_for_test, {"news_for_test", Lanes::both, Frames::any, true});
-  routes.add(MessageType{1029}, {"put_object", Lanes::data, Frames::not_control, false});
+  routes.add({"test/news_for_test", Lanes::both, Frames::any, true});
+  routes.add({"test/put_object", Lanes::data, Frames::not_control, false});
   return std::make_shared<const RouteTable>(std::move(routes));
 }
 
@@ -260,7 +261,7 @@ TEST(Session, ALargeMessageCrossesInFragments) {
   Pair pair(io, echo(), echo(), Lane::data, 4096);
   Bytes big(1 << 20);
   for (size_t i = 0; i < big.size(); ++i) big[i] = static_cast<uint8_t>(i * 31);
-  const auto result = call_and_wait(*pair.dialler, MessageType{1029}, big, FrameType::loader, io.context.get_executor());
+  const auto result = call_and_wait(*pair.dialler, put_object, big, FrameType::loader, io.context.get_executor());
   ASSERT_TRUE(result.reply);
   EXPECT_EQ(result.reply->payload, big);
 }
@@ -273,7 +274,7 @@ TEST(Session, ALargeMessageCrossesInFragmentsAtWireThree) {
             SessionOptions{}.answer_progress, nullptr, SessionOptions{}.retire_linger, SessionOptions{}.retire_linger, 3);
   Bytes big(1 << 20);
   for (size_t i = 0; i < big.size(); ++i) big[i] = static_cast<uint8_t>(i * 31);
-  const auto result = call_and_wait(*pair.dialler, MessageType{1029}, big, FrameType::loader, io.context.get_executor());
+  const auto result = call_and_wait(*pair.dialler, put_object, big, FrameType::loader, io.context.get_executor());
   ASSERT_TRUE(result.reply) << result.failure;
   EXPECT_EQ(result.reply->payload, big);
 }
@@ -300,14 +301,14 @@ TEST(Session, AWireThreeJoinLeavesTheStrandBetweenItsFragments) {
   Pair pair(
       io, {}, recorder, Lane::data, max_frame, nullptr, nullptr, nullptr, true, false, nullptr, {},
       [large_written, written](MessageType type, std::function<void()> go) {
-        if (type == MessageType{1029} && ++*written == 16) large_written->set_value();
+        if (type == put_object && ++*written == 16) large_written->set_value();
         go();
       },
       nullptr, nullptr, SessionOptions{}.answer_progress, nullptr, SessionOptions{}.retire_linger, SessionOptions{}.retire_linger, 3);
   const auto ignore = [](CallOutcome) {};
-  ASSERT_NE(pair.dialler->call(MessageType{1029}, Bytes(16 * max_frame, 1), FrameType::loader, io.context.get_executor(), ignore).request_id, 0u);
+  ASSERT_NE(pair.dialler->call(put_object, Bytes(16 * max_frame, 1), FrameType::loader, io.context.get_executor(), ignore).request_id, 0u);
   ASSERT_EQ(large_written->get_future().wait_for(10s), std::future_status::ready);
-  ASSERT_NE(pair.dialler->call(MessageType{1029}, Bytes(10, 2), FrameType::loader, io.context.get_executor(), ignore).request_id, 0u);
+  ASSERT_NE(pair.dialler->call(put_object, Bytes(10, 2), FrameType::loader, io.context.get_executor(), ignore).request_id, 0u);
   ASSERT_TRUE(within_ten_seconds([&] { return written->load() == 17; }));
   pair.acceptor->start();
   ASSERT_TRUE(within_ten_seconds([&] {
@@ -446,7 +447,7 @@ TEST(Session, APromotionReachesThePeer) {
   holding.promoted = [&](uint64_t id, FrameType frame) { promoted.set_value({id, frame}); };
   Pair pair(io, echo(), std::move(holding), Lane::data);
   std::promise<CallOutcome> outcome;
-  const auto admitted = pair.dialler->call(MessageType{1029}, Bytes{1}, FrameType::speculative, io.context.get_executor(),
+  const auto admitted = pair.dialler->call(put_object, Bytes{1}, FrameType::speculative, io.context.get_executor(),
                                            [&](CallOutcome result) { outcome.set_value(std::move(result)); });
   auto reply = held_reply.get_future().get();
   pair.dialler->promote(admitted.request_id, FrameType::foreground);
@@ -492,7 +493,7 @@ TEST(Session, ACallOnAClosedSessionIsRefusedAndNeverCompletesInline) {
 TEST(Session, CountsTrafficByClassInBothDirections) {
   Io io;
   Pair pair(io, echo(), echo(), Lane::data);
-  ASSERT_TRUE(call_and_wait(*pair.dialler, MessageType{1029}, Bytes(10000, 1), FrameType::loader, io.context.get_executor()).reply);
+  ASSERT_TRUE(call_and_wait(*pair.dialler, put_object, Bytes(10000, 1), FrameType::loader, io.context.get_executor()).reply);
   const auto loader = static_cast<size_t>(FrameType::loader);
   // Both sessions share one count here: what went out came in. The reply is counted out when
   // the acceptor's write completes, which the dialler can outrun by reading it first (hosted
@@ -911,7 +912,7 @@ TEST(Session, ClosingFromAnotherThreadMidTransferIsSafe) {
     std::thread([&] { pair.dialler->close("closed mid-transfer"); }).join();
     closed_inside.store(pair.dialler->is_closed());
   });
-  const auto outcome = call_and_wait(*pair.dialler, MessageType{1029}, Bytes(2 << 20, 9), FrameType::loader, io.context.get_executor());
+  const auto outcome = call_and_wait(*pair.dialler, put_object, Bytes(2 << 20, 9), FrameType::loader, io.context.get_executor());
   EXPECT_FALSE(outcome.reply);
   EXPECT_EQ(outcome.failure, "peer channel closed: closed mid-transfer");
   ASSERT_EQ(pair.dialler_closed.wait_for(10s), std::future_status::ready);
@@ -1048,13 +1049,13 @@ TEST(Session, AReplyNamesThePeer) {
 TEST(Session, AFrameOffItsLaneEndsTheSessionUndispatched) {
   Io io;
   auto permissive = RouteTable::with_dannan_types();
-  permissive.add(MessageType{1029}, {"put_object", Lanes::both, Frames::any, false});
+  permissive.add({"test/put_object", Lanes::both, Frames::any, false});
   std::atomic<int> dispatched{0};
   SessionHandlers acceptor;
   acceptor.request = [&](Frame, Reply) { ++dispatched; };
   Pair pair(io, {}, std::move(acceptor), Lane::control, 65536, nullptr, std::make_shared<const RouteTable>(std::move(permissive)));
   std::promise<CallOutcome> done;
-  (void)pair.dialler->call(MessageType{1029}, Bytes(10, 1), FrameType::foreground, io.context.get_executor(),
+  (void)pair.dialler->call(put_object, Bytes(10, 1), FrameType::foreground, io.context.get_executor(),
                            [&](CallOutcome outcome) { done.set_value(std::move(outcome)); });
   auto future = done.get_future();
   ASSERT_EQ(future.wait_for(10s), std::future_status::ready);
@@ -1261,7 +1262,7 @@ TEST(Session, BytesLeavingCountAsProgressOnACall) {
   Io io;
   Pair pair(io, {}, {}, Lane::data, 65536, nullptr, nullptr, nullptr, true, false);
   Bytes payload(2 * 1024 * 1024, 4);
-  const auto placed = pair.dialler->call(MessageType{1029}, Bytes(payload), FrameType::foreground, io.context.get_executor(), [](CallOutcome) {});
+  const auto placed = pair.dialler->call(put_object, Bytes(payload), FrameType::foreground, io.context.get_executor(), [](CallOutcome) {});
   ASSERT_NE(placed.request_id, 0u) << placed.refused;
   // The socket is full and nothing is reading: the call goes idle.
   std::this_thread::sleep_for(300ms);
@@ -1299,7 +1300,7 @@ TEST(Session, AFullLedgerPausesADataLaneRatherThanEndingIt) {
   auto done = std::make_shared<std::promise<CallOutcome>>();
   auto answered = done->get_future();
   const Bytes payload(2u << 20, 0x3c);
-  const auto placed = pair.dialler->call(MessageType{1029}, Bytes(payload), FrameType::foreground, io.context.get_executor(),
+  const auto placed = pair.dialler->call(put_object, Bytes(payload), FrameType::foreground, io.context.get_executor(),
                                          [done](CallOutcome o) { done->set_value(std::move(o)); });
   ASSERT_NE(placed.request_id, 0u) << placed.refused;
   // The acceptor's reader has met the full ledger and is waiting to be told of a release.
@@ -1339,8 +1340,7 @@ TEST(Session, AReplyArrivingFragmentByFragmentCountsAsProgress) {
   Pair pair(io, {}, echo(), Lane::data, 65536, nullptr, nullptr, nullptr, false, true);
   Bytes payload(200 * 1024, 4);
   std::atomic<bool> answered{false};
-  const auto placed =
-      pair.dialler->call(MessageType{1029}, Bytes(payload), FrameType::foreground, io.context.get_executor(), [&](CallOutcome) { answered = true; });
+  const auto placed = pair.dialler->call(put_object, Bytes(payload), FrameType::foreground, io.context.get_executor(), [&](CallOutcome) { answered = true; });
   ASSERT_NE(placed.request_id, 0u) << placed.refused;
   // Everything the far end replies, off the wire and held.
   std::vector<uint8_t> held;

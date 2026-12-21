@@ -311,15 +311,15 @@ class Node::NodesNoun final : public Nodes {
 class Node::RoutesNoun final : public Routes {
  public:
   explicit RoutesNoun(Node& node) : _node(node) {}
-  void add(net::MessageType type, net::Registration registration, net::RequestHandler handler) override {
+  net::MessageType add(net::Registration registration, net::RequestHandler handler) override {
     if (_node._started) throw std::logic_error("a type's wire rules are fixed once the node has started");
-    if (_node._table.is_core(type)) throw std::logic_error("message type " + std::to_string(static_cast<uint16_t>(type)) + " is one of Dannan's");
-    _node._table.add(type, std::move(registration));
+    const auto type = _node._table.add(std::move(registration));
     if (handler) bind(type, std::move(handler));
+    return type;
   }
-  void retire(net::MessageType type) override {
+  void retire(const std::string& name) override {
     if (_node._started) throw std::logic_error("message types are retired before the node starts");
-    _node._table.retire(type);
+    _node._table.retire(name);
   }
   void bind(net::MessageType type, net::RequestHandler handler) override {
     if (!handler) return bind_deferred(type, {});
@@ -333,7 +333,7 @@ class Node::RoutesNoun final : public Routes {
                   });
   }
   void bind_deferred(net::MessageType type, net::DeferringHandler handler) override {
-    if (_node._table.is_core(type)) throw std::logic_error("message type " + std::to_string(static_cast<uint16_t>(type)) + " is one of Dannan's");
+    if (_node._table.is_core(type)) throw std::logic_error("message type " + _node._table.name(type) + " is one of Dannan's");
     contract::WriteLock lock(_node._handlers_mutex);
     _node._handlers[type] = std::move(handler);
   }

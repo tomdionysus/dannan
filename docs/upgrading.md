@@ -169,6 +169,13 @@ between the two is refused at the handshake: the lanes each keeps up are tried a
   anything releases. `AppliedWindowBounds::decode_count` (1 << 20, 0.15.0's ceiling) caps the ids a decode takes.
   `OperationId` gains `issuer()` and `counter()`. An operation is retried only by the process that issued its
   id, which is what lets a restarted node's old groups go.
+- Message types are registered by name, and the name gives the number ([guide/delivery.md](guide/delivery.md)):
+  - `routes().add(type, {"put", ...}, handler)` becomes `routes().add({"my-system/put", ...}, handler)`, and returns
+    the type. The name is `system/message`; a name with no `/`, a space or a control character is refused.
+  - A constant `constexpr net::MessageType put{1234};` becomes `= net::message_type("my-system/put");`. It is still a
+    constant, so it may still be a `case` label. `net::MessageType` is a `uint64_t`: a cast to `uint16_t` cuts it.
+  - `retire(type)` becomes `retire("my-system/put")`. `net::first_user_type` is gone.
+  - Logs and evidence give a type by that name, and one the node does not know as sixteen hex digits.
 - Wire version 4, and no other (above). The first fragment of a message of more than one tells the message's total,
   so the reader takes one buffer for it at once and copies each fragment in as it arrives, rather than joining the
   whole at the last fragment. The frame header is 32 bytes, for a 64-bit message type.

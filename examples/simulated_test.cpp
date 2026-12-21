@@ -23,7 +23,7 @@ using dannan::test::sim::NetworkFaults;
 using dannan::test::sim::SimNodes;
 using dannan::test::sim::World;
 
-constexpr dannan::net::MessageType echo{1500};
+constexpr dannan::net::MessageType echo = dannan::net::message_type("example/echo");
 
 bool everyone_knows_everyone(SimNodes& nodes) {
   for (size_t i = 0; i < nodes.size(); ++i) {
@@ -46,7 +46,7 @@ uint64_t run(uint64_t seed) {
   SimNodes nodes(world, 3, faults, 0, 0, /*started=*/false);
   // Registered on every node before it starts, as on a real node.
   nodes.prepare = [](size_t, dannan::Node& node) {
-    node.context().routes().add(echo, {"echo", dannan::net::Lanes::control, dannan::net::Frames::any, false},
+    node.context().routes().add({"example/echo", dannan::net::Lanes::control, dannan::net::Frames::any, false},
                                 [](const dannan::membership::NodeRecord&, dannan::sched::FrameType, const dannan::net::Message& request) {
                                   return dannan::net::Handled::processed({dannan::net::message::ok, request.payload, {}});
                                 });

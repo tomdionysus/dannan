@@ -77,8 +77,8 @@ namespace asio = boost::asio;
 using Clock = std::chrono::steady_clock;
 
 // dannan-node's echoes, so a bed's nodes answer without anything added.
-constexpr net::MessageType echo_control{1024};
-constexpr net::MessageType echo_data{1025};
+constexpr net::MessageType echo_control = net::message_type("tools/echo_control");
+constexpr net::MessageType echo_data = net::message_type("tools/echo_data");
 constexpr auto deadline = 600s;
 // Cleared by SIGTERM or SIGINT in `serve`.
 volatile std::sig_atomic_t serving = 1;
@@ -143,8 +143,8 @@ void registered(Node& node) {
   const net::RequestHandler answer = [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
     return net::Handled::processed({net::message::ok, request.payload, {}});
   };
-  node.context().routes().add(echo_control, {"echo_control", net::Lanes::control, net::Frames::any, false}, answer);
-  node.context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
+  node.context().routes().add({"tools/echo_control", net::Lanes::control, net::Frames::any, false}, answer);
+  node.context().routes().add({"tools/echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
 }
 
 // What the run measured, against `peer`.

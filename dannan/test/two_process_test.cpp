@@ -36,8 +36,8 @@ namespace {
 
 using namespace std::chrono_literals;
 
-constexpr net::MessageType echo_control{1024};
-constexpr net::MessageType echo_data{1025};
+constexpr net::MessageType echo_control = net::message_type("tools/echo_control");
+constexpr net::MessageType echo_data = net::message_type("tools/echo_data");
 
 struct Io {
   crypto::openssl::StandardSuite crypto;
@@ -110,8 +110,8 @@ TEST(TwoProcess, ANodeProcessAndANodeHereFormOneCluster) {
   config.telemetry_interval = 200ms;
   config.version = "two-process";
   Node node(io.context, io.root.ports(), config);
-  node.context().routes().add(echo_control, {"echo_control", net::Lanes::control, net::Frames::any, false}, answer);
-  node.context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
+  node.context().routes().add({"tools/echo_control", net::Lanes::control, net::Frames::any, false}, answer);
+  node.context().routes().add({"tools/echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
   node.start();
   const auto self = identity::to_string(node.context().identity().id());
   const auto them = identity::NodeId::parse(child_id);

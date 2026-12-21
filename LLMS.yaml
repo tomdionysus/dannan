@@ -184,8 +184,10 @@ interfaces:
       nodes, channels, the roster, identity, time, status and readiness.
     limits:
       - name: Hosted message types
-        value: 512 and up
-        description: The numbers 1 to 511 are Dannan's own.
+        value: 64 bits, from the type's name
+        description: >-
+          A type is registered by name, system/message, which gives its
+          number. 1 to 511 are Dannan's own.
       - name: Message size
         value: 128
         unit: MiB

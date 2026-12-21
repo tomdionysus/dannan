@@ -66,20 +66,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        returns a constant. `RouteTable` and the ledger each hold one. `Routes` and `RouteTable::add` take the registration alone (its name is the type) and
        return the `MessageType`; `retire` takes the name. The ledger gains `add_owner(name)`, which gives the same owner for the same name again, and its stats
        and Status carry the names. An owner charged without one is still charged, and shown by number.
-     - **Written, not yet built (2026-12-21):**
-       - `contract/names.h`, `names.cpp`, `names_test.cpp` (rules, vectors, OpenSSL at every length, the forced duplicate). Nothing uses them yet.
+     - **Written, not yet built (2026-12-21); nothing on the branch has been compiled:**
+       - `contract/names.h`, `names.cpp`, `names_test.cpp` (rules, vectors, OpenSSL at every length, the forced duplicate).
        - The 32-byte header and wire 4 alone in channel.h and channel.cpp, with `Frames` and `Channel` tests in net_channel_test.cpp (a wire-3 hello is made by
-         hand there, `hello_speaking`). `MessageType` is still 16 bits in routes.h, so it does not compile until the next step.
-       - upgrading.md, CHANGELOG, LLMS.yaml and guide/nodes.md say wire 4 alone and a whole-cluster restart; the "a rolling upgrade needs nothing" lines are gone.
-         upgrading.md's "what an operator sees" is to gain the log lines once they exist.
+         hand there, `hello_speaking`).
+       - The route table by name: `net::message_type(name)`, `RouteTable::add(registration)`, `retire(name)`, the numbering an argument of `with_dannan_types`;
+         `Routes::add` and `retire` the same; every caller in tests, examples, tools and README (names `test/...`, `example/...`, `tools/...`).
+       - `WorkStats::unrecognised`, and timings of their own for only the first 256 types not registered here (`net::unregistered_types_kept`).
+       - upgrading.md, CHANGELOG, LLMS.yaml, overview.md, guide/delivery.md and guide/nodes.md say all of this. upgrading.md's "a node missed out" is to gain
+         the log lines once they exist.
      - **Next, in order:**
-       1. routes.h and routes.cpp: `MessageType : uint64_t`; `RouteTable` holds a `NameTable` (its numbering an argument of `with_dannan_types`, for the forced
-          duplicate); `MessageType add(Registration)`; `retire(name)`; `first_user_type` goes, for `contract::first_named_number`; an unknown type is written
-          by `number_text`; a constexpr `message_type("system/message")` for constants and `case` labels. Its tests in net_routes_record_test.cpp first.
-       2. `Routes` (context.h) and `RoutesNoun` (node.cpp) the same; a counter for a type with no handler (501); then every caller (tests, examples, tools, README).
-       3. The ledger: `MemoryOwner` 64 bits, `add_owner(name)`, names in stats and Status, D11's ranges out.
-       4. Wire 3's join path out: `MessageAssembler`'s untold join (`join_some`, `_waiting` in session.cpp), `OutboundQueue::next`'s flag, their tests (behaviour removed).
-       5. The proven refusal, its logs, counts and tests (the design). Then the fuzz harness (handshake_fuzz.cpp), build, gate, land.
+       1. The ledger (retained_memory.h, .cpp; `Budget` in context.h:479; `BudgetNoun` in node.cpp:483): `MemoryOwner : uint64_t`; `hosted_first` and the Dagda
+          and Ilmarinen ranges out; `hosted = 6` in their place for `reserve(work, bytes)`, which names no owner; `add_owner(name)` on the ledger (a `NameTable`
+          under `_mutex`) and on `Budget`; `RetainedMemoryStats::owner_names`; an owner below `contract::first_named_number` still refused from a hosted system.
+          Tests: node_test.cpp:1606 and :1634, sched_memory_test.cpp:34, :133 and :305. Then upgrading.md and CHANGELOG.
+       2. Wire 3's join path out: `MessageAssembler`'s untold join (`join_some`, `_waiting` in session.cpp), `OutboundQueue::next`'s flag, their tests (behaviour removed).
+       3. The proven refusal, its logs, counts and tests (the design). Then the fuzz harness (handshake_fuzz.cpp:123), build, gate, land.
      - Red tests: the name rules and their vectors; a forced duplicate naming both names; an unknown number refused and counted; a wire-3 frame and random
        bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
      - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml. Then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr.
@@ -646,6 +648,10 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-21, only so many unknown message types have timings of their own (256), and all are counted together.** A type is 64 bits a peer chose, so a
+  table keyed by it would grow without end, where 16 bits bounded it. A type registered on the node always has its own.
+- **2026-12-21, memory a hosted system holds without naming an owner is charged to one owner of Dannan's, `hosted`.** `Budget::reserve(work, bytes)` keeps working
+  with `hosted_first` gone, and a system that wants its own figure names it with `add_owner`.
 - **2026-12-20, message types are 64 bits, and Dannan keeps no registry of hosted numbers (the maintainer: "I think it's a nobrainer").**
   `MessageType` widens from 16 to 64 bits in wire 4, which has not shipped; a hosted type is named, its number fixed by the wire spec from the name, and a
   second registration of one number on a node is refused. Reason: the maintainer does not want a registry at Dannan, and D11's closed blocks were one (and

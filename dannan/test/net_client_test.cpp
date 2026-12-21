@@ -45,13 +45,13 @@ namespace asio = boost::asio;
 using namespace std::chrono_literals;
 using sched::FrameType;
 
-constexpr MessageType put_object{2005};
-constexpr MessageType slow{1200};
-constexpr MessageType sluggish{1201};
-constexpr MessageType news{1202};
-constexpr MessageType sluggish_throw{1203};
-constexpr MessageType hurried{1204};
-constexpr MessageType noticed{4242};
+constexpr MessageType put_object = message_type("test/put_object");
+constexpr MessageType slow = message_type("test/slow");
+constexpr MessageType sluggish = message_type("test/sluggish");
+constexpr MessageType news = message_type("test/news");
+constexpr MessageType sluggish_throw = message_type("test/sluggish_throw");
+constexpr MessageType hurried = message_type("test/hurried");
+constexpr MessageType noticed = message_type("test/noticed");
 
 // An io context on its own threads, and the Suite its nodes use.
 struct Io {
@@ -77,17 +77,17 @@ Credentials cluster_key(const crypto::Suite& suite) {
 
 std::shared_ptr<const RouteTable> table() {
   auto routes = RouteTable::with_dannan_types();
-  routes.add(put_object, {"put_object", Lanes::data, Frames::not_control, false});
-  routes.add(slow, {"slow", Lanes::control, Frames::control_only, false});
-  routes.add(sluggish, {"sluggish", Lanes::control, Frames::control_only, false});
-  routes.add(news, {"news", Lanes::control, Frames::any, true});
-  routes.add(sluggish_throw, {"sluggish_throw", Lanes::control, Frames::control_only, false});
-  Registration quick{"hurried", Lanes::control, Frames::control_only, false};
+  routes.add({"test/put_object", Lanes::data, Frames::not_control, false});
+  routes.add({"test/slow", Lanes::control, Frames::control_only, false});
+  routes.add({"test/sluggish", Lanes::control, Frames::control_only, false});
+  routes.add({"test/news", Lanes::control, Frames::any, true});
+  routes.add({"test/sluggish_throw", Lanes::control, Frames::control_only, false});
+  Registration quick{"test/hurried", Lanes::control, Frames::control_only, false};
   quick.no_progress = 100ms;
-  routes.add(hurried, quick);
-  Registration watched{"noticed", Lanes::control, Frames::control_only, false};
+  routes.add(quick);
+  Registration watched{"test/noticed", Lanes::control, Frames::control_only, false};
   watched.stall_notice = 1h;
-  routes.add(noticed, watched);
+  routes.add(watched);
   return std::make_shared<const RouteTable>(std::move(routes));
 }
 
@@ -500,7 +500,7 @@ TEST(Client, ACallWithNoProgressFailsAtTheLanesDeadline) {
   const auto took = std::chrono::steady_clock::now() - started;
   EXPECT_FALSE(stalled.reply);
   EXPECT_NE(stalled.failure.find("cancelled for retry"), std::string::npos) << stalled.failure;
-  EXPECT_NE(stalled.failure.find("slow"), std::string::npos) << stalled.failure;
+  EXPECT_NE(stalled.failure.find("test/slow"), std::string::npos) << stalled.failure;
   EXPECT_GE(took, 300ms);
   EXPECT_LT(took, 3s);
   b.gate.open();

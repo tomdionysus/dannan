@@ -297,9 +297,9 @@ TEST(SimNodes, AnOrderedChannelDeliversInOrderAtMostOnce) {
 TEST(SimNodes, AHostedTypeRegisteredInPrepareIsServed) {
   World world(3);
   SimNodes nodes(world, 2, {}, 0, 0, false);
-  constexpr net::MessageType notice{2000};
+  constexpr net::MessageType notice = net::message_type("test/notice");
   nodes.prepare = [&](size_t, Node& node) {
-    node.context().routes().add(notice, {"notice", net::Lanes::control, net::Frames::any, false},
+    node.context().routes().add({"test/notice", net::Lanes::control, net::Frames::any, false},
                                 [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
                                   return net::Handled::processed({net::message::ok, request.payload, {}});
                                 });
@@ -307,7 +307,7 @@ TEST(SimNodes, AHostedTypeRegisteredInPrepareIsServed) {
   bool frozen = false;
   nodes.host = [&](size_t, Node& node, bool) {
     try {
-      node.context().routes().add(net::MessageType{2001}, {"late", net::Lanes::control, net::Frames::any, false});
+      node.context().routes().add({"test/late", net::Lanes::control, net::Frames::any, false});
     } catch (const std::logic_error&) {
       frozen = true;
     }
@@ -337,15 +337,15 @@ struct Ended {
 Ended lost_call(net::Lanes lanes, std::optional<std::chrono::milliseconds> registered, net::CallWatch watch, bool by_address = false) {
   World world(3);
   SimNodes nodes(world, 2, {}, 0, 0, false);
-  constexpr net::MessageType notice{2000};
+  constexpr net::MessageType notice = net::message_type("test/notice");
   nodes.configure = [](size_t, NodeConfig& config) {
     config.control_no_progress = 3s;
     config.data_no_progress = 2s;
   };
   nodes.prepare = [&](size_t, Node& node) {
-    net::Registration rules{"notice", lanes, net::Frames::any, false};
+    net::Registration rules{"test/notice", lanes, net::Frames::any, false};
     rules.no_progress = registered;
-    node.context().routes().add(notice, rules, [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
+    node.context().routes().add(rules, [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
       return net::Handled::processed({net::message::ok, request.payload, {}});
     });
   };
