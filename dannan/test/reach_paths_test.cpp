@@ -24,10 +24,14 @@
 #include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/steady_timer.hpp>
+#include <condition_variable>
+#include <deque>
 #include <fstream>
 #include <functional>
 #include <future>
+#include <mutex>
 #include <span>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -696,27 +700,86 @@ TEST(LevelZero, ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp) {
   }
 }
 
-// Neither end's DATA lane to the relay comes up: each wait for one is within the one deadline the
-// open has, its caller's, and leaves time to go on, so the circuit is made on CONTROL at every hop.
+// The far end's DATA lane to the relay does not come up, or neither end's does: only an end waits
+// for its own lane, never the relay, and each wait is within the one deadline the open has, its
+// caller's, so time is left to go on and the circuit is made, on CONTROL where a lane is down.
+// The clock stands still but for the test, which steps it past each wait as the wait begins.
 TEST(LevelZero, ADataCircuitOpensOnControlWithNeitherEndsDataLaneUp) {
-  MovedTime time;
-  // The cluster tunes its hub, then the two ends.
-  int tuned = 0;
-  const auto tune = [&tuned](NodeConfig& config) {
-    if (tuned++ == 0) return;
-    config.dial_hook = [](const net::Endpoint&, net::Lane lane) { return lane == net::Lane::data ? std::string("held") : std::string(); };
+  struct LaneWait {
+    std::string by;
+    std::chrono::milliseconds bound;
   };
-  Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 30s, tune, time.source());
-  ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
-  const auto peer = cluster.record(*cluster.b, *cluster.a);
-  ASSERT_TRUE(peer.has_value());
-  const auto answered = cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes{4, 2}, sched::FrameType::foreground, 60s);
-  ASSERT_TRUE(answered.reply) << answered.failure;
-  EXPECT_EQ(answered.reply->payload, (net::Bytes{4, 2}));
-  std::vector<net::Lane> carriers;
-  for (const auto& circuit : cluster.hub->diagnostics().paths.circuits)
-    if (circuit.lane == net::Lane::data) carriers.insert(carriers.end(), {circuit.carrier_a, circuit.carrier_b});
-  EXPECT_EQ(carriers, std::vector<net::Lane>(2, net::Lane::control));
+  for (const bool both : {false, true}) {
+    SCOPED_TRACE(both ? "neither end's lane up" : "the far end's lane down");
+    test::SteppedTime time;
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::deque<LaneWait> begun;
+    bool ended = false;
+    // The cluster tunes its hub, then the opener, then the far end.
+    int tuned = 0;
+    const auto tune = [&](NodeConfig& config) {
+      const int which = tuned++;
+      // Longer than half the open, so a wait not held to the deadline outlasts it.
+      config.connect_timeout = 10s;
+      config.lane_wait_hook = [&, which](const identity::NodeId&, std::chrono::milliseconds bound) {
+        std::lock_guard lock(mutex);
+        begun.push_back({which == 0 ? "relay" : which == 1 ? "opener" : "far end", bound});
+        changed.notify_all();
+      };
+      if (which == 2 || (which == 1 && both))
+        config.dial_hook = [](const net::Endpoint&, net::Lane lane) { return lane == net::Lane::data ? std::string("held") : std::string(); };
+    };
+    Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 10min, tune, &time);
+    const auto hub = cluster.hub->context().identity().id();
+    const auto opener = cluster.a->context().identity().id();
+    // A heartbeat's time is stepped at each look, for what the cluster does by time as it meets.
+    ASSERT_TRUE(eventually([&] {
+      if (cluster.ready() && (both || (cluster.a->context().nodes().path(hub, net::Lane::data).has_value() &&
+                                       cluster.hub->context().nodes().path(opener, net::Lane::data).has_value())))
+        return true;
+      time.advance(100ms);
+      return false;
+    }));
+    const auto peer = cluster.record(*cluster.b, *cluster.a);
+    ASSERT_TRUE(peer.has_value());
+    auto call = std::async(std::launch::async, [&] {
+      auto outcome = cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes{4, 2}, sched::FrameType::foreground, 5min);
+      std::lock_guard lock(mutex);
+      ended = true;
+      changed.notify_all();
+      return outcome;
+    });
+    std::vector<std::string> waited;
+    std::chrono::milliseconds spent{0};
+    for (;;) {
+      std::unique_lock lock(mutex);
+      // Real time only bounds a fault: nothing here is waited for by it.
+      const bool told = changed.wait_for(lock, 60s, [&] { return ended || !begun.empty(); });
+      if (!told) {
+        lock.unlock();
+        ADD_FAILURE() << "neither a wait nor an end";
+        time.advance(5min);
+        break;
+      }
+      if (begun.empty()) break;
+      const auto wait = begun.front();
+      begun.pop_front();
+      lock.unlock();
+      waited.push_back(wait.by);
+      spent += wait.bound;
+      time.advance(wait.bound);
+    }
+    const auto answered = call.get();
+    ASSERT_TRUE(answered.reply) << answered.failure;
+    EXPECT_EQ(answered.reply->payload, (net::Bytes{4, 2}));
+    EXPECT_EQ(waited, both ? (std::vector<std::string>{"opener", "far end"}) : std::vector<std::string>{"far end"});
+    EXPECT_LT(spent, net::ClientOptions{}.path_timeout);
+    std::vector<net::Lane> carriers;
+    for (const auto& circuit : cluster.hub->diagnostics().paths.circuits)
+      if (circuit.lane == net::Lane::data) carriers.insert(carriers.end(), {circuit.carrier_a, circuit.carrier_b});
+    EXPECT_EQ(carriers, (std::vector<net::Lane>{both ? net::Lane::control : net::Lane::data, net::Lane::control}));
+  }
 }
 
 // Many transfers at once, far past what any one queue on the way would hold

@@ -1231,6 +1231,8 @@ std::chrono::milliseconds Paths::left(contract::TimePoint until, std::chrono::mi
 void Paths::await_data_lane(const identity::NodeId& peer, contract::TimePoint until) const {
   const auto now = _config.time->now();
   const auto enough = now + std::min<contract::Clock::duration>(_config.connect_timeout, (until - now) / 2);
+  if (_config.lane_wait_hook && !_client.has_route(peer, net::Lane::data))
+    _config.lane_wait_hook(peer, std::chrono::ceil<std::chrono::milliseconds>(enough - now));
   while (!_client.has_route(peer, net::Lane::data) && _config.time->now() < enough) {
     {
       contract::Lock lock(_mutex);
