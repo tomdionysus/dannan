@@ -74,6 +74,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        once a second.
        - To be told: `left` with the record last held, then `joined` with the new one, in that order. No new kind: a consumer waiting on `joined` needs no change,
          and the record's incarnation says whether it was a restart.
+       - Accepted by the coordinating session, 2026-12-21, for 0.16.0. The mend's branch carries a CHANGELOG entry under 0.16.0 as a behaviour change, and a line in
+         upgrading.md: consumers now see a `left` and `joined` pair after a short silence where they saw nothing before.
        - Mend (leaning): `Membership` counts, under its own lock in `observe()`, a node refreshed after a lapse past `dead_after`; `topology_changed()` compares
          the count with the one last told. Comparing `active()` before and after in the caller would race.
        - Red tests, stepped clocks: the return heard directly, and by gossip; a restart in the gap; an advert watcher told of the withdrawal and the value.
