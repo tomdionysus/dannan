@@ -14,7 +14,9 @@ change to a node's own record (a new advert, say) can also be pushed straight to
 
 A node is **active** while it has been heard of within `dead_after` (thirty seconds), directly or by
 gossip. One not heard of for that long leaves the active roster but is still known; one not heard of
-for `forget_after` (thirty days) is forgotten.
+for `forget_after` (thirty days) is forgotten. A roster watch (dannan::Nodes::watch) tells each silence longer
+than `dead_after` as a `left`, and the return as a `joined`, even when both fell between two of the node's own
+looks at its roster.
 
 Why gossip and no master: there is nothing to elect, nothing to fail over, and a node behind a NAT
 that can reach one peer reaches them all.

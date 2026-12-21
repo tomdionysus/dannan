@@ -81,8 +81,8 @@ class UpgradedStream;
 class DANNAN_API Exchange : public std::enable_shared_from_this<Exchange> {
  public:
   /// Made by the server.
-  Exchange(std::shared_ptr<detail::Connection> connection, Request head, boost::asio::ip::address client, std::string scheme, std::string path,
-           std::map<std::string, std::string> parameters, std::multimap<std::string, std::string> query, uint64_t body_limit);
+  Exchange(std::shared_ptr<detail::Connection> connection, Request head, boost::asio::ip::address client, std::string scheme, std::string host,
+           std::string path, std::map<std::string, std::string> parameters, std::multimap<std::string, std::string> query, uint64_t body_limit);
   /// Answers 500, or closes the connection, when it was never answered.
   ~Exchange();
   /// Not copyable.
@@ -104,6 +104,10 @@ class DANNAN_API Exchange : public std::enable_shared_from_this<Exchange> {
   /// "https" or "http": the forwarded protocol from a trusted proxy (Forwarded proto=, then
   /// X-Forwarded-Proto), or the listener's own.
   const std::string& scheme() const noexcept { return _scheme; }
+  /// The host the request is for (0.16.0): an absolute-form target's authority, else its Host, as
+  /// sent (case and port kept); empty for an HTTP/1.0 request with neither. A request with no Host
+  /// in HTTP/1.1, or several, or an invalid one, is answered 400 before any route (RFC 9112 3.2).
+  const std::string& host() const noexcept { return _host; }
   /// The certificate the client presented, on a listener that asks for one.
   const std::optional<listen::ClientCertificate>& peer_certificate() const noexcept;
   /// The name of the listener it arrived on.
@@ -172,6 +176,7 @@ class DANNAN_API Exchange : public std::enable_shared_from_this<Exchange> {
   const Request _head;
   const boost::asio::ip::address _client;
   const std::string _scheme;
+  const std::string _host;
   const std::string _path;
   const std::map<std::string, std::string> _parameters;
   const std::multimap<std::string, std::string> _query;

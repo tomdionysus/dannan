@@ -18,6 +18,7 @@
 #include "dannan/fuzz/fuzz.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/net/channel.h"
+#include "dannan/test/fixtures/other_wire.h"
 
 namespace dannan::fuzz {
 namespace {
@@ -60,7 +61,8 @@ const Registration hello(
     [] {
       net::ClientHandshake client(key(), node(1), 65536, net::Lane::control);
       const auto& blob = client.hello_blob();
-      return std::vector<net::Bytes>{net::Bytes(body(blob).begin(), body(blob).end())};
+      // The second is proven and shares no version, so it is answered with a refusal.
+      return std::vector<net::Bytes>{net::Bytes(body(blob).begin(), body(blob).end()), test::hello_speaking(key(), node(1), {3, 3})};
     });
 
 // A certificate (ML-DSA-65) hello: certificate parsing and checks, then the
@@ -106,7 +108,8 @@ const Registration ack(
       // is right, which is what the mutator needs.
       net::ClientHandshake client(key(), node(1), 65536, net::Lane::control);
       const auto reply = net::server_handshake(key(), node(2), 65536, body(client.hello_blob()), {"192.0.2.1", 1});
-      return std::vector<net::Bytes>{net::Bytes(body(reply.response_blob).begin(), body(reply.response_blob).end())};
+      return std::vector<net::Bytes>{net::Bytes(body(reply.response_blob).begin(), body(reply.response_blob).end()),
+                                     test::refusal_naming(key(), body(client.hello_blob()), {3, 3})};
     });
 
 const Registration frame(

@@ -38,19 +38,19 @@ namespace {
 using namespace std::chrono_literals;
 using sched::FrameType;
 
-constexpr MessageType have_object{2003};
-constexpr MessageType get_object{2004};
-constexpr MessageType put_object{2005};
-constexpr MessageType put_commit{1030};
-constexpr MessageType accept_commit{1031};
+constexpr MessageType have_object = message_type("test/have_object");
+constexpr MessageType get_object = message_type("test/get_object");
+constexpr MessageType put_object = message_type("test/put_object");
+constexpr MessageType put_commit = message_type("test/put_metadata_commit");
+constexpr MessageType accept_commit = message_type("test/accept_metadata_commit");
 
 std::shared_ptr<const RouteTable> routes() {
   auto table = RouteTable::with_dannan_types();
-  table.add(have_object, {"have_object", Lanes::control, Frames::any, false});
-  table.add(get_object, {"get_object", Lanes::data, Frames::not_control, false});
-  table.add(put_object, {"put_object", Lanes::data, Frames::not_control, false});
-  table.add(put_commit, {"put_metadata_commit", Lanes::control, Frames::any, false, false, true});
-  table.add(accept_commit, {"accept_metadata_commit", Lanes::control, Frames::any, false, false, true});
+  table.add({"test/have_object", Lanes::control, Frames::any, false});
+  table.add({"test/get_object", Lanes::data, Frames::not_control, false});
+  table.add({"test/put_object", Lanes::data, Frames::not_control, false});
+  table.add({"test/put_metadata_commit", Lanes::control, Frames::any, false, false, true});
+  table.add({"test/accept_metadata_commit", Lanes::control, Frames::any, false, false, true});
   return std::make_shared<const RouteTable>(std::move(table));
 }
 
@@ -122,14 +122,14 @@ TEST(Scheduler, AJobWhoseSessionClosedIsNotStarted) {
 // A stopped scheduler takes no job, not even one handled on its arrival: whatever reaches it from a
 // session still closing is not run. The arrival-handled kind shows it, being run inline or not at all.
 TEST(Scheduler, AStoppedSchedulerRunsNothingMore) {
-  constexpr MessageType arrived{2010};
+  constexpr MessageType arrived = message_type("test/arrived");
   auto table = RouteTable::with_dannan_types();
   Registration on_arrival;
-  on_arrival.name = "arrived";
+  on_arrival.name = "test/arrived";
   on_arrival.frames = Frames::any;
   on_arrival.notification = true;
   on_arrival.on_session = true;
-  table.add(arrived, on_arrival);
+  table.add(on_arrival);
   std::atomic<int> handled{0};
   RequestScheduler scheduler(
       std::make_shared<const RouteTable>(std::move(table)), ServerLimits{},
@@ -623,7 +623,7 @@ TEST(Scheduler, ARequestTooLargeForItsQueueIsSaidAtWarn) {
   ASSERT_TRUE(answered_within(refused, 2s));
   const auto warned = log->lines(status::LogLevel::warn);
   ASSERT_EQ(warned.size(), 1u);
-  EXPECT_NE(warned[0].find("have_object"), std::string::npos) << warned[0];
+  EXPECT_NE(warned[0].find("test/have_object"), std::string::npos) << warned[0];
   EXPECT_NE(warned[0].find("5 bytes"), std::string::npos) << warned[0];
   EXPECT_NE(warned[0].find("control_pending_bytes 4"), std::string::npos) << warned[0];
 }
@@ -846,6 +846,32 @@ TEST(Scheduler, AnUnrecognisedNotificationIsCountedAndAnswersNothing) {
   EXPECT_EQ(scheduler.stats().message_timings.at(MessageType{1998}).unrecognised, 1u);
 }
 
+// A type is 64 bits a peer chose. Each one nobody handles is refused and counted, but only so many have
+// timings of their own, so no peer's numbers grow the table without end; a registered type always has its own.
+TEST(Scheduler, UnknownTypesAreAllCountedAndOnlySoManyKept) {
+  RequestScheduler scheduler(
+      routes(), ServerLimits{},
+      [](const membership::NodeRecord&, FrameType, const Message& request) {
+        return request.type == have_object ? Handled::processed() : Handled::unrecognised();
+      },
+      &ledger_clock, std::make_shared<status::NullSink>());
+  const uint64_t sent = unregistered_types_kept + 10;
+  for (uint64_t i = 0; i < sent; ++i) {
+    auto answer = ask(scheduler, peer(1), 2 * i + 1, MessageType{(uint64_t{1} << 40) + i}, FrameType::control);
+    ASSERT_TRUE(answered_within(answer, 5s));
+    const auto refusal = refusal_of(answer.get());
+    ASSERT_TRUE(refusal);
+    EXPECT_EQ(refusal->status, 501);
+    EXPECT_NE(refusal->message.find(contract::number_text((uint64_t{1} << 40) + i)), std::string::npos) << refusal->message;
+  }
+  auto known = ask(scheduler, peer(1), 2 * sent + 1, have_object, FrameType::control);
+  ASSERT_TRUE(answered_within(known, 5s));
+  const auto stats = scheduler.stats();
+  EXPECT_EQ(stats.unrecognised, sent);
+  EXPECT_EQ(stats.message_timings.size(), unregistered_types_kept + 1);
+  EXPECT_EQ(stats.message_timings.at(have_object).requests, 1u);
+}
+
 // A throw is a failure: answered 500 and counted as one.
 TEST(Scheduler, AThrowIsCountedAsAFailure) {
   RequestScheduler scheduler(
@@ -950,10 +976,10 @@ TEST(Refusal, ATextOnlyErrorReadsAtStatusZeroAndMayBeAskedAgain) {
 // of every queue, and never refused, though every queue is full and every
 // worker held. A handler that throws costs the session nothing.
 TEST(Scheduler, AnOnSessionNotificationIsNeverQueuedOrRefused) {
-  constexpr MessageType immediate{2100};
+  constexpr MessageType immediate = message_type("test/immediate");
   auto table = RouteTable::with_dannan_types();
-  table.add(put_commit, {"put_metadata_commit", Lanes::control, Frames::any, false, false, true});
-  table.add(immediate, {"immediate", Lanes::both, Frames::any, true, false, false, std::nullopt, std::nullopt, true});
+  table.add({"test/put_metadata_commit", Lanes::control, Frames::any, false, false, true});
+  table.add({"test/immediate", Lanes::both, Frames::any, true, false, false, std::nullopt, std::nullopt, true});
   auto shared = std::make_shared<const RouteTable>(std::move(table));
   test::Gate gate;
   std::mutex mutex;
@@ -994,14 +1020,12 @@ TEST(Scheduler, AnOnSessionNotificationIsNeverQueuedOrRefused) {
 // the arrival, and a queue's rules do not apply to what never queues.
 TEST(Routes, OnSessionIsOnlyForAPlainNotification) {
   auto table = RouteTable::with_dannan_types();
-  EXPECT_THROW(table.add(MessageType{2101}, {"call", Lanes::control, Frames::any, false, false, false, std::nullopt, std::nullopt, true}),
-               std::invalid_argument);
-  EXPECT_THROW(table.add(MessageType{2102}, {"ordered", Lanes::control, Frames::any, true, false, true, std::nullopt, std::nullopt, true}),
-               std::invalid_argument);
-  EXPECT_THROW(table.add(MessageType{2103}, {"fast", Lanes::control, Frames::any, true, true, false, std::nullopt, std::nullopt, true}), std::invalid_argument);
-  table.add(MessageType{2104}, {"plain", Lanes::control, Frames::any, true, false, false, std::nullopt, std::nullopt, true});
-  EXPECT_TRUE(table.is_on_session(MessageType{2104}));
-  EXPECT_FALSE(table.is_ordered(MessageType{2104}));
+  EXPECT_THROW(table.add({"test/call", Lanes::control, Frames::any, false, false, false, std::nullopt, std::nullopt, true}), std::invalid_argument);
+  EXPECT_THROW(table.add({"test/ordered", Lanes::control, Frames::any, true, false, true, std::nullopt, std::nullopt, true}), std::invalid_argument);
+  EXPECT_THROW(table.add({"test/fast", Lanes::control, Frames::any, true, true, false, std::nullopt, std::nullopt, true}), std::invalid_argument);
+  const auto plain = table.add({"test/plain", Lanes::control, Frames::any, true, false, false, std::nullopt, std::nullopt, true});
+  EXPECT_TRUE(table.is_on_session(plain));
+  EXPECT_FALSE(table.is_ordered(plain));
   EXPECT_TRUE(table.is_on_session(message::relay_data));
   EXPECT_TRUE(table.is_on_session(message::relay_credit));
   EXPECT_TRUE(table.is_on_session(message::relay_close));

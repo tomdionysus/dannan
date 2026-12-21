@@ -393,10 +393,10 @@ TEST(LevelZero, ASimultaneousOpenToNobodyGivesUp) {
   EXPECT_NE(why.find("did not complete"), std::string::npos) << why;
 }
 
-constexpr net::MessageType echo_control{1024};
-constexpr net::MessageType echo_data{1025};
+constexpr net::MessageType echo_control = net::message_type("test/echo_control");
+constexpr net::MessageType echo_data = net::message_type("test/echo_data");
 // Answered by the test's own handler, set before the first is sent.
-constexpr net::MessageType held_data{1026};
+constexpr net::MessageType held_data = net::message_type("test/held_data");
 
 net::Handled answer(const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
   return net::Handled::processed({net::message::ok, request.payload, {}});
@@ -461,9 +461,9 @@ struct Cluster {
     a = std::make_unique<Node>(io.context, io.root.ports({.time = time}), a_config);
     b = std::make_unique<Node>(io.context, io.root.ports({.time = time}), b_config);
     for (auto* node : {a.get(), b.get()}) {
-      node->context().routes().add(echo_control, {"echo_control", net::Lanes::control, net::Frames::any, false}, answer);
-      node->context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
-      node->context().routes().add(held_data, {"held_data", net::Lanes::data, net::Frames::not_control, false},
+      node->context().routes().add({"test/echo_control", net::Lanes::control, net::Frames::any, false}, answer);
+      node->context().routes().add({"test/echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
+      node->context().routes().add({"test/held_data", net::Lanes::data, net::Frames::not_control, false},
                                    [this](const membership::NodeRecord&, sched::FrameType, const net::Message& request) { return held(request); });
       node->start();
     }
