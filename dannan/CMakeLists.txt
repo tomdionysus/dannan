@@ -19,6 +19,7 @@ add_library(dannan SHARED
   contract/completion.cpp
   contract/exception.cpp
   contract/hlc.cpp
+  contract/names.cpp
   contract/thread_safety.cpp
   contract/time_wait.cpp
   crypto/openssl/adapters.cpp

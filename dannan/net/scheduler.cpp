@@ -346,13 +346,20 @@ void RequestScheduler::run(Job job) {
   {
     contract::Lock lock(_timing_mutex);
     record(_frame_timings[job.frame.frame], micros(started - job.queued), micros(finished - started));
-    auto& by_type = _message_timings[type];
-    record(by_type, micros(started - job.queued), micros(finished - started));
-    if (outcome == Handled::Outcome::failed) ++by_type.failed;
-    if (outcome == Handled::Outcome::unrecognised) ++by_type.unrecognised;
-    if (outcome == Handled::Outcome::deferred) {
-      ++by_type.deferred;
-      ++_frame_timings[job.frame.frame].deferred;
+    if (outcome == Handled::Outcome::unrecognised) ++_unrecognised;
+    if (outcome == Handled::Outcome::deferred) ++_frame_timings[job.frame.frame].deferred;
+    auto by_type = _message_timings.find(type);
+    if (by_type == _message_timings.end()) {
+      const bool registered = _routes->find(type) != nullptr;
+      if (registered || _unregistered_kept < unregistered_types_kept) by_type = _message_timings.try_emplace(type).first;
+      if (!registered && by_type != _message_timings.end()) ++_unregistered_kept;
+    }
+    if (by_type != _message_timings.end()) {
+      auto& timing = by_type->second;
+      record(timing, micros(started - job.queued), micros(finished - started));
+      if (outcome == Handled::Outcome::failed) ++timing.failed;
+      if (outcome == Handled::Outcome::unrecognised) ++timing.unrecognised;
+      if (outcome == Handled::Outcome::deferred) ++timing.deferred;
     }
   }
   if (outcome == Handled::Outcome::unrecognised)
@@ -528,6 +535,7 @@ WorkStats RequestScheduler::stats() const {
   contract::Lock lock(_timing_mutex);
   out.frame_timings = _frame_timings;
   out.message_timings = _message_timings;
+  out.unrecognised = _unrecognised;
   return out;
 }
 

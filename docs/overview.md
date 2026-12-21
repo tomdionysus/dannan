@@ -41,8 +41,9 @@ system needs in its own shape stays in that system.
   Docker test bed.
 - **Two lanes.** Every pair of nodes talks over a CONTROL lane and a DATA
   lane, so a bulk transfer never holds up a control message.
-- **Routes.** A hosted system registers its own message types (numbers 512
-  and up; Dannan's core uses 1 to 511) and calls any node with a deadline.
+- **Routes.** A hosted system registers its own message types by name
+  (`my-system/greet`; the name gives the number, so no list of numbers is
+  kept anywhere) and calls any node with a deadline.
   A call returns the reply or why there was none, never a bare boolean. A
   call whose deadline passes is cancelled.
 - **Channels.** Named channels with a delivery contract chosen when opened:

@@ -30,6 +30,9 @@ add_executable(dannan_tests
   agree_forwarded_transact_test.cpp
   agree_txn_step_test.cpp
   agree_registers_transaction_test.cpp
+  agree_store_page_test.cpp
+  agree_run_release_test.cpp
+  agree_prefix_read_cost_test.cpp
   encoding_zlib_test.cpp
   contract_completion_test.cpp
   contract_test.cpp
@@ -95,6 +98,7 @@ add_executable(dannan_tests
   encoding_case_fold_test.cpp
   encoding_percent_test.cpp
   encoding_test.cpp
+  names_test.cpp
   net_assembler_test.cpp
   node_test.cpp
   net_channel_test.cpp
@@ -123,6 +127,7 @@ add_executable(dannan_tests
   sim_hold_test.cpp
   sim_isolation_test.cpp
   sim_nodes_test.cpp
+  sim_return_test.cpp
   sim_streams_test.cpp
   storage_faulting_file_system_test.cpp
   storage_file_system_test.cpp

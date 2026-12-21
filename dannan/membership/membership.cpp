@@ -246,10 +246,13 @@ void Membership::observe(NodeRecord record, bool direct) {
       // what was forgotten.
       if (!direct && wall >= record.seen_unix_ms && wall - record.seen_unix_ms >= static_cast<uint64_t>(_forget_after.count())) return;
       const auto id = record.id;
-      _nodes.emplace(id, Known{std::move(record), spoke, direct ? std::optional<contract::TimePoint>(now) : std::nullopt, spoke_ms, 0});
+      auto& known =
+          _nodes.emplace(id, Known{std::move(record), spoke, direct ? std::optional<contract::TimePoint>(now) : std::nullopt, spoke_ms, 0}).first->second;
+      if (now - known.seen <= _dead_after) known.arrival = ++_arrivals;
       changed = true;
     } else {
       auto& known = found->second;
+      const bool was_active = now - known.seen <= _dead_after;
       const bool association_changed = known.record.host != record.host || known.record.port != record.port ||
                                        known.record.failure_domain != record.failure_domain || known.record.capabilities != record.capabilities ||
                                        known.record.path_class != record.path_class;
@@ -264,6 +267,7 @@ void Membership::observe(NodeRecord record, bool direct) {
         known.seen = now;
       }
       if (direct) known.direct_seen = now;
+      if (!was_active && now - known.seen <= _dead_after) known.arrival = ++_arrivals;
       if (newer || direct) {
         known.last_heard_unix_ms = std::max(known.last_heard_unix_ms, spoke_ms);
         changed = changed || (known.last_heard_unix_ms > known.persisted_heard_unix_ms &&
@@ -353,6 +357,16 @@ std::vector<NodeRecord> Membership::all() const {
 std::vector<NodeRecord> Membership::active() const {
   contract::Lock lock(_mutex);
   return active_locked();
+}
+
+std::vector<Arrived> Membership::arrived() const {
+  contract::Lock lock(_mutex);
+  const auto now = _time->now();
+  std::vector<Arrived> out{{_self, 0}};
+  out[0].record.seen_unix_ms = std::max(_wall->unix_ms(), _self.seen_unix_ms);
+  for (const auto& [_, known] : _nodes)
+    if (now - known.seen <= _dead_after) out.push_back({known.record, known.arrival});
+  return out;
 }
 
 std::pair<std::vector<NodeRecord>, std::vector<NodeRecord>> Membership::all_and_active() const {

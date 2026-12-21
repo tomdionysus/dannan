@@ -137,6 +137,7 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.thread_restart_ms", Kind::value, "milliseconds, a failed thread's first restart wait (1000)");
   add("cluster.thread_restart_max_ms", Kind::value, "milliseconds, its longest (60000)");
   add("cluster.clock_probe_ms", Kind::value, "milliseconds a clock probe waits at most (2000)");
+  add("cluster.clock_sample_ms", Kind::value, "milliseconds a clock probe's answer is believed (60000)");
   add("cluster.certificate_warning_ms", Kind::value, "milliseconds before expiry the node says degraded (604800000)");
   add("cluster.punch.attempt_ms", Kind::value, "milliseconds one punch connect waits (700)");
   add("cluster.punch.pause_ms", Kind::value, "milliseconds between punch connects (100)");
@@ -224,6 +225,7 @@ NodeConfig node_config(const Settings& settings, const Environment& environment,
   if (const auto value = ms("cluster.thread_restart_ms")) out.thread_restart_backoff = *value;
   if (const auto value = ms("cluster.thread_restart_max_ms")) out.thread_restart_backoff_max = *value;
   if (const auto value = ms("cluster.clock_probe_ms")) out.clock_probe_deadline = *value;
+  if (const auto value = ms("cluster.clock_sample_ms")) out.clock_sample_lifetime = *value;
   if (const auto value = ms_or_zero("cluster.certificate_warning_ms")) out.certificate_warning = *value;
   if (const auto value = ms("cluster.punch.attempt_ms")) out.punch_attempt_timeout = *value;
   if (const auto value = ms("cluster.punch.pause_ms")) out.punch_retry_pause = *value;

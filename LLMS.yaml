@@ -66,10 +66,16 @@ project:
         seconds may issue no hybrid-clock stamp until real time catches up. The
         call throws ClockOutOfBounds, the node otherwise runs on, and its health
         reads degraded.
+      - >-
+        A node whose wall clock is more than two seconds off more than half of
+        the roster issues no stamp either, until it is put right. A silent
+        peer counts with its last measured offset for a minute
+        (cluster.clock_sample_ms) and no longer; Nodes::clock_sample() gives
+        an offset's age.
       - Interfaces may change between minor releases. Within a minor release the ABI is kept.
       - >-
         Every node of a cluster must speak a wire version the others accept.
-        0.15.0 speaks version 3 alone, so a cluster moves to it by restarting
+        0.16.0 speaks version 4 alone, so a cluster moves to it by restarting
         every node together.
       - >-
         Cryptography is post-quantum by default: X25519MLKEM768 for key
@@ -178,8 +184,10 @@ interfaces:
       nodes, channels, the roster, identity, time, status and readiness.
     limits:
       - name: Hosted message types
-        value: 512 and up
-        description: The numbers 1 to 511 are Dannan's own.
+        value: 64 bits, from the type's name
+        description: >-
+          A type is registered by name, system/message, which gives its
+          number. 1 to 511 are Dannan's own.
       - name: Message size
         value: 128
         unit: MiB
@@ -219,8 +227,9 @@ interfaces:
         replica's store must keep the slot's stamp floor (AcceptorStore::keeps_stamp_floor()). The same answer
         covers the slot's forget floor, by which a guard on an absent name sees that it was written and forgotten.
       - >-
-        A prefix guard sees only the changed name's own slot: every name under the prefix must be kept in that slot by
-        the system's slot function, and nothing reports one that is not. Every replica needs the floors and a hash.
+        A prefix guard needs names placed by the part before a separator byte, given to agree::Registers: a prefix that does not
+        hold it is refused. Every node gives the same separator and slot function. It is refused until
+        Registers::misplaced() has gone through the whole space and found no name out of place, so ask once at the start. Every replica needs the floors and a hash.
     limits:
       - name: Slots
         value: 8192

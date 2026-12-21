@@ -4,6 +4,90 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 64-bit types and owners registered by name, wire 4 alone, in 0.16.0 (2026-12-21)
+
+One squash onto develop, 7aa5cdf5, from feature/named-types (the maintainer's decisions of 2026-12-20 in the plan; the design's "Wire 4"; the wire spec, section 4).
+
+- A message type and a memory owner are 64-bit numbers worked out from a name (the first 8 bytes of its SHA-256), so Dannan keeps no registry of ranges.
+  Two names on one number are refused where the second is registered. `contract/names.h`, `net::message_type()`, `sched::memory_owner()`.
+- The frame header is 32 bytes; a message of several fragments always tells its total. Wire 4 is the only one spoken: a whole cluster stops to move.
+- A proven peer of another wire is sent a proven refusal naming the versions, and each end warns once per peer and counts. A stranger is told nothing. A dialler
+  closed on without a word (0.15.0's way) logs its own versions and what the other may be.
+- Five tests went with wire 3's behaviour, two in net_session_test.cpp and three in net_assembler_test.cpp; the last three have a wire-4 test each instead.
+- Red: ten mutations of the built tree, each failing the test meant for it (build/types-mutate.py).
+- Gate on a build machine, at 09a9b9cc: build 0, dannan_tests 2772 passed, none failed, docs 0. ci.sh check 0. 09a9b9cc is what landed, outside TODO.
+
+Docs: CHANGELOG, LLMS.yaml, upgrading.md, overview.md, guide/delivery.md, guide/nodes.md, README, the wire spec.
+
+## An unfinished call goes with its node, in 0.16.0 (2026-12-21)
+
+One squash onto develop, de5d6301, from fix/run-cycle. A leak the prefix mend (5d8f775d) brought in, found by hosted ASan; no release has it.
+
+- `Run` owned the `Watch` its deadline's wait holds, and the `Watch` the run; the sweep the same. One unfinished when its node stopped was never freed. The wait
+  alone owns the `Watch` now.
+- Red on 5d8f775d's code: `RunRelease.AnUnansweredCallGoesWithTheWaitItsNodeDrops` and `AnUnfinishedSweepGoesWithTheWaitItsNodeDrops`.
+- `ARunningNodeKeepsNoCallPastItsDeadline` and `ARunningNodeKeepsNoSweepPastItsDeadline` (asked for by the coordinating session) are green on that code: a
+  running node did not grow. With both let-gos removed from that code they are red, all 64 calls and all 64 sweeps held.
+- Gate on a build machine, at 8c842d11: build 0, dannan_tests 2745 passed, none failed, docs 0. ci.sh check 0. 8c842d11 is what landed.
+
+Docs: none; no release has the fault, so the CHANGELOG does not name it.
+
+## A peer's return told, in 0.16.0 (2026-12-21)
+
+One squash onto develop, a46273bb, from fix/missed-return (Ilmarinen's finding; the shape accepted by the coordinating session, 2026-12-21).
+
+- A peer silent past `dead_after` and heard again before the next roster reading was told to no watcher. It is now told as `left`, with the record last
+  held, then `joined` with the new one; an advert watcher is told the withdrawal, then the value. No new kind. A behaviour change: consumers now see the pair
+  after a short silence where they saw nothing before.
+- `Membership` numbers each arrival, roster-wide and never reused (`arrived()`); `Node::topology_changed()` compares it with the one last told.
+- Red: four `SimReturn` tests on the old code (heard directly, by gossip, across a restart, and an advert watcher). A fifth, two peers lost together
+  (Ilmarinen's case, seen by it on 0.14.2 too), is red with the comparison taken out. Two `Membership` tests of the arrival number came with the mend.
+- Gate on a build machine, at d730137e: build 0, dannan_tests 2741 passed, none failed, docs 0. ci.sh check 0. d730137e is what landed.
+
+Docs: CHANGELOG, upgrading.md, guide/membership.md.
+
+## A prefix in one slot, names paged, runs released, in 0.16.0 (2026-12-20)
+
+One squash onto develop, 5d8f775d, from feature/prefix-slot (the coordinating session's mend before the tag, 2026-12-16; design 5c, "As built").
+
+- `Registers` takes a separator byte last and places a name by the part before the first one, so a prefix holding it is in one slot; any other prefix,
+  or a change outside the prefix's slot, is refused. `read_prefix()` takes no slot. No prefix is guarded until `Registers::misplaced()` has made one whole
+  pass and found every name where the facade places it. Red: the guard held with a name under the prefix in another slot; 16 of 16 broken copies (build/breaks-slot.py).
+- `AcceptorStore::load_page(slot, prefix, after, limit, done)`, with a default over `load_prefix()`; `MemoryStore` walks its map. names(), misplaced(),
+  recovery, repair and read_prefix() page through it. Red: both `StorePage` cost tests without it.
+- A finished call, sweep or waiting fetch no longer holds its run, its caller's functions or its answer till the deadline (a small `Watch`); the fault dates
+  from 0.9.0 (CHANGELOG). Red: four `RunRelease`/`FetchRestart` tests on the old code. About 667 B a call stays till its deadline, a known bound.
+- `read_prefix()` moves its pages on instead of copying them a page. Red: `PrefixReadCost` 18.6 against 42.6 allocations a name at 16 and 64 pages.
+- One node, one group: 100k names, the pass 0.69 s, read_prefix() 0.51 s, peak 251 MB (were 20.8 s, 21.5 s, 1.17 GB); 1M, 4.3 s, 4.2 s, peak 1.9 GB.
+- Gate on a build machine, at ad784d87: build 0, dannan_tests 2734 passed, none failed, docs 1 (three members of the new structs undocumented). At 6cc95e57, those
+  three comments added and nothing else outside TODO: docs 0. ci.sh check 0. 6cc95e57 is what landed.
+
+Docs: CHANGELOG, LLMS.yaml, upgrading.md, guide/transactions.md, design 5c.
+
+## Host checked, and the absolute form taken, in 0.16.0 (2026-12-20)
+
+One squash onto develop, f4cfe09c, from feature/host-target (the maintainer's 2026-12-16 answer: in 0.16.0).
+
+- The HTTP server answers 400 to an HTTP/1.1 request with no Host, and to any with several Host lines or an invalid one, before any route or
+  /health (RFC 9112 3.2). An absolute-form target (http or https, no userinfo) is served, its authority taken as the host (3.2.2).
+- `http::Exchange::host()`: the target's authority, else Host, else empty. `Exchange`'s constructor, which only the server calls, takes it after the scheme.
+- Red check: with the Host check and the absolute branch taken out, 3 tests fail (the two new ones and the strict-target test turned round).
+- Gate on a build machine, at 914a16ef: build 0, dannan_tests 2711 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+
+Docs: CHANGELOG, upgrading.md.
+
+## A clock offset has an age, in 0.16.0 (2026-12-20)
+
+One squash onto develop, e6d5f140, from feature/clock-age (Lugh's ask of 2026-12-11; the decision of 2026-12-20 in the plan).
+
+- A sample expires after `NodeConfig::clock_sample_lifetime` (`cluster.clock_sample_ms`, 60 s by default); the shortest round trip of those
+  not expired is believed, and a peer with none counts as not yet probed. Samples are kept for agreed members and active peers only.
+- `Nodes::clock_sample()` gives the believed offset with its age; the admin route shows it. `membership::ClockOffsets` takes a time source and the lifetime.
+- Red check: a copy with the lifetime ignored, in what is dropped and in what is believed, fails 4 tests (3 ClockOffsets, 1 SimClock).
+- Gate on a build machine, at 8fb2a74d: build 0, dannan_tests 2709 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+
+Docs: CHANGELOG, LLMS.yaml, config.md, guide/clocks.md, upgrading.md.
+
 ## The prefix guard (Lir's), in 0.16.0 (2026-12-16)
 
 One squash onto develop, 37397b0f, from feature/prefix-guard (TODO/2026-12-13-0.16.0-design.md, section 5c, reviewed by Lir).

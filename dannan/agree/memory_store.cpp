@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <boost/asio/post.hpp>
+#include <limits>
 
 #include "dannan/agree/transaction.h"
 #include "dannan/identity/crypto.h"
@@ -53,7 +54,24 @@ void MemoryStore::load(Slot slot, std::span<const Name> names, bool every, bool 
   boost::asio::post(_executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
 }
 
+namespace {
+
+// A state as a prefix load gives it: no value but an intent.
+AcceptorState bare_of(const AcceptorState& state) {
+  if (!state.value || is_intent(*state.value)) return state;
+  AcceptorState bare{state.promised, state.accepted, std::nullopt, state.changed_at, state.summary, true};
+  bare.ancestry = state.ancestry;
+  bare.set_version = state.set_version;
+  return bare;
+}
+
+}  // namespace
+
 void MemoryStore::load_prefix(Slot slot, std::span<const uint8_t> prefix, std::function<void(Held)> done) {
+  load_page(slot, prefix, std::nullopt, std::numeric_limits<size_t>::max(), std::move(done));
+}
+
+void MemoryStore::load_page(Slot slot, std::span<const uint8_t> prefix, const std::optional<Name>& after, size_t limit, std::function<void(Held)> done) {
   Held out;
   {
     contract::Lock lock(_mutex);
@@ -63,17 +81,12 @@ void MemoryStore::load_prefix(Slot slot, std::span<const uint8_t> prefix, std::f
       out.slot = found->second.record;
       const auto& names = found->second.names;
       const auto key = key_of(prefix);
-      for (auto it = names.lower_bound(key); it != names.end() && it->first.starts_with(key); ++it) {
-        const auto& state = it->second;
+      auto it = names.lower_bound(key);
+      // Past `after` where it sorts within or past the prefix; one before the prefix asks from its start.
+      if (after && !names.key_comp()(key_of(*after), key)) it = names.upper_bound(key_of(*after));
+      for (; it != names.end() && it->first.starts_with(key) && out.names.size() < limit; ++it) {
         out.names.emplace_back(it->first.begin(), it->first.end());
-        if (!state.value || is_intent(*state.value)) {
-          out.states.push_back(state);
-          continue;
-        }
-        AcceptorState bare{state.promised, state.accepted, std::nullopt, state.changed_at, state.summary, true};
-        bare.ancestry = state.ancestry;
-        bare.set_version = state.set_version;
-        out.states.push_back(std::move(bare));
+        out.states.push_back(bare_of(it->second));
       }
     }
   }

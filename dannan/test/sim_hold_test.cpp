@@ -24,8 +24,8 @@ namespace {
 using namespace std::chrono_literals;
 using Leg = SimNetwork::Leg;
 
-constexpr net::MessageType echo{2000};
-constexpr net::MessageType other{2001};
+constexpr net::MessageType echo = net::message_type("test/echo");
+constexpr net::MessageType other = net::message_type("test/other");
 
 // Two or three nodes that know each other, each serving `echo` and `other` by answering the payload
 // and writing down each payload served, in the order served.
@@ -34,7 +34,7 @@ struct Bed {
     served.resize(size);
     nodes.prepare = [this](size_t index, Node& node) {
       for (const auto type : {echo, other})
-        node.context().routes().add(type, {type == echo ? "echo" : "other", net::Lanes::control, net::Frames::any, false},
+        node.context().routes().add({type == echo ? "test/echo" : "test/other", net::Lanes::control, net::Frames::any, false},
                                     [this, index](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
                                       served[index].push_back(request.payload.empty() ? 0 : request.payload[0]);
                                       return net::Handled::processed({net::message::ok, request.payload, {}});

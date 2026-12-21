@@ -185,6 +185,72 @@ TEST(HttpServer, NoRouteIs404AndAnotherMethodIs405WithAllow) {
   EXPECT_EQ(answer[bhttp::field::allow], "GET, PUT");
 }
 
+// RFC 9112 3.2: an HTTP/1.1 request with no Host, and any with several or an invalid one, is answered 400 before any route
+// or /health; an empty Host is a valid one, and HTTP/1.0 may leave it out.
+TEST(HttpServer, AMissingRepeatedOrInvalidHostIs400) {
+  Router router;
+  router.add(Verb::get, "/thing", [](std::shared_ptr<Exchange> exchange) {
+    Response response;
+    response.body = exchange->host();
+    exchange->respond(std::move(response));
+  });
+  Served served(std::move(router));
+  const auto status = [&](const std::string& request) {
+    Client client(served.port());
+    client.send(request);
+    return client.answer().result();
+  };
+  EXPECT_EQ(status("GET /thing HTTP/1.1\r\n\r\n"), Status::bad_request);
+  EXPECT_EQ(status("GET /missing HTTP/1.1\r\n\r\n"), Status::bad_request) << "before the route is looked for";
+  EXPECT_EQ(status("GET /thing HTTP/1.1\r\nHost: a\r\nHost: a\r\n\r\n"), Status::bad_request);
+  EXPECT_EQ(status("GET /thing HTTP/1.0\r\nHost: a\r\nHost: b\r\n\r\n"), Status::bad_request);
+  for (const auto* invalid : {"a b", "a/b", "a@b", "a:x", "[::1", "a:1:2", "a?", "%zz"})
+    EXPECT_EQ(status("GET /thing HTTP/1.1\r\nHost: " + std::string(invalid) + "\r\n\r\n"), Status::bad_request) << invalid;
+  EXPECT_EQ(status("GET /thing HTTP/1.0\r\nHost: a b\r\n\r\n"), Status::bad_request);
+  const auto host = [&](const std::string& request) {
+    Client client(served.port());
+    client.send(request);
+    const auto answer = client.answer();
+    EXPECT_EQ(answer.result(), Status::ok) << request;
+    return answer.body();
+  };
+  for (const auto* valid : {"example.com", "Example.COM:8443", "10.0.0.1", "10.0.0.1:80", "[::1]", "[::1]:443", "a-b.c_d~e%41!$&'()*+,;=", "host:"})
+    EXPECT_EQ(host("GET /thing HTTP/1.1\r\nHost: " + std::string(valid) + "\r\n\r\n"), valid);
+  EXPECT_EQ(host("GET /thing HTTP/1.1\r\nHost:\r\n\r\n"), "");
+  EXPECT_EQ(host("GET /thing HTTP/1.0\r\n\r\n"), "") << "HTTP/1.0 may leave it out";
+}
+
+// RFC 9112 3.2.2: a target in absolute form is taken, and its authority is the request's host whatever Host says. A
+// userinfo in it, another scheme, or no authority is 400.
+TEST(HttpServer, AnAbsoluteFormTargetIsTakenAndItsAuthorityIsTheHost) {
+  Router router;
+  router.add(Verb::get, "/a/{name}", [](std::shared_ptr<Exchange> exchange) {
+    json::array query;
+    for (const auto& [name, value] : exchange->query()) query.emplace_back(json::array{json::string(name), json::string(value)});
+    exchange->respond_json(Status::ok, json::object{{"host", exchange->host()}, {"path", exchange->path()}, {"query", std::move(query)}});
+  });
+  router.add(Verb::get, "/", [](std::shared_ptr<Exchange> exchange) {
+    exchange->respond_json(Status::ok, json::object{{"host", exchange->host()}, {"path", exchange->path()}});
+  });
+  Served served(std::move(router));
+  const auto answer = [&](const std::string& request) {
+    Client client(served.port());
+    client.send(request);
+    return client.answer();
+  };
+  const auto asked = answer("GET http://Origin.example:8080/a/b%20c?x=1 HTTP/1.1\r\nHost: other\r\n\r\n");
+  EXPECT_EQ(asked.result(), Status::ok);
+  EXPECT_EQ(asked.body(), R"({"host":"Origin.example:8080","path":"/a/b c","query":[["x","1"]]})");
+  EXPECT_EQ(answer("GET HTTPS://origin.example HTTP/1.1\r\nHost: other\r\n\r\n").body(), R"({"host":"origin.example","path":"/"})")
+      << "no path is '/', and the scheme is any case";
+  EXPECT_EQ(answer("GET http://origin.example?x HTTP/1.1\r\nHost: o\r\n\r\n").body(), R"({"host":"origin.example","path":"/"})");
+  EXPECT_EQ(answer("GET http://[::1]:9/ HTTP/1.1\r\nHost: o\r\n\r\n").body(), R"({"host":"[::1]:9","path":"/"})");
+  EXPECT_EQ(answer("GET http://origin.example/ HTTP/1.1\r\n\r\n").result(), Status::bad_request) << "HTTP/1.1 still sends Host";
+  EXPECT_EQ(answer("GET http://origin.example/ HTTP/1.0\r\n\r\n").body(), R"({"host":"origin.example","path":"/"})");
+  for (const auto* refused : {"http://user@origin.example/", "ftp://origin.example/", "http:///a/b", "http://a b/", "http:/a/b", "*", "origin.example:80"})
+    EXPECT_EQ(answer("GET " + std::string(refused) + " HTTP/1.1\r\nHost: o\r\n\r\n").result(), Status::bad_request) << refused;
+}
+
 // A fallback is told whether only the method differed, and which would have matched (Lugh).
 TEST(HttpServer, AFallbackIsToldWhatWouldHaveMatched) {
   Router router;
@@ -1616,7 +1682,10 @@ TEST(HttpServer, TheTargetIsSplitAndDecodedStrictly) {
   const auto target = detail::parse_target("/a%2Fb/c?k=v%20w&k=2");
   EXPECT_EQ(target.segments, (std::vector<std::string>{"a/b", "c"}));
   EXPECT_EQ(target.query.count("k"), 2u);
-  EXPECT_THROW(detail::parse_target("http://absolute/"), std::invalid_argument);
+  EXPECT_FALSE(target.authority);
+  // Absolute form is taken since 0.16.0 (RFC 9112 3.2.2); a userinfo in it is not.
+  EXPECT_EQ(detail::parse_target("http://absolute/").authority, "absolute");
+  EXPECT_THROW(detail::parse_target("http://u@absolute/"), std::invalid_argument);
   EXPECT_THROW(detail::parse_target("/x?y=%g1"), std::invalid_argument);
 }
 

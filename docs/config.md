@@ -123,6 +123,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.roster_flush_ms`, `.cpu_report_ms` | between roster and counter flushes (1000); between a thread's CPU reports (5000) |
 | `cluster.thread_restart_ms`, `.thread_restart_max_ms` | a failed loop thread's first restart wait (1000), doubling to this (60000) |
 | `cluster.clock_probe_ms` | the longest a clock probe waits (2000, or the heartbeat when shorter) |
+| `cluster.clock_sample_ms` | how long a clock probe's answer is believed (60000): a peer with none newer counts as not yet probed, so a mended clock is back once a silent peer's old answers are |
 | `cluster.certificate_warning_ms` | how long before its certificate expires the node says degraded (seven days) |
 | `cluster.external_ip.enabled`, `.host`, `.family`, `.timeout_ms` | learn the address the internet sees (no): from the direct public peers first, the address a majority of them saw this node's probe dial come from; from this lookup service (icanhazip.com, held to the same no-RSA rule) only when no peer can say; over `any`, `v4` or `v6`, waiting at most this long (3000) |
 | `cluster.external_ip.peer_wait_ms` | how long after start a node with no capable peer waits for one before it calls the lookup (10000; 0: at once) |

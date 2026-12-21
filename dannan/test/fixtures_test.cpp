@@ -261,7 +261,7 @@ TEST(BarePeer, IsMetUnderItsIdWithItsAdvertsTelemetryAndAnswers) {
   TempDir dir;
   std::ofstream(dir.path() / "cluster.key") << "bare peer test";
   const auto key = test::load_cluster_key(dir.path() / "cluster.key");
-  constexpr net::MessageType echo{1321};
+  constexpr net::MessageType echo = net::message_type("test/echo");
   constexpr uint16_t hosted_field = status::field::first_hosted;
   BarePeer under_test(dir.path() / "node", key);
   under_test.start();
@@ -274,7 +274,7 @@ TEST(BarePeer, IsMetUnderItsIdWithItsAdvertsTelemetryAndAnswers) {
   shape.adverts["capacity"] = membership::u64_advert(4096);
   shape.telemetry = [](status::Telemetry& record) { record.set_u64(hosted_field, 42); };
   shape.before_start = [](Node& node) {
-    node.context().routes().add(echo, {"echo", net::Lanes::control, net::Frames::control_only, false},
+    node.context().routes().add({"test/echo", net::Lanes::control, net::Frames::control_only, false},
                                 [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
                                   return net::Handled::processed({net::message::ok, request.payload, {}});
                                 });

@@ -32,7 +32,7 @@ TEST(RouteTable, DannansOwnTypesAreRegisteredWithTheirNumbers) {
   EXPECT_EQ(routes.find(message::ok)->name, "ok");
   EXPECT_EQ(routes.find(message::error)->name, "error");
   // Requests from 1, replies from 100, error last of the core block's.
-  const std::vector<std::pair<MessageType, uint16_t>> numbers{{message::ping, 1},
+  const std::vector<std::pair<MessageType, uint64_t>> numbers{{message::ping, 1},
                                                               {message::members, 2},
                                                               {message::session_retire, 3},
                                                               {message::promote_read_ahead, 4},
@@ -58,28 +58,78 @@ TEST(RouteTable, DannansOwnTypesAreRegisteredWithTheirNumbers) {
                                                               {message::relay_offer_reply, 107},
                                                               {message::error, 127}};
   for (const auto& [type, number] : numbers) {
-    EXPECT_EQ(static_cast<uint16_t>(type), number);
+    EXPECT_EQ(static_cast<uint64_t>(type), number);
     EXPECT_NE(routes.find(type), nullptr) << number;
   }
 }
 
-TEST(RouteTable, ARegistrationTakesItsNumberOnce) {
+// A hosted type is registered by its name alone, and its number is the one the wire spec works out from it
+// (the maintainer, 2026-12-20: no registry at Dannan, no numbers chosen by hand).
+TEST(RouteTable, ATypeIsRegisteredByItsNameAndHasItsNumber) {
   auto routes = RouteTable::with_dannan_types();
-  routes.add(MessageType{1027}, {"have_object", Lanes::control, Frames::any, false});
-  EXPECT_THROW(routes.add(MessageType{1027}, {"again", Lanes::control, Frames::control_only, false}), std::invalid_argument);
-  EXPECT_THROW(routes.add(message::ping, {"ping", Lanes::control, Frames::control_only, false}), std::invalid_argument);
+  const auto type = routes.add({"dagda/have_object", Lanes::control, Frames::any, false});
+  EXPECT_EQ(type, message_type("dagda/have_object"));
+  EXPECT_EQ(static_cast<uint64_t>(type), contract::name_number("dagda/have_object"));
+  ASSERT_NE(routes.find(type), nullptr);
+  EXPECT_EQ(routes.find(type)->name, "dagda/have_object");
+  EXPECT_EQ(routes.name(type), "dagda/have_object");
+  EXPECT_FALSE(routes.is_core(type));
+  // The number is known to the compiler, so a handler may switch on it.
+  switch (type) {
+    case message_type("dagda/have_object"):
+      break;
+    default:
+      ADD_FAILURE() << "the type is not its own constant";
+  }
 }
 
-// 1 to 511 are Dannan's, known to this version or not: a hosted system
-// numbers its types from 512, freely (the maintainer, 2026-11-04).
-TEST(RouteTable, UserTypesStartAt512) {
+TEST(RouteTable, ATypeIsRegisteredOnce) {
   auto routes = RouteTable::with_dannan_types();
-  EXPECT_EQ(first_user_type, 512);
-  for (const uint16_t reserved : {uint16_t{0}, uint16_t{17}, uint16_t{500}, uint16_t{511}})
-    EXPECT_THROW(routes.add(MessageType{reserved}, {"x", Lanes::control, Frames::control_only, false}), std::invalid_argument);
-  EXPECT_NO_THROW(routes.add(MessageType{512}, {"first", Lanes::control, Frames::control_only, false}));
+  routes.add({"dagda/have_object", Lanes::control, Frames::any, false});
+  EXPECT_THROW(routes.add({"dagda/have_object", Lanes::data, Frames::any, false}), std::invalid_argument);
+  EXPECT_EQ(routes.find(message_type("dagda/have_object"))->lanes, Lanes::control);
+}
+
+// No hosted name can be one of Dannan's: those have no system before a '/'.
+TEST(RouteTable, ANameThatIsNotSystemAndMessageIsRefused) {
+  auto routes = RouteTable::with_dannan_types();
+  for (const char* name : {"", "ping", "/put", "dagda/", "dagda/put object"})
+    EXPECT_THROW(routes.add({name, Lanes::control, Frames::control_only, false}), std::invalid_argument) << name;
+}
+
+// Two names on one number: the second is refused, and the error names both. The numbering is given here, since
+// no two names on one number are known.
+TEST(RouteTable, TwoNamesOnOneNumberAreRefusedNamingBoth) {
+  auto routes = RouteTable::with_dannan_types([](std::string_view) -> uint64_t { return 4096; });
+  EXPECT_EQ(routes.add({"dagda/put", Lanes::control, Frames::any, false}), MessageType{4096});
+  try {
+    routes.add({"mimir/ask", Lanes::control, Frames::any, false});
+    ADD_FAILURE() << "a second name took the number";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("dagda/put"), std::string::npos) << refused.what();
+    EXPECT_NE(std::string(refused.what()).find("mimir/ask"), std::string::npos) << refused.what();
+  }
+  EXPECT_EQ(routes.name(MessageType{4096}), "dagda/put");
+}
+
+TEST(RouteTable, ARetiredNameIsNotRegisteredAgain) {
+  auto routes = RouteTable::with_dannan_types();
+  routes.retire("dagda/old_put");
+  EXPECT_THROW(routes.add({"dagda/old_put", Lanes::control, Frames::any, false}), std::invalid_argument);
+  routes.add({"dagda/put", Lanes::control, Frames::any, false});
+  EXPECT_THROW(routes.retire("dagda/put"), std::invalid_argument);
+  EXPECT_THROW(routes.retire("ping"), std::invalid_argument);
+}
+
+// 1 to 511 are Dannan's, known to this version or not.
+TEST(RouteTable, NumbersBelow512AreDannans) {
+  const auto routes = RouteTable::with_dannan_types();
+  EXPECT_EQ(contract::first_named_number, 512u);
   EXPECT_TRUE(routes.is_core(MessageType{17}));
+  EXPECT_TRUE(routes.is_core(MessageType{511}));
   EXPECT_FALSE(routes.is_core(MessageType{512}));
+  auto low = RouteTable::with_dannan_types([](std::string_view) -> uint64_t { return 511; });
+  EXPECT_THROW(low.add({"dagda/put", Lanes::control, Frames::any, false}), std::invalid_argument);
 }
 
 // Core types are Dannan's and keep Dannan's rules; every other number is a
@@ -102,9 +152,8 @@ TEST(RouteTable, CoreTypesAreDannansAndCannotBeRedefined) {
   for (const auto type :
        {message::ping, message::members, message::session_retire, message::cancel_transfer, message::dial_request, message::ok, message::error})
     EXPECT_TRUE(routes.is_core(type));
-  EXPECT_THROW(routes.add(message::ping, {"mine", Lanes::both, Frames::any, false}), std::invalid_argument);
-  routes.add(MessageType{1028}, {"get_object", Lanes::data, Frames::not_control, false});
-  EXPECT_FALSE(routes.is_core(MessageType{1028}));
+  EXPECT_THROW(routes.add({"ping", Lanes::both, Frames::any, false}), std::invalid_argument);
+  EXPECT_EQ(routes.find(message::ping)->frames, Frames::control_only);
   // Core rules still hold.
   EXPECT_FALSE(routes.allowed(message::members, Lane::data, FrameType::control));
   EXPECT_FALSE(routes.allowed(message::ping, Lane::control, FrameType::loader));
@@ -112,10 +161,10 @@ TEST(RouteTable, CoreTypesAreDannansAndCannotBeRedefined) {
 
 TEST(RouteTable, LanesAndFramesAreEnforcedByRegistration) {
   auto routes = RouteTable::with_dannan_types();
-  routes.add(MessageType{1028}, {"get_object", Lanes::data, Frames::not_control, false});
-  EXPECT_TRUE(routes.allowed(MessageType{1028}, Lane::data, FrameType::foreground));
-  EXPECT_FALSE(routes.allowed(MessageType{1028}, Lane::data, FrameType::control));
-  EXPECT_FALSE(routes.allowed(MessageType{1028}, Lane::control, FrameType::foreground));
+  const auto get = routes.add({"dagda/get_object", Lanes::data, Frames::not_control, false});
+  EXPECT_TRUE(routes.allowed(get, Lane::data, FrameType::foreground));
+  EXPECT_FALSE(routes.allowed(get, Lane::data, FrameType::control));
+  EXPECT_FALSE(routes.allowed(get, Lane::control, FrameType::foreground));
   // ping rides both lanes, so a DATA lane's dead NAT mapping is noticed.
   EXPECT_TRUE(routes.allowed(message::ping, Lane::data, FrameType::control));
   EXPECT_TRUE(routes.allowed(message::ping, Lane::control, FrameType::control));
@@ -136,8 +185,8 @@ TEST(RouteTable, HealthAndMembershipAreFastControl) {
   EXPECT_TRUE(routes.is_fast_control(message::members));
   EXPECT_FALSE(routes.is_fast_control(message::telemetry));
   EXPECT_FALSE(routes.is_ordered(message::ping));
-  routes.add(MessageType{1054}, {"put_metadata_commit", Lanes::control, Frames::any, false, false, true});
-  EXPECT_TRUE(routes.is_ordered(MessageType{1054}));
+  const auto put = routes.add({"dagda/put_metadata_commit", Lanes::control, Frames::any, false, false, true});
+  EXPECT_TRUE(routes.is_ordered(put));
   EXPECT_FALSE(routes.is_ordered(MessageType{1999}));
 }
 
@@ -151,7 +200,8 @@ TEST(RouteTable, NothingFlowsOnTheProbeLane) {
 TEST(RouteTable, NamesEveryTypeItKnowsAndNumbersTheRest) {
   const auto routes = RouteTable::with_dannan_types();
   EXPECT_EQ(routes.name(message::members_reply), "members_reply");
-  EXPECT_EQ(routes.name(MessageType{1999}), "1999");
+  EXPECT_EQ(routes.name(MessageType{1999}), "00000000000007cf");
+  EXPECT_EQ(routes.name(MessageType{500}), "500");
 }
 
 }  // namespace

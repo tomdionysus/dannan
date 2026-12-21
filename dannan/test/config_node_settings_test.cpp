@@ -108,6 +108,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.thread_restart_ms",
                           "cluster.thread_restart_max_ms",
                           "cluster.clock_probe_ms",
+                          "cluster.clock_sample_ms",
                           "cluster.certificate_warning_ms",
                           "cluster.external_ip.enabled",
                           "cluster.external_ip.host",
@@ -127,9 +128,10 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.paths.observers",
                           "cluster.leave_notice_ms",
                           "cluster.silent_vote_timeout_ms",
-                          "cluster.external_ip.peer_wait_ms"})
+                          "cluster.external_ip.peer_wait_ms",
+                          "cluster.clock_sample_ms"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 92u);
+  EXPECT_EQ(reader.settings.size(), 93u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -344,7 +346,7 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   const auto paced = node_config(
       reader.read({"--cluster-telemetry-floor-ms=31", "--cluster-telemetry-gossip-ms=32", "--cluster-telemetry-gossip-records=33",
                    "--cluster-telemetry-min-ttl-ms=34", "--cluster-roster-flush-ms=35", "--cluster-cpu-report-ms=36", "--cluster-thread-restart-ms=37",
-                   "--cluster-thread-restart-max-ms=38", "--cluster-clock-probe-ms=39", "--cluster-certificate-warning-ms=0"}),
+                   "--cluster-thread-restart-max-ms=38", "--cluster-clock-probe-ms=39", "--cluster-clock-sample-ms=40", "--cluster-certificate-warning-ms=0"}),
       none);
   EXPECT_EQ(paced.telemetry_floor, milliseconds(31));
   EXPECT_EQ(paced.telemetry_gossip_every, milliseconds(32));
@@ -355,11 +357,13 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   EXPECT_EQ(paced.thread_restart_backoff, milliseconds(37));
   EXPECT_EQ(paced.thread_restart_backoff_max, milliseconds(38));
   EXPECT_EQ(paced.clock_probe_deadline, milliseconds(39));
+  EXPECT_EQ(paced.clock_sample_lifetime, milliseconds(40));
   EXPECT_EQ(paced.certificate_warning, milliseconds(0));
   const auto defaults = node_config(reader.read({}), none);
   EXPECT_EQ(defaults.telemetry_floor, milliseconds(250));
   EXPECT_EQ(defaults.telemetry_gossip_records, 64u);
   EXPECT_EQ(defaults.certificate_warning, std::chrono::hours(24 * 7));
+  EXPECT_EQ(defaults.clock_sample_lifetime, milliseconds(60000));
   const auto lookup =
       node_config(reader.read({"--cluster-external-ip-enabled", "--cluster-external-ip-host", "ip.example.net", "--cluster-external-ip-family", "v6"}), none);
   EXPECT_TRUE(lookup.connectivity.external_ip.enabled);

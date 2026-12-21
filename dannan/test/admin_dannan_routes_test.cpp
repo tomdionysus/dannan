@@ -61,6 +61,7 @@ struct FakeNodes final : Nodes {
   std::map<std::pair<identity::NodeId, net::Lane>, net::Purpose> paths;
   std::map<identity::NodeId, std::chrono::milliseconds> rtts;
   std::map<identity::NodeId, std::chrono::milliseconds> offsets;
+  std::map<identity::NodeId, std::chrono::milliseconds> ages;
   uint64_t read_unix_ms = now_ms;
 
   const membership::NodeRecord* record(const identity::NodeId& node) const {
@@ -130,6 +131,13 @@ struct FakeNodes final : Nodes {
     std::lock_guard lock(mutex);
     const auto found = offsets.find(node);
     return found == offsets.end() ? std::nullopt : std::optional(found->second);
+  }
+  std::optional<membership::ClockOffsets::Measured> clock_sample(const identity::NodeId& node) const override {
+    std::lock_guard lock(mutex);
+    const auto found = offsets.find(node);
+    if (found == offsets.end()) return std::nullopt;
+    const auto age = ages.find(node);
+    return membership::ClockOffsets::Measured{found->second, age == ages.end() ? 0ms : age->second};
   }
   bool clock_in_bounds() const override { unused(); }
   std::vector<membership::IdentityReset> identity_resets() const override { unused(); }
@@ -245,6 +253,7 @@ struct Served {
     nodes.rtts[id(4)] = 18ms;
     nodes.offsets[id(2)] = -3ms;
     nodes.offsets[id(4)] = 7ms;
+    nodes.ages[id(4)] = 2500ms;
     nodes.offsets[id(1)] = 0ms;  // never this node's own
     time.advance(42s);
     hlc.counters.not_merged = 1;
@@ -455,7 +464,7 @@ TEST(AdminDannanRoutes, ClockSaysWhetherThisNodeIssuesAndWhyNot) {
   const auto answer = served.get("/api/v1/dannan/clock", "reader");
   ASSERT_EQ(answer.result(), http::Status::ok);
   EXPECT_EQ(body_of(answer), expected(R"({"issuing":true,"out_of_bounds":false,"why":null,"wall_unix_ms":1793700000000,
-    "offset_bound_ms":2000,"max_ahead_ms":5000,"offsets":[{"id":"@2","offset_ms":-3},{"id":"@4","offset_ms":7}],
+    "offset_bound_ms":2000,"max_ahead_ms":5000,"offsets":[{"id":"@2","offset_ms":-3,"age_ms":0},{"id":"@4","offset_ms":7,"age_ms":2500}],
     "not_merged":1,"overflows":2,"raises_off_loop":3})"));
   served.hlc.issues = false;
   served.hlc.out = true;
