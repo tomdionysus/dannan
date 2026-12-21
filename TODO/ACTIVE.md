@@ -58,10 +58,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   2. **Next: small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body, develop merged in). The first build, 2026-12-21, showed its test
      asked for a state that cannot be (both ends' DATA lanes down as the circuit opens), so it failed with the mend and without. It now holds one end's lane at a
      time. Next: red with only the mend taken out (build/red/wt-body), green on `LevelZero*`, gate, land (build/land-carrier.txt, rec.py key `carrier`).
-     - **Then, in 0.16.0 (agreed with the coordinating session, 2026-12-21): one deadline for a relayed open.** With both ends' DATA lanes to the relay down, a
-       relayed DATA circuit never opens, though CONTROL is meant to carry it: the relay may wait one connect timeout for each end's lane, and the far end one more,
-       while the opener allows three in all, so its deadline passes first. Known from reading paths.cpp and one failed run; older than the relay carrier. Red first:
-       both lanes held down through the seams and time stepped, the open failing by its deadline before the mend and falling back to CONTROL after it.
+     - Its new red and green runs are under way on a cluster machine (build/carrier-runs2.log; the forced wire tests run after them, in the same log).
+     - **Then, in 0.16.0 (agreed with the coordinating session, 2026-12-21): one deadline for a relayed open.** `feature/relayed-open-deadline` (build/dl/wt-body, on top of
+       `feature/relay-carrier`): test 0aebf14b, mend bfaa138b, written and not yet built. The client tells the path maker its `path_timeout`; `relay_open` and `relay_offer`
+       carry what is left (wire 4, `within_ms`); a wait for a lane takes at most half of what is left; punches leave half for the relays. The test
+       (`LevelZero.ADataCircuitOpensOnControlWithNeitherEndsDataLaneUp`) runs on an injected clock that moves at the real one's rate, not stepped by hand: tell the
+       coordinating session so with the result. Red (build/dlred/wt-body) and green (`LevelZero*`) are chained after the runs above, into build/deadline-runs.log. Then gate and
+       land, after the relay carrier; a landing text and a rec.py key are still to be written.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
   4. **Develop's hosted CI is red** at 0a5a1fd8 (run 50879466389, tests only), mended by 4c84b933; its run is to be followed. Last green: 531341ca (run 50859076496, 2026-12-21, all 15 jobs).
