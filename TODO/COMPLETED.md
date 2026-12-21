@@ -4,6 +4,17 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The wire version tests on a kernel without BBR, in 0.16.0 (2026-12-21)
+
+One squash onto develop, 4c84b933, from fix/wire-test-sockets. Tests only: hosted run 50879466389, the first of the named types, was red on four WireVersions tests.
+
+- They count every warning a node logs, and a node whose kernel has no BBR warns of that as well. The build machines have BBR, so the gate was green. The tests'
+  node now gives its socket options to its server too, and the four ask for the system's own congestion control.
+- Red, on a copy whose BBR is made unavailable: the same four tests, as on the hosted runners. Green with the mend on that same copy.
+- Gate on a build machine, at 0630f179: build 0, dannan_tests 2772 passed, none failed, docs 0. ci.sh check 0. 0630f179 is what landed, outside TODO.
+
+Docs: none; nothing outside the tests changed.
+
 ## 64-bit types and owners registered by name, wire 4 alone, in 0.16.0 (2026-12-21)
 
 One squash onto develop, 7aa5cdf5, from feature/named-types (the maintainer's decisions of 2026-12-20 in the plan; the design's "Wire 4"; the wire spec, section 4).

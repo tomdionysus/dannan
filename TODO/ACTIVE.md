@@ -46,8 +46,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **64-bit message types and owners by name, wire 4 only: landed as 7aa5cdf5** (COMPLETED.md; gate 2772 passed, none failed). The API is sent to the coordinating session,
      which relayed it with the answer to Dagda. Hosted run 50879466389 was red on four
-     WireVersions tests, which counted the warning a kernel without BBR gives; the mend is `fix/wire-test-sockets` (build/wt-sockets, 0630f179): red proven, then green,
-     gate, land (build/land-sockets.txt, rec.py key `sockets`), and the next hosted run's result to the coordinating session.
+     WireVersions tests, which counted the warning a kernel without BBR gives; mended by 4c84b933
+     (gate 2772 passed). Left to do: hosted run 50891208845's result, red or green, to the coordinating session.
+     - **The same tests, the condition forced:** `fix/wire-tests-forced` (build/wt-sockets, d58b6528) asks for a congestion control no kernel has, so every Linux machine
+       gives the warning, and counts every warning but that one. Next: its run (`WireVersions.*:Journal.*`), gate, land.
      - **Told to others 2026-12-21, by reading:** 0.14.x lists a dead node active after gossip as 0.15.0 does (mended by 47628860); at 0.14.1 majorities count only
        the replica set given, and founding.cpp does not exist there.
      - **Answered 2026-12-21:** nothing Dagda has released relies on a dead node being absent from `active()`, and it needs no 0.15.x patch; its unreleased repair hold reads
@@ -56,12 +58,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   2. **Next: small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body, develop merged in). The first build, 2026-12-21, showed its test
      asked for a state that cannot be (both ends' DATA lanes down as the circuit opens), so it failed with the mend and without. It now holds one end's lane at a
      time. Next: red with only the mend taken out (build/red/wt-body), green on `LevelZero*`, gate, land (build/land-carrier.txt, rec.py key `carrier`).
-     - **Found on the way, not mended:** with both ends' DATA lanes to the relay down, a relayed DATA circuit never opens, though CONTROL is meant to carry it. The
-       relay may wait one connect timeout for each end's lane, and the far end one more; the opener allows three in all, so its deadline passes first. Older than the
-       mend. To tell the coordinating session, with a recommendation.
+     - **Then, in 0.16.0 (agreed with the coordinating session, 2026-12-21): one deadline for a relayed open.** With both ends' DATA lanes to the relay down, a
+       relayed DATA circuit never opens, though CONTROL is meant to carry it: the relay may wait one connect timeout for each end's lane, and the far end one more,
+       while the opener allows three in all, so its deadline passes first. Known from reading paths.cpp and one failed run; older than the relay carrier. Red first:
+       both lanes held down through the seams and time stepped, the open failing by its deadline before the mend and falling back to CONTROL after it.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
-  4. **Develop's hosted CI is red** at 0a5a1fd8 (run 50879466389, tests only; item 1). Last green: 531341ca (run 50859076496, 2026-12-21, all 15 jobs).
+  4. **Develop's hosted CI is red** at 0a5a1fd8 (run 50879466389, tests only), mended by 4c84b933; its run is to be followed. Last green: 531341ca (run 50859076496, 2026-12-21, all 15 jobs).
      - **After every push to develop:** follow the hosted run to its end and tell the coordinating session the result. A landing is not finished until its run is green.
   5. The sanitized packages, as they are. The full matrix (ASan, UBSan, TSan) once. Then the maintainer's own yes, asked by dialog, before any version step.
   6. **Landed for 0.16.0** (COMPLETED.md): progress frames, the standing 400, a message too large to send, the whole-bounds hook, the stamp and forget floors, guards
@@ -598,6 +601,8 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-21, a relayed open has one deadline, the caller's, handed down to every wait inside it.** Waits with limits of their own add up past the opener's, so the
+  fallback to CONTROL came too late to be used. In 0.16.0, because it is the relay carrier's own path (the coordinating session agreed).
 - **2026-12-21, a peer that shares no wire version is proven from the hello's leading fields alone, and `admit` is not asked of it.** A later wire may lay the
   rest of the hello out otherwise, and decoding it first would hide the mismatch. Lost: nothing a member of the cluster may not know, the range itself.
 - **2026-12-21, a message of more than one fragment that tells no total is refused.** Wire 4 always tells it, so the untold join, its strand turns and its
