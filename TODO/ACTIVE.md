@@ -91,8 +91,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        2. See the refusal's tests red, one mutation of the built tree at a time: the mismatch thrown before `prove()` (`AStrangerWithAnotherRange*`,
           `AnAcceptorTellsAStranger*`); `checked_refusal`'s proof not checked (`AForgedOrReplayed*`); each `fetch_add` out and `WireNotices::first` always true
           (`WireVersions.*`); the backoff check out of `ensure_lane` (`LaneUpkeep*`). And `read_header` skipping 20 (above).
-       3. A refusal in the fuzz seeds (handshake_fuzz.cpp:96, "handshake_ack"); the frame target needs no change (read).
-       4. Gate, land; then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr, with the answer to
+       3. Gate, land; then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr, with the answer to
           Dagda's point about names the caller chooses.
      - **A return nobody is told of (Ilmarinen's finding, read 2026-12-21; not yet proven; a 0.16.0 item by the coordinating session, red test first, on its own
        branch from develop):** a peer silent past `dead_after` and heard again before the next `topology_changed()` is told to no watcher, though `active()` had
