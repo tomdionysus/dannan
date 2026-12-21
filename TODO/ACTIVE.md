@@ -72,16 +72,21 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          hand there, `hello_speaking`).
        - The route table by name: `net::message_type(name)`, `RouteTable::add(registration)`, `retire(name)`, the numbering an argument of `with_dannan_types`;
          `Routes::add` and `retire` the same; every caller in tests, examples, tools and README (names `test/...`, `example/...`, `tools/...`).
+       - The ledger's owners by name: `sched::memory_owner(name)`, `add_owner(name)` on the ledger and `Budget`, `RetainedMemoryStats::owner_names`,
+         `MemoryOwner::hosted` for a reserve that names none; `hosted_first` and the ranges gone. Tests in sched_memory_test.cpp and node_test.cpp.
+       - Wire 3's join path out: every message of more than one fragment tells its total (`MessageAssembler::push` refuses one that does not), and
+         `OutboundQueue::next(max_frame)` always tells it. Five tests went with the behaviour, two in net_session_test.cpp and three in net_assembler_test.cpp;
+         the last three have a wire-4 test each in their place, and `AMessageOfOneFragmentIsWholeAtOnce` is new: say so with the counts at the landing.
+       - Found on the way: `Session::read_header` skipped 20 bytes to the request id, the old header's place, so with the 32-byte header a reply's bytes were no
+         progress for its call. It now reads the header's last field. To do: see a test fail with the 20 (a slow reply's progress, net_session_test.cpp); if none
+         does, write one.
        - `WorkStats::unrecognised`, and timings of their own for only the first 256 types not registered here (`net::unregistered_types_kept`).
        - upgrading.md, CHANGELOG, LLMS.yaml, overview.md, guide/delivery.md and guide/nodes.md say all of this. upgrading.md's "a node missed out" is to gain
          the log lines once they exist.
      - **Next, in order:**
-       1. The ledger (retained_memory.h, .cpp; `Budget` in context.h:479; `BudgetNoun` in node.cpp:483): `MemoryOwner : uint64_t`; `hosted_first` and the Dagda
-          and Ilmarinen ranges out; `hosted = 6` in their place for `reserve(work, bytes)`, which names no owner; `add_owner(name)` on the ledger (a `NameTable`
-          under `_mutex`) and on `Budget`; `RetainedMemoryStats::owner_names`; an owner below `contract::first_named_number` still refused from a hosted system.
-          Tests: node_test.cpp:1606 and :1634, sched_memory_test.cpp:34, :133 and :305. Then upgrading.md and CHANGELOG.
-       2. Wire 3's join path out: `MessageAssembler`'s untold join (`join_some`, `_waiting` in session.cpp), `OutboundQueue::next`'s flag, their tests (behaviour removed).
-       3. The proven refusal, its logs, counts and tests (the design). Then the fuzz harness (handshake_fuzz.cpp:123), build, gate, land.
+       1. Small ends of the join path's removal: the wire-version argument of `Pair` in net_session_test.cpp (about line 145), which no test passes now; `told`
+          reading in handshake_fuzz.cpp:123; any comment still saying wire 3 (channel.cpp:16).
+       2. The proven refusal, its logs, counts and tests (the design). Then the fuzz harness (handshake_fuzz.cpp:123), build, gate, land.
      - Red tests: the name rules and their vectors; a forced duplicate naming both names; an unknown number refused and counted; a wire-3 frame and random
        bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
      - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml. Then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr.

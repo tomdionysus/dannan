@@ -496,8 +496,9 @@ class Node::BudgetNoun final : public Budget {
       throw std::invalid_argument("a unit of " + std::string(sched::work_class_name(work)) + " work (" + std::to_string(unit_bytes) +
                                   " bytes) does not fit the node's budget for it (" + std::to_string(room) + " bytes)");
   }
+  sched::MemoryOwner add_owner(const std::string& name) override { return _node._memory.add_owner(name); }
   std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, uint64_t bytes) override {
-    return _node._memory.try_acquire(work, sched::MemoryOwner::hosted_first, bytes);
+    return _node._memory.try_acquire(work, sched::MemoryOwner::hosted, bytes);
   }
   std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, sched::MemoryOwner owner, uint64_t bytes) override {
     return _node._memory.try_acquire(work, hosted(owner), bytes);
@@ -513,9 +514,9 @@ class Node::BudgetNoun final : public Budget {
 
  private:
   static sched::MemoryOwner hosted(sched::MemoryOwner owner) {
-    if (static_cast<uint16_t>(owner) < static_cast<uint16_t>(sched::MemoryOwner::hosted_first))
-      throw std::invalid_argument("memory owner " + std::to_string(static_cast<uint16_t>(owner)) + " is Dannan's; a hosted system numbers its own from " +
-                                  std::to_string(static_cast<uint16_t>(sched::MemoryOwner::hosted_first)));
+    if (static_cast<uint64_t>(owner) < contract::first_named_number)
+      throw std::invalid_argument("memory owner " + contract::number_text(static_cast<uint64_t>(owner)) +
+                                  " is Dannan's; a hosted system names its own (Budget::add_owner)");
     return owner;
   }
 

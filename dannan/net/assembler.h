@@ -9,7 +9,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -24,13 +23,10 @@ namespace dannan::net {
 
 // Reassembles one session's incoming fragments into messages, with bounds
 // beyond the per-message one: how many messages may be incomplete at once,
-// and how many bytes they may hold together. A message whose first fragment
-// tells its total (wire 4) is joined as it arrives into one buffer of that
-// total, which counts against the incomplete budget from its first fragment;
-// what arrives is held to it. A message of more than one fragment with no told
-// total (wire 3) is joined a fragment at a time by join_some() once its last
-// arrives, so its reader may serve other work between pieces; it counts against
-// the incomplete budget until it is whole. Every fragment's bytes are
+// and how many bytes they may hold together. A message of more than one fragment
+// tells its total in its first, and is joined as it arrives into one buffer of
+// that total, which counts against the incomplete budget from then; what arrives
+// is held to it. Every fragment's bytes are
 // charged to the node's retained-memory ledger as reassembly, as `owner` (a
 // data lane's apart from the control lane's, 0.14.0); the leases travel with
 // the finished message. A fragment that breaks a rule throws FrameRefused and
@@ -50,40 +46,28 @@ class DANNAN_API MessageAssembler {
   bool reserve(const WireFragment& fragment, std::function<void()> retry);
   // The finished message when `fragment` was its last, else empty. Charges the lease reserve()
   // took, or, without one, takes it now and throws FrameRefused when the ledger cannot hold it.
-  // A last fragment of an untold message of more than one leaves it to join_some().
   std::optional<Frame> push(WireFragment fragment);
-  // Whether a message waits to be joined.
-  bool joining() const noexcept { return !_joining.empty(); }
-  // The request whose message join_some() goes on with next, if any.
-  std::optional<uint64_t> joining_id() const noexcept { return _joining.empty() ? std::nullopt : std::optional<uint64_t>(_joining.front().request_id); }
-  // Copies one fragment of the oldest message waiting into its whole, letting the fragment go: the
-  // message once whole, else empty. Empty when none waits.
-  std::optional<Frame> join_some();
-  // A promotion of an incomplete message, or one waiting to be joined, to a more urgent class.
+  // A promotion of an incomplete message to a more urgent class.
   void promote(uint64_t request_id, sched::FrameType frame);
-  // Drops an incomplete message, or one waiting to be joined (its sender cancelled it).
+  // Drops an incomplete message (its sender cancelled it).
   void discard(uint64_t request_id);
-  // Drops every incomplete message, every one waiting to be joined, and the memory they hold.
+  // Drops every incomplete message, and the memory they hold.
   void clear();
 
-  size_t incomplete_messages() const noexcept { return _partial.size() + _joining.size(); }
+  size_t incomplete_messages() const noexcept { return _partial.size(); }
   size_t incomplete_bytes() const noexcept { return _partial_bytes; }
 
  private:
   struct Partial {
     sched::FrameType frame = sched::FrameType::control;
     MessageType type{};
-    // Untold (wire 3): the fragments as they came, joined once when the last arrives, since
-    // growing one buffer would leave it up to twice the size.
-    std::vector<Bytes> pieces;
+    // The whole size, as its first fragment told it: what it holds of the incomplete budget.
+    size_t total = 0;
     // What has arrived.
     size_t size = 0;
     MemoryHold memory;
-    // Told (wire 4): the whole size, and the one buffer each piece is copied into as it arrives.
-    std::optional<uint64_t> total{};
+    // The one buffer each piece is copied into as it arrives.
     Bytes joined{};
-    // What the message holds of the incomplete budget: its told total, else what has arrived.
-    size_t held() const noexcept { return total ? static_cast<size_t>(*total) : size; }
   };
 
   // The class a fragment's bytes are charged at: its message's, raised by any promotion.
@@ -91,16 +75,7 @@ class DANNAN_API MessageAssembler {
   static uint64_t charged_bytes(size_t payload) noexcept { return payload + sizeof(sched::RetainedMemoryLedger::Lease); }
   void charge(MemoryHold& memory, sched::FrameType frame, size_t bytes);
 
-  // An untold message whose last fragment has come, joined a piece at a time into `whole`.
-  struct Joining {
-    uint64_t request_id = 0;
-    Partial partial;
-    Bytes whole{};
-    size_t next = 0;
-  };
-
   std::map<uint64_t, Partial> _partial;
-  std::deque<Joining> _joining;
   size_t _partial_bytes = 0;
   const size_t _max_messages;
   const size_t _max_bytes;

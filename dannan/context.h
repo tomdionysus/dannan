@@ -482,11 +482,17 @@ class DANNAN_API Budget {
   /// Declares a unit of work the class must always be able to hold.
   /// @throws std::invalid_argument if the node's budget cannot hold one.
   virtual void declare(sched::WorkClass work, uint64_t unit_bytes) = 0;
-  /// Holds `bytes` until the lease goes, charged to MemoryOwner::hosted_first. Waits on nothing.
+  /// Takes the name of an owner of the hosted system's ("system/what") into use, so stats() gives it
+  /// beside the figure. Any time; the same name again gives the same owner. Never waits.
+  /// @return the owner, which is sched::memory_owner(name).
+  /// @throws std::invalid_argument for a name that is not well formed, or whose number another holds.
+  virtual sched::MemoryOwner add_owner(const std::string& name) = 0;
+  /// Holds `bytes` until the lease goes, charged to MemoryOwner::hosted. Waits on nothing.
   /// @return the lease; nothing when the class has no room now.
   virtual std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, uint64_t bytes) = 0;
-  /// As reserve(), charged to `owner`, the hosted system's own.
-  /// @throws std::invalid_argument for an owner below MemoryOwner::hosted_first.
+  /// As reserve(), charged to `owner`, the hosted system's own. One never added is charged all the
+  /// same, and shows by number.
+  /// @throws std::invalid_argument for one of Dannan's own owners.
   virtual std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, sched::MemoryOwner owner, uint64_t bytes) = 0;
   /// Waits until `bytes` may be held, as the node's ledger does, charged to `owner` as reserve().
   /// Waits on other holders and on the deadline.

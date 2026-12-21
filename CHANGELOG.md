@@ -58,6 +58,10 @@
   `Routes::retire(name)` takes the name; `net::first_user_type` is gone, and nobody chooses a number. Two names on one
   number on a node are refused, the error giving both. `net::WorkStats::unrecognised` counts what arrived of types
   nothing here handles, and only the first 256 such types have timings of their own.
+- Breaking, API: a hosted system names its memory owners the same way. `sched::MemoryOwner` is 64 bits,
+  `sched::memory_owner(name)` is the owner a name stands for, and `Budget::add_owner(name)` takes the name into use, so
+  `RetainedMemoryStats::owner_names` gives it beside the figure. `MemoryOwner::hosted_first` and the ranges kept for Dagda
+  and Ilmarinen are gone; `Budget::reserve(work, bytes)` charges `MemoryOwner::hosted`.
 - Changed, wire: the first fragment of a message of more than one tells its total (a u64 at the head of its payload,
   counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in and gives it
   back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match. A 64 MiB

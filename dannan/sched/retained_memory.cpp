@@ -22,6 +22,25 @@ int priority(WorkClass work) { return 3 - static_cast<int>(work); }
 // Nothing is free: a zero-byte request still holds one byte.
 uint64_t charge(uint64_t bytes) { return std::max<uint64_t>(1, bytes); }
 
+// Dannan's own owners by name; null for anyone else's.
+const char* own_name(MemoryOwner owner) {
+  switch (owner) {
+    case MemoryOwner::rpc_frame:
+      return "dannan/rpc-frame";
+    case MemoryOwner::transfer_buffers:
+      return "dannan/transfer-buffers";
+    case MemoryOwner::deferred_reply:
+      return "dannan/deferred-reply";
+    case MemoryOwner::bulk_frame:
+      return "dannan/bulk-frame";
+    case MemoryOwner::fetch_kept:
+      return "dannan/fetch-kept";
+    case MemoryOwner::hosted:
+      return "dannan/hosted";
+  }
+  return nullptr;
+}
+
 }  // namespace
 
 RetainedMemoryLedger::Lease::Lease(Lease&& other) noexcept : _anchor(std::move(other._anchor)), _id(other._id), _bytes(other._bytes) {
@@ -74,6 +93,11 @@ RetainedMemoryLedger::RetainedMemoryLedger(uint64_t capacity_bytes, uint64_t con
       _loader_reserve > _capacity - _control_reserve - _foreground_reserve ||
       _reassembly_reserve > _capacity - _control_reserve - _foreground_reserve - _loader_reserve)
     throw std::invalid_argument("retained-memory reserves exceed capacity");
+}
+
+MemoryOwner RetainedMemoryLedger::add_owner(const std::string& name) {
+  contract::Lock lock(_mutex);
+  return static_cast<MemoryOwner>(_owner_names.add(name));
 }
 
 uint64_t RetainedMemoryLedger::ceiling(WorkClass work, MemoryOwner owner) const noexcept {
@@ -287,6 +311,13 @@ RetainedMemoryStats RetainedMemoryLedger::stats() const {
   out.peak_used_bytes = _peak;
   out.reclaimable_bytes = _reclaimable;
   out.owner_bytes = _owner_bytes;
+  for (const auto& [owner, _] : _owner_bytes) {
+    if (const char* own = own_name(owner)) {
+      out.owner_names.emplace(owner, own);
+    } else if (const auto* name = _owner_names.find(static_cast<uint64_t>(owner))) {
+      out.owner_names.emplace(owner, *name);
+    }
+  }
   out.admissions = _admissions;
   out.waits = _classes.all_waits();
   out.shed_requests = _shed_requests;
