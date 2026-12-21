@@ -44,30 +44,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
 - **Next, in order:**
-  1. **64-bit message types and owners by name, wire 4 only: landed as 7aa5cdf5** (COMPLETED.md; gate 2772 passed, none failed). The API is sent to the coordinating session,
-     which relayed it with the answer to Dagda. Hosted run 50879466389 was red on four
-     WireVersions tests, which counted the warning a kernel without BBR gives; mended by 4c84b933
-     (gate 2772 passed). Left to do: hosted run 50891208845's result, red or green, to the coordinating session.
-     - **The same tests, the condition forced:** `fix/wire-tests-forced` (build/wt-sockets, d58b6528) asks for a congestion control no kernel has, so every Linux machine
-       gives the warning, and counts every warning but that one. Next: its run (`WireVersions.*:Journal.*`), gate, land.
-     - **Told to others 2026-12-21, by reading:** 0.14.x lists a dead node active after gossip as 0.15.0 does (mended by 47628860); at 0.14.1 majorities count only
-       the replica set given, and founding.cpp does not exist there.
-     - **Answered 2026-12-21:** nothing Dagda has released relies on a dead node being absent from `active()`, and it needs no 0.15.x patch; its unreleased repair hold reads
-       `partition()` and needs 47628860 in 0.16.0 (it is in develop; tell Dagda if that changes). Anghammarad uses neither a watcher nor `active()`. Mimir's answer is owed
-       when it resumes (the maintainer keeps the stopped sessions stopped).
-  2. **Next: small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body, develop merged in). The first build, 2026-12-21, showed its test
-     asked for a state that cannot be (both ends' DATA lanes down as the circuit opens), so it failed with the mend and without. It now holds one end's lane at a
-     time. Next: red with only the mend taken out (build/red/wt-body), green on `LevelZero*`, gate, land (build/land-carrier.txt, rec.py key `carrier`).
-     - Its new red and green runs are under way on a cluster machine (build/carrier-runs2.log; the forced wire tests run after them, in the same log).
-     - **Then, in 0.16.0 (agreed with the coordinating session, 2026-12-21): one deadline for a relayed open.** `feature/relayed-open-deadline` (build/dl/wt-body, on top of
-       `feature/relay-carrier`): test 0aebf14b, mend bfaa138b, written and not yet built. The client tells the path maker its `path_timeout`; `relay_open` and `relay_offer`
-       carry what is left (wire 4, `within_ms`); a wait for a lane takes at most half of what is left; punches leave half for the relays. The test
-       (`LevelZero.ADataCircuitOpensOnControlWithNeitherEndsDataLaneUp`) runs on an injected clock that moves at the real one's rate, not stepped by hand: tell the
-       coordinating session so with the result. Red (build/dlred/wt-body) and green (`LevelZero*`) are chained after the runs above, into build/deadline-runs.log. Then gate and
-       land, after the relay carrier; a landing text and a rec.py key are still to be written.
+  1. **The wire version tests, the condition forced:** `fix/wire-tests-forced` (build/wt-sockets, d58b6528) asks for a congestion control no kernel has, so every
+     Linux machine gives the warning, and counts every warning but that one. Its run (`WireVersions.*:Journal.*`) is in build/carrier-runs2.log. Next: gate, land.
+  2. **A relayed circuit's opening, two mends that land together:** `feature/relayed-open-deadline` (build/dl/wt-body), which holds `feature/relay-carrier`.
+     - The relay carrier: a circuit begun on CONTROL moves its bulk onto DATA once the lane is up. Red seen 2026-12-21, for that reason.
+     - One deadline for the whole open, the caller's: the client tells the path maker its `path_timeout`; `relay_open` and `relay_offer` carry what is left
+       (wire 4, `within_ms`); an end's wait for its own lane takes at most half of what is left; punches leave half for the relays.
+     - The relay waits for neither end's lane: with only the far end's lane down, the far end's handshake timed out while the relay waited (seen 2026-12-21).
+     - The deadline's test steps its clock by hand, past each wait as `lane_wait_hook` tells of it, for the far end's lane down and for both down.
+     - Runs, into build/deadline-runs2.log (build/deadline-chain.sh): red without the deadline (build/dlred/wt-body), red without the carrier's mend
+       (build/red/wt-body), green. Next: gate, a landing text and a rec.py key for both, land; the reds, greens and suite count to the coordinating session.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
-  4. **Develop's hosted CI is red** at 0a5a1fd8 (run 50879466389, tests only), mended by 4c84b933; its run is to be followed. Last green: 531341ca (run 50859076496, 2026-12-21, all 15 jobs).
+  4. **Develop's hosted CI is green** at 091f2b53 (run 50891208845, 2026-12-21, all 15 jobs), told to the coordinating session.
      - **After every push to develop:** follow the hosted run to its end and tell the coordinating session the result. A landing is not finished until its run is green.
   5. The sanitized packages, as they are. The full matrix (ASan, UBSan, TSan) once. Then the maintainer's own yes, asked by dialog, before any version step.
   6. **Landed for 0.16.0** (COMPLETED.md): progress frames, the standing 400, a message too large to send, the whole-bounds hook, the stamp and forget floors, guards
@@ -85,6 +74,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
+- **Dagda needs 47628860 in 0.16.0** (it is in develop): tell it if that changes. Mimir's answer on replica sets is owed when it resumes.
 - **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
 - **Mimir's part count** (over 256 parts in one transaction, for FLUSHALL, FLUSHDB and SWAPDB): the maintainer ruled, Mimir says
   (2026-12-16), that Mimir 0.3.0 refuses them above 256 shards and that Dannan is asked to raise the count in a later release. Nothing in
@@ -604,6 +594,10 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-21, the relay waits for neither end's DATA lane as a circuit opens.** Each end waits for its own, inside the open's deadline; the far end's handshake is
+  timed from the offer, so a wait at the relay after it spent the handshake's time. A lane that comes later is taken when it is up. Agreed by the coordinating session.
+- **2026-12-21, a test of a wait on injected time steps the clock by hand, past each wait as the wait tells of itself (`lane_wait_hook`).** The coordinating session:
+  time is injected and stepped, never slept or left to run, nor run at the real clock's rate.
 - **2026-12-21, a relayed open has one deadline, the caller's, handed down to every wait inside it.** Waits with limits of their own add up past the opener's, so the
   fallback to CONTROL came too late to be used. In 0.16.0, because it is the relay carrier's own path (the coordinating session agreed).
 - **2026-12-21, a peer that shares no wire version is proven from the hello's leading fields alone, and `admit` is not asked of it.** A later wire may lay the
