@@ -1364,7 +1364,7 @@ TEST(Journal, AStallIsNoticedAgainEachPeriodAndACancelSaysSo) {
   const auto stalled = call(a, b.self, slow);
   stepper.join();
   EXPECT_FALSE(stalled.reply);
-  EXPECT_EQ(log->count(status::LogLevel::debug, "(control) peer=" + to_string(b.self.id).substr(0, 12) + " message=slow age_ms="), 3u);
+  EXPECT_EQ(log->count(status::LogLevel::debug, "(control) peer=" + to_string(b.self.id).substr(0, 12) + " message=test/slow age_ms="), 3u);
   EXPECT_EQ(log->count(status::LogLevel::debug, "RPC made no progress for 10800000 ms"), 1u);
   EXPECT_EQ(log->count(status::LogLevel::debug, "cancelled for retry"), 1u);
 }
@@ -1865,7 +1865,7 @@ TEST(Journal, AStallsWordsAreMachasAndTheCallerGetsTheSame) {
   stepper.join();
   b.gate.open();
   EXPECT_FALSE(stalled.reply);
-  const auto named = "(control) peer=" + to_string(b.self.id).substr(0, 12) + " message=slow age_ms=";
+  const auto named = "(control) peer=" + to_string(b.self.id).substr(0, 12) + " message=test/slow age_ms=";
   EXPECT_EQ(log->count(status::LogLevel::debug, "RPC stalled " + named), 1u);
   EXPECT_EQ(log->count(status::LogLevel::debug, " no_progress_ms=3600000; deadline_ms=7200000"), 1u);
   EXPECT_EQ(log->count(status::LogLevel::debug, "RPC made no progress for 7200000 ms " + named), 1u);
@@ -2240,7 +2240,7 @@ TEST(Journal, ATypesOwnNoticeReplacesItsLanes) {
     writes.recorded();
     time.advance(1h);
     EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, "RPC stalled (control) peer=") >= 1; }));
-    EXPECT_GE(log->count(status::LogLevel::debug, " message=noticed age_ms="), 1u);
+    EXPECT_GE(log->count(status::LogLevel::debug, " message=test/noticed age_ms="), 1u);
     b.gate.open();
   });
   EXPECT_TRUE(call(a, b.self, noticed).reply);
@@ -2273,7 +2273,7 @@ TEST(Journal, TheFirstNoticeCountsFromTheCallNotFromItsArming) {
   armed = true;
   std::thread stepper([&] {
     b.gate.wait_for_entries(1);
-    EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, " message=noticed age_ms=") >= 1; }));
+    EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, " message=test/noticed age_ms=") >= 1; }));
     b.gate.open();
   });
   EXPECT_TRUE(call(a, b.self, noticed).reply);
