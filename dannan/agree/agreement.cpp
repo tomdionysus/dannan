@@ -1692,17 +1692,23 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   // What the deadline's wait holds: the run until it finishes, then nothing. The schedule cannot be cancelled and its wait
   // lives until the deadline (a timer, or a simulation's event), so a wait owning the run would keep every finished run, its
   // change and its caller's functions a deadline long; one holding it weakly would let go a run nothing else holds, one whose
-  // peers' questions were dropped, before the deadline could answer it (0.16.0). Touched on the strand only.
+  // peers' questions were dropped, before the deadline could answer it (0.16.0). Touched on the strand only. The wait alone
+  // owns it: a run owning it too would own itself, and outlive a node that stops with its waits unrun.
   struct Watch {
     std::shared_ptr<Run> run;
   };
-  std::shared_ptr<Watch> watch = std::make_shared<Watch>();
+  std::weak_ptr<Watch> watch;
 
   // The deadline on the injected time, through the core's schedule.
   void arm_watch() {
     const auto remaining = std::max(std::chrono::ceil<std::chrono::milliseconds>(deadline - core->time->now()), std::chrono::milliseconds(0));
-    watch->run = shared_from_this();
-    core->schedule(remaining, [held = watch, on = strand] {
+    auto waiting = watch.lock();
+    if (!waiting) {
+      waiting = std::make_shared<Watch>();
+      watch = waiting;
+    }
+    waiting->run = shared_from_this();
+    core->schedule(remaining, [held = std::move(waiting), on = strand] {
       asio::post(on, [held] {
         const auto self = held->run;
         if (!self || self->finished) return;
@@ -1714,7 +1720,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 
   // A finished run is let go by its wait, in a turn of its own, so nothing of it is on the stack when it goes.
   void let_watch_go() {
-    asio::post(strand, [held = watch] { held->run.reset(); });
+    if (auto waiting = watch.lock()) asio::post(strand, [held = std::move(waiting)] { held->run.reset(); });
   }
 
   // The owner's change and its reduction run within `step`: what one throws fails its change and
@@ -4876,16 +4882,19 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     return std::max(std::chrono::milliseconds(0), std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now()));
   }
 
-  // What the deadline's wait holds: the sweep until it is told, then nothing, as a run's (0.16.0). Touched on `steps` only.
+  // What the deadline's wait holds: the sweep until it is told, then nothing, as a run's (0.16.0), and owned
+  // by the wait alone. Touched on `steps` only.
   struct Watch {
     std::shared_ptr<Sweeping> sweep;
   };
-  std::shared_ptr<Watch> watch = std::make_shared<Watch>();
+  std::weak_ptr<Watch> watch;
 
   void start() {
     // A store may never answer, and a forget has a deadline for each of its rounds: told by this one.
-    watch->sweep = shared_from_this();
-    core->schedule(left(), [held = watch, on = steps] {
+    auto waiting = std::make_shared<Watch>();
+    watch = waiting;
+    waiting->sweep = shared_from_this();
+    core->schedule(left(), [held = std::move(waiting), on = steps] {
       asio::post(on, [held] {
         if (const auto self = held->sweep) self->stop("the deadline passed");
       });
@@ -4898,7 +4907,7 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     asio::post(executor, [done = std::move(done), out = out] { done(out); });
     done = nullptr;
     // Let go in a turn of its own, so nothing of the sweep is on the stack when it goes.
-    asio::post(steps, [held = watch] { held->sweep.reset(); });
+    if (auto waiting = watch.lock()) asio::post(steps, [held = std::move(waiting)] { held->sweep.reset(); });
   }
   void stop(const std::string& why) {
     out.why = why + " at slot " + std::to_string(slot) + (out.why.empty() ? "" : "; before it, " + out.why);
