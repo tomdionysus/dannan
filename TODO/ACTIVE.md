@@ -69,7 +69,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - **Written, not yet built (2026-12-21); nothing on the branch has been compiled:**
        - `contract/names.h`, `names.cpp`, `names_test.cpp` (rules, vectors, OpenSSL at every length, the forced duplicate).
        - The 32-byte header and wire 4 alone in channel.h and channel.cpp, with `Frames` and `Channel` tests in net_channel_test.cpp (a wire-3 hello is made by
-         hand there, `hello_speaking`).
+         hand, `test::hello_speaking`).
        - The route table by name: `net::message_type(name)`, `RouteTable::add(registration)`, `retire(name)`, the numbering an argument of `with_dannan_types`;
          `Routes::add` and `retire` the same; every caller in tests, examples, tools and README (names `test/...`, `example/...`, `tools/...`).
        - The ledger's owners by name: `sched::memory_owner(name)`, `add_owner(name)` on the ledger and `Budget`, `RetainedMemoryStats::owner_names`,
@@ -82,19 +82,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          does, write one.
        - The proven refusal (channel.cpp `refusal_blob`, `checked_refusal`), sent by `async_accept_handshake`; `WireVersionMismatch`, `HandshakeClosed`; both ends'
          warnings through `net/wire_notices.h`; `wire_mismatches` and `handshakes_closed` in `TransportTraffic` and `TrafficTotals`. upgrading.md has the log lines.
+         Tests: `Channel.*` (the throw, byte for byte the layout by hand, strangers, belief by key and certificate, forgeries) and `WireVersions.*` in
+         net_client_test.cpp (both ends' logs and counts, the backoff on stepped time), with `fixtures/other_wire.h`.
        - `WorkStats::unrecognised`, and timings of their own for only the first 256 types not registered here (`net::unregistered_types_kept`).
        - upgrading.md, CHANGELOG, LLMS.yaml, overview.md, guide/delivery.md and guide/nodes.md say all of this.
      - **Next, in order:**
-       1. Tests of the proven refusal (the list ends the design's section); none is written. In net_channel_test.cpp, beside `hello_speaking`: the throw's type,
-          peer, range and refusal; a stranger's mismatched range is a plain `HandshakeRefused`; a refusal believed by key and by certificate; one forged, or made
-          for another hello, not believed; its body opens with version 0. In net_client_test.cpp: a raw wire-3 dialler against a server (warned once, counted twice);
-          a client against a listener that sends a refusal, and one that closes (warned once, counted each time); lane upkeep on stepped time never dials inside the
-          backoff. Red by taking each piece out of the tree built, one at a time.
-       2. A refusal in the fuzz corpus (handshake_fuzz.cpp, "handshake_ack"); the frame target needs no change (read).
-       3. Build, gate, land.
-     - Red tests: the name rules and their vectors; a forced duplicate naming both names; an unknown number refused and counted; a wire-3 frame and random
-       bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
-     - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml. Then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr.
+       1. Build on a cluster machine once the missed return's runs are done, and mend what does not compile. Then the suite.
+       2. See the refusal's tests red, one mutation of the built tree at a time: the mismatch thrown before `prove()` (`AStrangerWithAnotherRange*`,
+          `AnAcceptorTellsAStranger*`); `checked_refusal`'s proof not checked (`AForgedOrReplayed*`); each `fetch_add` out and `WireNotices::first` always true
+          (`WireVersions.*`); the backoff check out of `ensure_lane` (`LaneUpkeep*`). And `read_header` skipping 20 (above).
+       3. A refusal in the fuzz seeds (handshake_fuzz.cpp:96, "handshake_ack"); the frame target needs no change (read).
+       4. Gate, land; then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr, with the answer to
+          Dagda's point about names the caller chooses.
      - **A return nobody is told of (Ilmarinen's finding, read 2026-12-21; not yet proven; a 0.16.0 item by the coordinating session, red test first, on its own
        branch from develop):** a peer silent past `dead_after` and heard again before the next `topology_changed()` is told to no watcher, though `active()` had
        dropped it: `_told` still holds it. The same by gossip (`Node::merge`). It breaks context.h's own words (`left`: not heard of for dead_after). Same in
