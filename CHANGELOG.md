@@ -11,6 +11,10 @@
   take it as `within`, `relay_open` and `relay_offer` carry what is left of it (wire 4), and no wait inside passes it. A
   wait for a lane takes at most half of what is left, so there is time to go on by CONTROL; punches leave half for the
   relays.
+- Fixed, level 0 paths: the client's wait for a path, and the handshake on a punched or relayed stream it adopts,
+  were bounded on real timers, though the path maker counted the same deadline on `ClientOptions::time`. Both now
+  count on `time`, so one deadline runs on one clock and a stepped clock ends them. A dial's own bound, and the waits
+  for a peer's reverse dial or session, are still on real timers.
 - New, wire: a node that shares no wire version with a peer says so. Once the peer has proved itself, the accepting node sends
   a proven refusal naming the versions it speaks, then closes; before, it closed without a word, so only one end could log
   why. Both ends warn once for a peer and count every time (`wire_mismatches` in `Node::traffic()`). A dial closed without an
