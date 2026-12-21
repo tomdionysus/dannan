@@ -16,6 +16,7 @@
 #include <malloc.h>
 #endif
 
+#include <algorithm>
 #include <boost/asio/io_context.hpp>
 #include <chrono>
 #include <functional>
@@ -191,6 +192,46 @@ TEST(RunRelease, AnUnfinishedSweepGoesWithTheWaitItsNodeDrops) {
   ASSERT_GT(token.use_count(), 1) << "nothing holds the sweep: the case is not forced";
   one.reset();
   EXPECT_EQ(token.use_count(), 1) << "an unfinished sweep outlived its node";
+}
+
+// A node that keeps running keeps none of the calls that never finished by themselves, whether the peer's questions were
+// dropped or came back unanswered: each is let go once its deadline has answered it, with the node still up.
+TEST(RunRelease, ARunningNodeKeepsNoCallPastItsDeadline) {
+  for (const bool answering : {false, true}) {
+    SCOPED_TRACE(answering ? "the peer's questions come back unanswered" : "the peer's questions are dropped");
+    OneNode two({node(1), node(2)});
+    two.answering = answering;
+    constexpr size_t calls = 64;
+    std::vector<std::shared_ptr<int>> tokens;
+    size_t told = 0;
+    for (size_t i = 0; i < calls; ++i) {
+      const auto token = std::make_shared<int>(7);
+      tokens.push_back(token);
+      two.registers.change(
+          text("g/" + std::to_string(i)),
+          [token](std::optional<Bytes>) {
+            Changed out;
+            out.values = {text("v")};
+            return out;
+          },
+          600s, two.io.get_executor(), [&told, token](Outcome out) { told += out.committed ? 0 : 1; });
+    }
+    two.io.run();
+    const auto held = [&tokens] { return std::count_if(tokens.begin(), tokens.end(), [](const auto& token) { return token.use_count() > 1; }); };
+    ASSERT_EQ(told, 0u);
+    ASSERT_EQ(held(), static_cast<std::ptrdiff_t>(calls)) << "not every call is still held: the case is not forced";
+    two.time.advance(601s);
+    while (!two.waits.empty()) {
+      auto waits = std::move(two.waits);
+      two.waits.clear();
+      for (auto& wait : waits) wait();
+      waits.clear();
+      two.io.restart();
+      two.io.run();
+    }
+    EXPECT_EQ(told, calls);
+    EXPECT_EQ(held(), 0) << "calls past their deadline are still held by a running node";
+  }
 }
 
 #if defined(__GLIBC__)
