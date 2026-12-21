@@ -372,7 +372,7 @@ DANNAN_API void fit_memory_limit(NodeConfig& config, std::vector<sched::MemoryPa
 /// dannan::crypto::openssl::StandardSuite crypto;  // the root's, kept while the node lives
 /// dannan::Ports ports{steady, wall, environment, files, log, crypto.suite()};  // the root's adapters
 /// dannan::Node node(io, ports, config);
-/// node.context().routes().add(my_type, my_registration, my_handler);  // before start
+/// node.context().routes().add(my_registration, my_handler);  // before start
 /// node.start();
 /// // ... run io on its threads; at the end:
 /// node.stop();

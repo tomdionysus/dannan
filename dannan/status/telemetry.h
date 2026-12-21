@@ -151,6 +151,10 @@ struct DANNAN_API TrafficTotals {
   std::array<uint64_t, 6> out_bytes{};
   // Retirements whose peer had not closed within retire_linger, closed outright at the bound (0.16.0).
   uint64_t retire_lingers_cut = 0;
+  // Handshakes this node refused, or was refused in, because the two ends share no wire version, each peer
+  // proven; and its own dials that the peer closed without a word (0.16.0).
+  uint64_t wire_mismatches = 0;
+  uint64_t handshakes_closed = 0;
 };
 
 // What the node knows of itself for its record.

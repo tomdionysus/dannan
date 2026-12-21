@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "dannan/net/channel.h"
 #include "dannan/net/outbound.h"
 
 namespace {
@@ -287,7 +288,7 @@ TEST(Outbound, AMessageLargerThanAFrameLeavesInFragments) {
   ASSERT_TRUE(first);
   EXPECT_TRUE(first->first);
   EXPECT_FALSE(first->last);
-  EXPECT_EQ(first->payload.size(), 4096u);
+  EXPECT_EQ(first->payload.size(), 4096u - told_total_size);
   queue.written();
   auto second = queue.next(4096);
   EXPECT_FALSE(second->first);
@@ -295,32 +296,32 @@ TEST(Outbound, AMessageLargerThanAFrameLeavesInFragments) {
   queue.written();
   auto third = queue.next(4096);
   EXPECT_TRUE(third->last);
-  EXPECT_EQ(third->payload.size(), 10000u - 8192u);
+  EXPECT_EQ(third->payload.size(), 10000u - 8192u + told_total_size);
   queue.written();
   EXPECT_FALSE(queue.next(4096));
 }
 
-// At wire 4 the first fragment of a message of more than one tells its total, which takes 8 bytes of the frame:
+// The first fragment of a message of more than one tells its total, which takes 8 bytes of the frame:
 // its slice is that much shorter, and the rest follow at the full frame. A message of one frame tells none.
-TEST(Outbound, AtWireFourTheFirstFragmentTellsTheTotalInPlaceOfEightBytes) {
+TEST(Outbound, TheFirstFragmentTellsTheTotalInPlaceOfEightBytes) {
   OutboundQueue queue;
   queue.push(1, FrameType::loader, msg(10000), false);
   queue.push(2, FrameType::loader, msg(4096), false);
-  auto first = queue.next(4096, true);
+  auto first = queue.next(4096);
   ASSERT_TRUE(first);
   EXPECT_TRUE(first->first);
   EXPECT_FALSE(first->last);
   EXPECT_EQ(first->total, std::optional<uint64_t>(10000));
   EXPECT_EQ(first->payload.size(), 4096u - 8u);
   queue.written();
-  auto one = queue.next(4096, true);
+  auto one = queue.next(4096);
   ASSERT_TRUE(one);
   EXPECT_EQ(one->request_id, 2u);
   EXPECT_TRUE(one->first && one->last);
   EXPECT_FALSE(one->total);
   queue.written();
   size_t sent = first->payload.size();
-  while (auto rest = queue.next(4096, true)) {
+  while (auto rest = queue.next(4096)) {
     EXPECT_FALSE(rest->first);
     EXPECT_FALSE(rest->total);
     sent += rest->payload.size();
@@ -341,11 +342,11 @@ TEST(Outbound, UrgentWorkOvertakesATransferBetweenItsFrames) {
   EXPECT_EQ(queue.next(4096)->request_id, 3u);
 }
 
-// Equal classes share the lane frame by frame.
+// Equal classes share the lane frame by frame. Each message fills two frames, its told total included.
 TEST(Outbound, EqualClassesTakeTurnsByFrame) {
   OutboundQueue queue;
-  queue.push(1, FrameType::loader, msg(8192), false);
-  queue.push(3, FrameType::loader, msg(8192), false);
+  queue.push(1, FrameType::loader, msg(8192 - told_total_size), false);
+  queue.push(3, FrameType::loader, msg(8192 - told_total_size), false);
   EXPECT_EQ(drain(queue, 4096), (std::vector<uint64_t>{1, 3, 1, 3}));
 }
 

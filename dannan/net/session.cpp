@@ -97,7 +97,7 @@ void Session::read_header() {
                      }
                      // A byte of a reply is progress for the call awaiting it.
                      Reader peek(self->_header);
-                     peek.view(20);
+                     peek.view(frame_header_size - sizeof(uint64_t));  // the request id is the header's last field
                      const auto request_id = peek.u64();
                      if (request_id && self->ours(request_id)) {
                        contract::Lock lock(self->_mutex);
@@ -137,32 +137,10 @@ void Session::admit() {
     auto fragment = std::move(*_waiting);
     _waiting.reset();
     if (auto frame = _assembler.push(std::move(fragment))) deliver(std::move(*frame));
-    if (_assembler.joining() && !_join_posted) {
-      _join_posted = true;
-      asio::post(_strand, [self = shared_from_this()] { self->join_step(); });
-    }
   } catch (const std::exception& refused) {
     return fail(refused.what());
   }
   read_header();
-}
-
-void Session::join_step() {
-  _join_posted = false;
-  if (is_closed()) return;
-  // One fragment a turn, so the strand serves reads and other requests between them, and each is
-  // progress for the call whose reply it is.
-  auto frame = _assembler.join_some();
-  if (frame) {
-    deliver(std::move(*frame));
-  } else if (const auto id = _assembler.joining_id(); id && ours(*id)) {
-    contract::Lock lock(_mutex);
-    if (const auto found = _pending.find(*id); found != _pending.end()) found->second.moved(_options.time->now());
-  }
-  if (_assembler.joining() && !_join_posted && !is_closed()) {
-    _join_posted = true;
-    asio::post(_strand, [self = shared_from_this()] { self->join_step(); });
-  }
 }
 
 void Session::read_ended(const boost::system::error_code& error) {
@@ -468,7 +446,7 @@ void Session::write_next() {
     // Once the send side is shut nothing more is written: what is left is unwanted by the far end, which has finished.
     if (_closed || _writing || _send_shut) return;
     const auto before = _queue.reports_dropped();
-    fragment = _queue.next(_established.max_frame, _established.version >= told_total_wire_version);
+    fragment = _queue.next(_established.max_frame);
     if (fragment)
       _writing = true;
     else
@@ -684,6 +662,13 @@ void refuse(const std::shared_ptr<State>& state, const std::string& why) {
   state->done(std::make_exception_ptr(HandshakeRefused(why)), {});
 }
 
+// The answer's read ended: as a close if the peer closed, which says nothing of why.
+void refuse_unanswered(const std::shared_ptr<DialState>& state, const boost::system::error_code& error) {
+  if (error == asio::error::eof || error == asio::error::connection_reset)
+    return state->done(std::make_exception_ptr(HandshakeClosed("closed by the peer before it answered")), {});
+  refuse(state, "handshake read: " + error.message());
+}
+
 }  // namespace
 
 void async_dial_handshake(Session::Socket& socket, const Credentials& credentials, membership::NodeRecord local, size_t max_frame, Lane lane,
@@ -698,7 +683,7 @@ void async_dial_handshake(Session::Socket& socket, const Credentials& credential
   asio::async_write(socket, asio::buffer(state->client->hello_blob()), [state](const boost::system::error_code& error, size_t) {
     if (error) return refuse(state, "handshake write: " + error.message());
     asio::async_read(state->socket, asio::buffer(state->length), [state](const boost::system::error_code& read_error, size_t) {
-      if (read_error) return refuse(state, "handshake read: " + read_error.message());
+      if (read_error) return refuse_unanswered(state, read_error);
       const auto size = blob_length(state->length);
       if (size > max_handshake_blob) return refuse(state, "blob too large");
       state->body.resize(size);
@@ -732,6 +717,11 @@ void async_accept_handshake(Session::Socket& socket, const Credentials& credenti
             server_handshake(state->credentials, state->local, state->max_frame, state->body, state->remote, state->expected ? &*state->expected : nullptr);
         state->reply = std::move(reply.response_blob);
         state->session = std::move(reply.session);
+      } catch (const WireVersionMismatch& mismatch) {
+        // Told why before the close, under the handshake's own timer; whether it arrives changes nothing here.
+        state->reply = mismatch.refusal;
+        return asio::async_write(state->socket, asio::buffer(state->reply),
+                                 [state, error = std::current_exception()](const boost::system::error_code&, size_t) { state->done(error, {}); });
       } catch (...) {
         return state->done(std::current_exception(), {});
       }

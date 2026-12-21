@@ -98,6 +98,7 @@ add_executable(dannan_tests
   encoding_case_fold_test.cpp
   encoding_percent_test.cpp
   encoding_test.cpp
+  names_test.cpp
   net_assembler_test.cpp
   node_test.cpp
   net_channel_test.cpp
