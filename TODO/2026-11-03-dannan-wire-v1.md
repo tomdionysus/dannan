@@ -77,6 +77,20 @@ Rolling upgrades from here on: a node supports a version range; the
 server picks the highest common version; a hello with no overlap is
 refused. Nothing is negotiated down below a node's own minimum.
 
+**The refusal (0.16.0).** A server that shares no version with a peer whose
+hello proved itself says so before it closes, in the ack's envelope:
+
+```
+u16 0 (never a version)   u16 min   u16 max   u8 kind
+then that kind's proof over "dannan/refusal/1" + hello + the body above
+```
+
+The dialler believes the range once the proof checks. It is for the log and
+the count: it changes neither the versions offered nor the backoff. A peer
+that proved nothing gets a silent close. So that any later version can still
+be told, these never change: the hello's envelope and proofs, the hello's
+first fields (min, max, frame limit, lane, node id), and the refusal.
+
 ## 3. The node record v1
 
 ```

@@ -113,9 +113,9 @@ std::span<const uint8_t> text(const char* s) { return {reinterpret_cast<const ui
 std::array<uint8_t, 16> certificate_cluster(const crypto::Suite& suite, const identity::Certificate& ca) { return identity::cluster_id_of(ca, suite.hash); }
 
 // A peer's certificate, checked: this cluster's CA, the receiver's clock,
-// naming `node`, not revoked.
+// naming `node` if one is given, not revoked.
 identity::Certificate checked_certificate(const crypto::Suite& suite, const CertificateCredential& mine, std::span<const uint8_t> der,
-                                          const identity::NodeId& node) {
+                                          const std::optional<identity::NodeId>& node) {
   identity::Certificate certificate = [&] {
     try {
       return identity::Certificate::from_der(der);
@@ -124,7 +124,7 @@ identity::Certificate checked_certificate(const crypto::Suite& suite, const Cert
     }
   }();
   if (const auto why = suite.certificates.check_node(suite.verifier, certificate, mine.ca, mine.wall->unix_ms()); !why.empty()) throw HandshakeRefused(why);
-  if (certificate.node_id() != node) throw HandshakeRefused("the certificate names another node");
+  if (node && certificate.node_id() != *node) throw HandshakeRefused("the certificate names another node");
   if (mine.revoked && mine.revoked(certificate)) throw HandshakeRefused("the certificate is revoked");
   return certificate;
 }
@@ -139,7 +139,66 @@ Bytes sign(const crypto::Suite& suite, const CertificateCredential& mine, std::s
   return suite.identity.sign(*mine.key, message);
 }
 
+// A version no wire has: an ack that opens with it is a refusal.
+constexpr uint16_t refused_version = 0;
+
+// What a refusal's proof is made over. The hello holds the dialler's nonce, so it answers that dial alone.
+Bytes refusal_material(std::span<const uint8_t> hello, std::span<const uint8_t> refusal) { return concat({text("dannan/refusal/1"), hello, refusal}); }
+
+// The refusal of a proven peer that shares no wire version, proven as the peer proved itself.
+Bytes refusal_blob(const crypto::Suite& suite, const Credentials& credentials, uint8_t kind, std::span<const uint8_t> hello, const WireVersions& ours) {
+  Writer writer;
+  writer.u16(refused_version);
+  writer.u16(ours.min);
+  writer.u16(ours.max);
+  writer.u8(kind);
+  const auto refusal = writer.take();
+  const auto material = refusal_material(hello, refusal);
+  Writer envelope;
+  envelope.bytes(refusal);
+  if (kind == proof_by_key) {
+    envelope.bytes(suite.mac.compute(credentials.key->auth().reveal(), material));
+  } else {
+    envelope.bytes(credentials.certificate->own.der());
+    envelope.bytes(sign(suite, *credentials.certificate, material));
+  }
+  return framed(envelope.data());
+}
+
+// The versions a refusal names, once its proof checks; `reader` is past its version and `envelope` past it.
+WireVersions checked_refusal(const crypto::Suite& suite, const Credentials& credentials, std::span<const uint8_t> hello, std::span<const uint8_t> refusal,
+                             Reader& reader, Reader& envelope) {
+  WireVersions theirs;
+  theirs.min = reader.u16();
+  theirs.max = reader.u16();
+  const auto kind = reader.u8();
+  reader.finish();
+  const auto material = refusal_material(hello, refusal);
+  if (kind == proof_by_key && credentials.key) {
+    const auto mac = envelope.bytes(max_mac_size);
+    envelope.finish();
+    if (!suite.mac.verify(credentials.key->auth().reveal(), material, mac)) throw HandshakeRefused("a refusal that proves nothing");
+  } else if (kind == proof_by_certificate && credentials.certificate) {
+    const auto der = envelope.bytes(max_handshake_blob);
+    const auto signature = envelope.bytes(max_handshake_blob);
+    envelope.finish();
+    check_signature(suite, checked_certificate(suite, *credentials.certificate, der, std::nullopt), material, signature);
+  } else {
+    throw HandshakeRefused("a refusal that proves nothing");
+  }
+  return theirs;
+}
+
 }  // namespace
+
+std::string to_string(const WireVersions& versions) { return std::to_string(versions.min) + ".." + std::to_string(versions.max); }
+
+WireVersionMismatch::WireVersionMismatch(WireVersions ours_, WireVersions theirs_, std::optional<identity::NodeId> peer_, Bytes refusal_)
+    : HandshakeRefused("no common wire version: ours " + to_string(ours_) + ", theirs " + to_string(theirs_)),
+      ours(ours_),
+      theirs(theirs_),
+      peer(peer_),
+      refusal(std::move(refusal_)) {}
 
 WireVersions Credentials::versions() const {
   if (!key && !certificate) throw std::logic_error("credentials hold neither a cluster key nor a certificate");
@@ -216,6 +275,7 @@ Established ClientHandshake::finish(std::span<const uint8_t> response) {
     const auto ack = envelope.bytes(max_handshake_blob);
     Reader reader(ack);
     const auto version = reader.u16();
+    if (version == refused_version) throw WireVersionMismatch(_versions, checked_refusal(suite, _credentials, _hello, ack, reader, envelope));
     if (version < _versions.min || version > _versions.max) throw HandshakeRefused("peer chose a wire version outside our range");
     const size_t negotiated = reader.u32();
     check_limit(negotiated);
@@ -316,12 +376,50 @@ ServerReply server_handshake(const Credentials& credentials, const membership::N
     const auto their_min = reader.u16();
     const auto their_max = reader.u16();
     if (!their_min || their_min > their_max) throw HandshakeRefused("invalid wire version range");
+    // To here, and no further, a hello is laid out alike in every wire version, as its envelope is.
     const size_t peer_max = reader.u32();
-    check_limit(peer_max);
     const auto lane_byte = reader.u8();
+    identity::NodeId client_id{reader.fixed<16>()};
+
+    // A certificate if both hold one of this cluster, else the cluster key.
+    uint8_t kind = 0;
+    std::optional<identity::Certificate> peer_certificate;
+    const auto prove = [&] {
+      std::string refused = "the hello proves nothing this node can check";
+      if (credentials.certificate && by_certificate) {
+        const auto& mine = *credentials.certificate;
+        if (by_certificate->cluster != certificate_cluster(suite, mine.ca)) {
+          refused = "wrong cluster";
+        } else {
+          peer_certificate = checked_certificate(suite, mine, by_certificate->der, client_id);
+          check_signature(suite, *peer_certificate, concat({text("dannan/hello/3"), hello, by_certificate->cluster}), by_certificate->signature);
+          kind = proof_by_certificate;
+        }
+      }
+      if (!kind && credentials.key && by_key) {
+        const auto& key = *credentials.key;
+        if (by_key->cluster != key.cluster_id()) {
+          refused = "wrong cluster";
+        } else if (!suite.mac.verify(key.auth().reveal(), concat({text("dannan/hello/3"), hello, by_key->cluster}), by_key->mac)) {
+          throw HandshakeRefused("client auth failed");
+        } else {
+          kind = proof_by_key;
+        }
+      }
+      if (!kind) throw HandshakeRefused(refused);
+    };
+
+    // The highest version both speak and this build knows. A peer that shares none is told so, and
+    // only once it has proved itself: a stranger learns nothing, and raises no warning.
+    const WireVersions ours{std::max(versions.min, min_wire_version), std::min(versions.max, max_wire_version)};
+    const auto version = std::min(their_max, ours.max);
+    if (version < std::max(their_min, ours.min)) {
+      prove();
+      throw WireVersionMismatch(ours, {their_min, their_max}, client_id, refusal_blob(suite, credentials, kind, hello, ours));
+    }
+    check_limit(peer_max);
     if (lane_byte < 1 || lane_byte > 3) throw HandshakeRefused("invalid transport lane");
     const auto lane = static_cast<Lane>(lane_byte);
-    identity::NodeId client_id{reader.fixed<16>()};
     const auto client_nonce = reader.fixed<32>();
     const auto exchange = reader.u16();
     const auto client_public = reader.bytes(max_handshake_blob);
@@ -334,40 +432,9 @@ ServerReply server_handshake(const Credentials& credentials, const membership::N
     reader.finish();
     if (peer.id != client_id) throw HandshakeRefused("client identity mismatch");
 
-    // The highest version both speak and this build knows.
-    const auto top = std::min({their_max, versions.max, max_wire_version});
-    const auto bottom = std::max({their_min, versions.min, min_wire_version});
-    if (top < bottom)
-      throw HandshakeRefused("no common wire version: ours " + std::to_string(versions.min) + ".." + std::to_string(versions.max) + ", theirs " +
-                             std::to_string(their_min) + ".." + std::to_string(their_max));
-    const auto version = top;
     if (exchange != suite.exchange.id()) throw HandshakeRefused("the hello's key exchange is not this cluster's");
 
-    // A certificate if both hold one of this cluster, else the cluster key.
-    uint8_t kind = 0;
-    std::optional<identity::Certificate> peer_certificate;
-    std::string refused = "the hello proves nothing this node can check";
-    if (credentials.certificate && by_certificate) {
-      const auto& mine = *credentials.certificate;
-      if (by_certificate->cluster != certificate_cluster(suite, mine.ca)) {
-        refused = "wrong cluster";
-      } else {
-        peer_certificate = checked_certificate(suite, mine, by_certificate->der, client_id);
-        check_signature(suite, *peer_certificate, concat({text("dannan/hello/3"), hello, by_certificate->cluster}), by_certificate->signature);
-        kind = proof_by_certificate;
-      }
-    }
-    if (!kind && credentials.key && by_key) {
-      const auto& key = *credentials.key;
-      if (by_key->cluster != key.cluster_id()) {
-        refused = "wrong cluster";
-      } else if (!suite.mac.verify(key.auth().reveal(), concat({text("dannan/hello/3"), hello, by_key->cluster}), by_key->mac)) {
-        throw HandshakeRefused("client auth failed");
-      } else {
-        kind = proof_by_key;
-      }
-    }
-    if (!kind) throw HandshakeRefused(refused);
+    prove();
     if (!expected) {
       if (purpose != Purpose::ordinary) throw HandshakeRefused(std::string("a ") + purpose_name(purpose) + " connection nobody expected");
     } else if (purpose != expected->purpose || !identity::constant_time_equal(token, expected->token) || client_id != expected->peer) {

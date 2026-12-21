@@ -662,6 +662,13 @@ void refuse(const std::shared_ptr<State>& state, const std::string& why) {
   state->done(std::make_exception_ptr(HandshakeRefused(why)), {});
 }
 
+// The answer's read ended: as a close if the peer closed, which says nothing of why.
+void refuse_unanswered(const std::shared_ptr<DialState>& state, const boost::system::error_code& error) {
+  if (error == asio::error::eof || error == asio::error::connection_reset)
+    return state->done(std::make_exception_ptr(HandshakeClosed("closed by the peer before it answered")), {});
+  refuse(state, "handshake read: " + error.message());
+}
+
 }  // namespace
 
 void async_dial_handshake(Session::Socket& socket, const Credentials& credentials, membership::NodeRecord local, size_t max_frame, Lane lane,
@@ -676,7 +683,7 @@ void async_dial_handshake(Session::Socket& socket, const Credentials& credential
   asio::async_write(socket, asio::buffer(state->client->hello_blob()), [state](const boost::system::error_code& error, size_t) {
     if (error) return refuse(state, "handshake write: " + error.message());
     asio::async_read(state->socket, asio::buffer(state->length), [state](const boost::system::error_code& read_error, size_t) {
-      if (read_error) return refuse(state, "handshake read: " + read_error.message());
+      if (read_error) return refuse_unanswered(state, read_error);
       const auto size = blob_length(state->length);
       if (size > max_handshake_blob) return refuse(state, "blob too large");
       state->body.resize(size);
@@ -710,6 +717,11 @@ void async_accept_handshake(Session::Socket& socket, const Credentials& credenti
             server_handshake(state->credentials, state->local, state->max_frame, state->body, state->remote, state->expected ? &*state->expected : nullptr);
         state->reply = std::move(reply.response_blob);
         state->session = std::move(reply.session);
+      } catch (const WireVersionMismatch& mismatch) {
+        // Told why before the close, under the handshake's own timer; whether it arrives changes nothing here.
+        state->reply = mismatch.refusal;
+        return asio::async_write(state->socket, asio::buffer(state->reply),
+                                 [state, error = std::current_exception()](const boost::system::error_code&, size_t) { state->done(error, {}); });
       } catch (...) {
         return state->done(std::current_exception(), {});
       }

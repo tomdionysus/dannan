@@ -1,5 +1,11 @@
 # Unreleased
 
+- New, wire: a node that shares no wire version with a peer says so. Once the peer has proved itself, the accepting node sends
+  a proven refusal naming the versions it speaks, then closes; before, it closed without a word, so only one end could log
+  why. Both ends warn once for a peer and count every time (`wire_mismatches` in `Node::traffic()`). A dial closed without an
+  answer is warned of with this node's own versions, as possibly a node before 0.16.0, and counted in `handshakes_closed`.
+  New: `net::WireVersionMismatch` and `net::HandshakeClosed`, both `HandshakeRefused`.
+
 - Fixed, HTTP: the server served an HTTP/1.1 request with no Host, and one with several or an invalid one, and
   refused a target in absolute form (RFC 9112 3.2 and 3.2.2). Each of the first is now 400 before any route or
   `/health`; an absolute-form target (`http://` or `https://`, no userinfo) is taken, and its authority is the

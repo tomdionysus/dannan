@@ -96,6 +96,8 @@ struct DANNAN_API WireVersions {
   uint16_t min = min_wire_version;
   uint16_t max = max_wire_version;
 };
+// "4..4", for a log or a refusal.
+DANNAN_API std::string to_string(const WireVersions&);
 
 // Why a connection was opened: an ordinary dial to a listening port, or
 // one end of a punched or relayed path. The last two carry the token the
@@ -160,6 +162,26 @@ class DANNAN_API HandshakeRefused : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+// The two ends share no wire version (0.16.0). Thrown by the acceptor of a hello whose sender proved
+// itself, and by a dialler given a refusal that did: a range nobody proved is a plain HandshakeRefused.
+class DANNAN_API WireVersionMismatch : public HandshakeRefused {
+ public:
+  WireVersionMismatch(WireVersions ours_, WireVersions theirs_, std::optional<identity::NodeId> peer_ = std::nullopt, Bytes refusal_ = {});
+
+  WireVersions ours;
+  WireVersions theirs;
+  // At the acceptor only: who dialled, and the refusal to write before closing, its u32 length first.
+  std::optional<identity::NodeId> peer;
+  Bytes refusal;
+};
+
+// The peer closed the connection before it answered the hello, and so said nothing of why: a proof it
+// did not accept, a node going down, or one from before 0.16.0, which does not say its wire version.
+class DANNAN_API HandshakeClosed : public HandshakeRefused {
+ public:
+  using HandshakeRefused::HandshakeRefused;
+};
+
 // A frame that is malformed, out of sequence, off its lane or class, or
 // fails authentication; the session ends.
 class DANNAN_API FrameRefused : public std::runtime_error {
@@ -210,7 +232,8 @@ class DANNAN_API ClientHandshake {
 
   // The hello as it goes on the wire, its u32 length first.
   const Bytes& hello_blob() const noexcept { return _blob; }
-  // Throws HandshakeRefused for an ack that does not authenticate or agree.
+  // Throws HandshakeRefused for an ack that does not authenticate or agree,
+  // WireVersionMismatch for a proven refusal naming the server's versions.
   Established finish(std::span<const uint8_t> response);
 
  private:
@@ -238,7 +261,8 @@ struct DANNAN_API ServerReply {
 // expects ordinary hellos (`expected` null); the acceptor of a punched or
 // relayed connection names what it expects, and anything else is refused.
 // `versions` defaults to the credentials'. Throws HandshakeRefused for a
-// hello that does not authenticate or agree, std::invalid_argument for a
+// hello that does not authenticate or agree, WireVersionMismatch for one
+// that authenticates and shares no version, std::invalid_argument for a
 // frame limit outside 4K..4M, std::logic_error for credentials without a
 // Suite.
 DANNAN_API ServerReply server_handshake(const Credentials& credentials, const membership::NodeRecord& local, size_t max_frame, std::span<const uint8_t> hello,

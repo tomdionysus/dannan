@@ -14,6 +14,16 @@ A node missed out and left on 0.15 finds no peers and the rest of the cluster li
 between the two is refused at the handshake: the lanes each keeps up are tried again after 250 ms, doubling to
 4 seconds, and a call made meanwhile dials once and fails at once. Nothing is damaged; upgrade the node and start it.
 
+Look for these warnings on the upgraded nodes, each once for a peer until it is mended; every refusal is counted:
+
+- `node <id> at <address> refused: it speaks wire version 3..3, this node 4..4`: that node dialled this one and was
+  missed out. `Node::traffic().wire_mismatches`.
+- `the node at <address> closed the handshake without saying why; this node speaks wire version 4..4: possibly a node
+  before 0.16.0, ...`: this node dialled it. A 0.15 node does not say why it closes, and one of another cluster, or
+  stopping, looks the same. `Node::traffic().handshakes_closed`.
+
+The missed node logs its own refusal at debug only, as 0.15 always has.
+
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
 - The HTTP server answers 400 to an HTTP/1.1 request without Host, and to any with several Host lines or an
@@ -157,7 +167,7 @@ between the two is refused at the handshake: the lanes each keeps up are tried a
   by `cluster.retire_linger_ms` (default `cluster.dead_after_ms`; 0 closes outright, as 0.15 did). Past the bound
   it closes "retired" and counts it in `status::TrafficTotals::retire_lingers_cut` (`Node::traffic()`).
   `net::SessionOptions` gains `retire_linger` and `on_eof`, `net::SessionLimits` gains `retire_linger`,
-  `net::TransportTraffic` gains `retire_lingers_cut`, and `net::ClientOptions::dead_after` defaults to the new
+  `net::TransportTraffic` gains `retire_lingers_cut`, `wire_mismatches` and `handshakes_closed`, and `net::ClientOptions::dead_after` defaults to the new
   `net::default_dead_after`.
   `Session::notify` after this end's retirement notice is now refused with `sent(false)`.
 - The applied window (`agree::AppliedWindow`) gains `release(issuer, open)`, `retire(issuer)`,
