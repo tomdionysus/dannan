@@ -44,20 +44,25 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
 - **Next, in order:**
-  1. **64-bit message types and owners by name, wire 4 only: landed as 7aa5cdf5** (COMPLETED.md; gate 2772 passed, none failed). Left to do: follow its hosted run to the
-     end, and send the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr.
+  1. **64-bit message types and owners by name, wire 4 only: landed as 7aa5cdf5** (COMPLETED.md; gate 2772 passed, none failed). The API is sent to the coordinating session,
+     which relayed it with the answer to Dagda. Hosted run 50879466389 was red on four
+     WireVersions tests, which counted the warning a kernel without BBR gives; mended by 4c84b933
+     (gate 2772 passed). Left to do: the next hosted run's result, red or green, to the coordinating session.
      - **Told to others 2026-12-21, by reading:** 0.14.x lists a dead node active after gossip as 0.15.0 does (mended by 47628860); at 0.14.1 majorities count only
        the replica set given, and founding.cpp does not exist there.
      - **Answered 2026-12-21:** nothing Dagda has released relies on a dead node being absent from `active()`, and it needs no 0.15.x patch; its unreleased repair hold reads
        `partition()` and needs 47628860 in 0.16.0 (it is in develop; tell Dagda if that changes). Anghammarad uses neither a watcher nor `active()`. Mimir's answer is owed
        when it resumes (the maintainer keeps the stopped sessions stopped).
-  2. **Next: small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body; 1c7b379a the red test, 5c168d4a the mend), pushed, not built. Red on
-     `LevelZero.ACircuitBegunOnControl*`, green on `LevelZero*`, gate, land.
+  2. **Next: small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body, develop merged in). The first build, 2026-12-21, showed its test
+     asked for a state that cannot be (both ends' DATA lanes down as the circuit opens), so it failed with the mend and without. It now holds one end's lane at a
+     time. Next: red with only the mend taken out (build/red/wt-body), green on `LevelZero*`, gate, land (build/land-carrier.txt, rec.py key `carrier`).
+     - **Found on the way, not mended:** with both ends' DATA lanes to the relay down, a relayed DATA circuit never opens, though CONTROL is meant to carry it. The
+       relay may wait one connect timeout for each end's lane, and the far end one more; the opener allows three in all, so its deadline passes first. Older than the
+       mend. To tell the coordinating session, with a recommendation.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
-  4. **Develop's hosted CI is green** at 531341ca (run 50859076496, 2026-12-21, all 15 jobs; ASan 2745 tests, no leak), with the leak at stop mended (de5d6301).
-     - **From 2026-12-21, after every push to develop:** follow the hosted run to its end and tell the coordinating session when it is red (its order: this one stood
-       red for a day unread). A landing is not finished until its run is green.
+  4. **Develop's hosted CI is red** at 0a5a1fd8 (run 50879466389, tests only), mended by 4c84b933; its run is to be followed. Last green: 531341ca (run 50859076496, 2026-12-21, all 15 jobs).
+     - **After every push to develop:** follow the hosted run to its end and tell the coordinating session the result. A landing is not finished until its run is green.
   5. The sanitized packages, as they are. The full matrix (ASan, UBSan, TSan) once. Then the maintainer's own yes, asked by dialog, before any version step.
   6. **Landed for 0.16.0** (COMPLETED.md): progress frames, the standing 400, a message too large to send, the whole-bounds hook, the stamp and forget floors, guards
      across several slots, a peer's return told (a46273bb, gate 2741), Aonbharr's D1, D2, D3, D5 and D7, the forwarded transact, Lir's prefix guard (37397b0f) and its mend (5d8f775d, gate 2734), the
