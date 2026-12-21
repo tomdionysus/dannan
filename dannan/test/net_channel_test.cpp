@@ -241,38 +241,60 @@ TEST_F(Channel, AlteredHandshakeBytesAreRefused) {
   EXPECT_THROW(client.finish(body(reply.response_blob)), HandshakeRefused);
 }
 
-// The wire is versions 3 and 4 (0.16.0: wire 4's first fragment tells its message's total, the join fix ruled
-// 2026-12-15): two nodes of this build agree on 4, and one that speaks only 3 (0.15.x) is met on 3. A cluster key
-// and a certificate prove the same version (TODO/2026-12-06-crypto-ports.md). A range this build does not speak is
-// refused as it is built.
-TEST_F(Channel, TheWireIsVersionsThreeAndFour) {
-  EXPECT_EQ(min_wire_version, 3);
+// The wire is version 4 alone (the maintainer, 2026-12-20: no mixing): message types are 64 bits, and nothing
+// translates between them and wire 3's 16. A cluster key and a certificate prove the same version. A range this
+// build does not speak is refused as it is built.
+TEST_F(Channel, TheWireIsVersionFour) {
+  EXPECT_EQ(min_wire_version, 4);
   EXPECT_EQ(max_wire_version, 4);
   const auto k = key("cluster");
   const auto pair = handshake(k, 65536, k, 65536);
   EXPECT_EQ(pair.client.version, 4);
   EXPECT_EQ(pair.server.version, 4);
-  ClientHandshake old(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{3, 3});
-  const auto met = server_handshake(k, node("b"), 65536, body(old.hello_blob()), {"h", 1});
-  EXPECT_EQ(met.session.version, 3);
-  EXPECT_EQ(old.finish(body(met.response_blob)).version, 3);
   EXPECT_FALSE(pair.client.peer_certificate);
   EXPECT_EQ(pair.client.suite, &suite());
   EXPECT_EQ(pair.server.suite, &suite());
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{1, 2}), std::invalid_argument);
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{5, 9}), std::invalid_argument);
+  for (const auto range : {WireVersions{1, 2}, WireVersions{3, 3}, WireVersions{5, 9}})
+    EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, range), std::invalid_argument) << range.max;
   EXPECT_FALSE(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{1, 9}).hello_blob().empty());
 }
 
+// The hello of a node with the cluster key that speaks `range` alone, which this build's own client refuses to be:
+// a real hello with its range written over and proved again.
+Bytes hello_speaking(const Credentials& credentials, const membership::NodeRecord& from, WireVersions range) {
+  ClientHandshake real(credentials, from, 65536, Lane::control);
+  Reader envelope(body(real.hello_blob()));
+  auto hello = envelope.bytes(max_handshake_blob);
+  Writer versions;
+  versions.u16(range.min);
+  versions.u16(range.max);
+  const auto front = versions.take();
+  std::copy(front.begin(), front.end(), hello.begin());
+  const auto cluster = credentials.key->cluster_id();
+  const std::string label = "dannan/hello/3";
+  Bytes proved(label.begin(), label.end());
+  proved.insert(proved.end(), hello.begin(), hello.end());
+  proved.insert(proved.end(), cluster.begin(), cluster.end());
+  Writer out;
+  out.bytes(hello);
+  out.u8(1);
+  out.u8(1);
+  out.fixed(cluster);
+  out.bytes(credentials.suite->mac.compute(credentials.key->auth().reveal(), proved));
+  return out.take();
+}
+
+// The hand-made hello is a good one but for its range: the same made with this build's own is answered.
 TEST_F(Channel, AHelloWithNoCommonVersionIsRefused) {
   const auto k = key("cluster");
-  ClientHandshake client(k, node("10.0.0.1"), 65536, Lane::control);
-  try {
-    (void)server_handshake(k, node("10.0.0.2"), 65536, body(client.hello_blob()), {"192.0.2.7", 1}, nullptr, WireVersions{5, 6});
-    ADD_FAILURE() << "a hello below our range was answered";
-  } catch (const HandshakeRefused& refused) {
-    EXPECT_NE(std::string(refused.what()).find("no common wire version"), std::string::npos) << refused.what();
-  }
+  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, hello_speaking(k, node("10.0.0.1"), {4, 4}), {"192.0.2.7", 1}).session.version, 4);
+  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, hello_speaking(k, node("10.0.0.1"), {3, 9}), {"192.0.2.7", 1}).session.version, 4);
+  for (const auto range : {WireVersions{3, 3}, WireVersions{5, 6}}) try {
+      (void)server_handshake(k, node("10.0.0.2"), 65536, hello_speaking(k, node("10.0.0.1"), range), {"192.0.2.7", 1});
+      ADD_FAILURE() << "a hello speaking only wire " << range.min << " was answered";
+    } catch (const HandshakeRefused& refused) {
+      EXPECT_NE(std::string(refused.what()).find("no common wire version"), std::string::npos) << refused.what();
+    }
 }
 
 // Every primitive comes from the credentials' Suite: the key exchange, the MAC, the KDF, the hash,
@@ -505,13 +527,13 @@ TEST_F(Channel, ANodeWithBothMeetsEither) {
   EXPECT_TRUE(by_certificate(handshake(both(a), a, Credentials(suite(), cluster.credential(b)), b)));
   ClientHandshake certificate_only(Credentials(suite(), cluster.credential(a)), a, 65536, Lane::control);
   EXPECT_THROW(server_handshake(Credentials(k), b, 65536, body(certificate_only.hello_blob()), {"h", 1}), HandshakeRefused);
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{3, 2}), std::invalid_argument);
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{0, 3}), std::invalid_argument);
+  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{5, 4}), std::invalid_argument);
+  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{0, 4}), std::invalid_argument);
   EXPECT_THROW(Credentials().versions(), std::logic_error);
 }
 
 // A node speaks certificates only by holding no cluster key, and then never meets a key-only node
-// (0.13.0, the audit; on wire 3 the proof, not the version, says how). The versions a node
+// (0.13.0, the audit; since wire 3 the proof, not the version, says how). The versions a node
 // speaks ride in its credentials: a range this build does not speak is refused on either side.
 TEST_F(Channel, ANodeMaySpeakCertificatesOnly) {
   Cluster cluster{suite()};
@@ -519,7 +541,7 @@ TEST_F(Channel, ANodeMaySpeakCertificatesOnly) {
   const auto a = node("10.0.0.1");
   const auto b = node("10.0.0.2");
   const Credentials strict(suite(), cluster.credential(b));
-  EXPECT_EQ(strict.versions().min, 3);
+  EXPECT_EQ(strict.versions().min, 4);
   Credentials both(k);
   both.certificate = cluster.credential(a);
   EXPECT_TRUE(handshake(both, a, strict, b).server.peer_certificate);

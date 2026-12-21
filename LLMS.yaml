@@ -75,7 +75,7 @@ project:
       - Interfaces may change between minor releases. Within a minor release the ABI is kept.
       - >-
         Every node of a cluster must speak a wire version the others accept.
-        0.15.0 speaks version 3 alone, so a cluster moves to it by restarting
+        0.16.0 speaks version 4 alone, so a cluster moves to it by restarting
         every node together.
       - >-
         Cryptography is post-quantum by default: X25519MLKEM768 for key
