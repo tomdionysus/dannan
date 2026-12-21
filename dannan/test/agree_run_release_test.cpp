@@ -154,6 +154,45 @@ TEST(RunRelease, AFinishedSweepKeepsNothingOfItsCallerPastItsAnswer) {
   EXPECT_EQ(token.use_count(), 1) << "a finished sweep is still held by a wait that has not come due";
 }
 
+// A node that stops drops its waits unrun. A call still unanswered then is held by its wait alone, so it goes with it, and
+// what its caller's functions hold with it: held by anything of its own, it would outlive the node.
+TEST(RunRelease, AnUnansweredCallGoesWithTheWaitItsNodeDrops) {
+  auto two = std::make_unique<OneNode>(std::vector<identity::NodeId>{node(1), node(2)});
+  two->answering = false;
+  const auto token = std::make_shared<int>(7);
+  bool told = false;
+  two->registers.change(
+      text("g/5"),
+      [token](std::optional<Bytes>) {
+        Changed out;
+        out.values = {text("v")};
+        return out;
+      },
+      600s, two->io.get_executor(), [&told](Outcome) { told = true; });
+  two->io.run();
+  ASSERT_FALSE(told);
+  ASSERT_FALSE(two->waits.empty());
+  ASSERT_GT(token.use_count(), 1) << "nothing holds the call: the case is not forced";
+  two.reset();
+  EXPECT_EQ(token.use_count(), 1) << "an unanswered call outlived its node";
+}
+
+TEST(RunRelease, AnUnfinishedSweepGoesWithTheWaitItsNodeDrops) {
+  auto one = std::make_unique<OneNode>();
+  const auto token = std::make_shared<int>(7);
+  bool told = false;
+  one->agreement.txn_sweep(
+      "s", {}, 0, 600s, one->io.get_executor(), [&told](Agreement::Swept) { told = true; },
+      [token](Slot, const TxnId&, TxnState, uint64_t, std::function<void(std::string)> done) { done({}); });
+  while (one->waits.empty() && one->io.run_one() > 0) {
+  }
+  ASSERT_FALSE(told);
+  ASSERT_FALSE(one->waits.empty());
+  ASSERT_GT(token.use_count(), 1) << "nothing holds the sweep: the case is not forced";
+  one.reset();
+  EXPECT_EQ(token.use_count(), 1) << "an unfinished sweep outlived its node";
+}
+
 #if defined(__GLIBC__)
 size_t heap_in_use() { return mallinfo2().uordblks; }
 #endif
