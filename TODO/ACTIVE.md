@@ -84,9 +84,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        - upgrading.md, CHANGELOG, LLMS.yaml, overview.md, guide/delivery.md and guide/nodes.md say all of this. upgrading.md's "a node missed out" is to gain
          the log lines once they exist.
      - **Next, in order:**
-       1. Small ends of the join path's removal: the wire-version argument of `Pair` in net_session_test.cpp (about line 145), which no test passes now; `told`
-          reading in handshake_fuzz.cpp:123; any comment still saying wire 3 (channel.cpp:16).
-       2. The proven refusal, its logs, counts and tests (the design). Then the fuzz harness (handshake_fuzz.cpp:123), build, gate, land.
+       1. The proven refusal, its logs, counts and tests (the design). Then the fuzz harness (handshake_fuzz.cpp:123), build, gate, land.
      - Red tests: the name rules and their vectors; a forced duplicate naming both names; an unknown number refused and counted; a wire-3 frame and random
        bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
      - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml. Then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr.
@@ -653,6 +651,10 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-21, a message of more than one fragment that tells no total is refused.** Wire 4 always tells it, so the untold join, its strand turns and its
+  copying had no peer left to serve; a peer that omits it is at fault, and its session ends as for any other bad fragment.
+- **2026-12-21, `RetainedMemoryStats::owner_names` names only the owners holding bytes now, Dannan's own included.** Beside the figures it explains, it is bounded
+  by them. An owner charged but never added has a figure and no name: it is shown by number, not refused.
 - **2026-12-21, only so many unknown message types have timings of their own (256), and all are counted together.** A type is 64 bits a peer chose, so a
   table keyed by it would grow without end, where 16 bits bounded it. A type registered on the node always has its own.
 - **2026-12-21, memory a hosted system holds without naming an owner is charged to one owner of Dannan's, `hosted`.** `Budget::reserve(work, bytes)` keeps working

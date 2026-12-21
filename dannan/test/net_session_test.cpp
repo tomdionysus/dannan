@@ -115,7 +115,7 @@ struct Pair {
        std::function<void(MessageType, std::function<void()>)> dialler_written = nullptr, const crypto::Suite* dialler_frames = nullptr,
        const contract::TimeSource* time = nullptr, std::chrono::milliseconds answer_progress = SessionOptions{}.answer_progress,
        std::function<void(std::function<void()>)> acceptor_eof = nullptr, std::chrono::milliseconds dialler_linger = SessionOptions{}.retire_linger,
-       std::chrono::milliseconds acceptor_linger = SessionOptions{}.retire_linger, uint16_t wire = 0)
+       std::chrono::milliseconds acceptor_linger = SessionOptions{}.retire_linger)
       : io(on) {
     asio::local::stream_protocol::socket a(io.context), b(io.context);
     asio::local::connect_pair(a, b);
@@ -141,8 +141,6 @@ struct Pair {
     auto c = accepted.get_future().get();
     // For a test to stand inside the sealing of the dialler's frames: the handshake had the real one.
     if (dialler_frames) d.suite = dialler_frames;
-    // For a test of an older wire both ends agreed on.
-    if (wire) d.version = c.version = wire;
     dialler_handlers.closed = [this, inner = dialler_handlers.closed](std::string why) {
       if (inner) inner(why);
       dialler_closing.set_value(why);
