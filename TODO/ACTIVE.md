@@ -50,11 +50,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        - Header, 32 bytes: magic u16, frame u8, flags u8, size u32, type u64, counter u64, request id u64 (`FrameSealer::seal`, `FrameOpener::header`, channel.cpp).
        - Registration: `RouteTable::add` and `retire` (routes.cpp), `Routes` (context.h), `RoutesNoun` (node.cpp). Core numbers stay 1 to 511.
        - A type with no handler is answered 501 already (`Handled::unrecognised()`, the end of the node's dispatch in node.cpp); no counter was found, so one is to add.
-       - Backoff exists: `Client::observe_dial_locked`, 250 ms doubling to 4 s, honoured by `ensure_lane`. Pin it with a test, add none. 0.15.0's own is not
-         confirmed: the diff against its tag was cut short.
+       - Backoff exists: `Client::observe_dial_locked`, 250 ms doubling to 4 s, honoured by `ensure_lane`. Pin it with a test, add none. 0.15.0's is the same
+         code (read 2026-12-21: no change since its tag touches it). It holds back the client's own lane upkeep only: a call made meanwhile dials at once
+         unless `fail_in_backoff` is set, in both versions, so calls to a peer of the other wire dial once each. State both in upgrading.md.
        - A refused handshake is logged at debug only (`Server::established`), and not counted.
-     - **Two findings, to send to the coordinating session:** only the accepting node can log both version ranges, as a refusing server closes without saying why
-       (0.15's too, to confirm), so a 0.16 dialler sees a closed connection and can log only its own range and the likely cause. And `server_handshake` checks the
+     - **Two findings (sent to the coordinating session 2026-12-21):** only the accepting node can log both version ranges, as a refusing server closes without saying why
+       (0.15.0's too, confirmed by reading), so a 0.16 dialler sees a closed connection and can log only its own range and the likely cause. And `server_handshake` checks the
        version before the proof, so a warning there could be raised by a stranger: check the proof first.
      - **Open, to settle in the wire spec:** the exact name rules (leaning: `system/message`, printable ASCII without spaces, case-sensitive, no length limit);
        a registration step for memory owners, which are only charged by number today, so nothing can refuse a duplicate; a simple way for a test to force a
