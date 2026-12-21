@@ -126,6 +126,7 @@ add_executable(dannan_tests
   sim_hold_test.cpp
   sim_isolation_test.cpp
   sim_nodes_test.cpp
+  sim_return_test.cpp
   sim_streams_test.cpp
   storage_faulting_file_system_test.cpp
   storage_file_system_test.cpp

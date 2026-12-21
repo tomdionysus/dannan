@@ -18,6 +18,11 @@ that.
   lifetime of a sample (`NodeConfig::clock_sample_lifetime`, a minute by default); an offset older is not
   believed, so `clock_offset()` may give nothing where it gave a stale figure before.
 
+- `Nodes::watch` tells a peer that was silent past `dead_after` and came back as `left`, then `joined`, every time.
+  Before, a return heard before the node had looked at its roster was told to nobody, so a program may see the pair
+  after a short silence where it saw nothing. Nothing need change in one that waits on `joined`; one that does
+  costly work on `left` should expect the `joined` straight after. Compare the two records' `incarnation` to tell a
+  restart from a silence. `Nodes::watch_advert` tells the withdrawal, then the value, in the same case.
 - `sched::ClassWaits` serves by class, then arrival. A limit written on it (Dagda's DATA credit and device slots)
   changes at its repin: `available()` returns `ClassWaits::Fit`, `wait_shared` when it waits on figures it shares
   (the waiter then holds back those behind it), `wait_own` when it waits on its own share or ceiling, `reserved`

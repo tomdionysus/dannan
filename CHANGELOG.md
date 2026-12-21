@@ -1,5 +1,10 @@
 # Unreleased
 
+- Fixed, the roster watch: a peer silent past `dead_after` and heard again, directly or by gossip, before the node next looked at its
+  roster was told to nobody, though a `left` and a `joined` are promised (Ilmarinen's reading). It is now told as `left`, with the
+  record last held, then `joined`, with the new one; an advert watcher is told the withdrawal, then the value. **Behaviour change:** a
+  watcher sees this pair after a short silence where it saw nothing before, and the two incarnations say whether the peer restarted.
+  New: `membership::Membership::arrived()`, the active nodes, each with the number of its arrival.
 - Fixed, HTTP: the server served an HTTP/1.1 request with no Host, and one with several or an invalid one, and
   refused a target in absolute form (RFC 9112 3.2 and 3.2.2). Each of the first is now 400 before any route or
   `/health`; an absolute-form target (`http://` or `https://`, no userinfo) is taken, and its authority is the

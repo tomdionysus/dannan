@@ -1388,12 +1388,23 @@ void Node::topology_changed(bool quiet) {
   {
     contract::Lock lock(_watch_mutex);
     std::map<identity::NodeId, NodeRecord> now;
-    for (auto& node : _members.active())
-      if (node.id != _identity.id) now.emplace(node.id, std::move(node));
+    std::map<identity::NodeId, uint64_t> arrivals;
+    for (auto& [node, arrival] : _members.arrived()) {
+      if (node.id == _identity.id) continue;
+      arrivals.emplace(node.id, arrival);
+      now.emplace(node.id, std::move(node));
+    }
+    std::vector<identity::NodeId> returned;
     for (const auto& [id, node] : now) {
       const auto before = _told.find(id);
       if (before == _told.end()) {
         changes.push_back({RosterChange::Kind::joined, node});
+        membership = true;
+      } else if (_told_arrivals.at(id) != arrivals.at(id)) {
+        // Silent past dead_after and heard again since the last reading: told as both, in order.
+        changes.push_back({RosterChange::Kind::left, before->second});
+        changes.push_back({RosterChange::Kind::joined, node});
+        returned.push_back(id);
         membership = true;
       } else if (shape_changed(before->second, node)) {
         changes.push_back({RosterChange::Kind::changed, node});
@@ -1409,7 +1420,8 @@ void Node::topology_changed(bool quiet) {
     for (const auto& change : changes)
       if (change.kind == RosterChange::Kind::joined) joined.push_back(change.node.id);
     _told = std::move(now);
-    tell_adverts_locked();
+    _told_arrivals = std::move(arrivals);
+    tell_adverts_locked(returned);
     for (const auto& [_, watcher] : _watchers)
       for (const auto& change : changes) asio::post(watcher.executor, [handler = watcher.handler, change] { handler(change); });
     // A join adds to the agreed roster in memory, and gives a stood-down member its vote back; then
@@ -1438,10 +1450,15 @@ void Node::topology_changed(bool quiet) {
   if (membership) _events.notify(status::NodeEvents::membership);
 }
 
-void Node::tell_adverts_locked() {
+void Node::tell_adverts_locked(const std::vector<identity::NodeId>& returned) {
   if (_advert_watchers.empty()) return;
   const auto now = _steady->now();
   for (auto& [watch_id, watcher] : _advert_watchers) {
+    for (const auto& id : returned) {
+      if (!watcher.told.erase(id)) continue;
+      watcher.last.erase(id);
+      asio::post(watcher.executor, [handler = watcher.handler, change = AdvertChange{id, std::nullopt}] { handler(change); });
+    }
     // Every peer with a value now or one told before.
     std::map<identity::NodeId, std::optional<net::Bytes>> current;
     for (const auto& [id, node] : _told)

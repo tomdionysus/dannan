@@ -733,6 +733,8 @@ class DANNAN_API Node final : public Context {
   mutable contract::Mutex _watch_mutex;
   std::map<uint64_t, Watcher> _watchers DANNAN_GUARDED_BY(_watch_mutex);
   std::map<identity::NodeId, membership::NodeRecord> _told DANNAN_GUARDED_BY(_watch_mutex);
+  // The arrival each of them was told by: another now means it left and came back unread between.
+  std::map<identity::NodeId, uint64_t> _told_arrivals DANNAN_GUARDED_BY(_watch_mutex);
   uint64_t _next_watcher DANNAN_GUARDED_BY(_watch_mutex) = 1;
   // The partition watchers and the reading they were last told of; under the
   // same lock, the agreed roster's own taken inside it.
@@ -755,8 +757,9 @@ class DANNAN_API Node final : public Context {
   };
   std::map<uint64_t, AdvertWatcher> _advert_watchers DANNAN_GUARDED_BY(_watch_mutex);
   // Tells each advert watcher what changed in the active roster as last told,
-  // where its rate allows; topology_changed, so at least every heartbeat.
-  void tell_adverts_locked() DANNAN_REQUIRES(_watch_mutex);
+  // where its rate allows; topology_changed, so at least every heartbeat. A node in
+  // `returned` left and came back since: its value is withdrawn first.
+  void tell_adverts_locked(const std::vector<identity::NodeId>& returned) DANNAN_REQUIRES(_watch_mutex);
   std::unique_ptr<reach::PublicConnectivity> _connectivity;
   // Refreshes the hosted system asked for, served by the connectivity loop,
   // since a refresh waits on the network. Closed once nothing will serve them.
