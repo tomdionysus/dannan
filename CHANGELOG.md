@@ -53,6 +53,11 @@
   chunks short of the window. Nothing was lost, and the wire is unchanged.
 - Breaking, wire: version 4 alone, so every node of a cluster stops and starts again together (docs/upgrading.md). A
   message type is 64 bits, in a header of 32 bytes (a frame costs 60 bytes, where it cost 56).
+- Breaking, API: a hosted system registers its message types by name, `system/message`, and the name gives the 64-bit
+  number (`net::message_type(name)`, a constant). `Routes::add(registration, handler)` returns the type and
+  `Routes::retire(name)` takes the name; `net::first_user_type` is gone, and nobody chooses a number. Two names on one
+  number on a node are refused, the error giving both. `net::WorkStats::unrecognised` counts what arrived of types
+  nothing here handles, and only the first 256 such types have timings of their own.
 - Changed, wire: the first fragment of a message of more than one tells its total (a u64 at the head of its payload,
   counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in and gives it
   back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match. A 64 MiB

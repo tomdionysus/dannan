@@ -76,7 +76,7 @@ message types before it starts, start it, and call peers.
 
 using namespace std::chrono_literals;
 
-constexpr dannan::net::MessageType greet{512};  // hosted types start at 512
+constexpr dannan::net::MessageType greet = dannan::net::message_type("my-system/greet");  // the name gives the number
 
 int main() {
   boost::asio::io_context io;
@@ -106,7 +106,7 @@ int main() {
   auto& context = node.context();
 
   // Answer greet on the CONTROL lane with the request's own payload.
-  context.routes().add(greet, {"greet", dannan::net::Lanes::control, dannan::net::Frames::any, false},
+  context.routes().add({"my-system/greet", dannan::net::Lanes::control, dannan::net::Frames::any, false},
                        [](const dannan::membership::NodeRecord&, dannan::sched::FrameType, const dannan::net::Message& request) {
                          return dannan::net::Handled::processed({dannan::net::message::ok, request.payload, {}});
                        });

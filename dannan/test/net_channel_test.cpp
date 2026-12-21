@@ -898,12 +898,12 @@ TEST_F(Frames, AReplayedFragmentIsRefused) {
 TEST_F(Frames, AMessageOffItsLaneOrClassIsRefusedOnItsHeader) {
   const auto pair = established();
   auto table = RouteTable::with_dannan_types();
-  table.add(MessageType{1028}, {"get_object", Lanes::data, net::Frames::not_control, false});
+  const auto get_object = table.add({"test/get_object", Lanes::data, net::Frames::not_control, false});
   const auto routes = std::make_shared<const RouteTable>(std::move(table));
   // The sender's table has never heard of the rule; the receiver's has.
   FrameSealer sealer(pair.client, std::make_shared<const RouteTable>(RouteTable::with_dannan_types()));
   FrameOpener opener(pair.server, routes);
-  const auto wire = sealer.seal(1, FrameType::control, MessageType{1028}, true, true, Bytes{1});
+  const auto wire = sealer.seal(1, FrameType::control, get_object, true, true, Bytes{1});
   EXPECT_THROW(opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size)), FrameRefused);
 }
 

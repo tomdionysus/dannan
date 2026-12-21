@@ -36,10 +36,10 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// A hosted system's own type: numbered from 1024, a name, its lane, which frame types it may
-// travel as, and whether a peer's requests of it run one at a time.
-constexpr dannan::net::MessageType greet{1500};
-const dannan::net::Registration greet_rules{"greet", dannan::net::Lanes::control, dannan::net::Frames::any, false};
+// A hosted system's own type: its name, "system/message", which gives its number; its lane; which
+// frame types it may travel as; and whether it is a notification, which has no reply.
+constexpr dannan::net::MessageType greet = dannan::net::message_type("example/greet");
+const dannan::net::Registration greet_rules{"example/greet", dannan::net::Lanes::control, dannan::net::Frames::any, false};
 
 dannan::NodeConfig settings(const fs::path& state, const dannan::identity::ClusterKey& key, std::vector<dannan::net::Endpoint> seeds) {
   dannan::NodeConfig config;
@@ -92,17 +92,16 @@ int main(int argc, char** argv) {
 
   // The answering node: the type and its handler, registered before it starts.
   dannan::Node answering(io, ports, settings(root / "answering", key, {}));
-  answering.context().routes().add(greet, greet_rules,
-                                   [](const dannan::membership::NodeRecord&, dannan::sched::FrameType, const dannan::net::Message& request) {
-                                     const std::string name(request.payload.begin(), request.payload.end());
-                                     const std::string reply = "hello, " + name;
-                                     return dannan::net::Handled::processed({dannan::net::message::ok, dannan::net::Bytes(reply.begin(), reply.end()), {}});
-                                   });
+  answering.context().routes().add(greet_rules, [](const dannan::membership::NodeRecord&, dannan::sched::FrameType, const dannan::net::Message& request) {
+    const std::string name(request.payload.begin(), request.payload.end());
+    const std::string reply = "hello, " + name;
+    return dannan::net::Handled::processed({dannan::net::message::ok, dannan::net::Bytes(reply.begin(), reply.end()), {}});
+  });
   answering.start();
 
   // The calling node: the type's rules too, with no handler, so it knows the type's lane.
   dannan::Node calling(io, ports, settings(root / "calling", key, {{"127.0.0.1", answering.port()}}));
-  calling.context().routes().add(greet, greet_rules);
+  calling.context().routes().add(greet_rules);
   calling.start();
 
   int status = 1;
