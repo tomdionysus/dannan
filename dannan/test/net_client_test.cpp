@@ -2415,5 +2415,65 @@ TEST(Health, AGapAfterAPathMovedHasTheWholeBudget) {
   EXPECT_GE(log->count(status::LogLevel::debug, " liveness failure: "), 1u);
 }
 
+// A level 0 path's two waits are on the client's time (0.16.0): the timer port's rule, and one
+// deadline on one clock, since the path maker is told its share on that time. Each bound is ten
+// minutes, which no real timer reaches while the test runs: only the step ends them.
+TEST(LevelZeroWaits, AnAdoptedPathsHandshakeTimesOutOnTheClientsTime) {
+  Io io;
+  test::SteppedTime time;
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  Node a(io, tuning);
+  // A stream whose other end never says a word.
+  asio::ip::tcp::acceptor listener(io.context, {asio::ip::make_address("127.0.0.1"), 0});
+  asio::ip::tcp::socket silent(io.context);
+  silent.connect(listener.local_endpoint());
+  asio::ip::tcp::socket adopted = listener.accept();
+  const int family = adopted.local_endpoint().protocol().family();
+  auto done = std::make_shared<std::promise<std::string>>();
+  auto told = done->get_future();
+  a.client->adopt(adopted.release(), family, identity::NodeId::random(), Lane::control, Role::acceptor, Purpose::relayed, PathToken{},
+                  [done](std::string why) { done->set_value(std::move(why)); });
+  time.advance(10min);
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the handshake";
+  EXPECT_EQ(told.get(), "handshake timed out");
+  EXPECT_EQ(a.client->stats().paths_adopted, 0u);
+}
+
+TEST(LevelZeroWaits, ACallsWaitForAPathEndsOnTheClientsTime) {
+  Io io;
+  test::SteppedTime time;
+  std::atomic<int> asked{0};
+  std::atomic<int64_t> within{0};
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.path_timeout = 10min;
+  // A maker that never answers.
+  tuning.make_path = [&](const identity::NodeId&, Lane, std::chrono::milliseconds bound, std::function<void(std::string)>) {
+    within = bound.count();
+    ++asked;
+  };
+  Node a(io, tuning);
+  membership::NodeRecord far;
+  far.id = identity::NodeId::random();
+  far.host = "127.0.0.1";
+  far.port = 1;
+  far.capabilities = membership::capabilities_default & ~membership::capability_inbound;
+  a.client->note_peer(far);
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  auto told = done->get_future();
+  a.client->call(far, message::members, {}, FrameType::control, io.context.get_executor(),
+                 [done](CallOutcome outcome) { done->set_value(std::move(outcome)); });
+  ASSERT_TRUE(eventually([&] { return asked == 1; }));
+  EXPECT_EQ(within, std::chrono::milliseconds(10min).count());
+  time.advance(10min);
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the wait";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("no path to peer"), std::string::npos) << outcome.failure;
+  EXPECT_NE(outcome.failure.find("within 600000 ms"), std::string::npos) << outcome.failure;
+}
+
 }  // namespace
 }  // namespace dannan::net
