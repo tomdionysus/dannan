@@ -45,14 +45,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **64-bit message types and owners by name, wire 4 only: landed as 7aa5cdf5** (COMPLETED.md; gate 2772 passed, none failed). The API is sent to the coordinating session,
-     which relayed it with the answer to Dagda. Left to do: hosted run 50879466389 to its end, and its result, red or green, to the coordinating session.
+     which relayed it with the answer to Dagda. Hosted run 50879466389 was red on four
+     WireVersions tests, which counted the warning a kernel without BBR gives; the mend is `fix/wire-test-sockets` (build/wt-sockets, 0630f179): red proven, then green,
+     gate, land (build/land-sockets.txt, rec.py key `sockets`), and the next hosted run's result to the coordinating session.
      - **Told to others 2026-12-21, by reading:** 0.14.x lists a dead node active after gossip as 0.15.0 does (mended by 47628860); at 0.14.1 majorities count only
        the replica set given, and founding.cpp does not exist there.
      - **Answered 2026-12-21:** nothing Dagda has released relies on a dead node being absent from `active()`, and it needs no 0.15.x patch; its unreleased repair hold reads
        `partition()` and needs 47628860 in 0.16.0 (it is in develop; tell Dagda if that changes). Anghammarad uses neither a watcher nor `active()`. Mimir's answer is owed
        when it resumes (the maintainer keeps the stopped sessions stopped).
-  2. **Next: small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body; 1c7b379a the red test, 5c168d4a the mend), develop merged in 2026-12-21, not built. Red on
-     `LevelZero.ACircuitBegunOnControl*`, green on `LevelZero*`, gate, land.
+  2. **Next: small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body, develop merged in). The first build, 2026-12-21, showed its test
+     asked for a state that cannot be (both ends' DATA lanes down as the circuit opens), so it failed with the mend and without. It now holds one end's lane at a
+     time. Next: red with only the mend taken out (build/red/wt-body), green on `LevelZero*`, gate, land (build/land-carrier.txt, rec.py key `carrier`).
+     - **Found on the way, not mended:** with both ends' DATA lanes to the relay down, a relayed DATA circuit never opens, though CONTROL is meant to carry it. The
+       relay may wait one connect timeout for each end's lane, and the far end one more; the opener allows three in all, so its deadline passes first. Older than the
+       mend. To tell the coordinating session, with a recommendation.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
   4. **Develop's hosted CI is green** at 531341ca (run 50859076496, 2026-12-21, all 15 jobs; ASan 2745 tests, no leak), with the leak at stop mended (de5d6301).
