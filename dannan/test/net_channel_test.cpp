@@ -685,30 +685,96 @@ TEST_F(Frames, AtWireFourAFirstFragmentTellsItsMessagesTotal) {
   EXPECT_THROW(sealer.seal(9, FrameType::control, message::members, true, false, Bytes(pair.client.max_frame - 7, 0), 1 << 20), std::invalid_argument);
 }
 
-// At wire 3 (a 0.15.x peer) no fragment tells a total, and a first fragment's payload is all message.
-TEST_F(Frames, AtWireThreeNoFragmentTellsATotal) {
-  auto pair = established();
-  pair.client.version = pair.server.version = 3;
-  const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
-  FrameSealer sealer(pair.client, routes);
-  FrameOpener opener(pair.server, routes);
-  EXPECT_THROW(sealer.seal(7, FrameType::control, message::members, true, false, Bytes{1, 2, 3}, 1000), std::invalid_argument);
-  const auto wire = sealer.seal(7, FrameType::control, message::members, true, false, Bytes{1, 2, 3});
-  (void)opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
-  const auto opened = opener.open(std::span(wire).subspan(frame_header_size));
-  EXPECT_FALSE(opened.total);
-  EXPECT_EQ(opened.payload, Bytes({1, 2, 3}));
+// A frame sealed here by hand, under the client's key, so a case can send what no sealer would. The header is
+// the caller's own bytes.
+Bytes sealed_by_hand(const Established& session, const Bytes& header, const Bytes& payload) {
+  Bytes out = header;
+  out.resize(header.size() + 12 + 16 + payload.size());
+  const std::span<uint8_t> whole(out);
+  const auto nonce = whole.subspan(header.size(), 12);
+  session.suite->entropy.fill(nonce);
+  session.suite->frames.seal_into(session.keys.tx, nonce, payload, whole.subspan(header.size() + 28), whole.first(header.size()),
+                                  whole.subspan(header.size() + 12, 16));
+  return out;
 }
 
-// At wire 4 a first fragment too short to hold its total ends the session.
-TEST_F(Frames, AtWireFourAFirstFragmentWithoutRoomForItsTotalIsRefused) {
-  auto pair = established();
-  auto three = pair.client;
-  three.version = 3;
+// Wire 4's header: magic u16, frame, flags, size u32, type u64, counter u64, request id u64.
+Bytes header_by_hand(uint8_t flags, uint32_t size, uint64_t type, uint64_t counter, uint64_t request_id) {
+  Writer out;
+  out.u16(0x444e);
+  out.u8(static_cast<uint8_t>(FrameType::control));
+  out.u8(flags);
+  out.u32(size);
+  out.u64(type);
+  out.u64(counter);
+  out.u64(request_id);
+  return out.take();
+}
+
+// The header's layout is the wire spec's: a frame laid out by hand from it opens, all 64 bits of the type
+// with it, and the sealer's own header is those bytes.
+TEST_F(Frames, TheHeaderIsThirtyTwoBytesAsTheSpecLaysThemOut) {
+  const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
-  FrameSealer sealer(three, routes);
   FrameOpener opener(pair.server, routes);
-  const auto wire = sealer.seal(7, FrameType::control, message::members, true, false, Bytes(7, 1));
+  const auto header = header_by_hand(3, 2, 0xb1d0801dcb80cc2f, 1, 0x0102030405060708);
+  ASSERT_EQ(header.size(), 32u);
+  ASSERT_EQ(frame_header_size, 32u);
+  const auto wire = sealed_by_hand(pair.client, header, Bytes{4, 5});
+  (void)opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
+  const auto opened = opener.open(std::span(wire).subspan(frame_header_size));
+  EXPECT_EQ(opened.type, MessageType{0xb1d0801dcb80cc2f});
+  EXPECT_EQ(opened.request_id, 0x0102030405060708u);
+  EXPECT_EQ(opened.payload, Bytes({4, 5}));
+  FrameSealer sealer(pair.client, routes);
+  const auto sealed = sealer.seal(0x0102030405060708, FrameType::control, MessageType{0xb1d0801dcb80cc2f}, true, true, Bytes{4, 5});
+  EXPECT_EQ(Bytes(sealed.begin(), sealed.begin() + frame_header_size), header);
+}
+
+// A wire-3 frame (0.15.x's) has the same first two bytes, then the rest of its magic, 0 and 1, where wire 4
+// has the frame's type and flags: no type is 0, so the header alone refuses it, whatever follows.
+TEST_F(Frames, AWireThreeFrameIsRefusedAtItsHeader) {
+  const auto pair = established();
+  FrameOpener opener(pair.server, std::make_shared<const RouteTable>(RouteTable::with_dannan_types()));
+  Writer three;
+  three.u32(0x444e0001);
+  three.u8(static_cast<uint8_t>(FrameType::control));
+  three.u8(3);
+  three.u16(1);
+  three.u32(4);
+  three.u64(1);
+  three.u64(7);
+  auto wire = three.take();
+  ASSERT_EQ(wire.size(), 28u);
+  wire.resize(frame_header_size);
+  EXPECT_THROW(opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size)), FrameRefused);
+}
+
+// Each byte of the header wrong on its own: refused at the header where a field cannot be so, and by the
+// tag, which covers all of it, where it could.
+TEST_F(Frames, AnyByteOfTheHeaderChangedIsRefused) {
+  const auto pair = established();
+  const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
+  for (size_t at = 0; at < frame_header_size; ++at) {
+    FrameSealer sealer(pair.client, routes);
+    FrameOpener opener(pair.server, routes);
+    auto wire = sealer.seal(1, FrameType::control, MessageType{0xb1d0801dcb80cc2f}, true, true, Bytes(8, 1));
+    wire[at] ^= 0x80;
+    EXPECT_THROW(
+        {
+          (void)opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
+          (void)opener.open(std::span(wire).subspan(frame_header_size));
+        },
+        FrameRefused)
+        << at;
+  }
+}
+
+// A first fragment too short to hold its total ends the session.
+TEST_F(Frames, AFirstFragmentWithoutRoomForItsTotalIsRefused) {
+  const auto pair = established();
+  FrameOpener opener(pair.server, std::make_shared<const RouteTable>(RouteTable::with_dannan_types()));
+  const auto wire = sealed_by_hand(pair.client, header_by_hand(1, 7, static_cast<uint64_t>(message::members), 1, 7), Bytes(7, 1));
   (void)opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
   EXPECT_THROW(opener.open(std::span(wire).subspan(frame_header_size)), FrameRefused);
 }
@@ -749,23 +815,22 @@ TEST_F(Frames, WithAPoolFramesOpenIntoBuffersOfTheLargestFrame) {
   EXPECT_EQ(small.payload.capacity(), 100u);
 }
 
-// A 28-byte header, a 12-byte nonce and a 16-byte tag around the payload;
-// the header opens with Dannan's magic, "DN" and the wire's number.
+// The header opens with Dannan's magic, "DN"; the wire's version is the handshake's to settle.
 TEST_F(Frames, OpenWithDannansMagic) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   FrameSealer sealer(pair.client, routes);
   const auto wire = sealer.seal(1, FrameType::control, message::ping, true, true, Bytes{});
-  EXPECT_EQ(Bytes(wire.begin(), wire.begin() + 4), (Bytes{'D', 'N', 0, 1}));
+  EXPECT_EQ(Bytes(wire.begin(), wire.begin() + 4), (Bytes{'D', 'N', 1, 3}));
 }
 
-// The overhead: header, nonce and tag.
-TEST_F(Frames, CostFiftySixBytesOfOverhead) {
+// The overhead: a 32-byte header, a 12-byte nonce and a 16-byte tag.
+TEST_F(Frames, CostSixtyBytesOfOverhead) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   FrameSealer sealer(pair.client, routes);
-  EXPECT_EQ(sealer.seal(1, FrameType::control, message::ping, true, true, Bytes(100, 0)).size(), 156u);
-  EXPECT_EQ(frame_overhead, 56u);
+  EXPECT_EQ(sealer.seal(1, FrameType::control, message::ping, true, true, Bytes(100, 0)).size(), 160u);
+  EXPECT_EQ(frame_overhead, 60u);
 }
 
 TEST_F(Frames, NothingLargerThanTheNegotiatedLimitIsSent) {

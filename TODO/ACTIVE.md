@@ -67,7 +67,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        return the `MessageType`; `retire` takes the name. The ledger gains `add_owner(name)`, which gives the same owner for the same name again, and its stats
        and Status carry the names. An owner charged without one is still charged, and shown by number.
      - **Written, not yet built (2026-12-21):** `contract/names.h`, `names.cpp`, `names_test.cpp` (rules, vectors, OpenSSL at every length, the forced duplicate). Nothing
-       uses them yet. Next: the header and versions in channel.cpp, then `RouteTable`, `Routes`, the ledger, and their callers.
+       uses them yet. The header's tests are in net_channel_test.cpp (`Frames`), ahead of its code. Next: the header and versions in channel.h and
+       channel.cpp (and the version test `TheWireIsVersionsThreeAndFour`), then `RouteTable`, `Routes`, the ledger, and their callers.
      - Red tests: the name rules and their vectors; a forced duplicate naming both names; an unknown number refused and counted; a wire-3 frame and random
        bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
      - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml, upgrading.md (whole-cluster restart, in place of 0.16.0's "a rolling upgrade
