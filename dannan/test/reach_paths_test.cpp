@@ -680,6 +680,29 @@ TEST(LevelZero, ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp) {
   }
 }
 
+// Neither end's DATA lane to the relay comes up: each wait for one is within the one deadline the
+// open has, its caller's, and leaves time to go on, so the circuit is made on CONTROL at every hop.
+TEST(LevelZero, ADataCircuitOpensOnControlWithNeitherEndsDataLaneUp) {
+  MovedTime time;
+  // The cluster tunes its hub, then the two ends.
+  int tuned = 0;
+  const auto tune = [&tuned](NodeConfig& config) {
+    if (tuned++ == 0) return;
+    config.dial_hook = [](const net::Endpoint&, net::Lane lane) { return lane == net::Lane::data ? std::string("held") : std::string(); };
+  };
+  Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 30s, tune, time.source());
+  ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
+  const auto peer = cluster.record(*cluster.b, *cluster.a);
+  ASSERT_TRUE(peer.has_value());
+  const auto answered = cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes{4, 2}, sched::FrameType::foreground, 60s);
+  ASSERT_TRUE(answered.reply) << answered.failure;
+  EXPECT_EQ(answered.reply->payload, (net::Bytes{4, 2}));
+  std::vector<net::Lane> carriers;
+  for (const auto& circuit : cluster.hub->diagnostics().paths.circuits)
+    if (circuit.lane == net::Lane::data) carriers.insert(carriers.end(), {circuit.carrier_a, circuit.carrier_b});
+  EXPECT_EQ(carriers, std::vector<net::Lane>(2, net::Lane::control));
+}
+
 // Many transfers at once, far past what any one queue on the way would hold
 // if a circuit were not paced: nothing is refused and every byte arrives.
 TEST(LevelZero, ManyTransfersAtOnceCrossARelayIntact) {
