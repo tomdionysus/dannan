@@ -36,7 +36,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-**In progress, 2026-12-20 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
+**In progress, 2026-12-21 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
@@ -44,43 +44,24 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
 - **Next, in order:**
-  1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
-     whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80), the forwarded transact (474b4fde), the sanitizer faults (9ae4bfe2), D5 (8352d798), D7 (45cd4c86).
-  2. **Develop's hosted CI is green** at db5c2f38, with D5 and D7: run 49807968271, all 15 jobs, asan and tsan among them (2026-12-16).
-     The prefix guard's landing needs its own green run.
-  3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
-  4. **Aonbharr's D5 and D7** have landed (8352d798, 45cd4c86; COMPLETED.md). Hosted CI's asan and tsan jobs passed with both.
-  5. **Lir's prefix guard** has landed (37397b0f; COMPLETED.md). Two things it settled, both in the contract: a value written as it was
-     keeps its version, so it fails no guard; and a guard failed by a name created in between may be told `unknown` too, which a strict `read()` settles, as it
-     always sends an accept, and `read_prefix()` does not. Lir builds nothing on it yet. Dagda has the signature of
-     `load_prefix()`, and stays on 0.15.0 for its 0.9.0. The coordinating session has the word on Lir's behalf.
-     **Its mend has landed (5d8f775d; COMPLETED.md; gate 2734 passed, docs 0).** The hole (by reading, real): a prefix guard
-     looked only in the changed name's slot, and names under the prefix could be placed in others. What the branch holds, each part red then green:
-     - `Registers` takes a separator byte last; a name is placed by the part before the first one, so a prefix holding it is in one slot; any other prefix, or a
-       change outside the prefix's slot, is refused. `read_prefix()` has no slot. `Registers::misplaced()` must find a whole pass clean before any prefix is guarded
-       (7f3e281a; 227 green, all 16 broken copies of build/breaks-slot.py red).
-     - The page call, `AcceptorStore::load_page(slot, prefix, after, limit, done)`, default over `load_prefix()`, `MemoryStore` walks its map; names(), misplaced(),
-       recovery, repair and read_prefix() page through it (235 green; both `StorePage` cost tests red without it). dagda-ee has the signature.
-     - The run-release mends (c901a4f4, f973decb): a deadline's wait held the whole run, a sweep and a waiting fetch till the deadline; now a small `Watch`
-       (486 green; four tests red on the old code). The fault dates from 0.9.0 (CHANGELOG); the coordinating session takes the 0.15.x patch question to the maintainer.
-     - `read_prefix()` was quadratic (`ask_prefix` copied what it gathered at each page); moved on, a45cc4ab (`PrefixReadCost.*`, 18.6 against 42.6 allocations a name
-       red; 239 green).
-     - Figures (`dannan-bench names`, one node, one group): 100k, the pass 0.69 s, read_prefix() 0.51 s, peak 251 MB (was 20.8 s, 21.5 s, 1.17 GB); 1M, 4.3 s,
-       4.2 s, peak 1.9 GB (1M was out of reach before). In design 5c and the guide. 667 B a name of pending deadline waits stays: a known bound (5c).
-     - Told to the coordinating session, which holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
-  6. **A clock offset's age has landed** (e6d5f140; COMPLETED.md; gate 2709 passed). Its sim test first read an expired sample: in the sim the members take longer
-     than 60 s to fall silent, so the test sets a five-minute lifetime and checks the sample before reading its age.
-     **Host and the absolute form have landed** (f4cfe09c; COMPLETED.md; gate 2711 passed, docs 0). Green 63 of `HttpServer*:*HttpTarget*:*Target*`; red 3 with the Host check and the absolute branch taken out (build/host-red/); develop merged in (914a16ef); gate 2711 passed, docs 0; on `feature/host-target` (build/wt-compress).
-     `detail::parse_target` takes absolute form (http or https in any case, no userinfo; no path means "/") and gives its authority; `detail::valid_host`
-     checks uri-host and port; `headed()` answers 400 to an HTTP/1.1 request with no Host, and to several Host lines or an invalid one, before /health;
-     `Exchange::host()` is the target's authority, else Host, else empty. Tests: `HttpServer.AMissingRepeatedOrInvalidHostIs400`,
-     `HttpServer.AnAbsoluteFormTargetIsTakenAndItsAuthorityIsTheHost`, and `TheTargetIsSplitAndDecodedStrictly`'s absolute-form line turned round (it asserted the
-     old refusal). CHANGELOG and upgrading.md written.
-     **D11: written and pushed, to gate and land**, on `feature/d11-owners` (build/wt-ranges, da9d9560 and 28852b3a): owners Ilmarinen 272-287, Aonbharr 288-303
-     (confirmed: Ilmarinen uses only 272); `net::hosted_types`, the message-type blocks (Decisions, 2026-12-20). Each pinned by a static_assert and a test
-     (`RetainedMemory.TheHostedOwnerRangesAreTheRegisteredOnes`, `RouteTable.TheHostedTypeBlocksAreTheRegisteredOnes`). Not built yet.
-  7. **What is left before the tag:** item 2's green run; the five items the maintainer was asked about on 2026-12-16 (Decisions), all 0.16.0's, in this order: D11 (item 6; the clock offset's age and Host have landed); small calls behind bulk on a relayed session (written, item 462's entry); the sanitized packages as they are. Then LLMS.yaml rationalised (written and pushed on `feature/llms-0.16`, 7523b836: Agreement's description tightened, `compression.h` given its authority; versions only at the version step; land after the prefix mend, whose branch also edits the Agreement entry);
-     the full matrix (ASan, UBSan, TSan) once; then the maintainer's own yes.
+  1. **In hand: 64-bit message types and owners, registered by name, wire 4 only** (Decisions, 2026-12-20, with every rule and build ask), on
+     `feature/named-types` (build/wt-progress, from develop at 60ec1da3). Nothing written yet. `MessageType` is in 51 files, about 400 places. In order:
+     - Map it: `dannan/net/routes.h` (the type, `first_user_type`, `RouteTable`), `channel.cpp` (`FrameSealer::seal`, the opener), `channel.h` (sizes, wire
+       versions), `sched/retained_memory.h` (owners and their ranges), the dialler's behaviour after a refused handshake, and 0.15.0's.
+     - Red tests: the name rules and their vectors; a forced duplicate naming both names; an unknown number refused and counted; a wire-3 frame and random
+       bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
+     - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml, upgrading.md (whole-cluster restart, in place of 0.16.0's "a rolling upgrade
+       needs nothing" lines). Then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr.
+  2. **Small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body; 1c7b379a the red test, 5c168d4a the mend), pushed, not built. Red on
+     `LevelZero.ACircuitBegunOnControl*`, green on `LevelZero*`, gate, land.
+  3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
+     only at the version step.
+  4. **Develop's hosted CI green** with the prefix mend (5d8f775d) and what follows; last known green at db5c2f38 (run 49807968271). Not looked at since.
+  5. The sanitized packages, as they are. The full matrix (ASan, UBSan, TSan) once. Then the maintainer's own yes, asked by dialog, before any version step.
+  6. **Landed for 0.16.0** (COMPLETED.md): progress frames, the standing 400, a message too large to send, the whole-bounds hook, the stamp and forget floors, guards
+     across several slots, Aonbharr's D1, D2, D3, D5 and D7, the forwarded transact, Lir's prefix guard (37397b0f) and its mend (5d8f775d, gate 2734), the
+     clock offset's age (e6d5f140), Host and the absolute form (f4cfe09c). **D11 will not land** (`feature/d11-owners`): item 1 replaces it.
+  7. A gate runs with `J=1` when one core is claimed: build/gate-on.sh defaults to two jobs.
   8. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -169,7 +150,7 @@ waits in the queue. Sync to a Pi with `rsync -rlpc` (not `-a`), or ninja may reb
 release only if Mimir needs a change here. Known limits, documented: a machine suspended clock and all can still count a stale promise;
 two moves out of one set that each hold one acceptor block each other.
 
-**The list kept since the 0.15.0 tag.** Most of it is 0.17.0's (Decisions, "0.17.0 opens"); of these only D11 and the clock offset's age are still 0.16.0's.
+**The list kept since the 0.15.0 tag.** Most of it is 0.17.0's (Decisions, "0.17.0 opens"); D11 is withdrawn (64-bit types by name replace it) and the clock offset's age has landed.
 - To decide: a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read the steady clock; and
   Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over.
 - `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
@@ -630,6 +611,11 @@ once they are on apt.
   break over a 16-bit alias for the roll or core-only mixed sessions. Every upgrading.md line saying "a rolling upgrade needs nothing" for 0.16.0 changes,
   and wire 3's code paths (no told total, the joined untold message) go. Names: any well-formed name the caller gives, message types and owners alike;
   no prefix is fixed or reserved by the library; the collision refusal is the only guard (no nanny code; Dagda's ask, 2026-12-20).
+  Build asks taken from the coordinating session: a 0.15 peer (wire 3 only) is refused at the handshake in both directions, the 0.16 side logging both
+  offered ranges and that a whole-cluster restart is needed, the refusals counted, the dialler backing off (pin the existing backoff with a test if there is
+  one; add none twice); tested both ways against a peer simulated at wire 3. upgrading.md states 0.15.0's own behaviour as read; if 0.15 redials without
+  backoff, that is a finding for the coordinating session (a 0.15.x patch candidate), and 0.16 is not widened to cover it.
+  **In hand, on `feature/named-types` (build/wt-progress, from develop at 60ec1da3).**
 - **2026-12-20, the pending deadline waits stay in 0.16.0 (the coordinating session):** a finished call leaves about 667 B behind until its deadline,
   as `Schedule` has no cancel: a bound of calls a second times the deadline, recorded in design 5c. Reason: no caller grows it past that bound; if one is
   found, tell the coordinating session before mending. The run itself, its change and its caller's functions are released at once (c901a4f4).
@@ -642,11 +628,7 @@ once they are on apt.
 - **2026-12-20, a store pages a slot's names (the coordinating session):** one new `AcceptorStore` call answers a page in order after a cursor, with a default over
   `load_prefix()`. Reason: it removes the quadratic cost within one slot at its cause, rather than hiding it, and an existing store compiles and stays correct.
 - **2026-12-20, SNI certificates and DNSSEC validation stay in 0.17.0** (the coordinating session): mail for athenasip.org does not need them first.
-- **2026-12-20, D11 (the coordinating session, deciding as coordinator; Aonbharr's request gives no counts):** hosted memory owners Ilmarinen 272-287 and
-  Aonbharr 288-303, each closed, none open at the top. Message types get a registry of hosted blocks like the owners', because "from 512" was claimed by both
-  Anghammarad's design and Aonbharr's spec. The blocks, each closed: Dagda's protocol-23 store numbers 512-767, Dagda's own 768-799, Mimir 800-831,
-  Anghammarad 832-863, Aonbharr 864-895, 896 on unassigned (a new project asks here, and the coordinating session is told). Mimir 0.2.2's 600 and 601 are
-  recorded as held until Mimir 0.3.0 moves them, rather than carved out: a registry with holes is the fragile kind. The record refuses nothing (no nanny code).
+- **2026-12-20, D11's owner ranges and message-type blocks: withdrawn** by the maintainer's ruling of the same day (64-bit types, no registry, above).
 - **2026-12-16, the five items not asked about on 2026-12-15 (the maintainer, by dialog):** a clock offset's age, small calls behind bulk on a
   relayed session, Host and the absolute form, and D11's constants all stay in 0.16.0. The third changes what HTTP accepts, and that is confirmed. The sanitized packages were the maintainer's own
   choice before, so they were not asked again.
