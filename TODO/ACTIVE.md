@@ -57,6 +57,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - **Two findings (sent to the coordinating session 2026-12-21):** only the accepting node can log both version ranges, as a refusing server closes without saying why
        (0.15.0's too, confirmed by reading), so a 0.16 dialler sees a closed connection and can log only its own range and the likely cause. And `server_handshake` checks the
        version before the proof, so a warning there could be raised by a stranger: check the proof first.
+     - **Decided 2026-12-21 (this session, asked by the coordinating session):** after the proof, a 0.16.0 acceptor sends a proven refusal naming its range, then
+       closes, so the next wire change can be diagnosed from the dialling side. Layout, reasons and tests: the design's "Wire 4: a version mismatch".
+     - **upgrading.md must say plainly:** 0.16.0 is a whole-cluster stop and start, and what an operator sees if one node is missed.
      - **Open, to settle in the wire spec:** the exact name rules (leaning: `system/message`, printable ASCII without spaces, case-sensitive, no length limit);
        a registration step for memory owners, which are only charged by number today, so nothing can refuse a duplicate; a simple way for a test to force a
        duplicate number.
