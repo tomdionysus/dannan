@@ -45,53 +45,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **In hand: 64-bit message types and owners, registered by name, wire 4 only** (Decisions, 2026-12-20, with every rule and build ask), on
-     `feature/named-types` (build/wt-progress, from develop at 60ec1da3). `MessageType` is in 51 files, about 400 places. In order:
-     - **Mapped (2026-12-21):**
-       - Header, 32 bytes: magic u16, frame u8, flags u8, size u32, type u64, counter u64, request id u64 (`FrameSealer::seal`, `FrameOpener::header`, channel.cpp).
-       - Registration: `RouteTable::add` and `retire` (routes.cpp), `Routes` (context.h), `RoutesNoun` (node.cpp). Core numbers stay 1 to 511.
-       - A type with no handler is answered 501 already (`Handled::unrecognised()`, the end of the node's dispatch in node.cpp); no counter was found, so one is to add.
-       - Backoff exists: `Client::observe_dial_locked`, 250 ms doubling to 4 s, honoured by `ensure_lane`. Pin it with a test, add none. 0.15.0's is the same
-         code (read 2026-12-21: no change since its tag touches it). It holds back the client's own lane upkeep only: a call made meanwhile dials at once
-         unless `fail_in_backoff` is set, in both versions, so calls to a peer of the other wire dial once each. State both in upgrading.md.
-       - A refused handshake is logged at debug only (`Server::established`), and not counted.
-     - **Two findings (sent to the coordinating session 2026-12-21):** only the accepting node can log both version ranges, as a refusing server closes without saying why
-       (0.15.0's too, confirmed by reading), so a 0.16 dialler sees a closed connection and can log only its own range and the likely cause. And `server_handshake` checks the
-       version before the proof, so a warning there could be raised by a stranger: check the proof first.
-     - **Decided 2026-12-21 (this session, asked by the coordinating session):** after the proof, a 0.16.0 acceptor sends a proven refusal naming its range, then
-       closes, so the next wire change can be diagnosed from the dialling side. Layout, reasons and tests: the design's "Wire 4: a version mismatch".
-     - **upgrading.md must say plainly:** 0.16.0 is a whole-cluster stop and start, and what an operator sees if one node is missed.
-     - **Settled 2026-12-21 (this session):** the name rules, vectors and header are in the wire spec, section 4. In code: `contract/names.h` holds the name check and
-       a constexpr SHA-256 (so a hosted type can be a compile-time constant and a `case` label, as now; checked against OpenSSL's in a test), and `NameTable`,
-       which gives a name its number and refuses a second name on it. `NameTable` takes the numbering as a function, so a test forces a duplicate with one that
-       returns a constant. `RouteTable` and the ledger each hold one. `Routes` and `RouteTable::add` take the registration alone (its name is the type) and
-       return the `MessageType`; `retire` takes the name. The ledger gains `add_owner(name)`, which gives the same owner for the same name again, and its stats
-       and Status carry the names. An owner charged without one is still charged, and shown by number.
-     - **Written and built (2026-12-21):**
-       - `contract/names.h`, `names.cpp`, `names_test.cpp` (rules, vectors, OpenSSL at every length, the forced duplicate).
-       - The 32-byte header and wire 4 alone in channel.h and channel.cpp, with `Frames` and `Channel` tests in net_channel_test.cpp (a wire-3 hello is made by
-         hand, `test::hello_speaking`).
-       - The route table by name: `net::message_type(name)`, `RouteTable::add(registration)`, `retire(name)`, the numbering an argument of `with_dannan_types`;
-         `Routes::add` and `retire` the same; every caller in tests, examples, tools and README (names `test/...`, `example/...`, `tools/...`).
-       - The ledger's owners by name: `sched::memory_owner(name)`, `add_owner(name)` on the ledger and `Budget`, `RetainedMemoryStats::owner_names`,
-         `MemoryOwner::hosted` for a reserve that names none; `hosted_first` and the ranges gone. Tests in sched_memory_test.cpp and node_test.cpp.
-       - Wire 3's join path out: every message of more than one fragment tells its total (`MessageAssembler::push` refuses one that does not), and
-         `OutboundQueue::next(max_frame)` always tells it. Five tests went with the behaviour, two in net_session_test.cpp and three in net_assembler_test.cpp;
-         the last three have a wire-4 test each in their place, and `AMessageOfOneFragmentIsWholeAtOnce` is new: say so with the counts at the landing.
-       - Found on the way: `Session::read_header` skipped 20 bytes to the request id, the old header's place, so with the 32-byte header a reply's bytes were no
-         progress for its call. It now reads the header's last field.
-       - The proven refusal (channel.cpp `refusal_blob`, `checked_refusal`), sent by `async_accept_handshake`; `WireVersionMismatch`, `HandshakeClosed`; both ends'
-         warnings through `net/wire_notices.h`; `wire_mismatches` and `handshakes_closed` in `TransportTraffic` and `TrafficTotals`. upgrading.md has the log lines.
-         Tests: `Channel.*` (the throw, byte for byte the layout by hand, strangers, belief by key and certificate, forgeries) and `WireVersions.*` in
-         net_client_test.cpp (both ends' logs and counts, the backoff on stepped time), with `fixtures/other_wire.h`.
-       - `WorkStats::unrecognised`, and timings of their own for only the first 256 types not registered here (`net::unregistered_types_kept`).
-       - upgrading.md, CHANGELOG, LLMS.yaml, overview.md, guide/delivery.md and guide/nodes.md say all of this.
+     `feature/named-types` (build/wt-progress; develop at 531341ca merged in):
+     - **Built and proven (2026-12-21):** the suite 2772 passed, none failed; ten mutations (build/types-mutate.py, run by build/types-reds.sh) each seen red. What was
+       built is in the wire spec, section 4, the design's "Wire 4: a version mismatch", and upgrading.md.
      - **Next, in order:**
-       1. Done 2026-12-21: the suite, 2772 passed, none failed. The first run had 8 red, each by the test's own expectation, mended.
-       2. Done 2026-12-21: ten mutations of the built tree (build/types-mutate.py), each seen red: a refusal before the proof; its MAC, signature and certificate
-          unchecked; each of the three counts out; every notice a first; no backoff in `ensure_lane`; and `read_header` skipping 20, which
-          `Session.AReplyArrivingFragmentByFragmentCountsAsProgress` already catches, so no new test was needed.
-       3. Gate, land; then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr, with the answer to
-          Dagda's point about names the caller chooses.
+       1. The gate, running on a cluster machine at 09a9b9cc since 2026-12-21 evening; result in build/gate-types.log. Release the claim ("main") when it ends.
+       2. Land from build/wt-develop: `sh ../land.sh feature/named-types ../land-types.txt types`. land.sh keeps develop's TODO/ACTIVE.md and design file, so take both from
+          the branch in a commit after it. Push to both remotes, and follow the hosted run to its end.
+       3. The API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr: upgrading.md's 0.16.0 section, and the answer to
+          Dagda: registration takes any well-formed name the caller chooses, for types and owners alike; no prefix is reserved, "dannan/" included; the only
+          guard is the refusal of two names on one number. 0.15 and 0.16 nodes do not mix: a whole-cluster stop, so no numbers are kept through a roll.
      - **Told to others 2026-12-21, by reading:** 0.14.x lists a dead node active after gossip as 0.15.0 does (mended by 47628860); at 0.14.1 majorities count only
        the replica set given, and founding.cpp does not exist there.
      - **Answered 2026-12-21:** nothing Dagda has released relies on a dead node being absent from `active()`, and it needs no 0.15.x patch; its unreleased repair hold reads
