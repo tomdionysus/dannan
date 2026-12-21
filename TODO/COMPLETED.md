@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## An unfinished call goes with its node, in 0.16.0 (2026-12-21)
+
+One squash onto develop, de5d6301, from fix/run-cycle. A leak the prefix mend (5d8f775d) brought in, found by hosted ASan; no release has it.
+
+- `Run` owned the `Watch` its deadline's wait holds, and the `Watch` the run; the sweep the same. One unfinished when its node stopped was never freed. The wait
+  alone owns the `Watch` now.
+- Red on 5d8f775d's code: `RunRelease.AnUnansweredCallGoesWithTheWaitItsNodeDrops` and `AnUnfinishedSweepGoesWithTheWaitItsNodeDrops`.
+- `ARunningNodeKeepsNoCallPastItsDeadline` and `ARunningNodeKeepsNoSweepPastItsDeadline` (asked for by the coordinating session) are green on that code: a
+  running node did not grow. With both let-gos removed from that code they are red, all 64 calls and all 64 sweeps held.
+- Gate on a build machine, at 8c842d11: build 0, dannan_tests 2745 passed, none failed, docs 0. ci.sh check 0. 8c842d11 is what landed.
+
+Docs: none; no release has the fault, so the CHANGELOG does not name it.
+
 ## A peer's return told, in 0.16.0 (2026-12-21)
 
 One squash onto develop, a46273bb, from fix/missed-return (Ilmarinen's finding; the shape accepted by the coordinating session, 2026-12-21).
