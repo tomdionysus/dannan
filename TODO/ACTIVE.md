@@ -93,7 +93,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
           (`WireVersions.*`); the backoff check out of `ensure_lane` (`LaneUpkeep*`). And `read_header` skipping 20 (above).
        3. Gate, land; then the API to the coordinating session, which passes it to Dagda, Mimir, Anghammarad, Ilmarinen and Aonbharr, with the answer to
           Dagda's point about names the caller chooses.
-     - **A return nobody is told of (Ilmarinen's finding, read 2026-12-21; not yet proven; a 0.16.0 item by the coordinating session, red test first, on its own
+     - **A return nobody is told of (Ilmarinen's finding, read and proven by test 2026-12-21; a 0.16.0 item by the coordinating session, red test first, on its own
        branch from develop):** a peer silent past `dead_after` and heard again before the next `topology_changed()` is told to no watcher, though `active()` had
        dropped it: `_told` still holds it. The same by gossip (`Node::merge`). It breaks context.h's own words (`left`: not heard of for dead_after). Same in
        0.14.x, 0.15.0 and develop; 47628860 does not touch it. The window is one membership pass in 0.14.x; since 0.15.0 the health step re-reads too, at most
@@ -103,8 +103,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        - Accepted by the coordinating session, 2026-12-21, for 0.16.0. The mend's branch carries a CHANGELOG entry under 0.16.0 as a behaviour change, and a line in
          upgrading.md: consumers now see a `left` and `joined` pair after a short silence where they saw nothing before.
        - On `fix/missed-return` (worktree build/wt-return, from develop 60ec1da3): da632637 the red tests (`sim_return_test.cpp`), c5979d74 the mend with its unit tests,
-         CHANGELOG, upgrading.md and guide (local, not pushed). The red run of da632637 is building on a cluster machine (`build/return-red.out`); it must be seen red before the
-         mend is built. Then the suite, gate, land, and tell the coordinating session, Ilmarinen and Dagda.
+         CHANGELOG, upgrading.md and guide (local, not pushed). Seen red 2026-12-21, all four `SimReturn.*`, past their own guards that the case is
+         forced: nothing told (three), or only the restarted record (one). The mend is building on a cluster machine (`build/return-green.out`,
+         `SimReturn.*:Membership.*`). Then the suite, gate, land, and tell the coordinating session, Ilmarinen and Dagda.
        - Forcing it (Ilmarinen's mechanism): a membership pass books the next only when its exchanges are over. In SimNodes, three nodes, node 0's telemetry interval an
          hour (its health step also re-reads) and its exchange budget long; cut 0 from 2, hold node 0's `members` requests, wait past `dead_after`. Direct: unblock.
          By gossip: keep the cut and release the held request to node 1, whose fresh answer `merge()` takes. (An advertise push does not merge its reply.)
