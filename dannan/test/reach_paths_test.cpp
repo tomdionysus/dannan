@@ -628,51 +628,56 @@ TEST(LevelZero, TransfersBothWaysShareARelayAndControlStillAnswers) {
   EXPECT_EQ(back.reply->payload, payload);
 }
 
-// A DATA circuit opened before either end's DATA lane to the relay was up rides CONTROL at
-// first, at each hop; once those lanes are up, its bulk moves onto them, at the relay and at
-// each end, so it never stays in front of the pings on the CONTROL sessions (law 1, wire v1
-// section 6). Moving is safe: the far end restores the chunks' order by number, and the relay
-// holds a close until its count has come.
+// A DATA circuit opened before one end's DATA lane to the relay was up rides CONTROL between that
+// end and the relay at first; once the lane is up, its bulk moves onto it, at the relay and at the
+// end, so it never stays in front of the pings on the CONTROL session (law 1, wire v1 section 6).
+// Moving is safe: the far end restores the chunks' order by number, and the relay holds a close
+// until its count has come. The opener's lane is held in the first round, the other end's in the second.
 TEST(LevelZero, ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp) {
-  auto held = std::make_shared<std::atomic<bool>>(true);
-  const auto tune = [held](NodeConfig& config) {
-    config.dial_hook = [held](const net::Endpoint&, net::Lane lane) { return lane == net::Lane::data && held->load() ? std::string("held") : std::string(); };
-  };
-  Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 30s, tune);
-  ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
-  const auto hub = cluster.hub->context().identity().id();
-  const auto first = cluster.echo(*cluster.a, *cluster.b, true);
-  ASSERT_TRUE(first.reply) << first.failure;
-  const auto carriers = [&] {
-    std::vector<net::Lane> out;
-    for (const auto& circuit : cluster.hub->diagnostics().paths.circuits)
-      if (circuit.lane == net::Lane::data) {
-        out.push_back(circuit.carrier_a);
-        out.push_back(circuit.carrier_b);
-      }
-    for (auto* end : {cluster.a.get(), cluster.b.get()})
-      for (const auto& circuit : end->diagnostics().paths.end_circuits)
-        if (circuit.lane == net::Lane::data) out.push_back(circuit.carrier);
-    return out;
-  };
-  // The starting state: no DATA lane to the relay anywhere, so CONTROL carries it at all four.
-  ASSERT_EQ(carriers(), (std::vector<net::Lane>(4, net::Lane::control)));
-  held->store(false);
-  ASSERT_TRUE(eventually(
-      [&] {
-        return cluster.a->context().nodes().path(hub, net::Lane::data).has_value() && cluster.b->context().nodes().path(hub, net::Lane::data).has_value();
-      },
-      30s));
-  const auto peer = cluster.record(*cluster.b, *cluster.a);
-  ASSERT_TRUE(peer.has_value());
-  net::Bytes payload(4 * 1024 * 1024);
-  for (size_t i = 0; i < payload.size(); ++i) payload[i] = static_cast<uint8_t>(i * 13 >> 3);
-  const auto bulk = cluster.a->context().routes().call_and_wait(*peer, echo_data, payload, sched::FrameType::foreground, 60s);
-  ASSERT_TRUE(bulk.reply) << bulk.failure;
-  EXPECT_EQ(bulk.reply->payload, payload);
-  // Still the one circuit, now on DATA at every hop.
-  EXPECT_EQ(cluster.hub->diagnostics().paths.circuits_relayed, 2u);
-  EXPECT_EQ(carriers(), (std::vector<net::Lane>(4, net::Lane::data)));
+  using Carriers = std::vector<net::Lane>;
+  constexpr auto control = net::Lane::control;
+  constexpr auto data = net::Lane::data;
+  for (const bool opener : {true, false}) {
+    SCOPED_TRACE(opener ? "the opener's lane held" : "the other end's lane held");
+    auto held = std::make_shared<std::atomic<bool>>(true);
+    // The cluster tunes its hub, then the opener, then the other end.
+    int tuned = 0;
+    const auto tune = [&tuned, held, opener](NodeConfig& config) {
+      if (tuned++ != (opener ? 1 : 2)) return;
+      config.dial_hook = [held](const net::Endpoint&, net::Lane lane) { return lane == net::Lane::data && held->load() ? std::string("held") : std::string(); };
+    };
+    Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 30s, tune);
+    ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
+    const auto hub = cluster.hub->context().identity().id();
+    const auto first = cluster.echo(*cluster.a, *cluster.b, true);
+    ASSERT_TRUE(first.reply) << first.failure;
+    // The relay's toward the opener and toward the other end, then the opener's own and the other end's.
+    const auto carriers = [&] {
+      Carriers out;
+      for (const auto& circuit : cluster.hub->diagnostics().paths.circuits)
+        if (circuit.lane == net::Lane::data) {
+          out.push_back(circuit.carrier_a);
+          out.push_back(circuit.carrier_b);
+        }
+      for (auto* end : {cluster.a.get(), cluster.b.get()})
+        for (const auto& circuit : end->diagnostics().paths.end_circuits)
+          if (circuit.lane == net::Lane::data) out.push_back(circuit.carrier);
+      return out;
+    };
+    ASSERT_EQ(carriers(), opener ? (Carriers{control, data, control, data}) : (Carriers{data, control, data, control}));
+    held->store(false);
+    ASSERT_TRUE(eventually([&] { return (opener ? cluster.a : cluster.b)->context().nodes().path(hub, net::Lane::data).has_value(); }, 30s));
+    const auto peer = cluster.record(*cluster.b, *cluster.a);
+    ASSERT_TRUE(peer.has_value());
+    net::Bytes payload(4 * 1024 * 1024);
+    for (size_t i = 0; i < payload.size(); ++i) payload[i] = static_cast<uint8_t>(i * 13 >> 3);
+    const auto bulk = cluster.a->context().routes().call_and_wait(*peer, echo_data, payload, sched::FrameType::foreground, 60s);
+    ASSERT_TRUE(bulk.reply) << bulk.failure;
+    EXPECT_EQ(bulk.reply->payload, payload);
+    // Still the one circuit, now on DATA at every hop.
+    EXPECT_EQ(cluster.hub->diagnostics().paths.circuits_relayed, 2u);
+    EXPECT_EQ(carriers(), Carriers(4, data));
+  }
 }
 
 // Many transfers at once, far past what any one queue on the way would hold
