@@ -76,10 +76,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          and the record's incarnation says whether it was a restart.
        - Accepted by the coordinating session, 2026-12-21, for 0.16.0. The mend's branch carries a CHANGELOG entry under 0.16.0 as a behaviour change, and a line in
          upgrading.md: consumers now see a `left` and `joined` pair after a short silence where they saw nothing before.
-       - Mend (leaning): `Membership` counts, under its own lock in `observe()`, a node refreshed after a lapse past `dead_after`; `topology_changed()` compares
-         the count with the one last told. Comparing `active()` before and after in the caller would race.
-       - Red tests, stepped clocks: the return heard directly, and by gossip; a restart in the gap; an advert watcher told of the withdrawal and the value.
-         Check what the partition watchers should see.
+       - Being built on `fix/missed-return` (worktree build/wt-return, from develop 60ec1da3), red tests first in a new `sim_return_test.cpp`.
+       - Forcing it (Ilmarinen's mechanism): a membership pass books the next only when its exchanges are over. In SimNodes, three nodes, node 0's telemetry interval an
+         hour (its health step also re-reads) and its exchange budget long; cut 0 from 2, hold node 0's `members` requests, wait past `dead_after`. Direct: unblock.
+         By gossip: keep the cut and release the held request to node 1, whose fresh answer `merge()` takes. (An advertise push does not merge its reply.)
+       - Tests: the return heard directly, and by gossip; a restart in the gap (`left` with the old incarnation, `joined` with the new); an advert watcher told
+         the withdrawal, then the value.
+       - Mend: `Membership::observe()` gives a node a fresh arrival number, never reused, each time it goes from not active to active; `topology_changed()`
+         compares it with the one last told, from the same reading as the records. A forgotten or reset node that returns is covered too. A return also gives
+         a stood-down member its vote back, as any join does. The partition watch tells readings, so a return that leaves the reading as it was tells it nothing.
+       - Ilmarinen's own forced test runs on 0.14.2 when its gate ends; it will send the result.
      - **Told to others 2026-12-21, by reading:** 0.14.x lists a dead node active after gossip as 0.15.0 does (mended by 47628860); at 0.14.1 majorities count only
        the replica set given, and founding.cpp does not exist there.
   2. **Small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body; 1c7b379a the red test, 5c168d4a the mend), pushed, not built. Red on
