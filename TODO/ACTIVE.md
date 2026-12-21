@@ -65,9 +65,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - Next: fast-forward `feature/relayed-open-deadline` to the timer branch, gate it, write one landing text and rec.py key for the
        whole (land-carrier.txt covers the carrier only), land, follow the hosted run; the reds, greens, suite count and hosted result to
        the coordinating session.
-     - **Left on real timers**, by the decision of 2026-12-10: a dial (client.cpp:1015), the waits for a peer's session or reverse dial (541,
-       557), a path's observation, a punch. The coordinating session is taking them to the maintainer as a conflict with the IoC rule; they
-       stay as they are until he answers.
+     - **Every other real timer goes behind the port in 0.16.0** (the maintainer, 2026-12-21, relayed: "Move in 0.16.0"), landing with
+       this: the dial (client.cpp:1015, `Dialling::timer`), the waits for a peer's session and reverse dial (541, 557), the path's observation
+       (reach/paths.cpp:331) and the punch's attempts, pauses and window (paths.cpp:400 and near). Each red first with a long bound only a step
+       ends, as `LevelZeroWaits`. stop() cancels a TimeWait whichever clock it runs on, with a test where the clock never moves and stop()
+       still returns. Then run the IoC check over net/ and tell the coordinating session what else in the client or the path maker names
+       `asio::steady_timer` (seen so far: heartbeat 1651, ping 1751, retry 1835, server.cpp:61, the pump's `later` 837 and `shortly` 1208,
+       `await_data_lane`'s 5 ms poll 1241). Accepted: the carrier's old timeout is not reproduced by stepping; `LevelZeroWaits` is its red.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
   4. **Develop's hosted CI is green** at 091f2b53 (run 50891208845, 2026-12-21, all 15 jobs), told to the coordinating session.
@@ -1682,7 +1686,9 @@ once they are on apt.
   needs fails the test** (settled 2026-12-10). A list that can only be too long hides debt; this one
   says what is true. `ThreadCpuReporter` is given its `TimeSource` and its CPU reading, with no
   defaults, for the same reason as the rest: a hidden clock is a clock the root cannot replace.
-- **The reach paths' bounds are on the node's clock; their waits on real sockets are not** (settled
+- **Superseded 2026-12-21 by the maintainer ("Move in 0.16.0"): every timer in the client and the path maker is on the
+  port, the dial, the reverse waits, the observation and the punch included; stop() cancels them on any clock.** Was:
+  **The reach paths' bounds are on the node's clock; their waits on real sockets are not** (settled
   2026-12-10, under the maintainer's IoC rule). On it: the finish bounds at the relay and the far
   end, the move-up interval, and the wait for a DATA lane. On real timers, as the client's dials
   are: the observation's timeout, a punch's attempts, pauses and window, and a full queue's
