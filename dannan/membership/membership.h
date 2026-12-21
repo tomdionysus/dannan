@@ -61,6 +61,16 @@ struct DANNAN_API RosterLimits {
   RecordLimits records;
 };
 
+/// An active node, and which of its arrivals it is here by. The number is new each time the node is
+/// heard of after not being active, and never used twice, so a reader that kept it knows a node that
+/// left and came back between two readings. Zero for this node itself.
+struct DANNAN_API Arrived {
+  /// The node.
+  NodeRecord record;
+  /// Its arrival.
+  uint64_t arrival = 0;
+};
+
 // Thread-safe. Waits only to write the roster file, never while holding
 // the roster: it is encoded under _mutex and written by a SequencedFile, in
 // sequence order (_mutex is not held across the write).
@@ -120,6 +130,8 @@ class DANNAN_API Membership {
   std::vector<NodeRecord> all() const;
   // Self first, then every node heard of within dead_after.
   std::vector<NodeRecord> active() const;
+  // active(), each node with its arrival, from one reading.
+  std::vector<Arrived> arrived() const;
   // all() and active() from one reading, so a node cannot be active and not known.
   std::pair<std::vector<NodeRecord>, std::vector<NodeRecord>> all_and_active() const;
   // When a node not heard of within dead_after was last heard of, on the
@@ -142,6 +154,8 @@ class DANNAN_API Membership {
     // Wall time this node last heard of it, and the value last persisted.
     uint64_t last_heard_unix_ms = 0;
     uint64_t persisted_heard_unix_ms = 0;
+    // Which arrival it is, or was last, active by; zero until it is first active.
+    uint64_t arrival = 0;
   };
   struct Encoded {
     uint64_t sequence = 0;
@@ -166,6 +180,8 @@ class DANNAN_API Membership {
   std::unordered_map<identity::NodeId, Known, identity::NodeIdHash> _nodes DANNAN_GUARDED_BY(_mutex);
   std::unordered_map<std::string, IdentityReset> _resets DANNAN_GUARDED_BY(_mutex);
   uint64_t _sequence DANNAN_GUARDED_BY(_mutex) = 0;
+  // The arrivals so far, over every node: one forgotten and met again takes a new number too.
+  uint64_t _arrivals DANNAN_GUARDED_BY(_mutex) = 0;
 
   // Guards nothing but the order of writes.
   SequencedFile _file{_known};
