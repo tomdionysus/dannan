@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -232,6 +233,43 @@ TEST(RunRelease, ARunningNodeKeepsNoCallPastItsDeadline) {
     EXPECT_EQ(told, calls);
     EXPECT_EQ(held(), 0) << "calls past their deadline are still held by a running node";
   }
+}
+
+// A store that never answers what it is asked, and keeps nothing of the asking.
+class SilentStore final : public AcceptorStore {
+ public:
+  void load(Slot, std::span<const Name>, bool, bool, std::function<void(Held)>) override {}
+  void keep(Slot, const Held&, std::function<void(Kept)>) override {}
+  bool ready() const override { return true; }
+};
+
+// The same of a sweep, whose store never answers it.
+TEST(RunRelease, ARunningNodeKeepsNoSweepPastItsDeadline) {
+  OneNode one;
+  one.agreement.serve("quiet", "s", std::make_shared<SilentStore>());
+  constexpr size_t sweeps = 64;
+  std::vector<std::shared_ptr<int>> tokens;
+  size_t told = 0;
+  for (size_t i = 0; i < sweeps; ++i) {
+    const auto token = std::make_shared<int>(7);
+    tokens.push_back(token);
+    one.agreement.txn_sweep(
+        "quiet", {}, 0, 600s, one.io.get_executor(), [&told](Agreement::Swept out) { told += out.whole ? 0 : 1; },
+        [token](Slot, const TxnId&, TxnState, uint64_t, std::function<void(std::string)> done) { done({}); });
+  }
+  one.io.run();
+  const auto held = [&tokens] { return std::count_if(tokens.begin(), tokens.end(), [](const auto& token) { return token.use_count() > 1; }); };
+  ASSERT_EQ(told, 0u);
+  ASSERT_EQ(held(), static_cast<std::ptrdiff_t>(sweeps)) << "not every sweep is still held: the case is not forced";
+  one.time.advance(601s);
+  auto waits = std::move(one.waits);
+  one.waits.clear();
+  for (auto& wait : waits) wait();
+  waits.clear();
+  one.io.restart();
+  one.io.run();
+  EXPECT_EQ(told, sweeps);
+  EXPECT_EQ(held(), 0) << "sweeps past their deadline are still held by a running node";
 }
 
 #if defined(__GLIBC__)
