@@ -60,9 +60,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - **Decided 2026-12-21 (this session, asked by the coordinating session):** after the proof, a 0.16.0 acceptor sends a proven refusal naming its range, then
        closes, so the next wire change can be diagnosed from the dialling side. Layout, reasons and tests: the design's "Wire 4: a version mismatch".
      - **upgrading.md must say plainly:** 0.16.0 is a whole-cluster stop and start, and what an operator sees if one node is missed.
-     - **Open, to settle in the wire spec:** the exact name rules (leaning: `system/message`, printable ASCII without spaces, case-sensitive, no length limit);
-       a registration step for memory owners, which are only charged by number today, so nothing can refuse a duplicate; a simple way for a test to force a
-       duplicate number.
+     - **Settled 2026-12-21 (this session):** the name rules, vectors and header are in the wire spec, section 4. In code: `contract/names.h` holds the name check and
+       a constexpr SHA-256 (so a hosted type can be a compile-time constant and a `case` label, as now; checked against OpenSSL's in a test), and `NameTable`,
+       which gives a name its number and refuses a second name on it. `NameTable` takes the numbering as a function, so a test forces a duplicate with one that
+       returns a constant. `RouteTable` and the ledger each hold one. `Routes` and `RouteTable::add` take the registration alone (its name is the type) and
+       return the `MessageType`; `retire` takes the name. The ledger gains `add_owner(name)`, which gives the same owner for the same name again, and its stats
+       and Status carry the names. An owner charged without one is still charged, and shown by number.
      - Red tests: the name rules and their vectors; a forced duplicate naming both names; an unknown number refused and counted; a wire-3 frame and random
        bytes refused at the header, and by the tag past it; a wire-3 peer refused at the handshake, dialled and dialling, logged, counted, backed off.
      - Then the code, wire 3's paths out, the wire spec, CHANGELOG, LLMS.yaml, upgrading.md (whole-cluster restart, in place of 0.16.0's "a rolling upgrade
