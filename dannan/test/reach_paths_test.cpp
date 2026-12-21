@@ -634,34 +634,92 @@ TEST(LevelZero, TransfersBothWaysShareARelayAndControlStillAnswers) {
   EXPECT_EQ(back.reply->payload, payload);
 }
 
+// Runs a call while a stepped clock stands still, stepping it past each wait for a lane as the
+// wait tells of itself (`lane_wait_hook`), so no wait in it is left to real time.
+class SteppedLaneWaits {
+ public:
+  explicit SteppedLaneWaits(test::SteppedTime& time) : _time(time) {}
+  std::function<void(const identity::NodeId&, std::chrono::milliseconds)> hook() {
+    return [this](const identity::NodeId&, std::chrono::milliseconds bound) {
+      std::lock_guard lock(_mutex);
+      _begun.push_back(bound);
+      _changed.notify_all();
+    };
+  }
+  template <typename Call>
+  auto run(Call call) {
+    {
+      std::lock_guard lock(_mutex);
+      _ended = false;
+    }
+    auto running = std::async(std::launch::async, [&] {
+      auto outcome = call();
+      std::lock_guard lock(_mutex);
+      _ended = true;
+      _changed.notify_all();
+      return outcome;
+    });
+    for (;;) {
+      std::unique_lock lock(_mutex);
+      // Real time only bounds a fault: nothing here is waited for by it.
+      if (!_changed.wait_for(lock, 60s, [&] { return _ended || !_begun.empty(); })) {
+        lock.unlock();
+        ADD_FAILURE() << "neither a wait nor an end";
+        _time.advance(5min);
+        break;
+      }
+      if (_begun.empty()) break;
+      const auto bound = _begun.front();
+      _begun.pop_front();
+      lock.unlock();
+      _time.advance(bound);
+    }
+    return running.get();
+  }
+
+ private:
+  test::SteppedTime& _time;
+  std::mutex _mutex;
+  std::condition_variable _changed;
+  std::deque<std::chrono::milliseconds> _begun;
+  bool _ended = false;
+};
+
 // A DATA circuit opened before one end's DATA lane to the relay was up rides CONTROL between that
 // end and the relay at first; once the lane is up, its bulk moves onto it, at the relay and at the
 // end, so it never stays in front of the pings on the CONTROL session (law 1, wire v1 section 6).
 // Moving is safe: the far end restores the chunks' order by number, and the relay holds a close
 // until its count has come. The opener's lane is held in the first round, the other end's in the second.
+// The clock stands still but for the test: every bound on the way, the handshakes' included, is on it.
 TEST(LevelZero, ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp) {
   using Carriers = std::vector<net::Lane>;
   constexpr auto control = net::Lane::control;
   constexpr auto data = net::Lane::data;
   for (const bool opener : {true, false}) {
     SCOPED_TRACE(opener ? "the opener's lane held" : "the other end's lane held");
+    test::SteppedTime time;
+    SteppedLaneWaits waits(time);
     auto held = std::make_shared<std::atomic<bool>>(true);
     // The cluster tunes its hub, then the opener, then the other end.
     int tuned = 0;
-    const auto tune = [&tuned, held, opener](NodeConfig& config) {
+    const auto tune = [&tuned, &waits, held, opener](NodeConfig& config) {
+      config.lane_wait_hook = waits.hook();
       if (tuned++ != (opener ? 1 : 2)) return;
       config.dial_hook = [held](const net::Endpoint&, net::Lane lane) { return lane == net::Lane::data && held->load() ? std::string("held") : std::string(); };
     };
-    Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 30s, tune);
-    ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
+    Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 10min, tune, &time);
     const auto hub = cluster.hub->context().identity().id();
-    // The lane that is not held is up, at both its ends.
+    // Ready, and the lane that is not held up at both its ends; a heartbeat's time is stepped at
+    // each look, for what the cluster does by time as it meets.
     const auto up = (opener ? cluster.b : cluster.a)->context().identity().id();
     ASSERT_TRUE(eventually([&] {
-      return (opener ? cluster.b : cluster.a)->context().nodes().path(hub, net::Lane::data).has_value() &&
-             cluster.hub->context().nodes().path(up, net::Lane::data).has_value();
+      if (cluster.ready() && (opener ? cluster.b : cluster.a)->context().nodes().path(hub, net::Lane::data).has_value() &&
+          cluster.hub->context().nodes().path(up, net::Lane::data).has_value())
+        return true;
+      time.advance(100ms);
+      return false;
     }));
-    const auto first = cluster.echo(*cluster.a, *cluster.b, true);
+    const auto first = waits.run([&] { return cluster.echo(*cluster.a, *cluster.b, true); });
     ASSERT_TRUE(first.reply) << first.failure;
     const auto data_circuits = [&] {
       std::vector<uint64_t> out;
@@ -686,12 +744,18 @@ TEST(LevelZero, ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp) {
     };
     ASSERT_EQ(carriers(), opener ? (Carriers{control, data, control, data}) : (Carriers{data, control, data, control}));
     held->store(false);
-    ASSERT_TRUE(eventually([&] { return (opener ? cluster.a : cluster.b)->context().nodes().path(hub, net::Lane::data).has_value(); }, 30s));
+    ASSERT_TRUE(eventually(
+        [&] {
+          if ((opener ? cluster.a : cluster.b)->context().nodes().path(hub, net::Lane::data).has_value()) return true;
+          time.advance(100ms);
+          return false;
+        },
+        30s));
     const auto peer = cluster.record(*cluster.b, *cluster.a);
     ASSERT_TRUE(peer.has_value());
     net::Bytes payload(4 * 1024 * 1024);
     for (size_t i = 0; i < payload.size(); ++i) payload[i] = static_cast<uint8_t>(i * 13 >> 3);
-    const auto bulk = cluster.a->context().routes().call_and_wait(*peer, echo_data, payload, sched::FrameType::foreground, 60s);
+    const auto bulk = waits.run([&] { return cluster.a->context().routes().call_and_wait(*peer, echo_data, payload, sched::FrameType::foreground, 60s); });
     ASSERT_TRUE(bulk.reply) << bulk.failure;
     EXPECT_EQ(bulk.reply->payload, payload);
     // Still the one circuit, now on DATA at every hop.
