@@ -131,6 +131,46 @@ Core (Dannan's, 1 to 511; a hosted system's from 512, registered freely):
 | 107 | relay_offer_reply | control, control | u8 accepted, string why |
 | 127 | error | both, any | string message, u16 status, string code |
 
+### Hosted types from wire 4 (0.16.0; the maintainer, 2026-12-20)
+
+A type is a u64. 1 to 511 stay Dannan's, as above; a hosted system's type is its name's number, and no list of them is kept
+anywhere. This replaces "user from 512, registered freely".
+
+- **A name** is `system/message`: bytes 0x21 to 0x7e only (printable ASCII, no space), with a `/` that has at least one byte
+  before it and one after. The first `/` ends the system's part; the rest may hold more. Case counts. There is no length limit
+  and no reserved system name. Anything else is refused where it is registered.
+- **Its number** is the first 8 bytes, big-endian, of the SHA-256 of the name's bytes, as they are: no terminator, no length, no
+  change of case. SHA-256 is fixed here and is not the Suite's choice: it spreads names over numbers and protects nothing.
+- **Retained-memory owners** take their numbers from names by the same rule. They never travel.
+- **Two names on one number** are refused where the second is registered, the error giving both names and the number. So is a name
+  whose number falls below 512.
+- **Across nodes it is not detected.** Names do not travel, so two nodes holding different names on one number read each other's
+  frames as their own. A cluster runs the same software on every node, so a collision shows at registration first; among a
+  thousand types the chance of any is about 3 in 100 trillion.
+- **A number the receiver has no handler for** is answered 501 (a notification is dropped), and counted.
+
+| Name | Number (hex) |
+|---|---|
+| `dagda/put` | `b1d0801dcb80cc2f` |
+| `dagda/put_reply` | `d21f0c7ef3275406` |
+| `Dagda/put` | `1d1819cf20ece0bf` |
+| `mimir/part/3` | `36b6f31810582a27` |
+| `a/b` | `c14cddc033f64b9d` |
+| `example/a-message-whose-name-is-longer-than-one-sha-256-block-of-64-bytes` | `06c68aef6e829c95` |
+
+### The frame header from wire 4
+
+32 bytes, big-endian, the whole of it the frame's associated data; then the 12-byte nonce, the payload and the 16-byte tag, so 60
+bytes a frame beside its payload:
+
+```
+u16 magic (0x444e, "DN")   u8 frame   u8 flags   u32 size
+u64 type   u64 counter   u64 request id
+```
+
+The version is the handshake's to settle, so the magic no longer carries one. A wire-3 frame begins `444e 0001`: its first two
+bytes pass, and it is refused by its frame and flags or, past those, by the tag.
+
 ## 5. Path classes and candidates
 
 Reachability is per pair; a node's `path_class` is what it knows of
