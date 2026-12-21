@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <tuple>
 
 #include "dannan/crypto/openssl/adapters.h"
@@ -26,6 +27,7 @@
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/forged_certificate.h"
+#include "dannan/test/fixtures/other_wire.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
@@ -82,6 +84,18 @@ struct Cluster {
     return suite.certificates.revoke(suite.identity, ca_key, node, number, now_ms, std::move(reason));
   }
 };
+
+// The version mismatch `handshake` is refused with; none if it is refused for anything else.
+std::optional<WireVersionMismatch> mismatch_of(const std::function<void()>& handshake) {
+  try {
+    handshake();
+    ADD_FAILURE() << "not refused";
+  } catch (const WireVersionMismatch& mismatch) {
+    return mismatch;
+  } catch (const HandshakeRefused&) {
+  }
+  return std::nullopt;
+}
 
 // Every test makes its handshakes with the stack's own Suite, made for the test.
 class ChannelTest : public ::testing::Test {
@@ -259,42 +273,132 @@ TEST_F(Channel, TheWireIsVersionFour) {
   EXPECT_FALSE(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{1, 9}).hello_blob().empty());
 }
 
-// The hello of a node with the cluster key that speaks `range` alone, which this build's own client refuses to be:
-// a real hello with its range written over and proved again.
-Bytes hello_speaking(const Credentials& credentials, const membership::NodeRecord& from, WireVersions range) {
-  ClientHandshake real(credentials, from, 65536, Lane::control);
-  Reader envelope(body(real.hello_blob()));
-  auto hello = envelope.bytes(max_handshake_blob);
-  Writer versions;
-  versions.u16(range.min);
-  versions.u16(range.max);
-  const auto front = versions.take();
-  std::copy(front.begin(), front.end(), hello.begin());
-  const auto cluster = credentials.key->cluster_id();
-  const std::string label = "dannan/hello/3";
-  Bytes proved(label.begin(), label.end());
-  proved.insert(proved.end(), hello.begin(), hello.end());
-  proved.insert(proved.end(), cluster.begin(), cluster.end());
-  Writer out;
-  out.bytes(hello);
-  out.u8(1);
-  out.u8(1);
-  out.fixed(cluster);
-  out.bytes(credentials.suite->mac.compute(credentials.key->auth().reveal(), proved));
-  return out.take();
-}
-
 // The hand-made hello is a good one but for its range: the same made with this build's own is answered.
 TEST_F(Channel, AHelloWithNoCommonVersionIsRefused) {
   const auto k = key("cluster");
-  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, hello_speaking(k, node("10.0.0.1"), {4, 4}), {"192.0.2.7", 1}).session.version, 4);
-  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, hello_speaking(k, node("10.0.0.1"), {3, 9}), {"192.0.2.7", 1}).session.version, 4);
-  for (const auto range : {WireVersions{3, 3}, WireVersions{5, 6}}) try {
-      (void)server_handshake(k, node("10.0.0.2"), 65536, hello_speaking(k, node("10.0.0.1"), range), {"192.0.2.7", 1});
-      ADD_FAILURE() << "a hello speaking only wire " << range.min << " was answered";
-    } catch (const HandshakeRefused& refused) {
-      EXPECT_NE(std::string(refused.what()).find("no common wire version"), std::string::npos) << refused.what();
-    }
+  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, test::hello_speaking(k, node("10.0.0.1"), {4, 4}), {"192.0.2.7", 1}).session.version, 4);
+  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, test::hello_speaking(k, node("10.0.0.1"), {3, 9}), {"192.0.2.7", 1}).session.version, 4);
+  for (const auto range : {WireVersions{3, 3}, WireVersions{5, 6}}) {
+    const auto from = node("10.0.0.1");
+    const auto hello = test::hello_speaking(k, from, range);
+    const auto refused = mismatch_of([&] { (void)server_handshake(k, node("10.0.0.2"), 65536, hello, {"192.0.2.7", 1}); });
+    ASSERT_TRUE(refused) << range.min;
+    EXPECT_EQ(to_string(refused->theirs), to_string(range));
+    EXPECT_EQ(to_string(refused->ours), "4..4");
+    ASSERT_TRUE(refused->peer);
+    EXPECT_EQ(*refused->peer, from.id);
+    EXPECT_NE(std::string(refused->what()).find("no common wire version: ours 4..4, theirs " + to_string(range)), std::string::npos) << refused->what();
+    // Byte for byte what the wire's description lays out, its u32 length first.
+    EXPECT_EQ(refused->refusal, test::with_length(test::refusal_naming(k, hello, {4, 4})));
+  }
+}
+
+// The refusal opens with a version below every wire's own, so a dialler that knows no refusals (0.15.0)
+// reads it as a version outside its range, and refuses it as it always has.
+TEST_F(Channel, ARefusalOpensWithAVersionNoWireHas) {
+  const auto k = key("cluster");
+  const auto hello = test::hello_speaking(k, node("10.0.0.1"), {3, 3});
+  const auto refused = mismatch_of([&] { (void)server_handshake(k, node("10.0.0.2"), 65536, hello, {"192.0.2.7", 1}); });
+  ASSERT_TRUE(refused);
+  Reader envelope(body(refused->refusal));
+  const auto ack = envelope.bytes(max_handshake_blob);
+  Reader reader(ack);
+  EXPECT_EQ(reader.u16(), 0);
+}
+
+// Only a peer that proved itself is told anything, or is worth a warning.
+TEST_F(Channel, AStrangerWithAnotherRangeIsAPlainRefusal) {
+  const auto ours = key("ours");
+  const auto by_theirs = test::hello_speaking(key("theirs"), node("a"), {3, 3});
+  EXPECT_FALSE(mismatch_of([&] { (void)server_handshake(ours, node("b"), 65536, by_theirs, {"h", 1}); }));
+  auto altered = test::hello_speaking(ours, node("a"), {3, 3});
+  altered.back() ^= 1;
+  EXPECT_FALSE(mismatch_of([&] { (void)server_handshake(ours, node("b"), 65536, altered, {"h", 1}); }));
+  // A revoked node is a stranger too.
+  Cluster cluster(suite());
+  const auto a = node("a");
+  const auto b = node("b");
+  const Credentials client(suite(), cluster.credential(a));
+  const Credentials server(suite(), cluster.credential(b));
+  const ClientHandshake hello(client, a, 65536, Lane::control);
+  const auto later = [&] { (void)server_handshake(server, b, 65536, body(hello.hello_blob()), {"h", 1}, nullptr, WireVersions{5, 9}); };
+  EXPECT_TRUE(mismatch_of(later));
+  cluster.revoked.push_back(cluster.revoke(a.id, 1, "lost"));
+  EXPECT_FALSE(mismatch_of(later));
+}
+
+// A dialler told the other end's versions by a refusal that proves itself, by key and by certificate,
+// has them to log; a refusal from this build's own acceptor is one it believes.
+TEST_F(Channel, ADiallerBelievesAProvenRefusal) {
+  const auto k = key("cluster");
+  ClientHandshake by_key(k, node("a"), 65536, Lane::control);
+  const auto told = mismatch_of([&] { (void)by_key.finish(test::refusal_naming(k, body(by_key.hello_blob()), {3, 3})); });
+  ASSERT_TRUE(told);
+  EXPECT_EQ(to_string(told->theirs), "3..3");
+  EXPECT_EQ(to_string(told->ours), "4..4");
+
+  Cluster cluster(suite());
+  const auto a = node("a");
+  const auto b = node("b");
+  const Credentials client(suite(), cluster.credential(a));
+  const Credentials server(suite(), cluster.credential(b));
+  ClientHandshake by_certificate(client, a, 65536, Lane::control);
+  const auto certified = mismatch_of([&] { (void)by_certificate.finish(test::refusal_naming(server, body(by_certificate.hello_blob()), {5, 7})); });
+  ASSERT_TRUE(certified);
+  EXPECT_EQ(to_string(certified->theirs), "5..7");
+
+  for (const auto& [mine, record, theirs] : {std::tuple(k, a, k), std::tuple(client, a, server)}) {
+    ClientHandshake dialler(mine, record, 65536, Lane::control);
+    const auto sent = mismatch_of([&] { (void)server_handshake(theirs, b, 65536, body(dialler.hello_blob()), {"h", 1}, nullptr, WireVersions{5, 9}); });
+    ASSERT_TRUE(sent);
+    EXPECT_TRUE(mismatch_of([&] { (void)dialler.finish(body(sent->refusal)); }));
+  }
+}
+
+// One that proves nothing tells the dialler nothing but that it was refused.
+TEST_F(Channel, AForgedOrReplayedRefusalIsNotBelieved) {
+  const auto k = key("cluster");
+  const auto believed = [&](const Credentials& mine, const membership::NodeRecord& record, const std::function<Bytes(std::span<const uint8_t>)>& answer) {
+    ClientHandshake dialler(mine, record, 65536, Lane::control);
+    return mismatch_of([&] { (void)dialler.finish(answer(body(dialler.hello_blob()))); }).has_value();
+  };
+  const auto a = node("a");
+  EXPECT_TRUE(believed(k, a, [&](auto hello) { return test::refusal_naming(k, hello, {3, 3}); }));
+  EXPECT_FALSE(believed(k, a, [&](auto hello) { return test::refusal_naming(key("theirs"), hello, {3, 3}); })) << "another cluster's key";
+  EXPECT_FALSE(believed(k, a, [&](auto) {
+    const ClientHandshake earlier(k, a, 65536, Lane::control);
+    return test::refusal_naming(k, body(earlier.hello_blob()), {3, 3});
+  })) << "the refusal of an earlier dial";
+  // The body is a u32 length, u16 0, u16 min, u16 max, u8 kind.
+  EXPECT_FALSE(believed(k, a, [&](auto hello) {
+    auto altered = test::refusal_naming(k, hello, {3, 3});
+    altered[9] ^= 1;
+    return altered;
+  })) << "a range written over";
+  EXPECT_FALSE(believed(k, a, [&](auto hello) {
+    auto altered = test::refusal_naming(k, hello, {3, 3});
+    altered[10] = 9;
+    return altered;
+  })) << "a kind of proof there is not";
+
+  Cluster cluster(suite());
+  Cluster other(suite());
+  const auto b = node("b");
+  const Credentials client(suite(), cluster.credential(a));
+  const Credentials server(suite(), cluster.credential(b));
+  const Credentials stranger(suite(), other.credential(b));
+  const auto by_server = [&](auto hello) { return test::refusal_naming(server, hello, {5, 7}); };
+  EXPECT_TRUE(believed(client, a, by_server));
+  EXPECT_FALSE(believed(client, a, [&](auto hello) { return test::refusal_naming(stranger, hello, {5, 7}); })) << "another cluster's certificate";
+  EXPECT_FALSE(believed(k, a, by_server)) << "a certificate, to a node that holds none";
+  EXPECT_FALSE(believed(client, a, [&](auto hello) { return test::refusal_naming(k, hello, {3, 3}); })) << "a key, to a node that holds none";
+  EXPECT_FALSE(believed(client, a, [&](auto hello) {
+    auto altered = by_server(hello);
+    altered.back() ^= 1;
+    return altered;
+  })) << "a signature altered";
+  cluster.revoked.push_back(cluster.revoke(b.id, 1, "lost"));
+  EXPECT_FALSE(believed(client, a, by_server)) << "a revoked node's certificate";
 }
 
 // Every primitive comes from the credentials' Suite: the key exchange, the MAC, the KDF, the hash,

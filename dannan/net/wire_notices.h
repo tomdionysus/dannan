@@ -11,7 +11,7 @@
 #include <set>
 #include <string>
 
-#include "dannan/contract/thread_annotations.h"
+#include "dannan/contract/thread_safety.h"
 
 namespace dannan::net {
 
