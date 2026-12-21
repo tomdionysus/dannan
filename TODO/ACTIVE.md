@@ -102,8 +102,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      `LevelZero.ACircuitBegunOnControl*`, green on `LevelZero*`, gate, land.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
-  4. **Develop's hosted CI:** red on ASan alone from the prefix mend (5d8f775d) to 037c1adf, a leak at stop. Mended by de5d6301 (gate 2745, COMPLETED.md); run 50859076496
-     (531341ca) is the first with it, and its ASan jobs green are what proves the leak gone. Its result goes to the coordinating session either way.
+  4. **Develop's hosted CI is green** at 531341ca (run 50859076496, 2026-12-21, all 15 jobs; ASan 2745 tests, no leak), with the leak at stop mended (de5d6301).
      - **From 2026-12-21, after every push to develop:** follow the hosted run to its end and tell the coordinating session when it is red (its order: this one stood
        red for a day unread). A landing is not finished until its run is green.
   5. The sanitized packages, as they are. The full matrix (ASan, UBSan, TSan) once. Then the maintainer's own yes, asked by dialog, before any version step.
