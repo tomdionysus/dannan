@@ -119,7 +119,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          clock that never moves; reds: a full queue that drains wakes the sender with no step, a route that arrives wakes
          await_data_lane with no step, the bound ends each on a step. Then `adopt_and_wait`'s guard goes, its frozen-clock
          stop test proving nothing else needed it. Both signals documented in the API docs and the CHANGELOG.
-         **The design, being written (uncommitted in build/timers/wt-timers at the last compaction):**
+         **State (2026-12-22):** the red is 22ad2714 (pushed: the API stubbed, `SessionRoom.*` and `RouteSignal.*`).
+         The session's and the client's green are written, uncommitted in build/timers/wt-timers (`Session::tell_rooms`;
+         `Client::take_route_waits_locked` at the three installs, `tell_route_waits` posting them in order, stop() telling
+         false). Next: the path maker's tests (reach_paths_test.cpp) as a second red, then its green, both run on the
+         cluster, then the API docs and CHANGELOG. **The design:**
          - `Session::notify(..., sent, room)`: a refusal for a full queue (not `too_large`) registers `room` in
            `_rooms` (session.h, guarded by `_mutex`) under the lock that refused, so there is no window to miss;
            the write completion's `rest` (after `_queue.written()`) posts every room `true`; `mark_closed` posts
