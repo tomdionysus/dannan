@@ -390,12 +390,13 @@ class DANNAN_API Client {
     Endpoint endpoint;
   };
   struct Dialling;
+  struct Pending;
   struct Probe;
   // Calls waiting for an inbound-incapable peer to dial a lane back, or
   // for a level 0 path to it.
   struct ReverseWait {
     std::vector<Call> calls;
-    std::shared_ptr<boost::asio::steady_timer> timer;
+    std::shared_ptr<Pending> timer;
     std::string backoff_key;
     bool path = false;
     // Waiting for the peer's own session, after a dial of this end's was retired.
@@ -470,12 +471,14 @@ class DANNAN_API Client {
   // Asks an incapable peer for `key`'s lane over `control`, and arms the
   // wait for its reverse dial.
   void await_peers_session(Target target, Lane lane, Call call);
-  void ask_for_lane(const RouteKey& key, const std::shared_ptr<Session>& control, const std::shared_ptr<boost::asio::steady_timer>& timer);
-  void reverse_expired(const RouteKey& key, const std::shared_ptr<boost::asio::steady_timer>& timer);
+  void ask_for_lane(const RouteKey& key, const std::shared_ptr<Session>& control, const std::shared_ptr<Pending>& timer);
+  void reverse_expired(const RouteKey& key, const std::shared_ptr<Pending>& timer);
+  // Arms `timer`'s bound on the health strand, unless the client has stopped.
+  void arm_wait(const RouteKey& key, const std::shared_ptr<Pending>& timer);
   // Asks the path maker for `key`, the wait already armed.
-  void ask_for_path(const RouteKey& key, const std::shared_ptr<boost::asio::steady_timer>& timer);
+  void ask_for_path(const RouteKey& key, const std::shared_ptr<Pending>& timer);
   // Fails the calls waiting on `key` under `timer`, with `why`.
-  void abandon_wait(const RouteKey& key, const std::shared_ptr<boost::asio::steady_timer>& timer, const std::string& why);
+  void abandon_wait(const RouteKey& key, const std::shared_ptr<Pending>& timer, const std::string& why);
   // How a session reaches the node's workers, and its options.
   SessionHandlers handlers_for(const membership::NodeRecord& peer) const;
   SessionOptions session_options() const;
@@ -526,7 +529,7 @@ class DANNAN_API Client {
   std::map<RouteKey, membership::NodeRecord> _requested DANNAN_GUARDED_BY(_mutex);
   std::function<std::vector<membership::NodeRecord>()> _maintained DANNAN_GUARDED_BY(_mutex);
   std::map<RouteKey, ReverseWait> _reverse DANNAN_GUARDED_BY(_mutex);
-  std::set<std::shared_ptr<boost::asio::steady_timer>> _reverse_timers DANNAN_GUARDED_BY(_mutex);
+  std::set<std::shared_ptr<Pending>> _reverse_timers DANNAN_GUARDED_BY(_mutex);
   ClientStats _stats DANNAN_GUARDED_BY(_mutex);
   size_t _operations DANNAN_GUARDED_BY(_mutex) = 0;
   bool _stopped DANNAN_GUARDED_BY(_mutex) = false;
