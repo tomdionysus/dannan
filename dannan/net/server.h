@@ -10,7 +10,6 @@
 #include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -20,6 +19,7 @@
 #include <string>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/contract/time_wait.h"
 #include "dannan/export.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/net/scheduler.h"
@@ -128,7 +128,8 @@ class DANNAN_API Server {
   RequestScheduler _scheduler;
   Admitted _admitted;
   boost::asio::ip::tcp::acceptor _acceptor;
-  boost::asio::steady_timer _accept_pause;
+  // The pause after a failed accept, on the acceptor's strand; stop() expires it.
+  std::shared_ptr<contract::TimeWait> _accept_pause;
   uint16_t _bound_port = 0;
 
   mutable contract::Mutex _mutex;
