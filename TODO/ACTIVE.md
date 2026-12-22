@@ -142,11 +142,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          green 4af745c5 (with the health green's `-Wshadow` mend). The two stop/bound tests pass on any code with a stop or
          bound, so their red is a deliberate break, local scratch commits never pushed (build/mut/wt-mut): 0b4f9074 (stop()
          ends no waiter), e7a01e50 (no bound on a wait for room). CHANGELOG entry written (Unreleased, "New, API: a
-         session's room and a client's route are told"); the header docs were written with the stubs. **Next:** build/runs6.sh
-         on the cluster machine once runs5 ends (sigred, srvred, iocred, the green at 767e8e6b with the wide filter plus
-         `IocCheck.*:ServerWaits.*:Server.*`, mutstop, mutroom); expected: sigred fails the SessionRoom/RouteSignal tests and
-         `ALaneThatComesUp...` (waits out its bound), srvred all four `ServerWaits`, iocred
-         `NothingOutsideTheRootAndTheAdapters`, green all pass, each break red. Then
+         session's room and a client's route are told"); the header docs were written with the stubs. **Next:** read
+         build/runs6.log (below), then
          report to the coordinating session (section "Tell" below). **The design:**
          - `Session::notify(..., sent, room)`: a refusal for a full queue (not `too_large`) registers `room` in
            `_rooms` (session.h, guarded by `_mutex`) under the lock that refused, so there is no window to miss;
@@ -175,7 +172,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          `HealthWaits.*:ReachPaths*`), then the reds healthred 5284d200 (`HealthWaits.*`), pmred 9ee94ea8
          (`ReachPathsWaits.*`), timersred d3841341, timerred 2ad669a4. B and 39af0d02 are compiled first there. **The green
          did not build:** 39af0d02's `await_retry` shadows `stopped` in its TimeWait's task (-Werror=shadow, client.cpp); mended
-         in wt-timers (`stopping`), so the green is rerun at the branch tip after the signals land. The reds go on.
+         in wt-timers (`stopping`), so the green is rerun at the branch tip after the signals land. **runs5 ended 2026-12-22:**
+         timersred red on the three `ClientWaits` bounds, timerred red on both `LevelZeroWaits`, as expected; healthred and
+         pmred did not build (a dangling else in reach_paths_test.cpp, mended at the tip in 8f66c36d).
+       - **runs6 (started 2026-12-22, build/runs6.sh into build/runs6.log):** the green at 8f66c36d (wide filter, with
+         `IocCheck.*:ServerWaits.*:Server.*`), then each red as a local scratch commit (never pushed) carrying the later build
+         mends, mapped in runs6.sh's head: sigred, srvred, iocred, healthred, pmred, mutstop, mutroom. Expected: green all pass;
+         sigred fails `SessionRoom`/`RouteSignal` and `ALaneThatComesUp...`; srvred the four `ServerWaits`; iocred
+         `NothingOutsideTheRootAndTheAdapters`; healthred the four `HealthWaits`; pmred the five `ReachPathsWaits`; each break red.
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
        to the coordinating session.
