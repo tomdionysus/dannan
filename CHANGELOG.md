@@ -26,6 +26,15 @@
   Dannan's IoC check now refuses a real timer, a sleep or a real `wait_for` outside the adapters and the root.
 - New: `contract::TimeWait::expire()` ends a wait now: its task is posted once, at once, unless the wait is already
   over, and on a clock that is not watched its polling timer is let go.
+- New, API: a session's room and a client's route are told. `net::Session::notify` and `net::Client::send_paced` take
+  a last `room`: a send refused because the queue is full leaves it waiting, registered under the lock that refused, and
+  it is posted to the caller's executor once, true when a write has made room, false when the session closes.
+  `net::Client::when_route(peer, lane, executor, told)` posts `told` once, true when a route is there (at once if it is
+  now), false at `stop()`; the look and the registration are one step under the client's lock, so no route is missed
+  between them, and `drop_route_wait(id)` lets a waiter whose own bound passed go. The path maker waits on these
+  rather than retrying every 5 ms of real time: a relay's circuit, and an end's, that its session takes nothing from
+  within `finish_wait` ends; a wait for a DATA lane is woken by the lane, bounded on the node's time.
+  `reach::PathsConfig::full_hook` and `NodeConfig::relay_full_hook` (tests only) refuse an end's chunks as full.
 - New, wire: a node that shares no wire version with a peer says so. Once the peer has proved itself, the accepting node sends
   a proven refusal naming the versions it speaks, then closes; before, it closed without a word, so only one end could log
   why. Both ends warn once for a peer and count every time (`wire_mismatches` in `Node::traffic()`). A dial closed without an
