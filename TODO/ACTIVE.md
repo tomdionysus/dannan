@@ -291,6 +291,14 @@ two moves out of one set that each hold one acceptor block each other.
   Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over. **Mimir waits on it (2026-12-22):**
   until it comes, Mimir keeps its own record of applied operations (interim forget_finished) and does not adopt the window, which
   can answer unknown for a first try issued in a dropped span. Kept in 0.17.0; tell Mimir if it moves.
+- **A finished register change lives to its deadline (Mimir, 2026-12-22, report only, not yet proved here):** under
+  contention a `Registers::change` call that has answered keeps its fn and done until its deadline (Mimir's sim: 11,042
+  answered proposals alive after 2 s of 64 closed-loop writes of one key; none after 30 s idle; a sequential writer frees
+  each at once). Candidates Mimir names: `Run::arm_watch()`'s watchdog (captures `shared_from_this`, never cancelled) and
+  the `pause_on` timers in `Registers::Call`. The cure is a cancellable watch, or releasing fn and done on finish; prove
+  which holds it with a red first. Mimir no longer depends on it (it marks an id finished on a final outcome). Its second
+  observation, also unproved: in contended rounds one node won about 11,000 writes to the others' 21 each in 2 s; is
+  there any fairness? Both after 0.16.0 lands; Mimir was told.
 - `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.** Two
   reports: each route under the prefix missing from `paths`, and each documented path and method
