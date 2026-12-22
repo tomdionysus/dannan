@@ -380,9 +380,10 @@ class DANNAN_API Paths {
   void work(std::stop_token stop);
   std::string try_punch(const membership::NodeRecord& self, const membership::NodeRecord& peer, net::Lane lane, contract::TimePoint until);
   std::string try_relay(const membership::NodeRecord& peer, net::Lane lane, contract::TimePoint until);
-  // Adopts `descriptor` and waits for the handshake's verdict, not past `until`.
+  // Adopts `descriptor` and waits for the handshake's verdict, which the client's own handshake bound
+  // makes sure of; stop() ends the wait whatever the client's clock does (0.16.0).
   std::string adopt_and_wait(int descriptor, int family, const identity::NodeId& peer, net::Lane lane, net::Role role, net::Purpose purpose,
-                             net::PathToken token, contract::TimePoint until);
+                             net::PathToken token);
   // An end of a circuit at this node: its pump, registered before any byte
   // can arrive for it.
   std::shared_ptr<Pump> open_end(uint64_t circuit, const identity::NodeId& relay, const identity::NodeId& far_end, net::Lane lane, int* session_end,
@@ -397,23 +398,34 @@ class DANNAN_API Paths {
   // The session toward one end is gone: the other end is told, after what
   // it is still owed.
   void lost(uint64_t circuit, bool toward_b);
-  // A control notification that must arrive: waits out a full queue, goes by CONTROL
-  // when `lane`'s route is gone, and gives up only when that is gone too (the relay's
-  // sweep then ends the circuit).
-  void send_until_taken(identity::NodeId peer, net::Lane lane, net::Message message);
+  // A control notification that must arrive: waits out a full queue until `until` (the finish
+  // bound from now, by default), goes by CONTROL when `lane`'s route is gone, and gives up when
+  // that is gone too or the bound passes (the relay's sweep then ends the circuit).
+  void send_until_taken(identity::NodeId peer, net::Lane lane, net::Message message, contract::TimePoint until = {});
   // The lane a circuit's bytes take to `peer`: the one the circuit is for, so
   // bulk never waits in front of CONTROL's pings, or CONTROL with no route on it.
   net::Lane carrier_to(const identity::NodeId& peer, net::Lane lane) const;
   // Waits for a DATA route to `peer`, within the connect timeout and half of what is left
   // before `until`, so there is always time to go on by CONTROL without one.
-  void await_data_lane(const identity::NodeId& peer, contract::TimePoint until) const;
+  void await_data_lane(const identity::NodeId& peer, contract::TimePoint until);
+  // A worker's wait for an answer that comes on another thread: the first end() wins and wakes it.
+  // Nothing in it looks at a clock; whoever starts the wait arms its bound (0.16.0).
+  struct Waiter {
+    contract::Mutex mutex;
+    std::condition_variable_any woken;
+    bool done DANNAN_GUARDED_BY(mutex) = false;
+    std::string why DANNAN_GUARDED_BY(mutex);
+    void end(std::string reason);
+    // Waits for end(), on no clock: the bound and stop() are what end it.
+    std::string wait();
+  };
+  // A waiter stop() ends with "stopped", ended so at once if this object has stopped.
+  std::shared_ptr<Waiter> make_waiter();
   // What is left before `until`, at most `cap` and at least a millisecond, as a call's deadline.
   std::chrono::milliseconds left(contract::TimePoint until, std::chrono::milliseconds cap) const;
   // What an observation or an open made here tells its bound to: kept while it lasts so stop() can
   // end it, or ended at once if this object has stopped.
   BoundTold keep_bound();
-  // Runs `f` shortly, if this object has not stopped by then.
-  void shortly(std::function<void(Paths&)> f);
   // Runs `f` once the node's time reaches `at`, if this object has not stopped by then. A wait
   // is dropped by stop(): none outlives the time it waits on.
   void once_at(contract::TimePoint at, std::function<void(Paths&)> f);
@@ -449,6 +461,8 @@ class DANNAN_API Paths {
   uint64_t _next_wait DANNAN_GUARDED_BY(_mutex) = 0;
   // The bounds of observations and opens under way, ended by stop() (0.16.0).
   std::vector<std::weak_ptr<contract::TimeWait>> _bounds DANNAN_GUARDED_BY(_mutex);
+  // The workers' waits under way, ended by stop() (0.16.0).
+  std::vector<std::weak_ptr<Waiter>> _waiters DANNAN_GUARDED_BY(_mutex);
   std::vector<std::jthread> _workers;
 };
 

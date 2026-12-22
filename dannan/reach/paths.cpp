@@ -18,7 +18,6 @@
 #include <boost/asio/generic/stream_protocol.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/post.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/asio/write.hpp>
 #include <future>
@@ -782,7 +781,7 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   }
   // In order: the session's queue keeps notifications of one class first in, first out.
   void carry() {
-    while (!_closed && !_waiting.empty() && _sending < relay_pipeline_chunks) {
+    while (!_closed && !_waiting.empty() && _sending < relay_pipeline_chunks && !_carry_room.waiting) {
       auto outcome = net::Client::Paced::gone;
       Paths::with(_owner, [&](Paths& paths) {
         // Begun on CONTROL with no DATA lane to the relay yet: up to DATA once it is, never
@@ -790,26 +789,19 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
         // its count has come.
         if (_lane == net::Lane::data && _carrier.load() != net::Lane::data && paths.carrier_to(_relay, net::Lane::data) == net::Lane::data)
           _carrier.store(net::Lane::data);
-        outcome = paths._client.send_paced(_relay, _carrier.load(), {m::relay_data, encode(_waiting.front()), {}}, _frame, _strand,
-                                           [self = shared_from_this()](bool written) {
-                                             --self->_sending;
-                                             if (!written) return self->ended("the relay's session ended");
-                                             self->carry();
-                                             self->read();
-                                             self->end_if_drained();
-                                           });
+        outcome = paths._client.send_paced(
+            _relay, _carrier.load(), {m::relay_data, encode(_waiting.front()), {}}, _frame, _strand,
+            [self = shared_from_this()](bool written) {
+              --self->_sending;
+              if (!written) return self->ended("the relay's session ended");
+              self->carry();
+              self->read();
+              self->end_if_drained();
+            },
+            room(_carry_room, [](Pump& pump) { pump.carry(); }));
       });
       if (outcome == net::Client::Paced::gone) return ended("the relay could not take the circuit's bytes");
-      if (outcome == net::Client::Paced::full) {
-        if (!_retrying) {
-          _retrying = true;
-          later([](Pump& pump) {
-            pump._retrying = false;
-            pump.carry();
-          });
-        }
-        return;
-      }
+      if (outcome == net::Client::Paced::full) return await_room(_carry_room);
       _waiting.pop_front();
       ++_sending;
       ++_taken;
@@ -837,25 +829,44 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   // is several batches, so a sender out of credit always has a batch owing.
   void pay() {
     const auto due = relay_credit_due(_owed);
-    if (_closed || _paying || !due) return;
+    if (_closed || _paying || _pay_room.waiting || !due) return;
     auto outcome = net::Client::Paced::gone;
     Paths::with(_owner, [&](Paths& paths) {
-      outcome = paths._client.send_paced(_relay, net::Lane::control, {m::relay_credit, encode(RelayCredit{_circuit, due}), {}}, sched::FrameType::control,
-                                         _strand, [self = shared_from_this()](bool written) {
-                                           self->_paying = false;
-                                           if (!written) return self->ended("the relay's session ended");
-                                           self->pay();
-                                         });
+      outcome = paths._client.send_paced(
+          _relay, net::Lane::control, {m::relay_credit, encode(RelayCredit{_circuit, due}), {}}, sched::FrameType::control, _strand,
+          [self = shared_from_this()](bool written) {
+            self->_paying = false;
+            if (!written) return self->ended("the relay's session ended");
+            self->pay();
+          },
+          room(_pay_room, [](Pump& pump) { pump.pay(); }));
     });
     if (outcome == net::Client::Paced::gone) return ended("the relay could not take the circuit's credit");
-    if (outcome == net::Client::Paced::full) return later([](Pump& pump) { pump.pay(); });
+    if (outcome == net::Client::Paced::full) return await_room(_pay_room);
     _paying = true;
     _owed -= due;
   }
-  void later(void (*again)(Pump&)) {
-    auto timer = std::make_shared<asio::steady_timer>(_strand, std::chrono::milliseconds(5));
-    timer->async_wait([timer, self = shared_from_this(), again](const boost::system::error_code& error) {
-      if (!error) again(*self);
+  // What the session tells, on the strand, when it takes again after refusing a send as full
+  // (0.16.0): `again` sends once more. Told no room, the session has closed.
+  std::function<void(bool)> room(RoomWait& wait, void (*again)(Pump&)) {
+    return [self = shared_from_this(), &wait, generation = wait.generation + 1, again](bool there) {
+      if (!wait.waiting || wait.generation != generation) return;
+      wait.waiting = false;
+      if (!there) return self->ended("the relay's session ended");
+      again(*self);
+    };
+  }
+  // Refused as full: waits for the room told, at most the finish bound on the node's time. A
+  // session that takes nothing for that long ends the circuit, as a far end that gives no credit does.
+  void await_room(RoomWait& wait) {
+    wait.waiting = true;
+    const auto generation = ++wait.generation;
+    Paths::with(_owner, [&](Paths& paths) {
+      paths.once_at(_time.now() + paths._config.finish_wait, [self = shared_from_this(), &wait, generation](Paths&) {
+        asio::post(self->_strand, [self, &wait, generation] {
+          if (wait.waiting && wait.generation == generation) self->ended("the relay's session took nothing within the finish bound");
+        });
+      });
     });
   }
   // `exact`: every chunk taken was written, so the count is what the far end will get.
@@ -894,7 +905,14 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   // Chunks read and not yet taken by the relay's session, and taken and not yet written.
   std::deque<RelayData> _waiting;
   uint64_t _sending = 0;
-  bool _retrying = false;
+  // A wait for the relay's session to take again, for bytes and for credit: its count tells a
+  // bound passed from one met since.
+  struct RoomWait {
+    bool waiting = false;
+    uint64_t generation = 0;
+  };
+  RoomWait _carry_room;
+  RoomWait _pay_room;
   // Numbering in each direction, what came early, and when the far end is done.
   uint64_t _next_out = 0;
   std::atomic<uint64_t> _taken{0};
@@ -950,6 +968,7 @@ void Paths::stop() {
   std::map<uint64_t, std::shared_ptr<Pump>> ends;
   std::map<uint64_t, std::shared_ptr<contract::TimeWait>> waits;
   std::vector<std::weak_ptr<contract::TimeWait>> bounds;
+  std::vector<std::weak_ptr<Waiter>> waiters;
   {
     contract::Lock lock(_mutex);
     if (_stopped && _workers.empty()) return;
@@ -957,6 +976,7 @@ void Paths::stop() {
     ends.swap(_ends);
     waits.swap(_waits);
     bounds.swap(_bounds);
+    waiters.swap(_waiters);
     _circuits.clear();
   }
   _wake.notify_all();
@@ -965,6 +985,9 @@ void Paths::stop() {
   // Ended, not cancelled: an observation or an open under way answers now, whatever the clock does.
   for (const auto& bound : bounds)
     if (const auto held = bound.lock()) held->expire();
+  // Ended here, not by a task posted: a worker's wait is on no clock and no io.
+  for (const auto& waiter : waiters)
+    if (const auto held = waiter.lock()) held->end("the node is stopping");
   for (auto& worker : _workers) {
     worker.request_stop();
     if (worker.joinable()) worker.join();
@@ -1035,12 +1058,40 @@ void Paths::make_path(const identity::NodeId& peer, net::Lane lane, std::chrono:
 }
 
 std::string Paths::adopt_and_wait(int descriptor, int family, const identity::NodeId& peer, net::Lane lane, net::Role role, net::Purpose purpose,
-                                  net::PathToken token, contract::TimePoint until) {
-  auto verdict = std::make_shared<std::promise<std::string>>();
-  auto future = verdict->get_future();
-  _client.adopt(descriptor, family, peer, lane, role, purpose, token, [verdict](std::string why) { verdict->set_value(std::move(why)); });
-  if (future.wait_for(left(until, _config.connect_timeout + std::chrono::seconds(2))) != std::future_status::ready) return "the handshake did not finish";
-  return future.get();
+                                  net::PathToken token) {
+  const auto waiter = make_waiter();
+  _client.adopt(descriptor, family, peer, lane, role, purpose, token, [waiter](std::string why) { waiter->end(std::move(why)); });
+  return waiter->wait();
+}
+
+void Paths::Waiter::end(std::string reason) {
+  {
+    contract::Lock lock(mutex);
+    if (done) return;
+    done = true;
+    why = std::move(reason);
+  }
+  woken.notify_all();
+}
+
+std::string Paths::Waiter::wait() {
+  contract::Lock lock(mutex);
+  woken.wait(lock.native(), [&]() DANNAN_REQUIRES(mutex) { return done; });
+  return why;
+}
+
+std::shared_ptr<Paths::Waiter> Paths::make_waiter() {
+  auto waiter = std::make_shared<Waiter>();
+  {
+    contract::Lock lock(_mutex);
+    if (!_stopped) {
+      std::erase_if(_waiters, [](const std::weak_ptr<Waiter>& held) { return held.expired(); });
+      _waiters.push_back(waiter);
+      return waiter;
+    }
+  }
+  waiter->end("the node is stopping");
+  return waiter;
 }
 
 std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net::Lane lane, contract::TimePoint until) {
@@ -1083,7 +1134,7 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
           break;
         }
         const auto role = self.id < peer.id ? net::Role::dialler : net::Role::acceptor;
-        why = adopt_and_wait(descriptor, family, peer.id, lane, role, net::Purpose::punched, answer.token, until);
+        why = adopt_and_wait(descriptor, family, peer.id, lane, role, net::Purpose::punched, answer.token);
         if (why.empty()) {
           contract::Lock lock(_mutex);
           ++_stats.punches_made;
@@ -1134,7 +1185,7 @@ std::string Paths::try_relay(const NodeRecord& peer, net::Lane lane, contract::T
         why = "the node is stopping";
         break;
       }
-      why = adopt_and_wait(session_end, family, peer.id, lane, net::Role::dialler, net::Purpose::relayed, answer.token, until);
+      why = adopt_and_wait(session_end, family, peer.id, lane, net::Role::dialler, net::Purpose::relayed, answer.token);
       if (why.empty()) {
         contract::Lock lock(_mutex);
         ++_stats.relays_made;
@@ -1243,23 +1294,22 @@ void Paths::count(uint64_t PathStats::* counter) {
   ++(_stats.*counter);
 }
 
-void Paths::shortly(std::function<void(Paths&)> f) {
-  auto timer = std::make_shared<asio::steady_timer>(_io, std::chrono::milliseconds(5));
-  timer->async_wait([timer, owner = _owner, f = std::move(f)](const boost::system::error_code& error) {
-    if (!error) with(owner, f);
-  });
-}
-
-void Paths::send_until_taken(identity::NodeId peer, net::Lane lane, net::Message message) {
-  auto outcome = _client.send_paced(peer, lane, message, sched::FrameType::control, _io.get_executor(), {});
+void Paths::send_until_taken(identity::NodeId peer, net::Lane lane, net::Message message, contract::TimePoint until) {
+  if (until == contract::TimePoint{}) until = _config.time->now() + _config.finish_wait;
+  // Told once if the send is refused as full: room, or the session's close. A session that takes
+  // nothing before `until` is let go, and the close with it, as its circuit is by then (0.16.0).
+  // Set before the send: the room is posted to the io and may be told before send_paced returns.
+  auto waiting = std::make_shared<std::atomic<bool>>(true);
+  const auto room = [owner = _owner, peer, lane, message, until, waiting](bool there) {
+    if (!waiting->exchange(false) || !there) return;
+    with(owner, [&](Paths& paths) { paths.send_until_taken(peer, lane, message, until); });
+  };
+  auto outcome = _client.send_paced(peer, lane, message, sched::FrameType::control, _io.get_executor(), {}, room);
   // The lane's session gone, CONTROL carries it: a close the relay never hears keeps its
   // circuit and the other end for good, since the relay may have nothing of its own to
   // send that would find the session gone. A close is ordered by its count, not its lane.
-  if (outcome == net::Client::Paced::gone && lane != net::Lane::control) {
-    lane = net::Lane::control;
-    outcome = _client.send_paced(peer, lane, message, sched::FrameType::control, _io.get_executor(), {});
-  }
-  if (outcome == net::Client::Paced::full) shortly([peer, lane, message = std::move(message)](Paths& paths) { paths.send_until_taken(peer, lane, message); });
+  if (outcome == net::Client::Paced::gone && lane != net::Lane::control) return send_until_taken(peer, net::Lane::control, std::move(message), until);
+  if (outcome == net::Client::Paced::full) once_at(until, [waiting](Paths&) { waiting->store(false); });
 }
 
 std::chrono::milliseconds Paths::left(contract::TimePoint until, std::chrono::milliseconds cap) const {
@@ -1267,18 +1317,20 @@ std::chrono::milliseconds Paths::left(contract::TimePoint until, std::chrono::mi
   return std::max(std::chrono::milliseconds(1), std::min(remaining, cap));
 }
 
-void Paths::await_data_lane(const identity::NodeId& peer, contract::TimePoint until) const {
+void Paths::await_data_lane(const identity::NodeId& peer, contract::TimePoint until) {
   const auto now = _config.time->now();
   const auto enough = now + std::min<contract::Clock::duration>(_config.connect_timeout, (until - now) / 2);
-  if (_config.lane_wait_hook && !_client.has_route(peer, net::Lane::data))
-    _config.lane_wait_hook(peer, std::chrono::ceil<std::chrono::milliseconds>(enough - now));
-  while (!_client.has_route(peer, net::Lane::data) && _config.time->now() < enough) {
-    {
-      contract::Lock lock(_mutex);
-      if (_stopped) return;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
+  if (_client.has_route(peer, net::Lane::data)) return;
+  // Before the wait is made: a lane that comes up here is still seen, since when_route looks
+  // and registers in one step under the client's lock.
+  if (_config.lane_wait_hook) _config.lane_wait_hook(peer, std::chrono::ceil<std::chrono::milliseconds>(enough - now));
+  const auto waiter = make_waiter();
+  const auto route = _client.when_route(peer, net::Lane::data, _io.get_executor(), [waiter](bool) { waiter->end({}); });
+  const auto bound = contract::TimeWait::start(_io.get_executor(), *_config.time, enough, [waiter] { waiter->end({}); });
+  keep_bound()(bound);
+  (void)waiter->wait();
+  bound->cancel();
+  if (route) _client.drop_route_wait(route);
 }
 
 net::Lane Paths::carrier_to(const identity::NodeId& peer, net::Lane lane) const {
@@ -1594,9 +1646,16 @@ void Paths::advance(uint64_t circuit, bool toward_b) {
       continue;
     }
     const bool last = close.has_value();
-    const auto outcome = _client.send_paced(peer, lane, std::move(message), frame, _io.get_executor(), [owner = _owner, circuit, toward_b, last](bool written) {
-      with(owner, [&](Paths& paths) { paths.advanced(circuit, toward_b, written, last); });
-    });
+    // Refused as full, the leg goes on when the session takes again, or when it closes (the next
+    // try finds it gone); one that takes nothing within the finish bound is lost (0.16.0). Set
+    // before the send: the room is posted to the io and may be told before send_paced returns.
+    auto waiting = std::make_shared<std::atomic<bool>>(true);
+    const auto outcome = _client.send_paced(
+        peer, lane, std::move(message), frame, _io.get_executor(),
+        [owner = _owner, circuit, toward_b, last](bool written) { with(owner, [&](Paths& paths) { paths.advanced(circuit, toward_b, written, last); }); },
+        [owner = _owner, circuit, toward_b, waiting](bool) {
+          if (waiting->exchange(false)) with(owner, [&](Paths& paths) { paths.advance(circuit, toward_b); });
+        });
     if (outcome == net::Client::Paced::taken) continue;
     {
       contract::Lock lock(_mutex);
@@ -1611,7 +1670,9 @@ void Paths::advance(uint64_t circuit, bool toward_b) {
       leg.again = false;
     }
     if (outcome == net::Client::Paced::gone) return lost(circuit, toward_b);
-    shortly([circuit, toward_b](Paths& paths) { paths.advance(circuit, toward_b); });
+    once_at(_config.time->now() + _config.finish_wait, [circuit, toward_b, waiting](Paths& paths) {
+      if (waiting->exchange(false)) paths.lost(circuit, toward_b);
+    });
     return;
   }
 }
