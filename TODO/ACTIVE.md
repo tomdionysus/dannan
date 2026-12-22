@@ -73,9 +73,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          made, its bound a TimeWait armed on the health strand by `arm_wait`); every settle site and stop() call `expire()`, so
          `reverse_expired` runs once. The dial's bound is `Dialling::bound` on the client's time, `at` taken before `dial_hook`.
          Tests `TimeWait.AnExpiredWait*`, `ClientWaits.*`.
-       - **Next:** reach/paths.cpp: `observe_from` and `simultaneous_open` take a `const contract::TimeSource&` (API change, fine
-         in a minor): the observation's bound and its blocking guard, the punch's attempts, pauses and window; reds first; check
-         whether stepped-time reach tests punch. Then the CHANGELOG, the IoC check over net/, and tell the coordinating session
+       - Also done: the CHANGELOG (Unreleased), and hlc.h's receiver list corrected (a541bc3a): the agreement carries no hybrid
+         stamp and admits none (Mimir asked, 2026-12-22; answered).
+       - **Next, the path maker (design settled, not written):** `observe_from(io, time, ...)` and `simultaneous_open(io, time,
+         ...)` take a `const contract::TimeSource&` (API change, fine in a minor), plus a last parameter
+         `std::function<void(const std::shared_ptr<contract::TimeWait>&)> bound_told = {}`, called with the call's overall bound
+         before it waits. Paths keeps those in a set and `Paths::stop()` calls `expire()` on each, at once if already stopped, so a
+         worker blocked in an observation or a punch is let go on a clock that never moves (stop() joins the workers). Observation:
+         `State::timer` becomes a TimeWait at `time.now() + timeout` failing "timed out at ..."; the real `future.wait_for` guard
+         goes (a hidden real clock; the bound is the TimeWait). Punch: `window` a TimeWait whose task sets `past` and closes an
+         in-flight connect, the attempt timeout and the retry pauses TimeWaits too. Callers: paths.cpp 1023, 1037, 1292, 1300,
+         1688 and node.cpp 2254 (`*_steady`); tests in reach_paths_test.cpp 211-395 pass a `contract::SteadyTimeSource`.
+         Stepped reach tests (the carrier test) are relay_only at both ends, so they never punch. Reds: commit A threads the
+         parameter with the timers still real, plus tests `ReachPathsWaits.*` (an observation of a silent acceptor ended by a
+         10-minute step; a punch to a closed port whose 10-minute window ends by the step; `bound_told`'s expire ends both on a
+         frozen clock); red is built on A, then commit B moves the timers. The attempt timeout has no deterministic loopback
+         test (a SYN is refused, never dropped): say so. Then the IoC check over net/, and tell the coordinating session
          what else names `asio::steady_timer` (seen: heartbeat, ping, retry, server.cpp:61, the pump's `later` and `shortly`,
          `await_data_lane`'s 5 ms poll).
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
