@@ -16,7 +16,6 @@
 #include <boost/asio/dispatch.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/post.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <cmath>
 
@@ -176,11 +175,6 @@ std::string liveness_reason(const std::string& last_error) {
   return last_error.empty() ? std::string("health could not be established before dead_after") : "health unavailable until dead_after: " + last_error;
 }
 
-// What a timer should sleep for to look again at `at`, in `time`'s time.
-std::chrono::milliseconds sleep_towards(const contract::TimeSource& time, contract::TimePoint at) {
-  return time.wake_within(std::max(std::chrono::ceil<std::chrono::milliseconds>(at - time.now()), std::chrono::milliseconds(0)));
-}
-
 // How good a session's path is: direct (or reverse dialled) over punched
 // over relayed.
 int path_rank(Purpose purpose) {
@@ -262,12 +256,7 @@ ClientOptions checked(ClientOptions options) {
 }  // namespace
 
 Client::Client(asio::io_context& io, ClientOptions options)
-    : _io(io),
-      _options(checked(std::move(options))),
-      _log(_options.log, "net"),
-      _self(_options.local().id),
-      _health_strand(asio::make_strand(io)),
-      _heartbeat(_health_strand) {
+    : _io(io), _options(checked(std::move(options))), _log(_options.log, "net"), _self(_options.local().id), _health_strand(asio::make_strand(io)) {
   if (!_options.traffic) _options.traffic = std::make_shared<TransportTraffic>();
 }
 
@@ -1623,7 +1612,8 @@ struct Client::Probe {
   membership::NodeRecord peer;
   Lane lane;
   contract::TimePoint deadline;
-  asio::steady_timer timer;
+  // The wait for this ping's bound, or for the retry's pause.
+  std::shared_ptr<contract::TimeWait> wait;
   contract::TimePoint sent{};
   contract::TimePoint give_up_at{};
   uint64_t awaiting = 0;  // the ping this attempt waits on; 0 once answered
@@ -1632,8 +1622,7 @@ struct Client::Probe {
   std::string last_error;
   // Held by every probe of a pass, so the pass is over when the last has gone.
   std::shared_ptr<void> pass;
-  Probe(asio::strand<asio::io_context::executor_type>& strand, const std::shared_ptr<Session>& on, Lane via, contract::TimePoint until)
-      : session(on), peer(on->peer()), lane(via), deadline(until), timer(strand) {}
+  Probe(const std::shared_ptr<Session>& on, Lane via, contract::TimePoint until) : session(on), peer(on->peer()), lane(via), deadline(until) {}
 };
 
 void Client::start() {
@@ -1652,14 +1641,14 @@ void Client::arm_heartbeat() {
 }
 
 void Client::await_heartbeat() {
-  _heartbeat.expires_after(sleep_towards(*liveness_time(), _next_heartbeat));
-  _heartbeat.async_wait([this](const boost::system::error_code& error) {
+  // stop() expires it: the task then sees the client stopped.
+  _heartbeat = contract::TimeWait::start(_health_strand, *liveness_time(), _next_heartbeat, [this] {
     bool stopped;
     {
       contract::Lock lock(_mutex);
       stopped = _stopped;
     }
-    if (error || stopped) return end_operation();
+    if (stopped) return end_operation();
     if (liveness_time()->now() < _next_heartbeat) return await_heartbeat();
     open_lanes();
     health_pass();
@@ -1685,7 +1674,7 @@ void Client::health_pass() {
       for (const auto& [key, session] : *routes) {
         if (seen.contains(key) || !session->usable()) continue;
         seen.insert(key);
-        probes.push_back(std::make_shared<Probe>(_health_strand, session, key.second, deadline));
+        probes.push_back(std::make_shared<Probe>(session, key.second, deadline));
         ++_operations;
       }
     }
@@ -1752,11 +1741,17 @@ void Client::redial(const std::shared_ptr<Probe>& probe) {
 }
 
 void Client::await_ping(const std::shared_ptr<Probe>& probe) {
-  probe->timer.expires_after(sleep_towards(*liveness_time(), probe->give_up_at));
   // Answered, the operation may have ended and this client gone: only the
   // probe is touched until `awaiting` says otherwise.
-  probe->timer.async_wait([this, probe, id = probe->awaiting](const boost::system::error_code& error) {
-    if (error || probe->awaiting != id) return;
+  probe->wait = contract::TimeWait::start(_health_strand, *liveness_time(), probe->give_up_at, [this, probe, id = probe->awaiting] {
+    if (probe->awaiting != id) return;
+    bool stopped;
+    {
+      contract::Lock lock(_mutex);
+      stopped = _stopped;
+    }
+    // Expired by stop(), whose close answers the ping.
+    if (stopped) return;
     if (liveness_time()->now() < probe->give_up_at) return await_ping(probe);
     const auto live = probe->session.lock();
     // Its circuit moved since the ping went: the ping is behind those bytes,
@@ -1781,11 +1776,17 @@ void Client::await_ping(const std::shared_ptr<Probe>& probe) {
     probe->stalled = true;
     if (live) live->cancel(id);
   });
+  hold_probe_wait(probe->wait);
+}
+
+void Client::hold_probe_wait(const std::shared_ptr<contract::TimeWait>& wait) {
+  std::erase_if(_probe_waits, [](const std::weak_ptr<contract::TimeWait>& held) { return held.expired(); });
+  _probe_waits.push_back(wait);
 }
 
 void Client::answered(const std::shared_ptr<Probe>& probe, CallOutcome outcome) {
   probe->awaiting = 0;
-  probe->timer.cancel();
+  if (probe->wait) probe->wait->cancel();
   const auto session = probe->session.lock();
   // An answer is proof of life however late it comes.
   if (outcome.reply && outcome.reply->type == message::ok) {
@@ -1836,16 +1837,23 @@ void Client::retry(const std::shared_ptr<Probe>& probe) {
 }
 
 void Client::await_retry(const std::shared_ptr<Probe>& probe, contract::TimePoint resume_at) {
-  probe->timer.expires_after(sleep_towards(*liveness_time(), resume_at));
-  probe->timer.async_wait([this, probe, resume_at](const boost::system::error_code& error) {
+  bool stopped;
+  {
+    contract::Lock lock(_mutex);
+    stopped = _stopped;
+  }
+  // Stopped already, stop()'s expiry may have gone by: the attempt ends the probe.
+  if (stopped) return attempt(probe);
+  probe->wait = contract::TimeWait::start(_health_strand, *liveness_time(), resume_at, [this, probe, resume_at] {
     bool stopped;
     {
       contract::Lock lock(_mutex);
       stopped = _stopped;
     }
-    if (!error && !stopped && liveness_time()->now() < resume_at) return await_retry(probe, resume_at);
+    if (!stopped && liveness_time()->now() < resume_at) return await_retry(probe, resume_at);
     attempt(probe);
   });
+  hold_probe_wait(probe->wait);
 }
 
 void Client::stop() {
@@ -1870,8 +1878,8 @@ void Client::stop() {
     reverse.swap(_reverse);
     held_calls.swap(_stalled);
     timers.assign(_reverse_timers.begin(), _reverse_timers.end());
-    // The heartbeat's cancel below touches this object: counted, so stop()
-    // waits for it.
+    // The health loop's expiries below touch this object: counted, so stop()
+    // waits for them.
     ++_operations;
     for (auto* table : {&_outbound, &_inbound}) {
       for (auto& [_, session] : *table) routes.push_back(session);
@@ -1885,8 +1893,13 @@ void Client::stop() {
     dialling.assign(_dialling.begin(), _dialling.end());
     waiting.swap(_dials);
   }
+  // Each wait's task, run now, sees the client stopped: the heartbeat ends, a retry ends its probe,
+  // and a ping's bound leaves its probe to the close below, which answers it.
   asio::post(_health_strand, [this] {
-    _heartbeat.cancel();
+    if (_heartbeat) _heartbeat->expire();
+    for (const auto& held : _probe_waits)
+      if (const auto wait = held.lock()) wait->expire();
+    _probe_waits.clear();
     end_operation();
   });
   // Stopping twice, as a destructor after stop() does, says so once.

@@ -10,7 +10,6 @@
 #include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/io_context.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <chrono>
 #include <condition_variable>
@@ -25,6 +24,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/contract/time_wait.h"
 #include "dannan/export.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/membership/identity_reset.h"
@@ -452,6 +452,8 @@ class DANNAN_API Client {
   void arm_heartbeat();
   void await_heartbeat();
   void health_pass();
+  // Keeps a probe's wait for stop() to expire, letting go of those over. On the health strand.
+  void hold_probe_wait(const std::shared_ptr<contract::TimeWait>& wait);
   void attempt(const std::shared_ptr<Probe>& probe);
   void redial(const std::shared_ptr<Probe>& probe);
   void answered(const std::shared_ptr<Probe>& probe, CallOutcome outcome);
@@ -496,7 +498,10 @@ class DANNAN_API Client {
   boost::asio::strand<boost::asio::io_context::executor_type> _health_strand;
   // The health pass running; on the health strand.
   std::weak_ptr<void> _health_pass;
-  boost::asio::steady_timer _heartbeat;
+  // The wait for the next heartbeat, and each probe's wait for its ping's bound or its retry's
+  // pause, on liveness_time(); stop() expires them. On the health strand.
+  std::shared_ptr<contract::TimeWait> _heartbeat;
+  std::vector<std::weak_ptr<contract::TimeWait>> _probe_waits;
   contract::TimePoint _next_heartbeat{};  // on the health strand
 
   mutable contract::Mutex _mutex;
