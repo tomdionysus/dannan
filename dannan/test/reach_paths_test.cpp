@@ -686,6 +686,7 @@ TEST(ReachPathsWaits, StopEndsAnAdoptWaitWithTheClientRunning) {
   net::ClientOptions options;
   options.time = &time;
   options.credentials = credentials;
+  options.routes = std::make_shared<const net::RouteTable>(net::RouteTable::with_dannan_types());
   options.log = std::make_shared<status::NullSink>();
   options.local = [self] { return self; };
   options.connect_timeout = 10min;

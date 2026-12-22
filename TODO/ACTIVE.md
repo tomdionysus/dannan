@@ -204,7 +204,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          `paths.stop()`), then the green rerun (06ea2d7e plus that test) and sigred. **Written (55baef44):** a
          `BarePeer` hub with a real route, the Caller faked, `full_hook` refusing the hello (the room bound is a
          `once_at`, cancelled at stop, so nothing but the waiter end lets the worker go; a red stops the client to end).
-         Its break is scratch c39fd269 (`(void)waiter;` at stop). runs10 (build/runs10.sh): the green, then the break.
+         Its break is scratch c39fd269 (`(void)waiter;` at stop). **runs10:** the break aborted in the new test
+         ("FrameOpener: a route table is required"; the client now has `with_dannan_types()`). The green 55baef44
+         passed 39, then aborted in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`: `simultaneous_open`'s
+         `connected()` called `local_endpoint()` on a socket closed under it (EBADF, uncaught). **Found:** an
+         attempt's bound, or the window's end, closes `tcp` on the strand when the connect has succeeded but its
+         handler has not yet run; a step posts that close from the stepping thread, so a stepped clock makes the
+         order likely. **Recommended fix, reported to the coordinating session first:** the bound and the
+         window `cancel()` the connect instead of closing it, so only the handler closes the socket, and the
+         handler takes a success at its bound as a connection. The deterministic red needs a single-threaded io driven
+         by the test; the coordinating session is asked whether a seam is wanted instead.
+         Next: rebuild both, rerun the break, then the green and the reds.
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
        to the coordinating session.
