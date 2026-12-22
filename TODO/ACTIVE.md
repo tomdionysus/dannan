@@ -298,7 +298,15 @@ two moves out of one set that each hold one acceptor block each other.
   the `pause_on` timers in `Registers::Call`. The cure is a cancellable watch, or releasing fn and done on finish; prove
   which holds it with a red first. Mimir no longer depends on it (it marks an id finished on a final outcome). Its second
   observation, also unproved: in contended rounds one node won about 11,000 writes to the others' 21 each in 2 s; is
-  there any fairness? Both after 0.16.0 lands; Mimir was told.
+  there any fairness? Both after 0.16.0 lands; Mimir was told. **Fairness, Mimir's follow-up (2026-12-22, read in
+  agreement.cpp and caspaxos.cpp, not proved here):** with 64 closed-loop writers of one key over 3 nodes for 10 s, 20,000
+  commit and exactly 42 are refused ("a higher ballot is promised"): every client of nodes 1 and 2, none of node 0's. The
+  mechanism it reads: each plain accept of node 0 carries `reserve = next_ballot(0)`, so the acceptor promises it; node 1's
+  refused prepare retries after 1 to 2^attempts ms at `counter+1`, by when node 0 has committed and reserved `counter+1`
+  itself, and at one counter the larger node id wins. Remedies it offers: a refused proposer jumps further than one
+  counter, or a reservation is not renewed (or yields) once the acceptor has refused another node's prepare since granting
+  it. Mimir disables `DISABLED_OneKeyTakesThousandsOfWritesASecondSimulated` until a Dannan release carries a fix and asks
+  which. Which release is the coordinating session's to say (0.16.0's scope is cut; the default is 0.17.0); a red here first.
 - `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.** Two
   reports: each route under the prefix missing from `paths`, and each documented path and method
