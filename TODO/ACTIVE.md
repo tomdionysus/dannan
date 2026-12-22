@@ -109,19 +109,21 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          0.17.0 (design and CHANGELOG).
        - **Health loop moved (39af0d02; reds 5284d200, `HealthWaits.*`, on a SteppedTime polled hourly):** the heartbeat,
          each ping's bound and each retry's pause are TimeWaits on `liveness_time()`; stop() expires them. Not yet built.
-       - **Left in the path maker, found 2026-12-22:** the pump's `later` (paths.cpp ~855) and `Paths::shortly` (~1246)
-         retry a send the session's queue refused as full (`Client::Paced::full`) every 5 ms of real time; they have no
-         bound in time at all, so a TimeWait is the wrong mend: the session must say when its queue takes again (no such
-         signal exists; `Session::notify` throws `OutboundRefused`). `await_data_lane` (~1270) polls `has_route` every
-         5 ms on a worker; to be a TimeWait for its bound woken by the client when the DATA route arrives. Proposed to
-         the coordinating session: a session "room" signal and a client route-arrived signal. Then `adopt_and_wait`'s guard.
-       - **Runs, 2026-12-22:** runs3's ssh hung silently at 05:39Z during timerred's build (the board was down
-         05:58Z-07:56Z, and the cluster machine with it); the chain was stopped at 17:42Z. Only carred ran (red, as
-         expected). Queued for two cores (`claim-board wait`, background). Next run, one build per worktree: timerred
-         (`LevelZeroWaits.*`), timersred (`ClientWaits.*`), pmred (`ReachPathsWaits.*`), the health red at 5284d200
-         (`HealthWaits.*`, all four expected red), then the green at the branch tip with the wider filter plus
-         `HealthWaits.*:ReachPathsWaits.*`. build/runs3.sh and build/runs4.sh hold the earlier steps.
-       - runs3 so far: carred red as expected (`ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp` failed).
+       - **The path maker's polls, approved 2026-12-22 (the coordinating session's ruling):** the pump's `later` (paths.cpp
+         ~855) and `Paths::shortly` (~1246) retry, every 5 ms of real time, a send the session refused as full
+         (`Client::Paced::full`); `await_data_lane` (~1270) polls `has_route` every 5 ms. Mend, new API in 0.16.0: a session
+         "room" signal (posted to the caller's executor when the outbound queue takes again, surfaced through `send_paced`)
+         and a client route-arrived signal. Conditions: no lost wake-up (the waiter registers before it re-checks; that
+         interleaving forced once with a seam, red first, no reruns); each wait keeps a bound, a TimeWait at the caller's
+         deadline (await_data_lane: its bound, woken early by the route); stop() ends every room and route waiter on a
+         clock that never moves; reds: a full queue that drains wakes the sender with no step, a route that arrives wakes
+         await_data_lane with no step, the bound ends each on a step. Then `adopt_and_wait`'s guard goes, its frozen-clock
+         stop test proving nothing else needed it. Both signals documented in the API docs and the CHANGELOG.
+       - **Runs, 2026-12-22:** runs3 hung on a silent ssh and was stopped at 17:42Z; only carred ran (red, as expected:
+         `ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp`). Now build/runs5.sh into build/runs5.log, one detached
+         worktree (build/chain/wt-chain) checked out per step, ssh keepalives added: the green at c8a640e9 (wide filter plus
+         `HealthWaits.*:ReachPaths*`), then the reds healthred 5284d200 (`HealthWaits.*`), pmred 9ee94ea8
+         (`ReachPathsWaits.*`), timersred d3841341, timerred 2ad669a4. B and 39af0d02 are compiled first there.
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
        to the coordinating session.
@@ -666,6 +668,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A full queue and a missing route are waited on by signal, not polled** (the coordinating session's ruling,
+  2026-12-22): a session room signal and a client route-arrived signal, new API in 0.16.0. Reason: the 5 ms retries have
+  no bound in time, so a TimeWait would only make a slower poll; the signal is the root fix. Each wait still ends at its
+  bound, with no lost wake-up and stop() proven on a still clock.
 
 - **The IoC check's timer rule lands with a named exception list that can only shrink** (the maintainer, 2026-12-22,
   relayed: "Rule + exceptions"). Reason: moving about twenty more components would hold 0.16.0 for days; the rule still
