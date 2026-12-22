@@ -2251,7 +2251,7 @@ std::optional<std::vector<reach::PeerSighting>> Node::peer_view(std::chrono::mil
         sighting.address = _config.peer_sighting(peer, left);
       } else {
         if (!_paths) throw std::runtime_error("this node's transport makes no probes");
-        sighting.address = reach::observe_from(_io, _credentials, _members.self(), 0, {peer.host, peer.port}, peer.id, left).second.host;
+        sighting.address = reach::observe_from(_io, *_steady, _credentials, _members.self(), 0, {peer.host, peer.port}, peer.id, left).second.host;
       }
     } catch (const std::exception& error) {
       sighting.error = error.what();

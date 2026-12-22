@@ -319,8 +319,9 @@ membership::PathClass classify(const Observation& observation) {
   return membership::PathClass::relay_only;
 }
 
-std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const net::Credentials& key, const NodeRecord& local, uint16_t port,
-                                                const net::Endpoint& to, const identity::NodeId& expected, std::chrono::milliseconds timeout) {
+std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const contract::TimeSource& /*time*/, const net::Credentials& key,
+                                                const NodeRecord& local, uint16_t port, const net::Endpoint& to, const identity::NodeId& expected,
+                                                std::chrono::milliseconds timeout, const BoundTold& /*bound_told*/) {
   const auto remote = resolve(io, to);
   // Everything on one strand, so the timeout's close never races the
   // connect or the handshake.
@@ -388,8 +389,9 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const net:
   return {bound, established.observed};
 }
 
-void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within, crypto::Entropy& entropy,
-                       std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying, PunchOptions options) {
+void simultaneous_open(asio::io_context& io, const contract::TimeSource& /*time*/, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
+                       crypto::Entropy& entropy, std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying,
+                       PunchOptions options, const BoundTold& /*bound_told*/) {
   struct Opening : std::enable_shared_from_this<Opening> {
     asio::strand<asio::any_io_executor> strand;
     asio::ip::tcp::socket tcp;
@@ -1020,7 +1022,8 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
         ++_stats.punches_tried;
       }
       try {
-        const auto [port, seen] = observe_from(_io, _config.credentials, self, 0, {broker.host, broker.port}, broker.id, left(until, _config.connect_timeout));
+        const auto [port, seen] =
+            observe_from(_io, *_config.time, _config.credentials, self, 0, {broker.host, broker.port}, broker.id, left(until, _config.connect_timeout));
         const auto outcome = _caller(broker, m::punch_request, encode(PunchRequest{peer.id, lane, seen}), left(until, _config.connect_timeout * 3));
         if (!outcome.reply || outcome.reply->type != m::punch_reply) {
           why = "broker " + to_string(broker.id) + ": " + (outcome.reply ? "refused" : outcome.failure);
@@ -1035,7 +1038,7 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
         auto future = opened->get_future();
         const auto target = _config.punch_target_hook ? _config.punch_target_hook(port, answer.at) : answer.at;
         simultaneous_open(
-            _io, port, target, left(until, _config.punch_window), _config.credentials.suite->entropy,
+            _io, *_config.time, port, target, left(until, _config.punch_window), _config.credentials.suite->entropy,
             [opened](int descriptor, int family, std::string reason) { opened->set_value({descriptor, family, std::move(reason)}); }, {},
             PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause});
         auto [descriptor, family, failure] = future.get();
@@ -1289,7 +1292,7 @@ net::Handled Paths::punch_go(const NodeRecord& from, const net::Message& request
   }
   std::pair<uint16_t, net::Endpoint> observed;
   try {
-    observed = observe_from(_io, _config.credentials, self, 0, {from.host, from.port}, from.id, _config.connect_timeout);
+    observed = observe_from(_io, *_config.time, _config.credentials, self, 0, {from.host, from.port}, from.id, _config.connect_timeout);
   } catch (const std::exception& error) {
     return punch_refused(std::string("cannot observe this node's punch port: ") + error.what());
   }
@@ -1298,7 +1301,7 @@ net::Handled Paths::punch_go(const NodeRecord& from, const net::Message& request
   const auto token = go.token;
   const auto role = self.id < peer ? net::Role::dialler : net::Role::acceptor;
   simultaneous_open(
-      _io, observed.first, go.at, _config.punch_window, _config.credentials.suite->entropy,
+      _io, *_config.time, observed.first, go.at, _config.punch_window, _config.credentials.suite->entropy,
       [owner = _owner, peer, lane, token, role](int descriptor, int family, std::string) {
         if (descriptor < 0) return;
         bool adopted = false;
@@ -1685,7 +1688,8 @@ std::optional<Observation> Paths::observe() {
     if (out.seen.size() >= _config.observers) break;
     if (peer.id == self.id || !peer.inbound_capable() || peer.host.empty() || !peer.port) continue;
     try {
-      const auto [port, seen] = observe_from(_io, _config.credentials, self, out.local_port, {peer.host, peer.port}, peer.id, _config.connect_timeout);
+      const auto [port, seen] =
+          observe_from(_io, *_config.time, _config.credentials, self, out.local_port, {peer.host, peer.port}, peer.id, _config.connect_timeout);
       out.local_port = port;
       out.seen.push_back(seen);
     } catch (const std::exception&) {

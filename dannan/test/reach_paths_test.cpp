@@ -93,6 +93,7 @@ struct Io {
                             crypto.suite().tls,
                             crypto.suite().kdf_v1};
   test::RootPorts root{suite};
+  const contract::SteadyTimeSource time;
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -208,15 +209,17 @@ TEST(LevelZero, ANodeIsObservedFromAFixedLocalPort) {
   // full TSan suite) can take seconds over a loopback handshake.
   const auto port = test::free_port();
   const auto [bound, seen] =
-      observe_from(io.context, net::Credentials(io.crypto.suite(), key), self, port, {"127.0.0.1", peer.port()}, peer.context().identity().id(), 10s);
+      observe_from(io.context, io.time, net::Credentials(io.crypto.suite(), key), self, port, {"127.0.0.1", peer.port()}, peer.context().identity().id(), 10s);
   EXPECT_EQ(bound, port);
   EXPECT_EQ(seen, (net::Endpoint{"127.0.0.1", port}));
   // From the same port to another peer: several connections leave from one
   // port, which is what tells an endpoint-independent mapping.
-  EXPECT_EQ(observe_from(io.context, net::Credentials(io.crypto.suite(), key), self, port, {"127.0.0.1", other.port()}, other.context().identity().id(), 10s)
-                .second.port,
-            port);
-  EXPECT_THROW(observe_from(io.context, net::Credentials(io.crypto.suite(), key), self, 0, {"127.0.0.1", peer.port()}, id(9), 10s), std::runtime_error);
+  EXPECT_EQ(
+      observe_from(io.context, io.time, net::Credentials(io.crypto.suite(), key), self, port, {"127.0.0.1", other.port()}, other.context().identity().id(), 10s)
+          .second.port,
+      port);
+  EXPECT_THROW(observe_from(io.context, io.time, net::Credentials(io.crypto.suite(), key), self, 0, {"127.0.0.1", peer.port()}, id(9), 10s),
+               std::runtime_error);
   other.stop();
   peer.stop();
 }
@@ -228,8 +231,8 @@ TEST(LevelZero, ASimultaneousOpenConnectsBothEnds) {
   const auto a = test::free_port();
   const auto b = test::free_port();
   std::promise<std::pair<int, std::string>> at_a, at_b;
-  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
-  simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
+  simultaneous_open(io.context, io.time, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
+  simultaneous_open(io.context, io.time, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
   const auto [fa, why_a] = at_a.get_future().get();
   const auto [fb, why_b] = at_b.get_future().get();
   ASSERT_GE(fa, 0) << why_a;
@@ -250,7 +253,8 @@ TEST(LevelZero, ASimultaneousOpenDrawsItsJitterFromTheEntropyGiven) {
   test::SeededEntropy seeded(1);
   test::CountingEntropy entropy(seeded);
   std::promise<int> done;
-  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 100ms, entropy, [&](int fd, int, std::string) { done.set_value(fd); });
+  simultaneous_open(io.context, io.time, test::free_port(), {"127.0.0.1", test::free_port()}, 100ms, entropy,
+                    [&](int fd, int, std::string) { done.set_value(fd); });
   EXPECT_EQ(entropy.calls(), 1u);
   EXPECT_LT(done.get_future().get(), 0);
   EXPECT_EQ(entropy.calls(), 1u);
@@ -264,10 +268,11 @@ TEST(LevelZero, ASimultaneousOpenMeetsWhenTheEndsBeginOutOfStep) {
   const auto a = test::free_port();
   const auto b = test::free_port();
   std::promise<std::pair<int, std::string>> at_a, at_b;
-  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
+  simultaneous_open(io.context, io.time, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
   asio::steady_timer late(io.context, std::chrono::microseconds(2500));
   late.async_wait([&](const boost::system::error_code&) {
-    simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
+    simultaneous_open(io.context, io.time, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy,
+                      [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
   });
   const auto [fa, why_a] = at_a.get_future().get();
   const auto [fb, why_b] = at_b.get_future().get();
@@ -283,7 +288,7 @@ TEST(LevelZero, ASimultaneousOpenMeetsWhenTheEndsBeginOutOfStep) {
 TEST(LevelZero, ASimultaneousOpenToAClosedPortRetriesAtAModestRate) {
   Io io;
   std::promise<std::pair<int, std::string>> done;
-  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 1s, io.crypto.suite().entropy,
+  simultaneous_open(io.context, io.time, test::free_port(), {"127.0.0.1", test::free_port()}, 1s, io.crypto.suite().entropy,
                     [&](int fd, int, std::string why) { done.set_value({fd, why}); });
   const auto [fd, why] = done.get_future().get();
   ASSERT_LT(fd, 0);
@@ -303,7 +308,7 @@ TEST(LevelZero, ASimultaneousOpenTakesOnlyTheFarEnd) {
   const auto a = test::free_port();
   const auto b = test::free_port();
   std::promise<std::pair<int, std::string>> at_a, at_b;
-  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
+  simultaneous_open(io.context, io.time, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
   // A stranger, from a port of its own, until a's listener has taken it and let it go.
   bool shut_out = false;
   for (int tries = 0; tries < 2000 && !shut_out; ++tries) {
@@ -319,7 +324,7 @@ TEST(LevelZero, ASimultaneousOpenTakesOnlyTheFarEnd) {
     ::close(stranger);
   }
   ASSERT_TRUE(shut_out);
-  simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
+  simultaneous_open(io.context, io.time, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
   const auto [fa, why_a] = at_a.get_future().get();
   const auto [fb, why_b] = at_b.get_future().get();
   ASSERT_GE(fa, 0) << why_a;
@@ -356,7 +361,7 @@ TEST(LevelZero, ARetryTakesTheFarEndQueuedOnItsListener) {
   std::atomic<bool> queued{false};
   std::promise<std::pair<int, std::string>> at_a;
   simultaneous_open(
-      io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); },
+      io.context, io.time, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); },
       [&] {
         // On a's strand, so its accept cannot run first: the connect completes in
         // the kernel, into the listener's backlog.
@@ -392,11 +397,185 @@ TEST(LevelZero, ARetryTakesTheFarEndQueuedOnItsListener) {
 TEST(LevelZero, ASimultaneousOpenToNobodyGivesUp) {
   Io io;
   std::promise<std::pair<int, std::string>> done;
-  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 500ms, io.crypto.suite().entropy,
+  simultaneous_open(io.context, io.time, test::free_port(), {"127.0.0.1", test::free_port()}, 500ms, io.crypto.suite().entropy,
                     [&](int fd, int, std::string why) { done.set_value({fd, why}); });
   const auto [fd, why] = done.get_future().get();
   EXPECT_LT(fd, 0);
   EXPECT_NE(why.find("did not complete"), std::string::npos) << why;
+}
+
+// A peer that takes a connection into its backlog and never answers: an observation of it waits
+// for its bound. Closed, it resets what it holds, which ends a wait that no bound ends, so a red
+// fails rather than hangs.
+class Silent {
+ public:
+  Silent() : _listening(::socket(AF_INET, SOCK_STREAM, 0)) {
+    sockaddr_in at{};
+    at.sin_family = AF_INET;
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    EXPECT_EQ(::bind(_listening, reinterpret_cast<sockaddr*>(&at), sizeof(at)), 0);
+    EXPECT_EQ(::listen(_listening, 8), 0);
+    socklen_t size = sizeof(at);
+    EXPECT_EQ(::getsockname(_listening, reinterpret_cast<sockaddr*>(&at), &size), 0);
+    _port = ntohs(at.sin_port);
+    ::fcntl(_listening, F_SETFL, ::fcntl(_listening, F_GETFL) | O_NONBLOCK);
+  }
+  ~Silent() { close(); }
+  Silent(const Silent&) = delete;
+  Silent& operator=(const Silent&) = delete;
+  uint16_t port() const { return _port; }
+  // How many connections have reached it, each kept open and unanswered.
+  size_t taken() {
+    for (int fd; _listening >= 0 && (fd = ::accept(_listening, nullptr, nullptr)) >= 0;) _held.push_back(fd);
+    return _held.size();
+  }
+  void close() {
+    for (const int fd : _held) ::close(fd);
+    _held.clear();
+    if (_listening >= 0) ::close(_listening);
+    _listening = -1;
+  }
+
+ private:
+  int _listening;
+  uint16_t _port = 0;
+  std::vector<int> _held;
+};
+
+net::Credentials observing(Io& io, const test::TempDir& dir) {
+  std::ofstream(dir.path() / "k") << "observe";
+  return net::Credentials(io.crypto.suite(), test::load_cluster_key(dir.path() / "k"));
+}
+
+membership::NodeRecord observer() {
+  membership::NodeRecord self;
+  self.id = identity::NodeId::random();
+  self.host = "127.0.0.1";
+  return self;
+}
+
+// An observation's bound is on the time it is given (0.16.0): ten minutes that only the step ends.
+TEST(ReachPathsWaits, AnObservationEndsOnTheStep) {
+  std::promise<std::shared_ptr<contract::TimeWait>> told;
+  Io io;
+  test::SteppedTime time;
+  test::TempDir dir;
+  Silent silent;
+  const auto key = observing(io, dir);
+  auto observed = std::async(std::launch::async, [&] {
+    return observe_from(io.context, time, key, observer(), 0, {"127.0.0.1", silent.port()}, id(9), 10min,
+                        [&](const std::shared_ptr<contract::TimeWait>& bound) { told.set_value(bound); });
+  });
+  const bool was_told = told.get_future().wait_for(10s) == std::future_status::ready;
+  if (was_told) time.advance(10min);
+  const bool ended = observed.wait_for(10s) == std::future_status::ready;
+  silent.close();
+  EXPECT_TRUE(was_told) << "the bound was not told";
+  EXPECT_TRUE(ended) << "the step did not end the observation";
+  try {
+    observed.get();
+    ADD_FAILURE() << "observed a peer that never answered";
+  } catch (const std::runtime_error& failed) {
+    if (ended) EXPECT_NE(std::string(failed.what()).find("timed out"), std::string::npos) << failed.what();
+  }
+}
+
+// The bound told is the one to end: its expire() ends the observation on a clock that never moves.
+TEST(ReachPathsWaits, AnObservationEndsWhenItsBoundExpires) {
+  std::promise<std::shared_ptr<contract::TimeWait>> told;
+  Io io;
+  test::SteppedTime time;
+  test::TempDir dir;
+  Silent silent;
+  const auto key = observing(io, dir);
+  auto observed = std::async(std::launch::async, [&] {
+    return observe_from(io.context, time, key, observer(), 0, {"127.0.0.1", silent.port()}, id(9), 10min,
+                        [&](const std::shared_ptr<contract::TimeWait>& bound) { told.set_value(bound); });
+  });
+  auto bound = told.get_future();
+  const bool was_told = bound.wait_for(10s) == std::future_status::ready;
+  if (was_told) bound.get()->expire();
+  const bool ended = observed.wait_for(10s) == std::future_status::ready;
+  silent.close();
+  EXPECT_TRUE(was_told) << "the bound was not told";
+  EXPECT_TRUE(ended) << "expire() did not end the observation";
+  EXPECT_THROW(observed.get(), std::runtime_error);
+}
+
+// A simultaneous open's window, its pauses and its attempts' timeouts are on the time it is given:
+// a window of ten minutes to a port nobody holds, which only the step ends.
+TEST(ReachPathsWaits, AnOpenEndsOnTheStep) {
+  std::promise<std::pair<int, std::string>> done;
+  std::promise<std::shared_ptr<contract::TimeWait>> told;
+  Io io;
+  test::SteppedTime time;
+  simultaneous_open(
+      io.context, time, test::free_port(), {"127.0.0.1", test::free_port()}, 10min, io.crypto.suite().entropy,
+      [&](int fd, int, std::string why) { done.set_value({fd, why}); }, {}, {},
+      [&](const std::shared_ptr<contract::TimeWait>& bound) { told.set_value(bound); });
+  const bool was_told = told.get_future().wait_for(10s) == std::future_status::ready;
+  if (was_told) time.advance(10min);
+  auto opened = done.get_future();
+  ASSERT_TRUE(was_told) << "the window was not told";
+  ASSERT_EQ(opened.wait_for(10s), std::future_status::ready) << "the step did not end the open";
+  const auto [fd, why] = opened.get();
+  EXPECT_LT(fd, 0);
+  EXPECT_NE(why.find("did not complete"), std::string::npos) << why;
+}
+
+// The window's expire() ends the open on a clock that never moves, a pause under way included.
+TEST(ReachPathsWaits, AnOpenEndsWhenItsWindowExpires) {
+  std::promise<std::pair<int, std::string>> done;
+  std::promise<std::shared_ptr<contract::TimeWait>> told;
+  Io io;
+  test::SteppedTime time;
+  simultaneous_open(
+      io.context, time, test::free_port(), {"127.0.0.1", test::free_port()}, 10min, io.crypto.suite().entropy,
+      [&](int fd, int, std::string why) { done.set_value({fd, why}); }, {}, {},
+      [&](const std::shared_ptr<contract::TimeWait>& bound) { told.set_value(bound); });
+  auto bound = told.get_future();
+  const bool was_told = bound.wait_for(10s) == std::future_status::ready;
+  if (was_told) bound.get()->expire();
+  auto opened = done.get_future();
+  ASSERT_TRUE(was_told) << "the window was not told";
+  ASSERT_EQ(opened.wait_for(10s), std::future_status::ready) << "expire() did not end the open";
+  const auto [fd, why] = opened.get();
+  EXPECT_LT(fd, 0);
+  EXPECT_NE(why.find("did not complete"), std::string::npos) << why;
+}
+
+// stop() ends what the path maker waits on whichever clock it runs on: here one that never moves,
+// with an observation of a peer that never answers under way.
+TEST(ReachPathsWaits, StopEndsAnObservationOnAClockThatNeverMoves) {
+  Io io;
+  test::SteppedTime time;
+  test::TempDir dir;
+  Silent silent;
+  net::ClientOptions options;
+  options.time = &time;
+  options.log = std::make_shared<status::NullSink>();
+  options.local = [] { return membership::NodeRecord{}; };
+  net::Client client(io.context, options);
+  PathsConfig config;
+  config.time = &time;
+  config.credentials = observing(io, dir);
+  config.connect_timeout = 10min;
+  config.observers = 1;
+  const auto self = observer();
+  membership::NodeRecord peer;
+  peer.id = id(9);
+  peer.host = "127.0.0.1";
+  peer.port = silent.port();
+  peer.capabilities = membership::capability_inbound;
+  Paths paths(io.context, config, client, [&] { return self; }, [&] { return std::vector<membership::NodeRecord>{peer}; }, {});
+  auto observed = std::async(std::launch::async, [&] { return paths.observe(); });
+  const bool reached = eventually([&] { return silent.taken() == 1; });
+  paths.stop();
+  const bool ended = observed.wait_for(10s) == std::future_status::ready;
+  silent.close();
+  EXPECT_TRUE(reached) << "the observation never reached the peer";
+  EXPECT_TRUE(ended) << "stop() did not end the observation";
+  EXPECT_FALSE(observed.get());
 }
 
 constexpr net::MessageType echo_control = net::message_type("test/echo_control");
