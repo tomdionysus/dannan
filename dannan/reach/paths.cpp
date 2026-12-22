@@ -691,6 +691,13 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   }
 
  private:
+  // A wait for the relay's session to take again, for bytes and for credit: its count tells a
+  // bound passed from one met since.
+  struct RoomWait {
+    bool waiting = false;
+    uint64_t generation = 0;
+  };
+
   // Waiting for chunks that may have died with a session: none for the bound, and it
   // closes as if the count had been unknown.
   void bound_finishing(std::chrono::milliseconds bound) {
@@ -909,12 +916,6 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   // Chunks read and not yet taken by the relay's session, and taken and not yet written.
   std::deque<RelayData> _waiting;
   uint64_t _sending = 0;
-  // A wait for the relay's session to take again, for bytes and for credit: its count tells a
-  // bound passed from one met since.
-  struct RoomWait {
-    bool waiting = false;
-    uint64_t generation = 0;
-  };
   RoomWait _carry_room;
   RoomWait _pay_room;
   // Numbering in each direction, what came early, and when the far end is done.
