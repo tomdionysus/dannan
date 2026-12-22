@@ -109,6 +109,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          0.17.0 (design and CHANGELOG).
        - **Health loop moved (39af0d02; reds 5284d200, `HealthWaits.*`, on a SteppedTime polled hourly):** the heartbeat,
          each ping's bound and each retry's pause are TimeWaits on `liveness_time()`; stop() expires them. Not yet built.
+       - **Left in the path maker, found 2026-12-22:** the pump's `later` (paths.cpp ~855) and `Paths::shortly` (~1246)
+         retry a send the session's queue refused as full (`Client::Paced::full`) every 5 ms of real time; they have no
+         bound in time at all, so a TimeWait is the wrong mend: the session must say when its queue takes again (no such
+         signal exists; `Session::notify` throws `OutboundRefused`). `await_data_lane` (~1270) polls `has_route` every
+         5 ms on a worker; to be a TimeWait for its bound woken by the client when the DATA route arrives. Proposed to
+         the coordinating session: a session "room" signal and a client route-arrived signal. Then `adopt_and_wait`'s guard.
+       - **Runs, 2026-12-22:** runs3's ssh hung silently at 05:39Z during timerred's build (the board was down
+         05:58Z-07:56Z, and the cluster machine with it); the chain was stopped at 17:42Z. Only carred ran (red, as
+         expected). Queued for two cores (`claim-board wait`, background). Next run, one build per worktree: timerred
+         (`LevelZeroWaits.*`), timersred (`ClientWaits.*`), pmred (`ReachPathsWaits.*`), the health red at 5284d200
+         (`HealthWaits.*`, all four expected red), then the green at the branch tip with the wider filter plus
+         `HealthWaits.*:ReachPathsWaits.*`. build/runs3.sh and build/runs4.sh hold the earlier steps.
        - runs3 so far: carred red as expected (`ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp` failed).
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
