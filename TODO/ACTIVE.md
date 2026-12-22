@@ -119,6 +119,28 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          clock that never moves; reds: a full queue that drains wakes the sender with no step, a route that arrives wakes
          await_data_lane with no step, the bound ends each on a step. Then `adopt_and_wait`'s guard goes, its frozen-clock
          stop test proving nothing else needed it. Both signals documented in the API docs and the CHANGELOG.
+         **The design, being written (uncommitted in build/timers/wt-timers at the last compaction):**
+         - `Session::notify(..., sent, room)`: a refusal for a full queue (not `too_large`) registers `room` in
+           `_rooms` (session.h, guarded by `_mutex`) under the lock that refused, so there is no window to miss;
+           the write completion's `rest` (after `_queue.written()`) posts every room `true`; `mark_closed` posts
+           them `false`. Red stub: `(void)room;` (in place now).
+         - `Client::send_paced(..., sent, room = {})` passes it through. `Client::when_route(peer, lane, executor,
+           told) -> uint64_t` (0 when told at once): looked at and registered under `_mutex`; told `true` at
+           the three route installs (connect ~1089, `admit` ~1156, `install_dialled` ~1395, after
+           `reconcile_locked`, posted outside the lock), `false` at stop(). `drop_route_wait(id)` lets a
+           caller whose bound passed go, so waits do not pile up.
+         - Paths: one `Waiter` (mutex, `condition_variable_any`, done, why), held in a list stop() ends. No
+           `wait_for` and no sleep. `await_data_lane`: hook (the seam, before the registration), `when_route`,
+           a TimeWait at `enough` via `keep_bound()`, then the waiter's plain wait; drop the route wait after.
+           `adopt_and_wait`: the adopt verdict or stop() ends the waiter; the guard goes. The pump's `carry`
+           and `pay` and `send_until_taken` pass a `room` posted to their strand or `_io`, with a bound by
+           `once_at(now + finish_wait)` and a generation, so a session that never drains ends the circuit
+           (today's code has no bound there: that test is the real red).
+         - Tests: `SessionRoom.*` (net_session_test.cpp: `max_messages = 1`, `dialler_written` holding
+           `news_for_test` writes; drained tells true with no clock; close tells false), `RouteSignal.*`
+           (net_client_test.cpp, end: arrives, already there, stop tells false, dropped never told), and the
+           path maker's in reach_paths_test.cpp. Polling today passes the "wakes with no step" tests; their
+           red is the stubs, and the IoC timer rule refuses the sleep_for. Tell the coordinating session that.
        - **Runs, 2026-12-22:** runs3 hung on a silent ssh and was stopped at 17:42Z; only carred ran (red, as expected:
          `ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp`). Now build/runs5.sh into build/runs5.log, one detached
          worktree (build/chain/wt-chain) checked out per step, ssh keepalives added: the green at c8a640e9 (wide filter plus
