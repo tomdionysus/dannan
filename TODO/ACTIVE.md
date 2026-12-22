@@ -192,8 +192,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          `ManyTransfersAtOnce...` instead: order-dependent, unexplained); sigred timed out (124) after its expected red.
        - **runs9 (running, build/runs9.sh into runs9.log):** a probe scratch 7de9b2e9 (stop break plus stderr lines in
          adopt_and_wait and Paths::stop) to see what ends the opener's wait without the waiter end; `ReachPathsWaits.*` alone
-         at d7a9639e; the green under gdb for a backtrace (runs9-gdb.log). **Open:** if the stop test never holds the
-         worker in adopt_and_wait, it does not test Paths::stop's waiter end, and needs a step that pins it there first.
+         at d7a9639e; the green under gdb for a backtrace (runs9-gdb.log). **Found (runs9):** (a) the segfault is the
+         four `ReachPathsWaits` tests' `told` promise, declared before `Io io`: the TimeWait it keeps outlived the io and its
+         strand died after the strand service (also alone, `ReachPathsWaits.*` crashed); mended in 06ea2d7e. (b) The probe:
+         the opener's adopt is told "handshake read: Operation canceled" before Paths::stop runs, because Node::stop's
+         `cancel_outbound_calls` stops the client first. So the node test proves the ruling at the node, but never reaches
+         Paths::stop's own waiter end. **Next:** a Paths-level red, `ReachPathsWaits.StopEndsAnAdoptWaitWithTheClientRunning`
+         (own client with a control route to a hub Node of the cluster key, the relay's `Caller` faked to answer
+         relay_open with a circuit, the full hook on so the opener's hello never leaves, the client left running, then
+         `paths.stop()`), red with 2133ac38's break, then the green rerun (06ea2d7e plus that test) and sigred.
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
        to the coordinating session.
