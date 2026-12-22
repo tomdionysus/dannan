@@ -75,22 +75,21 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          Tests `TimeWait.AnExpiredWait*`, `ClientWaits.*`.
        - Also done: the CHANGELOG (Unreleased), and hlc.h's receiver list corrected (a541bc3a): the agreement carries no hybrid
          stamp and admits none (Mimir asked, 2026-12-22; answered).
-       - **Next, the path maker (design settled, not written):** `observe_from(io, time, ...)` and `simultaneous_open(io, time,
-         ...)` take a `const contract::TimeSource&` (API change, fine in a minor), plus a last parameter
-         `std::function<void(const std::shared_ptr<contract::TimeWait>&)> bound_told = {}`, called with the call's overall bound
-         before it waits. Paths keeps those in a set and `Paths::stop()` calls `expire()` on each, at once if already stopped, so a
-         worker blocked in an observation or a punch is let go on a clock that never moves (stop() joins the workers). Observation:
-         `State::timer` becomes a TimeWait at `time.now() + timeout` failing "timed out at ..."; the real `future.wait_for` guard
-         goes (a hidden real clock; the bound is the TimeWait). Punch: `window` a TimeWait whose task sets `past` and closes an
-         in-flight connect, the attempt timeout and the retry pauses TimeWaits too. Callers: paths.cpp 1023, 1037, 1292, 1300,
-         1688 and node.cpp 2254 (`*_steady`); tests in reach_paths_test.cpp 211-395 pass a `contract::SteadyTimeSource`.
-         Stepped reach tests (the carrier test) are relay_only at both ends, so they never punch. Reds: commit A threads the
-         parameter with the timers still real, plus tests `ReachPathsWaits.*` (an observation of a silent acceptor ended by a
-         10-minute step; a punch to a closed port whose 10-minute window ends by the step; `bound_told`'s expire ends both on a
-         frozen clock); red is built on A, then commit B moves the timers. The attempt timeout has no deterministic loopback
-         test (a SYN is refused, never dropped): say so. Then the IoC check over net/, and tell the coordinating session
-         what else names `asio::steady_timer` (seen: heartbeat, ping, retry, server.cpp:61, the pump's `later` and `shortly`,
-         `await_data_lane`'s 5 ms poll).
+       - **The path maker, written (2026-12-22, pushed):** commit A 9ee94ea8 (`observe_from` and `simultaneous_open` take the
+         caller's `TimeSource` and a last `BoundTold`; tests `ReachPathsWaits.*`: an observation of a silent acceptor and an
+         open to a closed port, each ended by a 10-minute step and by `expire()` on a clock that never moves, and
+         `StopEndsAnObservationOnAClockThatNeverMoves` through `Paths::observe()`), commit B 56f9a970 plus e26a511c (the
+         observation's bound a TimeWait, its real `future.wait_for` guard gone; the open's window, attempt bound and pauses
+         TimeWaits, the window's end closing a connect under way or cutting a pause short; `Paths::keep_bound()` holds every
+         bound told, `stop()` expires them). Not compiled yet. The attempt timeout has no deterministic loopback test (a SYN
+         is refused, never dropped). A punch's stop() is the same `keep_bound()`, tested through the observation only.
+       - **Next:** the red on A (a worktree at 9ee94ea8, filter `ReachPathsWaits.*`; expected: all five fail), once runs3 is
+         done; runs3's green rsyncs this worktree when it reaches it, so it builds B and runs `ReachPaths*` too. Then the IoC
+         check over net/, and tell the coordinating session what else waits on a real clock: `asio::steady_timer` in the
+         heartbeat, ping, retry, server.cpp:61, the pump's `later` and `shortly`, `await_data_lane`'s 5 ms poll, and
+         `Paths::adopt_and_wait`'s real `future.wait_for` guard (kept: it lets a worker go at stop() while the client's
+         handshake bound is on a clock that may not move).
+       - runs3 so far: carred red as expected (`ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp` failed).
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
        to the coordinating session.
