@@ -103,6 +103,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          root), seen red against today's tree, then green. Order: the client, then these. Outside net/ and reach/ the rule
          also meets node.cpp, listen/, supervise/, agree/, status/ and sched/ (about 30 files): what they get is asked of the
          coordinating session.
+         **Answered 2026-12-22, "Rule + exceptions":** sites outside the client, the path maker and the server go on a named
+         exception list (file, reason, real wait or not); what is not a real wait is fixed in the rule's matching, not
+         listed; a test fails on an entry that no longer matches, so the list only shrinks; the real waits listed move in
+         0.17.0 (design and CHANGELOG).
+       - **Health loop moved (39af0d02; reds 5284d200, `HealthWaits.*`, on a SteppedTime polled hourly):** the heartbeat,
+         each ping's bound and each retry's pause are TimeWaits on `liveness_time()`; stop() expires them. Not yet built.
        - runs3 so far: carred red as expected (`ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp` failed).
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
@@ -648,6 +654,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The IoC check's timer rule lands with a named exception list that can only shrink** (the maintainer, 2026-12-22,
+  relayed: "Rule + exceptions"). Reason: moving about twenty more components would hold 0.16.0 for days; the rule still
+  refuses any new real wait, and the listed ones move in 0.17.0.
 
 - **Every client and path-maker timer moves in 0.16.0, the heartbeat and the ping probe included** (the coordinating
   session, 2026-12-22, relaying the maintainer's ruling: "Move in 0.16.0" covers every client timer). Reason: one clock for
