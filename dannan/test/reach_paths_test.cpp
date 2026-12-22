@@ -578,6 +578,93 @@ TEST(ReachPathsWaits, StopEndsAnObservationOnAClockThatNeverMoves) {
   EXPECT_FALSE(observed.get());
 }
 
+// A far end offered a DATA circuit waits for its own DATA lane to the relay (0.16.0): a wait on no
+// clock, woken by the route, ended by a TimeWait at its bound or by stop(). The relay here is silent,
+// so the lane never comes, and the clock is still unless the test steps it.
+class LaneWaitRig {
+ public:
+  LaneWaitRig() {
+    net::ClientOptions options;
+    options.time = &time;
+    options.log = std::make_shared<status::NullSink>();
+    options.local = [] { return membership::NodeRecord{}; };
+    _client = std::make_unique<net::Client>(io.context, options);
+    PathsConfig config;
+    config.time = &time;
+    config.credentials = observing(io, dir);
+    config.connect_timeout = 10min;
+    config.lane_wait_hook = [this](const identity::NodeId&, std::chrono::milliseconds bound) {
+      std::lock_guard lock(_mutex);
+      _bounds.push_back(bound);
+      _changed.notify_all();
+    };
+    relay.id = id(9);
+    relay.host = "127.0.0.1";
+    relay.port = silent.port();
+    relay.capabilities = membership::capability_inbound;
+    const auto self = observer();
+    paths = std::make_unique<Paths>(
+        io.context, config, *_client, [self] { return self; }, [this] { return std::vector<membership::NodeRecord>{relay}; }, Paths::Caller{});
+  }
+  ~LaneWaitRig() {
+    paths->stop();
+    _client->stop();
+  }
+  // An offer of a DATA circuit from the relay, answered on a thread of its own.
+  std::future<net::Handled> offer() {
+    RelayOffer offer;
+    offer.circuit = 7;
+    offer.from = id(3);
+    offer.lane = net::Lane::data;
+    offer.within = 20min;
+    return std::async(std::launch::async, [this, offer] { return paths->relay_offer(relay, {net::message_type("test/offer"), encode(offer), {}}); });
+  }
+  // The bound of the wait for the lane, once it has begun; real time only bounds a fault.
+  std::optional<std::chrono::milliseconds> begun() {
+    std::unique_lock lock(_mutex);
+    if (!_changed.wait_for(lock, 30s, [&] { return !_bounds.empty(); })) return std::nullopt;
+    return _bounds.front();
+  }
+
+  Io io;
+  test::SteppedTime time;
+  test::TempDir dir;
+  Silent silent;
+  membership::NodeRecord relay;
+
+ private:
+  // Before the Paths, which holds it, so it is let go after.
+  std::unique_ptr<net::Client> _client;
+
+ public:
+  std::unique_ptr<Paths> paths;
+
+ private:
+  std::mutex _mutex;
+  std::condition_variable _changed;
+  std::vector<std::chrono::milliseconds> _bounds;
+};
+
+TEST(ReachPathsWaits, ALaneWaitEndsOnTheStepOfItsBound) {
+  LaneWaitRig rig;
+  auto offered = rig.offer();
+  const auto bound = rig.begun();
+  ASSERT_TRUE(bound.has_value()) << "the wait for the lane never began";
+  EXPECT_EQ(*bound, 10min);
+  EXPECT_NE(offered.wait_for(0s), std::future_status::ready) << "the wait ended before its bound";
+  rig.time.advance(*bound);
+  ASSERT_EQ(offered.wait_for(10s), std::future_status::ready) << "the step of its bound did not end the wait";
+}
+
+TEST(ReachPathsWaits, StopEndsALaneWaitOnAClockThatNeverMoves) {
+  LaneWaitRig rig;
+  auto offered = rig.offer();
+  ASSERT_TRUE(rig.begun().has_value()) << "the wait for the lane never began";
+  rig.paths->stop();
+  ASSERT_EQ(offered.wait_for(10s), std::future_status::ready) << "stop() did not end the wait for the lane";
+  EXPECT_FALSE(decode_relay_offer_reply(offered.get().reply().payload).accepted);
+}
+
 constexpr net::MessageType echo_control = net::message_type("test/echo_control");
 constexpr net::MessageType echo_data = net::message_type("test/echo_data");
 // Answered by the test's own handler, set before the first is sent.
@@ -1023,6 +1110,169 @@ TEST(LevelZero, ADataCircuitOpensOnControlWithNeitherEndsDataLaneUp) {
       if (circuit.lane == net::Lane::data) carriers.insert(carriers.end(), {circuit.carrier_a, circuit.carrier_b});
     EXPECT_EQ(carriers, (std::vector<net::Lane>{both ? net::Lane::control : net::Lane::data, net::Lane::control}));
   }
+}
+
+// An end's wait for its DATA lane to the relay is woken by the lane's route, not by time (0.16.0):
+// the clock never moves once the call is made, and the bound is ten minutes. In the first round the
+// lane comes up inside `lane_wait_hook`, before the wait registers: a look at the route and a
+// registration that were two steps would miss it and wait out the bound. In the second the test
+// brings the lane up while the opener waits.
+TEST(LevelZero, ALaneThatComesUpWakesItsWaitWithNoStep) {
+  for (const bool before : {true, false}) {
+    SCOPED_TRACE(before ? "up before the wait registers" : "up while it waits");
+    test::SteppedTime time;
+    auto held = std::make_shared<std::atomic<bool>>(true);
+    std::mutex mutex;
+    std::condition_variable changed;
+    int waits = 0;
+    std::function<void()> bring_up;
+    // The cluster tunes its hub, then the opener, then the far end.
+    int tuned = 0;
+    const auto tune = [&](NodeConfig& config) {
+      const int which = tuned++;
+      config.connect_timeout = 10min;
+      if (which != 1) return;
+      config.dial_hook = [held](const net::Endpoint&, net::Lane lane) { return lane == net::Lane::data && held->load() ? std::string("held") : std::string(); };
+      config.lane_wait_hook = [&](const identity::NodeId&, std::chrono::milliseconds) {
+        if (before) bring_up();
+        std::lock_guard lock(mutex);
+        ++waits;
+        changed.notify_all();
+      };
+    };
+    Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 10min, tune, &time);
+    const auto hub = cluster.hub->context().identity().id();
+    const auto far = cluster.b->context().identity().id();
+    // A heartbeat's time is stepped at each look, for what the cluster does by time as it meets.
+    ASSERT_TRUE(eventually([&] {
+      if (cluster.ready() && cluster.b->context().nodes().path(hub, net::Lane::data).has_value() &&
+          cluster.hub->context().nodes().path(far, net::Lane::data).has_value())
+        return true;
+      time.advance(100ms);
+      return false;
+    }));
+    const auto relay = cluster.record(*cluster.hub, *cluster.a);
+    const auto peer = cluster.record(*cluster.b, *cluster.a);
+    ASSERT_TRUE(relay.has_value() && peer.has_value());
+    ASSERT_FALSE(cluster.a->context().nodes().path(hub, net::Lane::data).has_value());
+    std::atomic<bool> came{false};
+    bring_up = [&] {
+      held->store(false);
+      // Any call on DATA dials the lane; the hub has no such route, so it answers with a refusal.
+      (void)cluster.a->context().routes().call_and_wait(*relay, echo_data, net::Bytes{1}, sched::FrameType::foreground, 10s);
+      came = eventually([&] { return cluster.a->context().nodes().path(hub, net::Lane::data).has_value(); });
+    };
+    auto call = std::async(std::launch::async,
+                           [&] { return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes{4, 2}, sched::FrameType::foreground, 5min); });
+    {
+      std::unique_lock lock(mutex);
+      // Real time only bounds a fault: nothing here is waited for by it.
+      EXPECT_TRUE(changed.wait_for(lock, 60s, [&] { return waits > 0; })) << "the opener never waited for its lane";
+    }
+    if (!before) bring_up();
+    EXPECT_TRUE(came.load()) << "the lane did not come up";
+    if (call.wait_for(30s) != std::future_status::ready) {
+      ADD_FAILURE() << "the lane came up and its wait was not woken";
+      time.advance(1h);
+    }
+    const auto answered = call.get();
+    ASSERT_TRUE(answered.reply) << answered.failure;
+    EXPECT_EQ(answered.reply->payload, (net::Bytes{4, 2}));
+    std::lock_guard lock(mutex);
+    EXPECT_EQ(waits, 1);
+  }
+}
+
+// An opener whose relayed session never finishes its handshake waits in `adopt_and_wait` (0.16.0):
+// the relay drops every chunk, and the handshake's bound is ten minutes on a clock that never
+// moves once the call is made. stop() alone lets its worker go; nothing on a real clock does.
+TEST(LevelZero, StopEndsAnOpenersHandshakeWaitOnAClockThatNeverMoves) {
+  test::SteppedTime time;
+  auto mute = std::make_shared<std::atomic<bool>>(false);
+  auto dropped = std::make_shared<std::atomic<int>>(0);
+  Cluster cluster(
+      true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 10min,
+      [mute, dropped](NodeConfig& config) {
+        config.connect_timeout = 10min;
+        if (config.relay)
+          config.relay_drop_hook = [mute, dropped](uint64_t, bool, bool) {
+            if (!mute->load()) return false;
+            ++*dropped;
+            return true;
+          };
+      },
+      &time);
+  ASSERT_TRUE(eventually([&] {
+    if (cluster.ready()) return true;
+    time.advance(100ms);
+    return false;
+  }));
+  const auto peer = cluster.record(*cluster.b, *cluster.a);
+  ASSERT_TRUE(peer.has_value());
+  const auto ends = cluster.a->diagnostics().paths.ends;
+  mute->store(true);
+  auto call = std::async(std::launch::async,
+                         [&] { return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes{1}, sched::FrameType::foreground, 5min); });
+  // The opener's end is made and its hello is lost: the worker is in the handshake's wait.
+  ASSERT_TRUE(eventually([&] { return cluster.a->diagnostics().paths.ends > ends && dropped->load() > 0; }, 30s));
+  EXPECT_NE(call.wait_for(0s), std::future_status::ready) << "the call ended with nothing to end it";
+  auto stopping = std::async(std::launch::async, [&] { cluster.a->stop(); });
+  // Real time only bounds a fault; the step after it ends a red that would otherwise hang.
+  if (stopping.wait_for(30s) != std::future_status::ready) {
+    ADD_FAILURE() << "stop() did not let the opener's worker go";
+    time.advance(1h);
+  }
+  stopping.get();
+  EXPECT_FALSE(call.get().reply);
+}
+
+// An end whose relay's session refuses its chunks as full waits for room at most the finish
+// bound (0.16.0): a session that never drains ends the circuit on the step of that bound, and
+// on no other clock. Every other bound here is two hours, the finish bound ten minutes.
+TEST(LevelZero, AnEndWhoseSessionNeverDrainsEndsItsCircuitOnTheFinishBound) {
+  test::SteppedTime time;
+  auto full = std::make_shared<std::atomic<bool>>(false);
+  auto refused = std::make_shared<std::atomic<int>>(0);
+  Cluster cluster(
+      true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 2h,
+      [full, refused](NodeConfig& config) {
+        config.connect_timeout = 2h;
+        config.relay_finish_wait = 10min;
+        if (!config.relay)
+          config.relay_full_hook = [full, refused](uint64_t) {
+            if (!full->load()) return false;
+            ++*refused;
+            return true;
+          };
+      },
+      &time);
+  ASSERT_TRUE(eventually([&] {
+    if (cluster.ready()) return true;
+    time.advance(100ms);
+    return false;
+  }));
+  const auto peer = cluster.record(*cluster.b, *cluster.a);
+  ASSERT_TRUE(peer.has_value());
+  const auto unknown = cluster.a->diagnostics().paths.closes_unknown;
+  full->store(true);
+  auto call = std::async(std::launch::async, [&] {
+    return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes(64 * 1024, 7), sched::FrameType::foreground, 2h);
+  });
+  ASSERT_TRUE(eventually([&] { return refused->load() > 0; }, 30s)) << "no chunk of the circuit was sent";
+  EXPECT_EQ(cluster.a->diagnostics().paths.closes_unknown, unknown) << "the circuit ended before its bound";
+  // The bound is armed as the refusal is made: a step that met it half made is taken again.
+  int steps = 0;
+  bool ended = false;
+  while (!ended && steps < 3) {
+    time.advance(10min);
+    ++steps;
+    ended = eventually([&] { return cluster.a->diagnostics().paths.closes_unknown > unknown; }, 10s);
+  }
+  EXPECT_TRUE(ended) << "a session that never drained did not end the circuit; ends left: " << cluster.a->diagnostics().paths.ends;
+  EXPECT_LE(steps, 2);
+  full->store(false);
+  cluster.a->stop();
+  (void)call.get();
 }
 
 // Many transfers at once, far past what any one queue on the way would hold
