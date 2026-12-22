@@ -542,6 +542,9 @@ class DANNAN_API Client {
   };
   std::map<uint64_t, RouteWait> _route_waits DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_route_wait DANNAN_GUARDED_BY(_mutex) = 1;
+  // The waits for `key`'s route, taken off the list if a usable route is there now.
+  std::vector<RouteWait> take_route_waits_locked(const RouteKey& key) DANNAN_REQUIRES(_mutex);
+  static void tell_route_waits(std::vector<RouteWait> waits, bool there);
   std::map<Endpoint, identity::NodeId> _endpoint_ids DANNAN_GUARDED_BY(_mutex);
   std::set<std::shared_ptr<Dialling>> _dialling DANNAN_GUARDED_BY(_mutex);
   std::map<std::string, Backoff> _backoff DANNAN_GUARDED_BY(_mutex);
