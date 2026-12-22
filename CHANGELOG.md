@@ -16,6 +16,11 @@
   count on `time`, so one deadline runs on one clock and a stepped clock ends them. So do a dial's own bound
   (`connect_timeout`, counted from the call) and the waits for a peer's reverse dial or its session. `Client::stop()`
   ends every such wait at once, on any clock, one that never moves included.
+- Changed, API: `reach::observe_from` and `reach::simultaneous_open` take the caller's `contract::TimeSource` after the
+  io_context, and a last `BoundTold` that is told the call's bound before it waits. An observation's timeout, and an
+  open's window, its attempts' timeouts and its pauses, all count on that time; the observation's real-clock guard is
+  gone. `expire()` on the told bound ends the call at once. `reach::Paths::stop()` ends every observation and open
+  under way, on any clock.
 - New: `contract::TimeWait::expire()` ends a wait now: its task is posted once, at once, unless the wait is already
   over, and on a clock that is not watched its polling timer is let go.
 - New, wire: a node that shares no wire version with a peer says so. Once the peer has proved itself, the accepting node sends

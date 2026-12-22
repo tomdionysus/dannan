@@ -319,9 +319,9 @@ membership::PathClass classify(const Observation& observation) {
   return membership::PathClass::relay_only;
 }
 
-std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const contract::TimeSource& /*time*/, const net::Credentials& key,
-                                                const NodeRecord& local, uint16_t port, const net::Endpoint& to, const identity::NodeId& expected,
-                                                std::chrono::milliseconds timeout, const BoundTold& /*bound_told*/) {
+std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const contract::TimeSource& time, const net::Credentials& key, const NodeRecord& local,
+                                                uint16_t port, const net::Endpoint& to, const identity::NodeId& expected, std::chrono::milliseconds timeout,
+                                                const BoundTold& bound_told) {
   const auto remote = resolve(io, to);
   // Everything on one strand, so the timeout's close never races the
   // connect or the handshake.
@@ -329,10 +329,9 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const cont
     asio::strand<asio::any_io_executor> strand;
     asio::ip::tcp::socket tcp;
     std::optional<net::Session::Socket> socket;
-    asio::steady_timer timer;
     std::promise<net::Established> done;
     bool finished = false;
-    explicit State(asio::io_context& io) : strand(asio::make_strand(io.get_executor())), tcp(strand), timer(strand) {}
+    explicit State(asio::io_context& io) : strand(asio::make_strand(io.get_executor())), tcp(strand) {}
     void close() {
       boost::system::error_code ignored;
       tcp.close(ignored);
@@ -341,7 +340,6 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const cont
     void fail(const std::string& why) {
       if (finished) return;
       finished = true;
-      timer.cancel();
       close();
       done.set_exception(std::make_exception_ptr(std::runtime_error(why)));
     }
@@ -354,11 +352,12 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const cont
   if (!error) state->tcp.bind(any_on(remote, port), error);
   if (error) throw std::runtime_error("cannot bind the punch port: " + error.message());
   const uint16_t bound = state->tcp.local_endpoint().port();
-  asio::dispatch(state->strand, [state, remote, timeout, key, local, bound] {
-    state->timer.expires_after(timeout);
-    state->timer.async_wait([state, bound](const boost::system::error_code& timer_error) {
-      if (!timer_error) state->fail(std::string("timed out at ") + (state->socket ? "the handshake" : "connect") + " from local port " + std::to_string(bound));
-    });
+  // The bound is the caller's time, taken now; its end closes whatever is under way, on the strand.
+  const auto limit = contract::TimeWait::start(state->strand, time, time.now() + timeout, [state, bound] {
+    state->fail(std::string("timed out at ") + (state->socket ? "the handshake" : "connect") + " from local port " + std::to_string(bound));
+  });
+  if (bound_told) bound_told(limit);
+  asio::dispatch(state->strand, [state, remote, key, local] {
     state->tcp.async_connect(remote, [state, key, local](const boost::system::error_code& connect_error) {
       if (state->finished) return;
       if (connect_error) return state->fail("connect: " + connect_error.message());
@@ -375,23 +374,29 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const cont
                                     }
                                   }
                                   state->finished = true;
-                                  state->timer.cancel();
                                   state->close();
                                   state->done.set_value(std::move(established));
                                 });
     });
   });
-  // The state's own timer answers at `timeout`; the margin covers only its
-  // scheduling, which a loaded or instrumented process can stretch.
-  if (future.wait_for(timeout * 2 + std::chrono::seconds(1)) != std::future_status::ready) throw std::runtime_error("observation did not finish");
-  const auto established = future.get();
+  // Answered by the handshake, a failure or the bound, whichever is first: the bound always ends.
+  const auto established = [&] {
+    try {
+      auto out = future.get();
+      limit->cancel();
+      return out;
+    } catch (...) {
+      limit->cancel();
+      throw;
+    }
+  }();
   if (established.peer.id != expected) throw std::runtime_error("reached node " + to_string(established.peer.id) + ", not " + to_string(expected));
   return {bound, established.observed};
 }
 
-void simultaneous_open(asio::io_context& io, const contract::TimeSource& /*time*/, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
+void simultaneous_open(asio::io_context& io, const contract::TimeSource& time, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
                        crypto::Entropy& entropy, std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying,
-                       PunchOptions options, const BoundTold& /*bound_told*/) {
+                       PunchOptions options, const BoundTold& bound_told) {
   struct Opening : std::enable_shared_from_this<Opening> {
     asio::strand<asio::any_io_executor> strand;
     asio::ip::tcp::socket tcp;
@@ -399,9 +404,12 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& /*time*
     // far end, beside each attempt (reuse() shares the port).
     asio::ip::tcp::acceptor listener;
     asio::ip::tcp::socket caught;
-    asio::steady_timer timer;
-    // Ends the retries. An open waits on the network, so on a real timer, as a dial does.
-    asio::steady_timer window;
+    // Every wait is on the caller's time (0.16.0): an attempt's bound, which closes a connect not
+    // yet answered; the pause before the next; and the window, which ends the retries.
+    const contract::TimeSource& time;
+    std::shared_ptr<contract::TimeWait> bound;
+    std::shared_ptr<contract::TimeWait> pause;
+    std::shared_ptr<contract::TimeWait> window;
     asio::ip::tcp::endpoint remote;
     uint16_t port;
     bool past = false;
@@ -417,25 +425,35 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& /*time*
     // random interval puts each retry at a fresh offset.
     std::minstd_rand jitter;
 
-    Opening(asio::io_context& io, asio::ip::tcp::endpoint to, uint16_t local_port, uint32_t seed, std::function<void(int, int, std::string)> then)
+    Opening(asio::io_context& io, const contract::TimeSource& source, asio::ip::tcp::endpoint to, uint16_t local_port, uint32_t seed,
+            std::function<void(int, int, std::string)> then)
         : strand(asio::make_strand(io.get_executor())),
           tcp(strand),
           listener(strand),
           caught(strand),
-          timer(strand),
-          window(strand),
+          time(source),
           remote(to),
           port(local_port),
           done(std::move(then)),
           jitter(seed) {}
 
-    // On the strand: attempts until the window has passed.
-    void begin(std::chrono::milliseconds within) {
-      window.expires_after(within);
-      window.async_wait([self = shared_from_this()](const boost::system::error_code& window_error) {
-        if (!window_error) self->past = true;
-      });
-      attempt();
+    // On the strand, as the window ends, by its time or its expire(): a connect under way is closed
+    // and a pause cut short, so the open ends now, not at its next attempt's bound.
+    void close_window() {
+      if (finished) return;
+      past = true;
+      if (connecting) {
+        boost::system::error_code ignored;
+        tcp.close(ignored);
+      } else if (pause) {
+        pause->expire();
+      }
+    }
+    void finish() {
+      finished = true;
+      for (const auto* wait : {&bound, &pause, &window})
+        if (*wait) (*wait)->cancel();
+      stop_listening();
     }
     // On the strand: one attempt at a time, each bound to the punch port.
     void attempt() {
@@ -443,8 +461,7 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& /*time*
       if (retrying && listener.is_open()) retrying();
       if (take_queued()) return;
       if (past) {
-        stop_listening();
-        finished = true;
+        finish();
         return done(-1, 0, "the simultaneous open did not complete after " + std::to_string(attempts) + " attempts: " + last_error);
       }
       boost::system::error_code error;
@@ -458,16 +475,16 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& /*time*
         return again(options.retry_pause);
       }
       connecting = true;
-      ++attempts;
-      timer.expires_after(options.attempt_timeout);
-      timer.async_wait([self = shared_from_this()](const boost::system::error_code& timer_error) {
-        if (timer_error || !self->connecting) return;
+      const auto attempt = ++attempts;
+      // A bound that ended as its connect answered finds a later attempt's: left alone.
+      bound = contract::TimeWait::start(strand, time, time.now() + options.attempt_timeout, [self = shared_from_this(), attempt] {
+        if (!self->connecting || self->attempts != attempt) return;
         boost::system::error_code ignored;
         self->tcp.close(ignored);
       });
       tcp.async_connect(remote, [self = shared_from_this()](const boost::system::error_code& connect_error) {
         self->connecting = false;
-        self->timer.cancel();
+        if (self->bound) self->bound->cancel();
         if (self->finished) return;
         if (!connect_error) return self->connected(self->tcp);
         self->last_error = connect_error == asio::error::operation_aborted ? "timed out" : connect_error.message();
@@ -488,10 +505,7 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& /*time*
       });
     }
     void connected(asio::ip::tcp::socket& socket) {
-      finished = true;
-      timer.cancel();
-      window.cancel();
-      stop_listening();
+      finish();
       // A congestion control it could not have is the node's server's and client's to warn of.
       (void)net::peer_socket_options(socket.native_handle(), options.socket);
       const int family = socket.local_endpoint().protocol().family();
@@ -559,12 +573,10 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& /*time*
       const int high = 2000 + 7000 * widened / 64;
       return std::chrono::microseconds(std::uniform_int_distribution<int>(low, high)(jitter));
     }
+    // Past the window, at once: nothing is left to wait for.
     void again(std::chrono::microseconds after) {
-      timer.expires_after(after);
-      timer.async_wait([self = shared_from_this()](const boost::system::error_code& timer_error) {
-        if (timer_error == asio::error::operation_aborted && self->finished) return;
-        self->attempt();
-      });
+      if (past) return attempt();
+      pause = contract::TimeWait::start(strand, time, time.now() + after, [self = shared_from_this()] { self->attempt(); });
     }
   };
   asio::ip::tcp::endpoint remote;
@@ -577,10 +589,15 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& /*time*
   entropy.fill(drawn);
   uint32_t seed = 0;
   for (const auto byte : drawn) seed = (seed << 8) | byte;
-  auto opening = std::make_shared<Opening>(io, remote, port, seed, std::move(done));
+  auto opening = std::make_shared<Opening>(io, time, remote, port, seed, std::move(done));
   opening->retrying = std::move(retrying);
   opening->options = std::move(options);
-  asio::dispatch(opening->strand, [opening, within] { opening->begin(within); });
+  auto window = contract::TimeWait::start(opening->strand, time, time.now() + within, [opening] { opening->close_window(); });
+  if (bound_told) bound_told(window);
+  asio::dispatch(opening->strand, [opening, window] {
+    opening->window = window;
+    opening->attempt();
+  });
 }
 
 // --- A circuit's end ----------------------------------------------------------
@@ -932,17 +949,22 @@ Paths::~Paths() { stop(); }
 void Paths::stop() {
   std::map<uint64_t, std::shared_ptr<Pump>> ends;
   std::map<uint64_t, std::shared_ptr<contract::TimeWait>> waits;
+  std::vector<std::weak_ptr<contract::TimeWait>> bounds;
   {
     contract::Lock lock(_mutex);
     if (_stopped && _workers.empty()) return;
     _stopped = true;
     ends.swap(_ends);
     waits.swap(_waits);
+    bounds.swap(_bounds);
     _circuits.clear();
   }
   _wake.notify_all();
   for (auto& [_, wait] : waits)
     if (wait) wait->cancel();
+  // Ended, not cancelled: an observation or an open under way answers now, whatever the clock does.
+  for (const auto& bound : bounds)
+    if (const auto held = bound.lock()) held->expire();
   for (auto& worker : _workers) {
     worker.request_stop();
     if (worker.joinable()) worker.join();
@@ -953,6 +975,20 @@ void Paths::stop() {
     _owner->paths = nullptr;
   }
   for (auto& [_, pump] : ends) pump->close();
+}
+
+BoundTold Paths::keep_bound() {
+  return [this](const std::shared_ptr<contract::TimeWait>& bound) {
+    {
+      contract::Lock lock(_mutex);
+      if (!_stopped) {
+        std::erase_if(_bounds, [](const std::weak_ptr<contract::TimeWait>& held) { return held.expired(); });
+        _bounds.push_back(bound);
+        return;
+      }
+    }
+    bound->expire();
+  };
 }
 
 void Paths::work(std::stop_token stop) {
@@ -1022,8 +1058,8 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
         ++_stats.punches_tried;
       }
       try {
-        const auto [port, seen] =
-            observe_from(_io, *_config.time, _config.credentials, self, 0, {broker.host, broker.port}, broker.id, left(until, _config.connect_timeout));
+        const auto [port, seen] = observe_from(_io, *_config.time, _config.credentials, self, 0, {broker.host, broker.port}, broker.id,
+                                               left(until, _config.connect_timeout), keep_bound());
         const auto outcome = _caller(broker, m::punch_request, encode(PunchRequest{peer.id, lane, seen}), left(until, _config.connect_timeout * 3));
         if (!outcome.reply || outcome.reply->type != m::punch_reply) {
           why = "broker " + to_string(broker.id) + ": " + (outcome.reply ? "refused" : outcome.failure);
@@ -1040,7 +1076,7 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
         simultaneous_open(
             _io, *_config.time, port, target, left(until, _config.punch_window), _config.credentials.suite->entropy,
             [opened](int descriptor, int family, std::string reason) { opened->set_value({descriptor, family, std::move(reason)}); }, {},
-            PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause});
+            PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause}, keep_bound());
         auto [descriptor, family, failure] = future.get();
         if (descriptor < 0) {
           why = failure;
@@ -1292,7 +1328,7 @@ net::Handled Paths::punch_go(const NodeRecord& from, const net::Message& request
   }
   std::pair<uint16_t, net::Endpoint> observed;
   try {
-    observed = observe_from(_io, *_config.time, _config.credentials, self, 0, {from.host, from.port}, from.id, _config.connect_timeout);
+    observed = observe_from(_io, *_config.time, _config.credentials, self, 0, {from.host, from.port}, from.id, _config.connect_timeout, keep_bound());
   } catch (const std::exception& error) {
     return punch_refused(std::string("cannot observe this node's punch port: ") + error.what());
   }
@@ -1317,7 +1353,7 @@ net::Handled Paths::punch_go(const NodeRecord& from, const net::Message& request
         });
         if (!adopted) ::close(descriptor);
       },
-      {}, PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause});
+      {}, PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause}, keep_bound());
   return reply(m::punch_reply, encode(PunchReply{true, {}, observed.second, {}}));
 }
 
@@ -1689,7 +1725,7 @@ std::optional<Observation> Paths::observe() {
     if (peer.id == self.id || !peer.inbound_capable() || peer.host.empty() || !peer.port) continue;
     try {
       const auto [port, seen] =
-          observe_from(_io, *_config.time, _config.credentials, self, out.local_port, {peer.host, peer.port}, peer.id, _config.connect_timeout);
+          observe_from(_io, *_config.time, _config.credentials, self, out.local_port, {peer.host, peer.port}, peer.id, _config.connect_timeout, keep_bound());
       out.local_port = port;
       out.seen.push_back(seen);
     } catch (const std::exception&) {

@@ -339,7 +339,8 @@ class DANNAN_API Paths {
   void sweep();
   PathStats stats() const;
 
-  // Stops the workers and closes every circuit and pump.
+  // Stops the workers and closes every circuit and pump. An observation or an open under way, here
+  // or on a caller's thread, ends at once on any clock: stop() expires its bound (0.16.0).
   void stop();
 
  private:
@@ -408,6 +409,9 @@ class DANNAN_API Paths {
   void await_data_lane(const identity::NodeId& peer, contract::TimePoint until) const;
   // What is left before `until`, at most `cap` and at least a millisecond, as a call's deadline.
   std::chrono::milliseconds left(contract::TimePoint until, std::chrono::milliseconds cap) const;
+  // What an observation or an open made here tells its bound to: kept while it lasts so stop() can
+  // end it, or ended at once if this object has stopped.
+  BoundTold keep_bound();
   // Runs `f` shortly, if this object has not stopped by then.
   void shortly(std::function<void(Paths&)> f);
   // Runs `f` once the node's time reaches `at`, if this object has not stopped by then. A wait
@@ -443,6 +447,8 @@ class DANNAN_API Paths {
   // once_at()'s waits still to come.
   std::map<uint64_t, std::shared_ptr<contract::TimeWait>> _waits DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_wait DANNAN_GUARDED_BY(_mutex) = 0;
+  // The bounds of observations and opens under way, ended by stop() (0.16.0).
+  std::vector<std::weak_ptr<contract::TimeWait>> _bounds DANNAN_GUARDED_BY(_mutex);
   std::vector<std::jthread> _workers;
 };
 
