@@ -66,7 +66,11 @@ struct DANNAN_API ServerOptions {
   SessionLimits session_limits;
   // Called as each connection is admitted; a test's way to make admitting fail.
   std::function<void()> admit_hook;
+  // How long an accepted connection has to authenticate, on `time` (0.16.0: on `time`, not the real clock).
   std::chrono::milliseconds handshake_timeout{5000};
+  // How long the listener waits, on `time`, before accepting again after an accept failed (out of descriptors,
+  // say), rather than spin an io thread while the listener stays readable (0.16.0).
+  std::chrono::milliseconds accept_pause{100};
   // What each accepted peer socket is given.
   PeerSocketOptions socket;
   // SO_REUSEADDR on the listening socket, so a restart binds while old connections linger.

@@ -177,7 +177,7 @@ void Server::accept() {
     }
     // Out of descriptors, say: the listener stays readable, so asking again at
     // once would spin an io thread until one frees.
-    _accept_pause.expires_after(std::chrono::milliseconds(100));
+    _accept_pause.expires_after(_options.accept_pause);
     _accept_pause.async_wait([this](const boost::system::error_code& waited) {
       if (!waited) accept();
       end_operation();
