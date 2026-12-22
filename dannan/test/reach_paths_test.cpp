@@ -476,7 +476,9 @@ TEST(ReachPathsWaits, AnObservationEndsOnTheStep) {
     observed.get();
     ADD_FAILURE() << "observed a peer that never answered";
   } catch (const std::runtime_error& failed) {
-    if (ended) EXPECT_NE(std::string(failed.what()).find("timed out"), std::string::npos) << failed.what();
+    if (ended) {
+      EXPECT_NE(std::string(failed.what()).find("timed out"), std::string::npos) << failed.what();
+    }
   }
 }
 
