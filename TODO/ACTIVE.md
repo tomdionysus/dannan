@@ -183,8 +183,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          **runs6 ended 2026-12-22:** healthred red on all four `HealthWaits`, pmred red on all five `ReachPathsWaits`, as
          expected; every tree with the pump's room wait failed to build on g++ (`RoomWait` named in a declaration before the
          struct), mended in f131c196.
-       - **runs7 (build/runs7.sh, queued for the cluster machine):** the green at f131c196 with runs6's wide filter, then
-         sigred, srvred, iocred, mutstop and mutroom, each a scratch commit carrying the mend too (mapped in its head).
+       - **runs7 (f131c196):** srvred red on all four `ServerWaits`, iocred red on `NothingOutsideTheRootAndTheAdapters`, as
+         expected. The room-bound test failed in the green ("no chunk of the circuit was sent"): its full hook went to
+         `!config.relay` nodes, and every node has `relay` on by default, so no node had it; mended in d7a9639e (every node).
+         **mutstop passed:** with Paths::stop's waiter end removed, the opener's test still ends, in 86 ms.
+       - **runs8 (d7a9639e):** mutroom now red at the bound (lines 1273, 1274), as it should be; mutstop passed again; the green
+         **segfaults** after the LevelZero suite passes, in `ReachPathsWaits.AnObservationEndsOnTheStep` (runs7 crashed in
+         `ManyTransfersAtOnce...` instead: order-dependent, unexplained); sigred timed out (124) after its expected red.
+       - **runs9 (running, build/runs9.sh into runs9.log):** a probe scratch 7de9b2e9 (stop break plus stderr lines in
+         adopt_and_wait and Paths::stop) to see what ends the opener's wait without the waiter end; `ReachPathsWaits.*` alone
+         at d7a9639e; the green under gdb for a backtrace (runs9-gdb.log). **Open:** if the stop test never holds the
+         worker in adopt_and_wait, it does not test Paths::stop's waiter end, and needs a step that pins it there first.
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
        to the coordinating session.
