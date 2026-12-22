@@ -39,6 +39,7 @@
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/node.h"
 #include "dannan/reach/paths.h"
+#include "dannan/test/fixtures/bare_peer.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/ports.h"
@@ -666,6 +667,71 @@ TEST(ReachPathsWaits, StopEndsALaneWaitOnAClockThatNeverMoves) {
   rig.paths->stop();
   ASSERT_EQ(offered.wait_for(10s), std::future_status::ready) << "stop() did not end the wait for the lane";
   EXPECT_FALSE(decode_relay_offer_reply(offered.get().reply().payload).accepted);
+}
+
+// stop() ends a worker's wait for its adopted session's handshake with the client still running
+// (0.16.0): the path maker is handed its client and never stops it, so only its own stop() lets the
+// worker go. The relay is a node of the cluster with a route from the client; its answer to
+// relay_open is the test's, and the end's chunks are refused as full, so the opener's hello never
+// leaves and the handshake waits on a clock that never moves.
+TEST(ReachPathsWaits, StopEndsAnAdoptWaitWithTheClientRunning) {
+  Io io;
+  test::SteppedTime time;
+  test::TempDir dir;
+  const auto credentials = observing(io, dir);
+  test::BarePeer hub(dir.path() / "hub", test::load_cluster_key(dir.path() / "k"));
+  hub.start();
+  auto self = observer();
+  self.path_class = PathClass::relay_only;
+  net::ClientOptions options;
+  options.time = &time;
+  options.credentials = credentials;
+  options.log = std::make_shared<status::NullSink>();
+  options.local = [self] { return self; };
+  options.connect_timeout = 10min;
+  net::Client client(io.context, options);
+  membership::NodeRecord relay;
+  relay.id = hub.id();
+  relay.host = "127.0.0.1";
+  relay.port = hub.endpoint().port;
+  relay.capabilities = membership::capability_inbound | membership::capability_relay;
+  membership::NodeRecord far_end;
+  far_end.id = id(3);
+  far_end.host = "127.0.0.1";
+  far_end.path_class = PathClass::relay_only;
+  client.open_lane(relay, net::Lane::control);
+  ASSERT_TRUE(eventually([&] { return client.has_route(relay.id, net::Lane::control); }, 30s)) << "no route to the relay";
+  auto refused = std::make_shared<std::atomic<int>>(0);
+  PathsConfig config;
+  config.time = &time;
+  config.credentials = credentials;
+  config.connect_timeout = 10min;
+  config.finish_wait = 10min;
+  config.full_hook = [refused](uint64_t) {
+    ++*refused;
+    return true;
+  };
+  std::promise<std::string> failed;
+  Paths paths(
+      io.context, config, client, [self] { return self; }, [&] { return std::vector<membership::NodeRecord>{relay, far_end}; },
+      [](const membership::NodeRecord&, net::MessageType type, net::Bytes, std::chrono::milliseconds) {
+        if (type != net::message::relay_open) return net::CallOutcome{std::nullopt, "not asked for", {}};
+        return net::CallOutcome{net::Message{net::message::relay_open_reply, encode(RelayOpenReply{7, {}, {}}), {}}, {}, {}};
+      });
+  paths.make_path(far_end.id, net::Lane::control, 20min, [&](std::string why) { failed.set_value(std::move(why)); });
+  // The hello is refused as the handshake sends it: the worker is in its wait for the handshake.
+  ASSERT_TRUE(eventually([&] { return refused->load() > 0; }, 30s)) << "the opener's hello was never sent";
+  auto stopping = std::async(std::launch::async, [&] { paths.stop(); });
+  // Real time only bounds a fault; stopping the client ends a red that would otherwise hang.
+  if (stopping.wait_for(30s) != std::future_status::ready) {
+    ADD_FAILURE() << "stop() did not let the worker in the handshake's wait go";
+    client.stop();
+  }
+  stopping.get();
+  auto why = failed.get_future();
+  ASSERT_EQ(why.wait_for(10s), std::future_status::ready) << "the path was never told it failed";
+  EXPECT_NE(why.get().find("the node is stopping"), std::string::npos);
+  client.stop();
 }
 
 constexpr net::MessageType echo_control = net::message_type("test/echo_control");
