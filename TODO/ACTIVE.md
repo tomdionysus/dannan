@@ -180,6 +180,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          mends, mapped in runs6.sh's head: sigred, srvred, iocred, healthred, pmred, mutstop, mutroom. Expected: green all pass;
          sigred fails `SessionRoom`/`RouteSignal` and `ALaneThatComesUp...`; srvred the four `ServerWaits`; iocred
          `NothingOutsideTheRootAndTheAdapters`; healthred the four `HealthWaits`; pmred the five `ReachPathsWaits`; each break red.
+         **runs6 ended 2026-12-22:** healthred red on all four `HealthWaits`, pmred red on all five `ReachPathsWaits`, as
+         expected; every tree with the pump's room wait failed to build on g++ (`RoomWait` named in a declaration before the
+         struct), mended in f131c196.
+       - **runs7 (build/runs7.sh, queued for the cluster machine):** the green at f131c196 with runs6's wide filter, then
+         sigred, srvred, iocred, mutstop and mutroom, each a scratch commit carrying the mend too (mapped in its head).
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
        to the coordinating session.
