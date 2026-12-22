@@ -789,6 +789,10 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
         // its count has come.
         if (_lane == net::Lane::data && _carrier.load() != net::Lane::data && paths.carrier_to(_relay, net::Lane::data) == net::Lane::data)
           _carrier.store(net::Lane::data);
+        if (paths._config.full_hook && paths._config.full_hook(_circuit)) {
+          outcome = net::Client::Paced::full;
+          return;
+        }
         outcome = paths._client.send_paced(
             _relay, _carrier.load(), {m::relay_data, encode(_waiting.front()), {}}, _frame, _strand,
             [self = shared_from_this()](bool written) {
