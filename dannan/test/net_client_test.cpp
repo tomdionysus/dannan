@@ -2692,5 +2692,79 @@ TEST(HealthWaits, StopEndsAProbeOnAClockThatNeverMoves) {
   EXPECT_EQ(stopped.wait_for(10s), std::future_status::ready) << "stop() waited on a clock that never moves";
 }
 
+// A wait for a route (0.16.0, the route signal), told on the io's executor; shared, so a telling
+// that comes after the test gave up reaches nothing of the test's frame.
+struct RouteTold {
+  std::shared_ptr<std::promise<bool>> promise = std::make_shared<std::promise<bool>>();
+  std::future<bool> future = promise->get_future();
+  std::function<void(bool)> told() {
+    return [promise = promise](bool there) { promise->set_value(there); };
+  }
+};
+
+ClientOptions on_still_time(test::SteppedTime& time) {
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.heartbeat = 1h;
+  tuning.dead_after = 3h;
+  return tuning;
+}
+
+// The route's coming tells its waiter, with no step of any clock: here the DATA lane a call dials.
+TEST(RouteSignal, ARouteThatComesTellsItsWaiter) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  Node a(io, on_still_time(time)), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  ASSERT_FALSE(a.client->has_route(b.self.id, Lane::data));
+  RouteTold wait;
+  EXPECT_NE(a.client->when_route(b.self.id, Lane::data, io.context.get_executor(), wait.told()), 0u) << "told at once of a route not there";
+  ASSERT_TRUE(call(a, b.self, put_object, FrameType::foreground, Bytes(10, 1)).reply);
+  ASSERT_EQ(wait.future.wait_for(10s), std::future_status::ready) << "the route came and its waiter was not told";
+  EXPECT_TRUE(wait.future.get());
+}
+
+// A route already there is told at once, posted, and nothing is left waiting.
+TEST(RouteSignal, ARouteAlreadyThereIsToldAtOnce) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  Node a(io, on_still_time(time)), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  RouteTold wait;
+  EXPECT_EQ(a.client->when_route(b.self.id, Lane::control, io.context.get_executor(), wait.told()), 0u);
+  ASSERT_EQ(wait.future.wait_for(10s), std::future_status::ready) << "a route already there was not told";
+  EXPECT_TRUE(wait.future.get());
+}
+
+// stop() tells a wait no route came, on a clock that never moves.
+TEST(RouteSignal, StopTellsAWaiterNoRouteCame) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  Node a(io, on_still_time(time)), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  RouteTold wait;
+  (void)a.client->when_route(b.self.id, Lane::data, io.context.get_executor(), wait.told());
+  a.client->stop();
+  ASSERT_EQ(wait.future.wait_for(10s), std::future_status::ready) << "stop() did not tell the route's waiter";
+  EXPECT_FALSE(wait.future.get());
+}
+
+// A wait let go is never told: neither the route's coming nor stop() reaches it.
+TEST(RouteSignal, AWaitLetGoIsNeverTold) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  Node a(io, on_still_time(time)), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  RouteTold dropped, kept;
+  a.client->drop_route_wait(a.client->when_route(b.self.id, Lane::data, io.context.get_executor(), dropped.told()));
+  (void)a.client->when_route(b.self.id, Lane::data, io.context.get_executor(), kept.told());
+  ASSERT_TRUE(call(a, b.self, put_object, FrameType::foreground, Bytes(10, 1)).reply);
+  ASSERT_EQ(kept.future.wait_for(10s), std::future_status::ready) << "the route came and the kept waiter was not told";
+  a.client->stop();
+  // The waits of one route are told together, in the order registered, by one post: the kept one heard, so the
+  // one let go would have been heard first.
+  EXPECT_NE(dropped.future.wait_for(0s), std::future_status::ready) << "a wait let go was told";
+}
+
 }  // namespace
 }  // namespace dannan::net
