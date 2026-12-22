@@ -335,6 +335,8 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   std::shared_ptr<contract::TimeWait> _progress_tick DANNAN_GUARDED_BY(_mutex);
   // One fully answered is dropped at the next tick.
   std::map<uint64_t, HeldRequest> _held DANNAN_GUARDED_BY(_mutex);
+  // Tells every sender waiting for room, `there` or not, on its own executor; takes _mutex.
+  void tell_rooms(bool there);
   // Fragments of requests and replies written, this end's reports and notifications not among them.
   uint64_t _wrote DANNAN_GUARDED_BY(_mutex) = 0;
   // Senders refused for a full queue, waiting for room (0.16.0): told at the next write, or at the close.
