@@ -1240,12 +1240,12 @@ TEST(LevelZero, AnEndWhoseSessionNeverDrainsEndsItsCircuitOnTheFinishBound) {
       [full, refused](NodeConfig& config) {
         config.connect_timeout = 2h;
         config.relay_finish_wait = 10min;
-        if (!config.relay)
-          config.relay_full_hook = [full, refused](uint64_t) {
-            if (!full->load()) return false;
-            ++*refused;
-            return true;
-          };
+        // On every node, as every node may relay: only an end's pump asks it.
+        config.relay_full_hook = [full, refused](uint64_t) {
+          if (!full->load()) return false;
+          ++*refused;
+          return true;
+        };
       },
       &time);
   ASSERT_TRUE(eventually([&] {
