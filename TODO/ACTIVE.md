@@ -200,7 +200,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          Paths::stop's own waiter end. **Next:** a Paths-level red, `ReachPathsWaits.StopEndsAnAdoptWaitWithTheClientRunning`
          (own client with a control route to a hub Node of the cluster key, the relay's `Caller` faked to answer
          relay_open with a circuit, the full hook on so the opener's hello never leaves, the client left running, then
-         `paths.stop()`), red with 2133ac38's break, then the green rerun (06ea2d7e plus that test) and sigred.
+         `paths.stop()`), then the green rerun (06ea2d7e plus that test) and sigred. **Written (55baef44):** a
+         `BarePeer` hub with a real route, the Caller faked, `full_hook` refusing the hello (the room bound is a
+         `once_at`, cancelled at stop, so nothing but the waiter end lets the worker go; a red stops the client to end).
+         Its break is scratch c39fd269 (`(void)waiter;` at stop). runs10 (build/runs10.sh): the green, then the break.
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
        to the coordinating session.
