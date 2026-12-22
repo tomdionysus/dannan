@@ -196,7 +196,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          four `ReachPathsWaits` tests' `told` promise, declared before `Io io`: the TimeWait it keeps outlived the io and its
          strand died after the strand service (also alone, `ReachPathsWaits.*` crashed); mended in 06ea2d7e. (b) The probe:
          the opener's adopt is told "handshake read: Operation canceled" before Paths::stop runs, because Node::stop's
-         `cancel_outbound_calls` stops the client first. So the node test proves the ruling at the node, but never reaches
+         `cancel_outbound_calls` stops the client first (traced: `NetTransport::stop_calling` is `Client::stop`,
+         which takes `_dialling`, the adopts' handshakes included, and cancels them). So the node test proves the ruling at the node, but never reaches
          Paths::stop's own waiter end. **Next:** a Paths-level red, `ReachPathsWaits.StopEndsAnAdoptWaitWithTheClientRunning`
          (own client with a control route to a hub Node of the cluster key, the relay's `Caller` faked to answer
          relay_open with a circuit, the full hook on so the opener's hello never leaves, the client left running, then
