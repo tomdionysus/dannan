@@ -49,6 +49,7 @@ struct Rule {
 std::vector<Rule> rules() {
   const std::string root = "the composition root of a node's program";
   const std::string debt = "a component that starts its own threads: recorded, the threads are to come from the root (TODO/ACTIVE.md)";
+  const std::string later = "a wait on real time, recorded: it moves onto its owner's TimeSource in 0.17.0 (TODO/ACTIVE.md)";
   return {
       {"clock",
        {"::now", "std::time", "gettimeofday"},
@@ -70,7 +71,28 @@ std::vector<Rule> rules() {
         "return _events.wait_for_change(seen, timeout);", "auto wait = contract::TimeWait::start(executor, time, at, fn);", "_idle_timer_armed = true;"},
        {{"contract/time_wait.h", "TimeWait, the adapter that polls a TimeSource that does not say when it moves"},
         {"contract/time_wait.cpp", "TimeWait, the adapter that polls a TimeSource that does not say when it moves"},
-        {"supervise/node_program.cpp", root}}},
+        {"supervise/node_program.cpp", root},
+        // The waits that move onto a TimeSource in 0.17.0 (the maintainer, 2026-12-21: rule and exceptions; the list only
+        // shrinks).
+        {"agree/agreement.cpp", later},
+        {"agree/founding.cpp", later},
+        {"contract/completion.h", later},
+        {"listen/certificates.cpp", later},
+        {"listen/connector.cpp", later},
+        {"listen/detail.h", later},
+        {"listen/listener.cpp", later},
+        {"listen/stream.cpp", later},
+        {"listen/stream.h", later},
+        {"node.cpp", later},
+        {"sched/class_waits.h", later},
+        {"sched/worker_pool.cpp", later},
+        {"status/events.cpp", later},
+        {"status/observation.cpp", later},
+        {"status/readiness.cpp", later},
+        {"supervise/command.cpp", later},
+        {"supervise/startup.cpp", later},
+        {"supervise/supervised.cpp", later},
+        {"supervise/supervisor.cpp", later}}},
       {"CPU clock",
        {"clock_gettime"},
        std::regex(R"(\bclock_gettime\b)"),
