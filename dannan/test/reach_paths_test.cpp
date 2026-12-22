@@ -456,9 +456,10 @@ membership::NodeRecord observer() {
 
 // An observation's bound is on the time it is given (0.16.0): ten minutes that only the step ends.
 TEST(ReachPathsWaits, AnObservationEndsOnTheStep) {
-  std::promise<std::shared_ptr<contract::TimeWait>> told;
   Io io;
   test::SteppedTime time;
+  // After the io and the time: the bound it keeps holds a strand of the io's.
+  std::promise<std::shared_ptr<contract::TimeWait>> told;
   test::TempDir dir;
   Silent silent;
   const auto key = observing(io, dir);
@@ -484,9 +485,9 @@ TEST(ReachPathsWaits, AnObservationEndsOnTheStep) {
 
 // The bound told is the one to end: its expire() ends the observation on a clock that never moves.
 TEST(ReachPathsWaits, AnObservationEndsWhenItsBoundExpires) {
-  std::promise<std::shared_ptr<contract::TimeWait>> told;
   Io io;
   test::SteppedTime time;
+  std::promise<std::shared_ptr<contract::TimeWait>> told;
   test::TempDir dir;
   Silent silent;
   const auto key = observing(io, dir);
@@ -507,10 +508,10 @@ TEST(ReachPathsWaits, AnObservationEndsWhenItsBoundExpires) {
 // A simultaneous open's window, its pauses and its attempts' timeouts are on the time it is given:
 // a window of ten minutes to a port nobody holds, which only the step ends.
 TEST(ReachPathsWaits, AnOpenEndsOnTheStep) {
-  std::promise<std::pair<int, std::string>> done;
-  std::promise<std::shared_ptr<contract::TimeWait>> told;
   Io io;
   test::SteppedTime time;
+  std::promise<std::pair<int, std::string>> done;
+  std::promise<std::shared_ptr<contract::TimeWait>> told;
   simultaneous_open(
       io.context, time, test::free_port(), {"127.0.0.1", test::free_port()}, 10min, io.crypto.suite().entropy,
       [&](int fd, int, std::string why) { done.set_value({fd, why}); }, {}, {},
@@ -527,10 +528,10 @@ TEST(ReachPathsWaits, AnOpenEndsOnTheStep) {
 
 // The window's expire() ends the open on a clock that never moves, a pause under way included.
 TEST(ReachPathsWaits, AnOpenEndsWhenItsWindowExpires) {
-  std::promise<std::pair<int, std::string>> done;
-  std::promise<std::shared_ptr<contract::TimeWait>> told;
   Io io;
   test::SteppedTime time;
+  std::promise<std::pair<int, std::string>> done;
+  std::promise<std::shared_ptr<contract::TimeWait>> told;
   simultaneous_open(
       io.context, time, test::free_port(), {"127.0.0.1", test::free_port()}, 10min, io.crypto.suite().entropy,
       [&](int fd, int, std::string why) { done.set_value({fd, why}); }, {}, {},
