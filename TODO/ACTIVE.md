@@ -107,6 +107,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          exception list (file, reason, real wait or not); what is not a real wait is fixed in the rule's matching, not
          listed; a test fails on an entry that no longer matches, so the list only shrinks; the real waits listed move in
          0.17.0 (design and CHANGELOG).
+         **Done, pushed, not yet built (2026-12-22):** the server's red af90e73a (`ServerWaits.*`, net_server_test.cpp end:
+         a handshake's bound and the accept pause, ten minutes on a SteppedTime, each ended by its step, and stop() ending
+         each on a clock that never moves; `ServerOptions::accept_pause`, 100 ms, added so a test can set it) and green
+         5e298725 (`Handshaking::bound` and `_accept_pause` are TimeWaits on `ServerOptions::time`; stop() `expire()`s the
+         pause, whose task ends the operation it holds). The rule's red bc74ba54 ("real timer": adapters and root only)
+         and green 767e8e6b (19 files listed `later`, "moves onto its owner's TimeSource in 0.17.0"; the include lines,
+         `Node::sleep_until` and `wait_for_change` are not matched).
        - **Health loop moved (39af0d02; reds 5284d200, `HealthWaits.*`, on a SteppedTime polled hourly):** the heartbeat,
          each ping's bound and each retry's pause are TimeWaits on `liveness_time()`; stop() expires them. Not yet built.
        - **The path maker's polls, approved 2026-12-22 (the coordinating session's ruling):** the pump's `later` (paths.cpp
@@ -136,8 +143,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          bound, so their red is a deliberate break, local scratch commits never pushed (build/mut/wt-mut): 0b4f9074 (stop()
          ends no waiter), e7a01e50 (no bound on a wait for room). CHANGELOG entry written (Unreleased, "New, API: a
          session's room and a client's route are told"); the header docs were written with the stubs. **Next:** build/runs6.sh
-         on the cluster machine once runs5 ends (sigred, green with the wide filter, mutstop, mutroom); expected: sigred fails the
-         SessionRoom/RouteSignal tests and `ALaneThatComesUp...` (waits out its bound), green all pass, each break red. Then
+         on the cluster machine once runs5 ends (sigred, srvred, iocred, the green at 767e8e6b with the wide filter plus
+         `IocCheck.*:ServerWaits.*:Server.*`, mutstop, mutroom); expected: sigred fails the SessionRoom/RouteSignal tests and
+         `ALaneThatComesUp...` (waits out its bound), srvred all four `ServerWaits`, iocred
+         `NothingOutsideTheRootAndTheAdapters`, green all pass, each break red. Then
          report to the coordinating session (section "Tell" below). **The design:**
          - `Session::notify(..., sent, room)`: a refusal for a full queue (not `too_large`) registers `room` in
            `_rooms` (session.h, guarded by `_mutex`) under the lock that refused, so there is no window to miss;
