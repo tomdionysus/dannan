@@ -194,7 +194,9 @@ two moves out of one set that each hold one acceptor block each other.
 
 **The list kept since the 0.15.0 tag.** Most of it is 0.17.0's (Decisions, "0.17.0 opens"); D11 is withdrawn (64-bit types by name replace it) and the clock offset's age has landed.
 - To decide: a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read the steady clock; and
-  Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over.
+  Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over. **Mimir waits on it (2026-12-22):**
+  until it comes, Mimir keeps its own record of applied operations (interim forget_finished) and does not adopt the window, which
+  can answer unknown for a first try issued in a dropped span. Kept in 0.17.0; tell Mimir if it moves.
 - `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.** Two
   reports: each route under the prefix missing from `paths`, and each documented path and method
