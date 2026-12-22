@@ -103,6 +103,8 @@ struct Node {
   Io& io;
   test::Gate gate;
   std::atomic<int> hang_pings{0};
+  // The first `refuse_pings` pings are answered with something other than ok.
+  std::atomic<int> refuse_pings{0};
   std::atomic<int> heard{0};
   std::atomic<bool> ignore_dial_requests{false};
   std::atomic<bool> throw_on_news{false};
@@ -177,6 +179,7 @@ struct Node {
           if (request.type == sluggish) std::this_thread::sleep_for(300ms);
           if (request.type == news) ++heard;
           if (request.type == message::ping && hang_pings.fetch_sub(1) > 0) gate.enter_and_wait();
+          if (request.type == message::ping && refuse_pings.fetch_sub(1) > 0) return Handled::processed({news, {}, {}});
           return Handled::processed({message::ok, request.payload, {}});
         },
         [this](const std::shared_ptr<Session>& session) {
@@ -218,8 +221,8 @@ CallOutcome call(Node& from, const membership::NodeRecord& to, MessageType type 
   return future.get();
 }
 
-bool eventually(const std::function<bool()>& condition) {
-  for (int spin = 0; spin < 1000; ++spin) {
+bool eventually(const std::function<bool()>& condition, std::chrono::milliseconds bound = 5s) {
+  for (int spin = 0; spin < bound / 5ms; ++spin) {
     if (condition()) return true;
     std::this_thread::sleep_for(5ms);
   }
@@ -2609,6 +2612,84 @@ TEST(ClientWaits, StopEndsEveryWaitOnAClockThatNeverMoves) {
     EXPECT_FALSE(outcome.reply);
     EXPECT_EQ(outcome.failure, "client stopped");
   }
+}
+
+// The health loop's waits are on the client's time too (the maintainer, 2026-12-22, relayed: the
+// heartbeat and the probe in 0.16.0). The clock here is looked at by a polling waiter once an hour of
+// real time, so only a wait that the step itself wakes ends while the test runs.
+constexpr auto never_polled = std::chrono::milliseconds(1h);
+
+TEST(HealthWaits, TheHeartbeatComesOnTheStep) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.heartbeat = 10min;
+  tuning.dead_after = 3h;
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  EXPECT_EQ(a.client->stats().pings, 0u);
+  time.advance(10min);
+  EXPECT_TRUE(eventually([&] { return a.client->stats().pings >= 1; })) << "the step did not bring the heartbeat";
+}
+
+TEST(HealthWaits, APingsBoundEndsOnTheStep) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.heartbeat = 10min;
+  tuning.dead_after = 30min;
+  tuning.ping_attempts = 3;
+  tuning.ping_retry_pause = 0ms;
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  b.hang_pings = 1;
+  time.advance(10min);
+  ASSERT_TRUE(b.gate.wait_for_entries(1)) << "the step did not bring the heartbeat";
+  // The attempt's ten minutes pass: it is abandoned and, with no pause, tried again.
+  time.advance(10min);
+  EXPECT_TRUE(eventually([&] { return a.client->stats().pings >= 2; })) << "the step did not end the ping's bound";
+}
+
+TEST(HealthWaits, ARetrysPauseEndsOnTheStep) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.heartbeat = 10min;
+  tuning.dead_after = 3h;
+  tuning.ping_retry_pause = 10min;
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  b.refuse_pings = 1;
+  time.advance(10min);
+  ASSERT_TRUE(eventually([&] { return a.client->stats().pings >= 1; })) << "the step did not bring the heartbeat";
+  // Nothing tells when the refusal's pause begins: each step after it ends it, none before.
+  for (int i = 0; i < 10 && a.client->stats().pings < 2; ++i) {
+    time.advance(10min);
+    eventually([&] { return a.client->stats().pings >= 2; }, 200ms);
+  }
+  EXPECT_GE(a.client->stats().pings, 2u) << "no step ended the retry's pause";
+}
+
+// stop() ends the health loop's waits on a clock that never moves once the probe is out: the
+// refused ping's retry waits out a pause no real timer reaches in the test.
+TEST(HealthWaits, StopEndsAProbeOnAClockThatNeverMoves) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.heartbeat = 10min;
+  tuning.dead_after = 3h;
+  tuning.ping_retry_pause = 2min;
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  b.hang_pings = 1;
+  time.advance(10min);
+  ASSERT_TRUE(b.gate.wait_for_entries(1)) << "the step did not bring the heartbeat";
+  auto stopped = std::async(std::launch::async, [&] { a.client->stop(); });
+  EXPECT_EQ(stopped.wait_for(10s), std::future_status::ready) << "stop() waited on a clock that never moves";
 }
 
 }  // namespace
