@@ -13,7 +13,6 @@
 
 #include <boost/asio/dispatch.hpp>
 #include <boost/asio/post.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <cerrno>
 #include <cstring>
@@ -54,11 +53,12 @@ PeerSocketOutcome peer_socket_options(int fd, const PeerSocketOptions& options) 
 }
 
 // A connection between accept and authentication. Its socket and its
-// timeout run on one strand, so the timer's close never races the reads.
+// bound run on one strand, so the bound's close never races the reads.
 struct Server::Handshaking {
   asio::strand<asio::any_io_executor> strand;
   Session::Socket socket;
-  asio::steady_timer timer;
+  // The handshake's bound, on the server's time (0.16.0); on the strand.
+  std::shared_ptr<contract::TimeWait> bound;
   Endpoint remote;
 
   // The family is read before the descriptor is released: arguments of one call have no
@@ -73,7 +73,6 @@ struct Server::Handshaking {
   Handshaking(asio::io_context& io, asio::ip::tcp::socket& tcp, Endpoint from, int family)
       : strand(asio::make_strand(io.get_executor())),
         socket(strand, Session::Socket::protocol_type(family, SOCK_STREAM), tcp.release()),
-        timer(strand),
         remote(std::move(from)) {}
 
   // On the strand.
@@ -81,7 +80,7 @@ struct Server::Handshaking {
     boost::system::error_code ignored;
     socket.shutdown(asio::socket_base::shutdown_both, ignored);
     socket.close(ignored);
-    timer.cancel();
+    if (bound) bound->cancel();
   }
 };
 
@@ -124,8 +123,7 @@ Server::Server(asio::io_context& io, std::string listen_host, uint16_t port, Ser
           _options.time, _options.log, _options.memory, _options.threads),
       _admitted(std::move(admitted)),
       // On a strand: its accept handler and stop()'s close never run at once.
-      _acceptor(asio::make_strand(io)),
-      _accept_pause(_acceptor.get_executor()) {
+      _acceptor(asio::make_strand(io)) {
   if (!_options.traffic) _options.traffic = std::make_shared<TransportTraffic>();
 }
 
@@ -176,10 +174,10 @@ void Server::accept() {
       return end_operation();
     }
     // Out of descriptors, say: the listener stays readable, so asking again at
-    // once would spin an io thread until one frees.
-    _accept_pause.expires_after(_options.accept_pause);
-    _accept_pause.async_wait([this](const boost::system::error_code& waited) {
-      if (!waited) accept();
+    // once would spin an io thread until one frees. The pause runs its task either way, at its
+    // time or at stop()'s expire(), so this operation always ends; accept() refuses once stopped.
+    _accept_pause = contract::TimeWait::start(_acceptor.get_executor(), *_options.time, _options.time->now() + _options.accept_pause, [this] {
+      accept();
       end_operation();
     });
   });
@@ -187,6 +185,8 @@ void Server::accept() {
 
 void Server::admit(asio::ip::tcp::socket tcp) {
   if (_options.admit_hook) _options.admit_hook();
+  // The handshake's bound runs from its accept.
+  const auto bound = _options.time->now() + _options.handshake_timeout;
   boost::system::error_code ec;
   const auto remote = tcp.remote_endpoint(ec);
   if (ec) return;
@@ -203,11 +203,8 @@ void Server::admit(asio::ip::tcp::socket tcp) {
   }
   if (applied.error != 0 && !_warned_of_congestion_control.exchange(true))
     _log.warn(congestion_control_unavailable(applied.error, _options.socket.congestion_control));
-  asio::dispatch(connection->strand, [this, connection] {
-    connection->timer.expires_after(_options.handshake_timeout);
-    connection->timer.async_wait([connection](const boost::system::error_code& error) {
-      if (!error) connection->close();
-    });
+  asio::dispatch(connection->strand, [this, connection, bound] {
+    connection->bound = contract::TimeWait::start(connection->strand, *_options.time, bound, [connection] { connection->close(); });
     try {
       async_accept_handshake(connection->socket, _options.credentials, _options.local(), _options.max_frame, connection->remote,
                              [this, connection](std::exception_ptr error, Established session) { established(connection, error, std::move(session)); });
@@ -218,7 +215,7 @@ void Server::admit(asio::ip::tcp::socket tcp) {
 }
 
 void Server::established(const std::shared_ptr<Handshaking>& connection, std::exception_ptr error, Established session) {
-  connection->timer.cancel();
+  if (connection->bound) connection->bound->cancel();
   bool stopped;
   {
     contract::Lock lock(_mutex);
@@ -321,7 +318,8 @@ void Server::stop() {
   asio::post(_acceptor.get_executor(), [this] {
     boost::system::error_code ignored;
     _acceptor.close(ignored);
-    _accept_pause.cancel();
+    // Expired, not cancelled: its task ends the operation it holds, on a clock that may never move.
+    if (_accept_pause) _accept_pause->expire();
     end_operation();
   });
   for (auto& connection : handshaking) asio::post(connection->strand, [connection] { connection->close(); });
