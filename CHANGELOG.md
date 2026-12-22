@@ -21,6 +21,9 @@
   open's window, its attempts' timeouts and its pauses, all count on that time; the observation's real-clock guard is
   gone. `expire()` on the told bound ends the call at once. `reach::Paths::stop()` ends every observation and open
   under way, on any clock.
+- Changed: the client's heartbeat and pings, the path maker's remaining waits and the server's accept pause and handshake
+  bound count on their owner's `TimeSource` too, so no wait in the client, the path maker or the server is on a real timer.
+  Dannan's IoC check now refuses a real timer, a sleep or a real `wait_for` outside the adapters and the root.
 - New: `contract::TimeWait::expire()` ends a wait now: its task is posted once, at once, unless the wait is already
   over, and on a clock that is not watched its polling timer is let go.
 - New, wire: a node that shares no wire version with a peer says so. Once the peer has proved itself, the accepting node sends

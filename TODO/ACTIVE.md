@@ -97,6 +97,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          frozen-clock test that stop() releases the worker (any case only the guard ends goes to the coordinating session
          before it is kept). The server's `_accept_pause` and `Handshaking::timer`, and a timer rule in ioc_check_test.cpp,
          wait on the maintainer's answer, relayed.
+         **Answered 2026-12-22, "Both in 0.16.0":** the server's `_accept_pause` and `Handshaking::timer` move onto the port, each
+         red first on a still clock with stop() proven; ioc_check_test.cpp gains a timer rule (steady_timer, system_timer,
+         deadline_timer, sleep_for/sleep_until, a future's or condition's wait_for/wait_until outside the adapters and the
+         root), seen red against today's tree, then green. Order: the client, then these. Outside net/ and reach/ the rule
+         also meets node.cpp, listen/, supervise/, agree/, status/ and sched/ (about 30 files): what they get is asked of the
+         coordinating session.
        - runs3 so far: carred red as expected (`ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp` failed).
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
@@ -646,7 +652,8 @@ once they are on apt.
 - **Every client and path-maker timer moves in 0.16.0, the heartbeat and the ping probe included** (the coordinating
   session, 2026-12-22, relaying the maintainer's ruling: "Move in 0.16.0" covers every client timer). Reason: one clock for
   every wait, so a stepped clock drives all of them and stop() ends them on any clock. The server's timers and an IoC timer
-  rule are scope questions put to the maintainer.
+  rule were put to the maintainer, who answered "Both in 0.16.0" (2026-12-22): every timer behind the port, and the
+  IoC check enforces it.
 
 - **A wait that something else can end is ended by `TimeWait::expire()`** (2026-12-22): where the client cancelled a timer so that
   its handler, `reverse_expired`, ran once for every end, it now expires the wait's TimeWait, which posts the same task once at once
