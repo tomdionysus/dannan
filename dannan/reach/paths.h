@@ -161,13 +161,18 @@ struct DANNAN_API Observation {
 // with one peer, when the port was preserved; relay_only otherwise.
 DANNAN_API membership::PathClass classify(const Observation& observation);
 
+// What an observation or a simultaneous open tells of its bound before it waits (0.16.0): expire()
+// on it ends the call at once, as its timeout would, on any clock. A caller that stops keeps them.
+using BoundTold = std::function<void(const std::shared_ptr<contract::TimeWait>&)>;
+
 // Waits on the network, so never on an io thread: a probe-lane handshake
 // from local `port` (zero: any) to `to`, which must authenticate as
-// `expected`, and the address the ack says it came from. Throws
-// std::runtime_error.
-DANNAN_API std::pair<uint16_t, net::Endpoint> observe_from(boost::asio::io_context& io, const net::Credentials& key, const membership::NodeRecord& local,
-                                                           uint16_t port, const net::Endpoint& to, const identity::NodeId& expected,
-                                                           std::chrono::milliseconds timeout);
+// `expected`, and the address the ack says it came from. Bounded by `timeout`
+// on `time` (0.16.0), told to `bound_told`. Throws std::runtime_error.
+DANNAN_API std::pair<uint16_t, net::Endpoint> observe_from(boost::asio::io_context& io, const contract::TimeSource& time, const net::Credentials& key,
+                                                           const membership::NodeRecord& local, uint16_t port, const net::Endpoint& to,
+                                                           const identity::NodeId& expected, std::chrono::milliseconds timeout,
+                                                           const BoundTold& bound_told = {});
 
 // How a simultaneous open goes (0.13.0, the audit: the caller's, these defaults as before).
 struct DANNAN_API PunchOptions {
@@ -181,12 +186,15 @@ struct DANNAN_API PunchOptions {
 
 // A TCP simultaneous open from local `port` to `to`, retried until
 // `within` has passed: `done` gets the connected descriptor and its address
-// family, or -1 and why not. Waits on nothing. The retries' jitter is seeded from `entropy`,
-// drawn at the call. Tests only: `retrying` runs on
+// family, or -1 and why not. Waits on nothing. Every wait in it, the window, each attempt's
+// timeout and the pauses, is on `time` (0.16.0); the window is told to `bound_told`, and its
+// expire() ends the open, an attempt in flight included. The retries' jitter is seeded from
+// `entropy`, drawn at the call. Tests only: `retrying` runs on
 // the open's strand as a retry begins while the port is listening.
-DANNAN_API void simultaneous_open(boost::asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
-                                  crypto::Entropy& entropy, std::function<void(int descriptor, int family, std::string why)> done,
-                                  std::function<void()> retrying = {}, PunchOptions options = {});
+DANNAN_API void simultaneous_open(boost::asio::io_context& io, const contract::TimeSource& time, uint16_t port, const net::Endpoint& to,
+                                  std::chrono::milliseconds within, crypto::Entropy& entropy,
+                                  std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying = {},
+                                  PunchOptions options = {}, const BoundTold& bound_told = {});
 
 struct DANNAN_API PathsConfig {
   /// What the bounds below are told by: the node's; required, and it outlives the Paths.
