@@ -475,10 +475,10 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& time, u
         return again(options.retry_pause);
       }
       connecting = true;
-      const auto attempt = ++attempts;
+      const auto number = ++attempts;
       // A bound that ended as its connect answered finds a later attempt's: left alone.
-      bound = contract::TimeWait::start(strand, time, time.now() + options.attempt_timeout, [self = shared_from_this(), attempt] {
-        if (!self->connecting || self->attempts != attempt) return;
+      bound = contract::TimeWait::start(strand, time, time.now() + options.attempt_timeout, [self = shared_from_this(), number] {
+        if (!self->connecting || self->attempts != number) return;
         boost::system::error_code ignored;
         self->tcp.close(ignored);
       });
