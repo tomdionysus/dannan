@@ -89,6 +89,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          heartbeat, ping, retry, server.cpp:61, the pump's `later` and `shortly`, `await_data_lane`'s 5 ms poll, and
          `Paths::adopt_and_wait`'s real `future.wait_for` guard (kept: it lets a worker go at stop() while the client's
          handshake bound is on a clock that may not move).
+       - **Also in 0.16.0 (the coordinating session, 2026-12-22, relaying the maintainer's "Move in 0.16.0" as covering
+         every client timer; not reopened):** each red first on a still clock, stop() proven: the client's `_heartbeat`
+         (client.h:499) and `Probe::timer` (client.cpp:1626); the pump's `later` (paths.cpp:856); `Paths::shortly`
+         (paths.cpp:1247); `await_data_lane`'s 5 ms poll (paths.cpp:1280) replaced by a TimeWait for the bound woken by the
+         lane's own signal, not a shorter sleep; `adopt_and_wait`'s `future.wait_for` guard (paths.cpp:1042) removed, with a
+         frozen-clock test that stop() releases the worker (any case only the guard ends goes to the coordinating session
+         before it is kept). The server's `_accept_pause` and `Handshaking::timer`, and a timer rule in ioc_check_test.cpp,
+         wait on the maintainer's answer, relayed.
        - runs3 so far: carred red as expected (`ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp` failed).
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
@@ -634,6 +642,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Every client and path-maker timer moves in 0.16.0, the heartbeat and the ping probe included** (the coordinating
+  session, 2026-12-22, relaying the maintainer's ruling: "Move in 0.16.0" covers every client timer). Reason: one clock for
+  every wait, so a stepped clock drives all of them and stop() ends them on any clock. The server's timers and an IoC timer
+  rule are scope questions put to the maintainer.
 
 - **A wait that something else can end is ended by `TimeWait::expire()`** (2026-12-22): where the client cancelled a timer so that
   its handler, `reverse_expired`, ran once for every end, it now expires the wait's TimeWait, which posts the same task once at once
