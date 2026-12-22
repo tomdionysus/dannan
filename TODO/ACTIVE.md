@@ -72,6 +72,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        still returns. Then run the IoC check over net/ and tell the coordinating session what else in the client or the path maker names
        `asio::steady_timer` (seen so far: heartbeat 1651, ping 1751, retry 1835, server.cpp:61, the pump's `later` 837 and `shortly` 1208,
        `await_data_lane`'s 5 ms poll 1241). Accepted: the carrier's old timeout is not reproduced by stepping; `LevelZeroWaits` is its red.
+       - **Done so far (tests only, red to be seen):** `TimeWait.AnExpiredWait*` (contract_time_wait_test.cpp) for a new
+         `TimeWait::expire()`: ends a wait now, its task posted once, the polling timer let go. `ClientWaits.*` (end of
+         net_client_test.cpp): the dial, the reverse dial's wait and the peer's-session wait, each a ten-minute bound only a step
+         ends, and `StopEndsEveryWaitOnAClockThatNeverMoves` (a guard: passes on the old code, would hang on a cancel that never runs).
+       - **The design, next to write:** `TimeWait::expire()` = fire() plus the strand timer's cancel. In the client a
+         `struct Pending { TimePoint at; shared_ptr<TimeWait> bound; }` (health strand) replaces `ReverseWait::timer` and
+         `_reverse_timers`; `at` taken when the wait is made; armed on the health strand as now; every settle site and stop() call
+         `bound->expire()` where they called `timer->cancel()`, so reverse_expired runs exactly once. `ask_for_path` loses its
+         steady_timer. The dial takes `at` at the top of dial() (before dial_hook) and uses `Dialling::bound` as adopt does;
+         `Dialling::timer` goes. Then paths.cpp: observe_from and simultaneous_open take a `const contract::TimeSource&` (API change,
+         fine in a minor); check whether stepped-time reach tests punch before changing them.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
   4. **Develop's hosted CI is green** at 091f2b53 (run 50891208845, 2026-12-21, all 15 jobs), told to the coordinating session.

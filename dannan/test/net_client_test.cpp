@@ -2475,5 +2475,141 @@ TEST(LevelZeroWaits, ACallsWaitForAPathEndsOnTheClientsTime) {
   EXPECT_NE(outcome.failure.find("within 600000 ms"), std::string::npos) << outcome.failure;
 }
 
+// Every other wait of the client is on its time too (the maintainer, 2026-12-21: "Move in 0.16.0"),
+// each seen red on a bound of ten minutes that only the step ends.
+std::future<CallOutcome> begin_call(Node& from, const membership::NodeRecord& to, MessageType type = message::members, FrameType frame = FrameType::control) {
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  auto told = done->get_future();
+  from.client->call(to, type, Bytes(10, 1), frame, from.io.context.get_executor(), [done](CallOutcome outcome) { done->set_value(std::move(outcome)); });
+  return told;
+}
+
+// A listener nobody accepts from: a connect completes in its backlog and the handshake is never answered.
+struct Silent {
+  explicit Silent(Io& io) : listener(io.context, {asio::ip::make_address("127.0.0.1"), 0}) {}
+  membership::NodeRecord record() const {
+    membership::NodeRecord record;
+    record.id = identity::NodeId::random();
+    record.host = "127.0.0.1";
+    record.port = listener.local_endpoint().port();
+    return record;
+  }
+  asio::ip::tcp::acceptor listener;
+};
+
+TEST(ClientWaits, ADialTimesOutOnTheClientsTime) {
+  Io io;
+  test::SteppedTime time;
+  std::atomic<int> dialling{0};
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  // Told once the dial's bound is taken.
+  tuning.dial_hook = [&](const Endpoint&, Lane) {
+    ++dialling;
+    return std::string();
+  };
+  Node a(io, tuning);
+  Silent silent(io);
+  auto told = begin_call(a, silent.record());
+  ASSERT_TRUE(eventually([&] { return dialling == 1; }));
+  time.advance(10min);
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the dial";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("timed out"), std::string::npos) << outcome.failure;
+}
+
+TEST(ClientWaits, AReverseDialsWaitEndsOnTheClientsTime) {
+  Io io;
+  test::SteppedTime time;
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  tuning.heartbeat = 1h;
+  tuning.dead_after = 3h;
+  Node site(io, {}, incapable), hub(io, tuning);
+  site.ignore_dial_requests = true;
+  ASSERT_TRUE(call(site, hub.self).reply);
+  ASSERT_TRUE(eventually([&] { return hub.client->has_route(site.self.id, Lane::control); }));
+  auto told = begin_call(hub, site.self, put_object, FrameType::foreground);
+  // Counted where the wait's bound is taken.
+  ASSERT_TRUE(eventually([&] { return hub.client->stats().dial_requests_sent == 1; }));
+  time.advance(10min);
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the wait";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("did not arrive within 600000 ms"), std::string::npos) << outcome.failure;
+}
+
+TEST(ClientWaits, AWaitForThePeersSessionEndsOnTheClientsTime) {
+  Io io;
+  test::SteppedTime time;
+  std::atomic<bool> retire{false};
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  tuning.heartbeat = 1h;
+  tuning.dead_after = 3h;
+  tuning.place_hook = [&](Session& session) {
+    if (retire.exchange(false)) session.retire();
+  };
+  Node a(io, tuning), b(io);
+  a.adopt_inbound = false;
+  b.adopt_inbound = false;
+  retire = true;
+  auto told = begin_call(a, b.self);
+  // Nothing tells when the wait begins after the refusal: each step after it ends it, and none before.
+  ASSERT_TRUE(eventually([&] { return !retire.load(); }));
+  for (int i = 0; i < 50 && told.wait_for(200ms) != std::future_status::ready; ++i) time.advance(10min);
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the wait";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("did not arrive within 600000 ms"), std::string::npos) << outcome.failure;
+}
+
+// stop() ends every wait whichever clock it is on: here one that never moves, with a dial, a reverse
+// dial's wait and a path's wait all under way.
+TEST(ClientWaits, StopEndsEveryWaitOnAClockThatNeverMoves) {
+  Io io;
+  test::SteppedTime time;
+  std::atomic<int> dialling{0};
+  std::atomic<int> asked{0};
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  tuning.path_timeout = 10min;
+  tuning.heartbeat = 1h;
+  tuning.dead_after = 3h;
+  tuning.dial_hook = [&](const Endpoint&, Lane) {
+    ++dialling;
+    return std::string();
+  };
+  tuning.make_path = [&](const identity::NodeId&, Lane, std::chrono::milliseconds, std::function<void(std::string)>) { ++asked; };
+  Node site(io, {}, incapable), hub(io, tuning);
+  site.ignore_dial_requests = true;
+  ASSERT_TRUE(call(site, hub.self).reply);
+  ASSERT_TRUE(eventually([&] { return hub.client->has_route(site.self.id, Lane::control); }));
+  Silent silent(io);
+  auto dial = begin_call(hub, silent.record());
+  auto reverse = begin_call(hub, site.self, put_object, FrameType::foreground);
+  membership::NodeRecord far;
+  far.id = identity::NodeId::random();
+  far.host = "127.0.0.1";
+  far.port = 1;
+  far.capabilities = membership::capabilities_default & ~membership::capability_inbound;
+  hub.client->note_peer(far);
+  auto path = begin_call(hub, far);
+  ASSERT_TRUE(eventually([&] { return dialling == 1 && asked == 1 && hub.client->stats().dial_requests_sent == 1; }));
+  auto stopped = std::async(std::launch::async, [&] { hub.client->stop(); });
+  ASSERT_EQ(stopped.wait_for(10s), std::future_status::ready) << "stop() waited on a clock that never moves";
+  for (auto* told : {&dial, &reverse, &path}) {
+    ASSERT_EQ(told->wait_for(10s), std::future_status::ready);
+    const auto outcome = told->get();
+    EXPECT_FALSE(outcome.reply);
+    EXPECT_EQ(outcome.failure, "client stopped");
+  }
+}
+
 }  // namespace
 }  // namespace dannan::net
