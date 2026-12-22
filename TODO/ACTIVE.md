@@ -66,7 +66,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        whole (land-carrier.txt covers the carrier only), land, follow the hosted run; the reds, greens, suite count and hosted result to
        the coordinating session.
      - **Every other real timer goes behind the port in 0.16.0** (the maintainer, 2026-12-21, relayed: "Move in 0.16.0"), landing with
-       this: the dial (client.cpp:1015, `Dialling::timer`), the waits for a peer's session and reverse dial (541, 557), the path's observation
+       this, on `feature/timers-on-port` (build/timers/wt-timers, from 34cc87f7): the dial (client.cpp:1015, `Dialling::timer`), the waits for a peer's session and reverse dial (541, 557), the path's observation
        (reach/paths.cpp:331) and the punch's attempts, pauses and window (paths.cpp:400 and near). Each red first with a long bound only a step
        ends, as `LevelZeroWaits`. stop() cancels a TimeWait whichever clock it runs on, with a test where the clock never moves and stop()
        still returns. Then run the IoC check over net/ and tell the coordinating session what else in the client or the path maker names
