@@ -122,8 +122,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          **State (2026-12-22):** the red is 22ad2714 (pushed: the API stubbed, `SessionRoom.*` and `RouteSignal.*`).
          The session's and the client's green are written, uncommitted in build/timers/wt-timers (`Session::tell_rooms`;
          `Client::take_route_waits_locked` at the three installs, `tell_route_waits` posting them in order, stop() telling
-         false). Next: the path maker's tests (reach_paths_test.cpp) as a second red, then its green, both run on the
-         cluster, then the API docs and CHANGELOG. **The design:**
+         false): keep them out of the next commit. The path maker's side is committed as work in progress over the stubs
+         (paths.cpp/.h, not compiled yet): `Paths::Waiter` and `make_waiter()`, ended by stop() inline; `await_data_lane`
+         on when_route plus a TimeWait at `enough` (hook before registration); `adopt_and_wait` without `until` or guard;
+         the pump's `room()`/`await_room()` with a `RoomWait` per direction and a bound at `finish_wait` ending the circuit
+         (`later` gone); `send_until_taken(..., until)` with room and a bound; the relay's `advance` on room, a leg that
+         takes nothing within `finish_wait` `lost()` (`shortly` gone). Next, the tests in reach_paths_test.cpp: through the
+         public `relay_offer()` on a Client plus Paths built directly (model `StopEndsAnObservationOnAClockThatNeverMoves`,
+         ~549): a lane wait to a silent peer ended by stop() on a still clock, and by a step of its bound; through the
+         `Cluster` (as `ADataCircuitOpensOnControlWithNeitherEndsDataLaneUp`, ~950, opener's DATA held by `dial_hook`): the
+         lane brought up inside `lane_wait_hook` (a data call from a to the hub, then `nodes().path(hub, data)`), the call
+         answered with no step after; the same with the lane brought up by the test thread. Still to find: a frozen-clock
+         stop test for `adopt_and_wait` and a room-bound test for the pump. Then the red run (stubs), the client green
+         commit, the green run, docs and CHANGELOG. **The design:**
          - `Session::notify(..., sent, room)`: a refusal for a full queue (not `too_large`) registers `room` in
            `_rooms` (session.h, guarded by `_mutex`) under the lock that refused, so there is no window to miss;
            the write completion's `rest` (after `_queue.written()`) posts every room `true`; `mark_closed` posts
