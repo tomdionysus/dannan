@@ -365,7 +365,8 @@ Admission Session::call(MessageType type, Bytes&& payload, sched::FrameType fram
   return out;
 }
 
-void Session::notify(Message message, sched::FrameType frame, asio::any_io_executor executor, std::function<void(bool)> sent) {
+void Session::notify(Message message, sched::FrameType frame, asio::any_io_executor executor, std::function<void(bool)> sent, std::function<void(bool)> room) {
+  (void)room;
   {
     contract::Lock lock(_mutex);
     // Nothing follows this end's retire notice: a far end holding both notices closes without waiting, and a write

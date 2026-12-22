@@ -295,9 +295,20 @@ class DANNAN_API Client {
   // The same for a sender that paces itself and must lose nothing. Says
   // whether the session took it, its queue is full for now, or there is no
   // route; when taken, `sent` is told on `executor` whether it was written.
+  // With `room`, a full queue tells it on `executor` when it takes again, or
+  // that the session closed (Session::notify, 0.16.0): a sender waits on
+  // that, under a bound of its own, rather than trying again on a timer.
   enum class Paced { taken, full, gone };
   Paced send_paced(const identity::NodeId& peer, Lane lane, Message message, sched::FrameType frame, boost::asio::any_io_executor executor,
-                   std::function<void(bool)> sent);
+                   std::function<void(bool)> sent, std::function<void(bool)> room = {});
+  // A wait for a usable route to `peer` on `lane` (0.16.0). `told` is posted
+  // to `executor` once: true when the route is there, at once if it is there
+  // now, false when the client stops. The look and the registration are made
+  // under one lock, so a route that comes between a caller's own look and
+  // this call is not missed. No bound of its own: a caller whose bound passes
+  // lets go with drop_route_wait() and the id returned (0 when told at once).
+  uint64_t when_route(const identity::NodeId& peer, Lane lane, boost::asio::any_io_executor executor, std::function<void(bool)> told);
+  void drop_route_wait(uint64_t id);
 
   // Starts the health pings.
   void start();
@@ -523,6 +534,14 @@ class DANNAN_API Client {
   // that ended (its watch, a cancel) stays listed until released or stopped.
   std::map<uint64_t, std::shared_ptr<Stalled>> _stalled DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_stalled DANNAN_GUARDED_BY(_mutex) = 1;
+  // when_route()'s waits not yet told, by id (0.16.0).
+  struct RouteWait {
+    RouteKey key;
+    boost::asio::any_io_executor executor;
+    std::function<void(bool)> told;
+  };
+  std::map<uint64_t, RouteWait> _route_waits DANNAN_GUARDED_BY(_mutex);
+  uint64_t _next_route_wait DANNAN_GUARDED_BY(_mutex) = 1;
   std::map<Endpoint, identity::NodeId> _endpoint_ids DANNAN_GUARDED_BY(_mutex);
   std::set<std::shared_ptr<Dialling>> _dialling DANNAN_GUARDED_BY(_mutex);
   std::map<std::string, Backoff> _backoff DANNAN_GUARDED_BY(_mutex);

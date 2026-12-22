@@ -1473,7 +1473,7 @@ void Client::note_path_progress(const identity::NodeId& peer, Lane lane) {
 }
 
 Client::Paced Client::send_paced(const identity::NodeId& peer, Lane lane, Message message, sched::FrameType frame, asio::any_io_executor executor,
-                                 std::function<void(bool)> sent) {
+                                 std::function<void(bool)> sent, std::function<void(bool)> room) {
   std::shared_ptr<Session> route;
   {
     contract::Lock lock(_mutex);
@@ -1482,12 +1482,22 @@ Client::Paced Client::send_paced(const identity::NodeId& peer, Lane lane, Messag
   }
   if (!route) return Paced::gone;
   try {
-    route->notify(std::move(message), frame, std::move(executor), std::move(sent));
+    route->notify(std::move(message), frame, std::move(executor), std::move(sent), std::move(room));
     return Paced::taken;
   } catch (const OutboundRefused&) {
     return Paced::full;
   }
 }
+
+uint64_t Client::when_route(const identity::NodeId& peer, Lane lane, asio::any_io_executor executor, std::function<void(bool)> told) {
+  (void)peer;
+  (void)lane;
+  (void)executor;
+  (void)told;
+  return 0;
+}
+
+void Client::drop_route_wait(uint64_t id) { (void)id; }
 
 void Client::probe(const Endpoint& endpoint, const identity::NodeId& expected, asio::any_io_executor executor, std::function<void(std::string)> done) {
   dial(Target{expected, endpoint}, Lane::probe,
