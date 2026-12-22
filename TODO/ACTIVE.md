@@ -127,14 +127,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          on when_route plus a TimeWait at `enough` (hook before registration); `adopt_and_wait` without `until` or guard;
          the pump's `room()`/`await_room()` with a `RoomWait` per direction and a bound at `finish_wait` ending the circuit
          (`later` gone); `send_until_taken(..., until)` with room and a bound; the relay's `advance` on room, a leg that
-         takes nothing within `finish_wait` `lost()` (`shortly` gone). Next, the tests in reach_paths_test.cpp: through the
-         public `relay_offer()` on a Client plus Paths built directly (model `StopEndsAnObservationOnAClockThatNeverMoves`,
-         ~549): a lane wait to a silent peer ended by stop() on a still clock, and by a step of its bound; through the
-         `Cluster` (as `ADataCircuitOpensOnControlWithNeitherEndsDataLaneUp`, ~950, opener's DATA held by `dial_hook`): the
-         lane brought up inside `lane_wait_hook` (a data call from a to the hub, then `nodes().path(hub, data)`), the call
-         answered with no step after; the same with the lane brought up by the test thread. Still to find: a frozen-clock
-         stop test for `adopt_and_wait` and a room-bound test for the pump. Then the red run (stubs), the client green
-         commit, the green run, docs and CHANGELOG. **The design:**
+         takes nothing within `finish_wait` `lost()` (`shortly` gone). **Tests written, uncommitted** (reach_paths_test.cpp):
+         `LaneWaitRig` (a Client plus Paths built directly, the public `relay_offer()` of a DATA circuit from a silent
+         relay): `ReachPathsWaits.ALaneWaitEndsOnTheStepOfItsBound`, `StopEndsALaneWaitOnAClockThatNeverMoves`; through the
+         `Cluster`: `LevelZero.ALaneThatComesUpWakesItsWaitWithNoStep` (the opener's DATA held by `dial_hook`, brought up
+         inside `lane_wait_hook` and, second round, by the test thread; the call answered with no step). Still to write:
+         a frozen-clock stop test for `adopt_and_wait` and a room-bound test for the pump. Then commit the tests (the red,
+         over the stubs; client.cpp and session.cpp left out), the client green commit (it also carries the health green's
+         `-Wshadow` mend in `await_retry`, see runs5), the runs, docs and CHANGELOG. **The design:**
          - `Session::notify(..., sent, room)`: a refusal for a full queue (not `too_large`) registers `room` in
            `_rooms` (session.h, guarded by `_mutex`) under the lock that refused, so there is no window to miss;
            the write completion's `rest` (after `_queue.written()`) posts every room `true`; `mark_closed` posts
@@ -160,7 +160,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          `ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp`). Now build/runs5.sh into build/runs5.log, one detached
          worktree (build/chain/wt-chain) checked out per step, ssh keepalives added: the green at c8a640e9 (wide filter plus
          `HealthWaits.*:ReachPaths*`), then the reds healthred 5284d200 (`HealthWaits.*`), pmred 9ee94ea8
-         (`ReachPathsWaits.*`), timersred d3841341, timerred 2ad669a4. B and 39af0d02 are compiled first there.
+         (`ReachPathsWaits.*`), timersred d3841341, timerred 2ad669a4. B and 39af0d02 are compiled first there. **The green
+         did not build:** 39af0d02's `await_retry` shadows `stopped` in its TimeWait's task (-Werror=shadow, client.cpp); mended
+         in wt-timers (`stopping`), so the green is rerun at the branch tip after the signals land. The reds go on.
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
        to the coordinating session.
