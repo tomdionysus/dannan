@@ -127,14 +127,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          on when_route plus a TimeWait at `enough` (hook before registration); `adopt_and_wait` without `until` or guard;
          the pump's `room()`/`await_room()` with a `RoomWait` per direction and a bound at `finish_wait` ending the circuit
          (`later` gone); `send_until_taken(..., until)` with room and a bound; the relay's `advance` on room, a leg that
-         takes nothing within `finish_wait` `lost()` (`shortly` gone). **Tests written, uncommitted** (reach_paths_test.cpp):
-         `LaneWaitRig` (a Client plus Paths built directly, the public `relay_offer()` of a DATA circuit from a silent
-         relay): `ReachPathsWaits.ALaneWaitEndsOnTheStepOfItsBound`, `StopEndsALaneWaitOnAClockThatNeverMoves`; through the
-         `Cluster`: `LevelZero.ALaneThatComesUpWakesItsWaitWithNoStep` (the opener's DATA held by `dial_hook`, brought up
-         inside `lane_wait_hook` and, second round, by the test thread; the call answered with no step). Still to write:
-         a frozen-clock stop test for `adopt_and_wait` and a room-bound test for the pump. Then commit the tests (the red,
-         over the stubs; client.cpp and session.cpp left out), the client green commit (it also carries the health green's
-         `-Wshadow` mend in `await_retry`, see runs5), the runs, docs and CHANGELOG. **The design:**
+         takes nothing within `finish_wait` `lost()` (`shortly` gone). **Committed and pushed:** the path maker's tests,
+         red over the stubs, 06a7ae6d (`ReachPathsWaits.ALaneWaitEndsOnTheStepOfItsBound`,
+         `StopEndsALaneWaitOnAClockThatNeverMoves` on `LaneWaitRig`; `LevelZero.ALaneThatComesUpWakesItsWaitWithNoStep`,
+         `StopEndsAnOpenersHandshakeWaitOnAClockThatNeverMoves`, `AnEndWhoseSessionNeverDrainsEndsItsCircuitOnTheFinishBound`,
+         the last through a new tests-only `PathsConfig::full_hook` / `NodeConfig::relay_full_hook`); the client and session
+         green 4af745c5 (with the health green's `-Wshadow` mend). The two stop/bound tests pass on any code with a stop or
+         bound, so their red is a deliberate break, local scratch commits never pushed (build/mut/wt-mut): 0b4f9074 (stop()
+         ends no waiter), e7a01e50 (no bound on a wait for room). CHANGELOG entry written (Unreleased, "New, API: a
+         session's room and a client's route are told"); the header docs were written with the stubs. **Next:** build/runs6.sh
+         on the cluster machine once runs5 ends (sigred, green with the wide filter, mutstop, mutroom); expected: sigred fails the
+         SessionRoom/RouteSignal tests and `ALaneThatComesUp...` (waits out its bound), green all pass, each break red. Then
+         report to the coordinating session (section "Tell" below). **The design:**
          - `Session::notify(..., sent, room)`: a refusal for a full queue (not `too_large`) registers `room` in
            `_rooms` (session.h, guarded by `_mutex`) under the lock that refused, so there is no window to miss;
            the write completion's `rest` (after `_queue.written()`) posts every room `true`; `mark_closed` posts
