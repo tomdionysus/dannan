@@ -36,7 +36,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-**In progress, 2026-12-21 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
+**In progress, 2026-12-22 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
@@ -45,7 +45,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **The wire version tests, the condition forced:** `fix/wire-tests-forced` (build/wt-sockets, d58b6528) asks for a congestion control no kernel has, so every
-     Linux machine gives the warning, and counts every warning but that one. Its run (`WireVersions.*:Journal.*`) is in build/carrier-runs2.log. Next: gate, land.
+     Linux machine gives the warning, and counts every warning but that one. Its run (`WireVersions.*:Journal.*`) passed, 31 tests (build/carrier-runs2.log). Next: gate, land.
   2. **A relayed circuit's opening, two mends that land together:** `feature/relayed-open-deadline` (build/dl/wt-body), which holds `feature/relay-carrier`.
      - The relay carrier: a circuit begun on CONTROL moves its bulk onto DATA once the lane is up. Red seen 2026-12-21, for that reason.
      - One deadline for the whole open, the caller's: the client tells the path maker its `path_timeout`; `relay_open` and `relay_offer` carry what is left
@@ -59,30 +59,28 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        relay carrier's test now steps its clock too (`SteppedLaneWaits`). The handshake timeout the carrier's test met in real time cannot be
        forced by stepping on today's code: with one deadline the relay's old wait was at most the handshake's bound, a tie at best, so the
        client tests are the timer's red.
-     - **Runs** (a cluster machine, chained): build/deadline-runs2.log (red without the deadline, build/dlred/wt-body; red without the carrier's mend,
-       build/red/wt-body; green), then build/timer-runs.log (timerred, build/timerred/wt-timerred; timergreen). Expected: dlred red on who
-       waited, carred red on the carriers, timerred red on both `LevelZeroWaits` tests, the greens all pass.
-     - Next: fast-forward `feature/relayed-open-deadline` to the timer branch, gate it, write one landing text and rec.py key for the
-       whole (land-carrier.txt covers the carrier only), land, follow the hosted run; the reds, greens, suite count and hosted result to
-       the coordinating session.
-     - **Every other real timer goes behind the port in 0.16.0** (the maintainer, 2026-12-21, relayed: "Move in 0.16.0"), landing with
-       this, on `feature/timers-on-port` (build/timers/wt-timers, from 34cc87f7): the dial (client.cpp:1015, `Dialling::timer`), the waits for a peer's session and reverse dial (541, 557), the path's observation
-       (reach/paths.cpp:331) and the punch's attempts, pauses and window (paths.cpp:400 and near). Each red first with a long bound only a step
-       ends, as `LevelZeroWaits`. stop() cancels a TimeWait whichever clock it runs on, with a test where the clock never moves and stop()
-       still returns. Then run the IoC check over net/ and tell the coordinating session what else in the client or the path maker names
-       `asio::steady_timer` (seen so far: heartbeat 1651, ping 1751, retry 1835, server.cpp:61, the pump's `later` 837 and `shortly` 1208,
-       `await_data_lane`'s 5 ms poll 1241). Accepted: the carrier's old timeout is not reproduced by stepping; `LevelZeroWaits` is its red.
-       - **Done so far (tests only, red to be seen):** `TimeWait.AnExpiredWait*` (contract_time_wait_test.cpp) for a new
-         `TimeWait::expire()`: ends a wait now, its task posted once, the polling timer let go. `ClientWaits.*` (end of
-         net_client_test.cpp): the dial, the reverse dial's wait and the peer's-session wait, each a ten-minute bound only a step
-         ends, and `StopEndsEveryWaitOnAClockThatNeverMoves` (a guard: passes on the old code, would hang on a cancel that never runs).
-       - **The design, next to write:** `TimeWait::expire()` = fire() plus the strand timer's cancel. In the client a
-         `struct Pending { TimePoint at; shared_ptr<TimeWait> bound; }` (health strand) replaces `ReverseWait::timer` and
-         `_reverse_timers`; `at` taken when the wait is made; armed on the health strand as now; every settle site and stop() call
-         `bound->expire()` where they called `timer->cancel()`, so reverse_expired runs exactly once. `ask_for_path` loses its
-         steady_timer. The dial takes `at` at the top of dial() (before dial_hook) and uses `Dialling::bound` as adopt does;
-         `Dialling::timer` goes. Then paths.cpp: observe_from and simultaneous_open take a `const contract::TimeSource&` (API change,
-         fine in a minor); check whether stepped-time reach tests punch before changing them.
+     - **Runs** (a cluster machine, one chain, build/runs3.sh into build/runs3.log): the carrier's red (build/red/wt-body), the
+       handshake timer's red (build/timerred/wt-timerred), the client timers' red (build/timersred/wt-timersred: the tests with
+       `expire()` only) and one green on `feature/timers-on-port`, which holds all three branches. The relayed open's deadline red is
+       seen: both `LevelZero` circuit tests failed without it (build/deadline-runs2.log). The first chain hung eight hours on a
+       silent ssh and was stopped 2026-12-22. Expected: carred red on the carriers, timerred red on both `LevelZeroWaits`, timersred
+       red on the three `ClientWaits` bounds, the green all pass.
+     - **Every other real timer goes behind the port in 0.16.0** (the maintainer, 2026-12-21, relayed: "Move in 0.16.0"), on
+       `feature/timers-on-port` (build/timers/wt-timers). Each red first with a long bound only a step ends; stop() ends every wait
+       on any clock, a test with a clock that never moves. Accepted: the carrier's old timeout is not reproduced by stepping.
+       - **Done (06e9ab6b, pushed):** `TimeWait::expire()` ends a wait now, its task posted once, the polling timer let go. The
+         client's waits for a reverse dial, the peer's session and a path are a `Client::Pending` (its `at` taken when the wait is
+         made, its bound a TimeWait armed on the health strand by `arm_wait`); every settle site and stop() call `expire()`, so
+         `reverse_expired` runs once. The dial's bound is `Dialling::bound` on the client's time, `at` taken before `dial_hook`.
+         Tests `TimeWait.AnExpiredWait*`, `ClientWaits.*`.
+       - **Next:** reach/paths.cpp: `observe_from` and `simultaneous_open` take a `const contract::TimeSource&` (API change, fine
+         in a minor): the observation's bound and its blocking guard, the punch's attempts, pauses and window; reds first; check
+         whether stepped-time reach tests punch. Then the CHANGELOG, the IoC check over net/, and tell the coordinating session
+         what else names `asio::steady_timer` (seen: heartbeat, ping, retry, server.cpp:61, the pump's `later` and `shortly`,
+         `await_data_lane`'s 5 ms poll).
+     - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
+       (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
+       to the coordinating session.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
   4. **Develop's hosted CI is green** at 091f2b53 (run 50891208845, 2026-12-21, all 15 jobs), told to the coordinating session.
@@ -622,6 +620,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A wait that something else can end is ended by `TimeWait::expire()`** (2026-12-22): where the client cancelled a timer so that
+  its handler, `reverse_expired`, ran once for every end, it now expires the wait's TimeWait, which posts the same task once at once
+  and lets the polling timer go. Reason: a cancel on a watched clock that never moves would leave the end unrun and stop() waiting;
+  expire() keeps the strand order and the once-only end on any clock without a second path for "settled" and "timed out".
 
 - **A level 0 path's wait and its adopted handshake are bounded on the client's time** (2026-12-21, asked for by the coordinating
   session under the maintainer's IoC rule, which puts every timer behind the port): the path maker counts the same deadline on
