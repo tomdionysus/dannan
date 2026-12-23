@@ -276,6 +276,8 @@ struct DANNAN_API Outcome {
   /// Committed, by a call that asked for the slot's stamp floor of a set whose every store keeps it (0.16.0): the
   /// highest its acceptors told. Empty where it was not asked for, or a replica's store keeps none.
   std::optional<uint64_t> stamp_floor;
+  /// Committed, by change_stamped(): the stamp the committed attempt's change was handed.
+  std::optional<uint64_t> stamp;
   /// Committed: the slot's forget floor (0.16.0), the highest its acceptors told; zero where nothing was ever
   /// forgotten there, or a replica's store keeps no floors.
   Ballot forget_floor;
@@ -700,6 +702,17 @@ class DANNAN_API Agreement {
   void change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce,
               std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
               std::optional<uint64_t> raise_stamp = std::nullopt);
+  /// change(), stamped (0.16.0, Kvasir's): `change` is handed a stamp above the slot's stamp floor as the accept finds it,
+  /// and the accept raises the floor to it. Each acceptor refuses an accept whose stamp is at or below its floor, telling
+  /// the floor, and the change is made again above it. The stamp is taken from `now`, the hosted system's clock, or just
+  /// above the floor where the clock is behind it; Outcome::stamp tells the committed attempt's. So a change stamped S is
+  /// ordered after every raise of the slot's floor below S that committed before it, and every raise to S or above that
+  /// commits after it is above S. A change that says it is repeatable (Changed::repeatable) ends not committed: made
+  /// again, it is made under another stamp.
+  /// @throws std::invalid_argument for more than one name.
+  void change_stamped(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, StampedChange change,
+                      std::function<uint64_t()> now, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                      std::function<void(Outcome)> done);
   /// change(), guarded (0.16.0): it commits only if every guard's name was last altered at the guard's
   /// ballot (Guard; of an absent name, the changed_at a strict read told for it; a clear is a change). The
   /// guards are promised in the prepare and checked at its majority, and each acceptor refuses the

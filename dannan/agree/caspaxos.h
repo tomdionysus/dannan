@@ -421,6 +421,8 @@ struct DANNAN_API Changed {
   uint64_t stamp = 0;
 };
 using Change = std::function<Changed(std::span<const std::optional<Bytes>> current)>;
+// A stamped change's (Agreement::change_stamped(), 0.16.0): handed the stamp its accept raises the slot's floor to as well.
+using StampedChange = std::function<Changed(std::span<const std::optional<Bytes>> current, uint64_t stamp)>;
 
 // What a reduction makes of one name's answers: its value (none: absent); or, before it can
 // say, the answers whose values it needs.

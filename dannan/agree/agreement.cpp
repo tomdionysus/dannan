@@ -2516,6 +2516,21 @@ void Agreement::change(std::string space, Slot slot, std::vector<Name> names, st
                 std::move(executor), std::move(done), false, {}, raise_stamp);
 }
 
+// Stub, so the tests build and are seen red: the stamp is the clock's, unchecked.
+void Agreement::change_stamped(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
+                               StampedChange change, std::function<uint64_t()> now, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+                               std::function<void(Outcome)> done) {
+  const auto stamp = now();
+  this->change(
+      std::move(space), slot, std::move(names), std::move(replicas), version,
+      [change = std::move(change), stamp](std::span<const std::optional<Bytes>> current) { return change(current, stamp); }, {}, deadline, std::move(executor),
+      [done = std::move(done), stamp](Outcome out) {
+        if (out.committed) out.stamp = stamp;
+        done(std::move(out));
+      },
+      stamp);
+}
+
 void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                               uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                               std::function<void(Outcome)> done, bool finish_moves, net::Progress moving, std::optional<uint64_t> raise,
