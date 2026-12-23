@@ -103,6 +103,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     **Placed in 0.16.0** (the maintainer, 2026-12-23, "Yes, in 0.16.0"), behind (A), before the timers, branch
     `fix/custody-ceiling`. Mimir carries it until its pin has the mend.
     Mimir's case for the tests: a state Mimir already carried (counter equal to the file) starts cleanly.
+  - **Epona's five (2026-12-23, relayed by the coordinating session; after the 0.16.0 gate; placement the
+    maintainer's):** Epona is a new hosted system on Dannan and Dagda (its design, section 15, in its own repository's
+    TODO). For each: does it exist, is it sound, which version. (1) transact() forwarded from a node outside every
+    part's replica set, one trade's names across several slots; (2) more than 256 names in one atomic change, or a
+    stated way to compose a larger one (see max_txn_parts, 0.17.0); (3) where a hosted system keeps Agreement's part
+    durably on each node (its reading: Dagda's DurableStore, 0.9.0; confirm or correct); (4) a streamed HTTP response
+    for server-sent events, plus check_openapi (0.17.0); (5) the IoC source check, now copied in four projects, once
+    in Dannan's test fixtures: propose a version. Answer from the code.
   - **Mimir's durable-start question (2026-12-23, after the 0.16.0 gate):** can a store know a name's accepted value
     was decided? AcceptorState has no decided mark, so a restarted DurableStore cannot tell a minority's accept from a
     commit. Asked: (1) does anything already say it; (2) is catch_up without recovery_wait sound for a store that lost
