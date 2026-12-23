@@ -3275,7 +3275,7 @@ TEST(AgreementWire, RefusesAStampFloorCutShortOrOnARefusal) {
   EXPECT_THROW(decode_accept_answer(encode(taken)), net::DecodeError);
   PrepareAnswer promised;
   promised.stamp_floor = 7;
-  promised.refused = taken.refused;
+  promised.refused = Refusal{"no", std::nullopt, std::nullopt, std::nullopt};
   EXPECT_THROW(decode_prepare_answer(encode(promised)), net::DecodeError);
 }
 
