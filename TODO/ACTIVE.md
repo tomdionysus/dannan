@@ -87,6 +87,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        eb23c577; one conflict, CHANGELOG.md, both sides kept (the sweep's entry after the timers'); ci.sh check 0.
        **Waiting only on the Pi**: runs23 went on into runs22 (the admin scope rule's reds) on this session's
        2-core claim; when it ends, read build/runs23.log (the `admin` stages), move the claim, start the gate.
+       Ready for the scope rule's own landing afterwards: build/land-scope.txt (its squash message; land with
+       build/land.sh, and rec.py needs a new key for it). The sign-on note now holds the coordinating session's
+       CORS conditions. The harness wakes this session when the background run (runs23 into runs22) exits.
      - Next: gate
        it (from build/three/wt-three, `LIMIT=6000 bash ../../gate-on.sh <IP> > ../../gate-three.log`); from
        build/wt-develop `bash ../land3.sh` (four squashes and records: timers, wire tests, the sweep's mend, LLMS;
