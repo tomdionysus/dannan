@@ -134,7 +134,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        peer against its config's exchange_budget); **if it does not confirm, trace it**. Not checked, so a
        candidate for after the gate: whether the real client fails the calls in flight on a session its health
        pass closes; the sim's close_route only forgets the route, so the sim may be slower than the real thing.
-     - **The Codec note: draft 2 written and sent to the coordinating session, its answer on cause 4 awaited**
+     - **Draft 2 accepted by the coordinating session (2026-12-23), cause 4 included**: nothing changes for
+       0.16.0. Its one mend is made, the hold's wording: until the hold lifts every durable store applies at every
+       keep; the 0.17.0 check alone does not lift it; it lifts only when cause 4 is also closed, by a 0.17.0 rule
+       that a delta has been applied by someone before a quorum can commit it, or by the owner's two-part written
+       argument read by the coordinating session and put to the maintainer. **Code may start when the gate of
+       four is running**, tests 1, 2, 4, 5, 6 red first. Read for it: MemoryStore has no logger and is not told
+       its space, so its constructor gains `std::optional<status::ScopedLogger> log` and `std::string space`
+       (trailing, defaulted); the tests go in dannan/test/agree_memory_store_test.cpp beside `appending()`, with
+       fixtures/recording_sink.h for the WARN. The order-of-work rule on pushes is accepted as the prevention;
+       a pre-push hook is after 0.16.0 and not owed for the tag. The earlier state of the note, kept for the
+       reasons:
+     - **The Codec note: draft 2 written and sent to the coordinating session**
        (draft 1 was read whole; build/designs/codec-chain.md,
        untracked; sent also to Dagda and Mimir with their questions). Mimir answered (2026-12-23): its shipped
        code sets no codec; its design's summary becomes a fixed field the record carries, so summary(value)
