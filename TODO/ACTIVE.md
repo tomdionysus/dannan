@@ -67,7 +67,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      wire tests' is owed first, build/runs20.sh on the ceiling red's tree (the absent control's warning counted,
      scratch 83ac4a35: the warning-counting `WireVersions.*` tests must fail); LLMS has no tests. Ready: develop
      merged into all three (2026-12-23 21:20Z), upgrading.md's entries for the timers (eb6c42e8), the catch_up
-     contract line on the LLMS branch (e138e7d7), build/land-relayed-open.txt, rec.py's key `timers`.
+     contract line on the LLMS branch (e138e7d7); build/land3.sh (run from build/wt-develop: the three squashes and
+     records, then EQUAL or DIFFERS against the gate tree; push only on EQUAL; build/land3.txt says how), the three
+     messages (land-relayed-open.txt, land-forced.txt, land-llms.txt) and rec.py's keys `timers`, `forced`, `llms`
+     (they read build/gate-three.log; `forced` reads build/forced-red.txt, to be written from runs20). Afterwards
+     restore this ACTIVE.md onto develop as its own commit.
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
