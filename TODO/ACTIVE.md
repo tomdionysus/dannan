@@ -760,6 +760,13 @@ once they are on apt.
   never commits. (a) not atomic, a same-key chain on the fast path, per-set majorities; (c) Dannan's part of the CPU
   budget to be named, an optional summary kept to catch a divergent apply; (d) a largest value per merge run, Dannan
   moving no large data; (e) 0.17.0's. Proposed: (a) to (d) in 0.17.0, the design after 0.16.0, placement the maintainer's.
+  **Mimir's revision 3** answers it (reads return committed state; the accepted delta kept unapplied beside the key; the
+  delta is the command's effects; a chained summary; batches transport only; new (f), several names of one slot all or
+  none; needed: done-means-done for deltas, guards with deltas). Answered provisionally: the adopter wants accepted
+  ballot, base, delta and its summary from each prepare answer, the whole fetched from a holder; the chained summary is
+  acceptable; intents as deltas through txn_begin is the path; (f) needs its own proof. Asked of the maintainer through
+  the coordinating session: Mimir's 64 MiB inline value against Dannan moving no large data (recommended about 1 MiB,
+  larger in Dagda by reference).
 - **(A)'s guarantee is scoped to the stamped change's own name** (the coordinating session, 2026-12-23, option 1): a
   raise orders only changes of its own name. Reason: Kvasir, the only consumer, routes every raise and change of a range
   through the range's name; a slot-wide raise reads the whole slot and needs its own design, recorded as a 0.17.0
