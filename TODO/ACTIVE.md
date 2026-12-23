@@ -102,7 +102,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     floor in the same accept, and the proposer retries above it; change_deltas and repeatable refused with a stamp. Reds:
     the fast path against a raise on another name, adoption of a stamped accept (the floor carried), a decider behind the
     floor, retry, both refusals, each seen red once. About a day and a half. Kvasir accepted the conditions. **Placed
-    in 0.16.0** (Decisions), built right after (B) on its fixtures.
+    in 0.16.0** (Decisions), built right after (B) on its fixtures. **Begun:** `feature/stamped-change`
+    (build/stamp/wt-stamp, off a3052454, local). Plan: `Accept::stamp` (checked; on_accept refuses at floor >= stamp
+    and answers the floor with the refusal, else raises it); wire: the accept's trailing part after forget_floor gains a
+    form byte (prefix, stamp), and an accept answer may carry the floor with a refusal; the proposer starts at
+    max(now, floor told by the prepare + 1) and retries at max(now, floor refused + 1); a `change()` form whose Change is
+    handed the stamp, Outcome::stamp; refused with change_deltas and Changed::repeatable. **Adoption, by reading:** an
+    adopter of a stamped value accepted at a minority commits it at its own ballot, and the stamp is inside the value, so
+    a raise on another name of the slot that reached a majority in between is passed: red whatever the code, unless
+    Dannan keeps the stamp as metadata beside changed_at and an adopter restamps. A raise on the same name is ordered
+    by that name's Paxos, and Kvasir routes every raise and change of a range through its own name. Write the test
+    across names and on the same name, then take it to the coordinating session before mending (its condition).
   - **max_txn_parts (256):** sized and recommended for 0.17.0: record format 2 behind an advert (0.15 and 0.16 decoders
     refuse more than 256), up to max_slots parts, transact() carrying piece manifests (piece registers, 0.17.0), locks and
     resolves batched, proved at thousands of parts across a transfer and a restart; two to three sessions. Consumers:
