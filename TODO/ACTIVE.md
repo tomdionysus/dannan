@@ -102,6 +102,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     seals it; red test first (custody given with the wall behind the file's ceiling). Recommended for 0.16.0, after (A);
     placement asked of the maintainer through the coordinating session. Mimir carries it meanwhile.
     Mimir's case for the tests: a state Mimir already carried (counter equal to the file) starts cleanly.
+  - **Mimir's durable-start question (2026-12-23, after the 0.16.0 gate):** can a store know a name's accepted value
+    was decided? AcceptorState has no decided mark, so a restarted DurableStore cannot tell a minority's accept from a
+    commit. Asked: (1) does anything already say it; (2) is catch_up without recovery_wait sound for a store that lost
+    nothing; (3) a durable decided mark (set by the commit notice or a prepare seeing a higher changed_at, given by
+    load()) in the batched round's design, and which version. Mimir takes the catch_up shape meanwhile.
   - **Hearth's WebSocket need (2026-12-23, the maintainer's ruling to Hearth; after 0.16.0, placement the maintainer's):**
     RFC 6455 on `http::Server`, the upgrade on an existing route after the router, Origin check and limits; text and
     binary frames, fragmentation, ping/pong, close; a connection port with a fake. Bounds as settings: frame, message,
