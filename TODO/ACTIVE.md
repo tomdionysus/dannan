@@ -48,7 +48,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   record 76453df0; gate 2779 of 2779 at ba1e1434; hosted run 51429279978 green, 15 jobs; Kvasir and the coordinating
   session told). Then, in order:
   1. (A) the stamped change **landed** (9cfb925a, record 5ad4c7ea; gate 2788 of 2788 at 7222473a; Kvasir told the
-     scope, the coordinating session the counts). Its hosted run is being followed (build/ci-stamp.log): report it.
+     scope, the coordinating session the counts; hosted run 51438825633 green, 15 jobs, reported).
   2. The custody clock ceiling mend, `fix/custody-ceiling` (build/ceil/wt-ceil, develop merged, fbc8fa1a, pushed,
      format check 0, not yet built): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain
      file; dannan-custody ceiling answers the larger; three new tests (two in node_test, one in custody_tool_test);
