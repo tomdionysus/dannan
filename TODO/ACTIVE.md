@@ -43,7 +43,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
-- **Next, in order:**
+- **Current order (2026-12-23 18:00Z; Decisions, "0.16.0's remaining order"):** the JSON gate (running on a Pi,
+  build/gate-json.log), land; (B) `feature/snapshot-raise` (develop merged, 0a5f0096): gate, land, tell Kvasir copying
+  the coordinating session; (A) `feature/stamped-change` (proven, runs18): rebase onto landed (B), fuzzers build,
+  develop merged, gate, land, tell Kvasir the scope; the timers with the relayed open; the wire version tests; LLMS;
+  contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
+  matrix once; then the maintainer's yes. Detail of each below.
+- **Detail:**
   1. **The wire version tests, the condition forced:** `fix/wire-tests-forced` (build/wt-sockets, d58b6528) asks for a congestion control no kernel has, so every
      Linux machine gives the warning, and counts every warning but that one. Its run (`WireVersions.*:Journal.*`) passed, 31 tests (build/carrier-runs2.log). Next: gate, land.
   2. **Timers on the port, with the relayed open (one landing):** `feature/timers-on-port` (build/timers/wt-timers, pushed),
@@ -69,7 +75,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        (plain ssh, no hangup reaches the remote job) is mended in build/progress-run.sh and build/gate-on.sh: ssh -tt and
        exec timeout over a copied remote script, proven on a Pi both ways. **Rerun on another Pi:** runs14 JSON red, 1 of 7
        failed (`Json.ARefusingParseSaysWhereAnIntegerPast64BitsBegan`), green 7 of 7; runs15 snapshot raise green a3052454,
-       91 of 91 on the wide filter; its break a1b5d6e1 (`SnapshotRaise.*`) finishing at 17:3xZ, build/runs15.log.
+       91 of 91 on the wide filter; its break a1b5d6e1 failed all 4 `SnapshotRaise.*` tests (build/runs15.log): proven.
      - **Then:** the counts here and in COMPLETED.md; fast-forward
        `feature/relayed-open-deadline`, merge develop, gate, land with build/land-relayed-open.txt and a rec.py key, follow
        the hosted run; report to the coordinating session.
@@ -97,7 +103,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     prepare as well as an accept (caspaxos.cpp raise_floors), so they may pass on current code; then the guarantee only
     lacked its words and tests, which the coordinating session is told. Break: a1b5d6e1 in build/snap/wt-snapred
     (scratch, the caller's raise never sent). **build/runs15.sh** runs the green on the floor's neighbours, then the
-    break on `SnapshotRaise.*`; running after runs14 on the same Pi.
+    break on `SnapshotRaise.*`. **Proven (runs15):** green 91 of 91, the break red on all four; the guarantee held on
+    current code and is now documented and tested. Develop merged (0a5f0096, pushed); next its gate and landing.
   - **(A), Kvasir's stamped plain change:** reviewed and sized for the coordinating session (2026-12-23). The prepare-floor
     form is unsound: the fast path has no prepare, and the floor is per slot while promises are per name. Proposed:
     the accept carries the stamp, each acceptor refuses it at or below its slot floor (telling the floor) and raises the
@@ -144,7 +151,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
   4. **Develop's hosted CI was green** at 091f2b53 (run 50891208845, 2026-12-21, all 15 jobs). Develop is now d796aaae
-     (the actions update); its run 51359787737 is being followed, to be told to the coordinating session.
+     (the actions update); its run 51359787737 passed and was told.
      - **After every push to develop:** follow the hosted run to its end and tell the coordinating session the result. A landing is not finished until its run is green.
   5. The sanitized packages, as they are. The full matrix (ASan, UBSan, TSan) once. Then the maintainer's own yes, asked by dialog, before any version step.
   6. **Landed for 0.16.0** (COMPLETED.md): progress frames, the standing 400, a message too large to send, the whole-bounds hook, the stamp and forget floors, guards
