@@ -43,14 +43,32 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
-- **Current order (2026-12-23 18:00Z; Decisions, "0.16.0's remaining order"):** JSON **landed** (59cca094, record
-  4e19f4c1 in develop's COMPLETED.md; gate 2775 of 2775; hosted run 51416002208 green, 15 jobs); (B)
-  `feature/snapshot-raise` (develop merged, ba1e1434): gate running on a Pi (build/gate-snap.log), then land with
-  build/land-snap.txt and rec.py key `snap`, tell Kvasir copying the coordinating session; rec.py key `stamp` drafted
-  for (A); the fuzzers need no change (Accept::stamp has a default); (A) `feature/stamped-change` (proven, runs18): rebase onto landed (B), fuzzers build,
-  develop merged, gate, land, tell Kvasir the scope; the timers with the relayed open; the wire version tests; LLMS;
-  contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
-  matrix once; then the maintainer's yes. Detail of each below.
+- **Current order (2026-12-23 21:30Z; Decisions, "0.16.0's remaining order"):** JSON **landed** (59cca094, record
+  4e19f4c1; gate 2775 of 2775; hosted run 51416002208 green, 15 jobs). (B) the snapshot raise **landed** (91b7a856,
+  record 76453df0; gate 2779 of 2779 at ba1e1434; hosted run 51429279978 green, 15 jobs; Kvasir and the coordinating
+  session told). Then, in order:
+  1. (A) `feature/stamped-change` (build/stamp/wt-stamp, develop merged, 7222473a, pushed; proven, runs18): its gate
+     is running on a Pi (build/gate-stamp.log). Then `bash ../land.sh feature/stamped-change ../land-stamp.txt stamp`
+     from build/wt-develop, push, follow CI, tell Kvasir the scope (a raise orders only stamped changes of its own
+     name; route raises through the row's own name), send the coordinating session the landing with its counts.
+  2. The custody clock ceiling mend, `fix/custody-ceiling` (build/ceil/wt-ceil, pushed, format check 0, not yet
+     built): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain file; dannan-custody
+     ceiling answers the larger; three new tests (two in node_test, one in custody_tool_test); clocks guide, man page
+     and changelog. Its red, `scratch/ceil-break` (build/ceil/wt-ceilred, the mend out), is running on a second Pi
+     (build/runs19.sh, build/runs19.log): the new tests must fail there. Then merge develop, gate
+     (build/gate-ceil.log), a rec.py key `ceil` and build/land-ceil.txt, land, follow CI, tell Mimir and the
+     coordinating session.
+  3. The timers with the relayed open; the wire version tests; LLMS; contended-round fairness (after Mimir's
+     profile); Boost 1.93.0 and its matrix; sanitized packages and the full matrix once; then the maintainer's yes.
+  Each landing goes to the coordinating session with its counts. Detail of each below.
+- **catch_up on a store that votes (Mimir's reading, 2026-12-23; confirmed by reading develop):** catch_up_on
+  (agreement.cpp) installs what the read committed by its own load and keep, outside the acceptor's queue, right for
+  a store that abstains while catching up. On a store that votes, an accept taken between that load and keep is
+  written over. The contract says "a store that restarted without its state" and not that it must not be voting.
+  Owed: a line in catch_up()'s contract saying so (a docs change, with LLMS's branch); whether Agreement should refuse
+  instead goes with the decided-mark answer. Mimir fills its view with Agreement::read instead, and asks two more for
+  that answer: (1) what a read of 256 names does when their values pass what a round carries; (2) whether an identity
+  change over a name absent at a majority leaves state for it at the acceptors.
 - **Detail:**
   1. **The wire version tests, the condition forced:** `fix/wire-tests-forced` (build/wt-sockets, d58b6528) asks for a congestion control no kernel has, so every
      Linux machine gives the warning, and counts every warning but that one. Its run (`WireVersions.*:Journal.*`) passed, 31 tests (build/carrier-runs2.log). Next: gate, land.
