@@ -113,6 +113,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     Dannan keeps the stamp as metadata beside changed_at and an adopter restamps. A raise on the same name is ordered
     by that name's Paxos, and Kvasir routes every raise and change of a range through its own name. Write the test
     across names and on the same name, then take it to the coordinating session before mending (its condition).
+    **Progress (2026-12-23 15:10Z):** a1849d84 (local), the stub `change_stamped()` (the stamp the clock's, unchecked)
+    with six `StampedChange.*` tests, adoption across names and on the same name included; scratch tree
+    build/stamp/wt-stampred at it; build/runs16.sh runs it red, queued for a Pi (the lost one still unreachable,
+    noted on the board). **Asked of the coordinating session:** (1, recommended) scope the guarantee to raises on the
+    stamped change's own name, or (2) a slot-wide raise that reads and finishes the whole slot (0.17.0). Building
+    meanwhile what both share, uncommitted in wt-stamp: `Accept::stamp`, checked in on_accept (refused at or below the
+    floor with the floor told, else the floor raised to it), two acceptor tests in agree_caspaxos_test.cpp; next the wire
+    (a form byte after forget_floor; an accept answer's floor with a stamp refusal), then the proposer.
   - **max_txn_parts (256):** sized and recommended for 0.17.0: record format 2 behind an advert (0.15 and 0.16 decoders
     refuse more than 256), up to max_slots parts, transact() carrying piece manifests (piece registers, 0.17.0), locks and
     resolves batched, proved at thousands of parts across a transfer and a restart; two to three sessions. Consumers:
