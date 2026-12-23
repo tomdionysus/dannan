@@ -260,6 +260,13 @@ resolver, on any node.
 A snapshot read at a stamp that meets an intent asks `Agreement::txn_state` with that stamp: a transaction
 still pending is then made to commit above it, so the snapshot never sees one of its writes without the rest.
 
+A snapshot read at stamp S keeps later commits out of what it read by raising each slot it read to S: an identity
+change (one that gives back the values it is shown) of any name of the slot, with `raise_stamp` S. Once it has
+committed, every transaction that commits in that slot stamps above S (0.16.0, a guarantee), whatever the deciding
+node's clock says, on the fast path too: its lock is told the floor, as above. The floor only rises, so a raise at or
+below it changes nothing and is no error; the outcome tells the floor as it stands. It holds while every replica
+publishes `Agreement::stamps_advert`; without that nothing is raised or told.
+
 What a hosted system is told of its names, by a commit notice, a repair or `Agreement::recover`, may be an intent
 too: check `is_intent` before taking a value. It is never told of a transaction's record.
 
