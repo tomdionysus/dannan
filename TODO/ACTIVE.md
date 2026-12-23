@@ -50,16 +50,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   1. (A) the stamped change **landed** (9cfb925a, record 5ad4c7ea; gate 2788 of 2788 at 7222473a; Kvasir told the
      scope, the coordinating session the counts; hosted run 51438825633 green, 15 jobs, reported).
   2. The custody clock ceiling mend, `fix/custody-ceiling` (build/ceil/wt-ceil, develop merged, fbc8fa1a, pushed,
-     format check 0, not yet built): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain
-     file; dannan-custody ceiling answers the larger; three new tests (two in node_test, one in custody_tool_test);
-     clocks guide, man page and changelog. Its red, `scratch/ceil-break` (build/ceil/wt-ceilred, the mend out), is
-     building on a Pi (build/runs19.sh, build/runs19.log): the new tests must fail there. Its first run was ended by
-     its own 40-minute limit before the cold build finished, no result; run again at 21:38Z with the build kept. Two cores are held on that
-     same Pi for the gate; the gate starts when the red ends (`LIMIT=6000 bash ../../gate-on.sh <IP>` from the
-     worktree, to build/gate-ceil.log). Ready: rec.py's key `ceil` (it reads build/ceil-red.txt, the red's counts, to
-     be written from runs19) and build/land-ceil.txt. Then land, push, follow CI, tell Mimir and the coordinating
-     session with the counts.
-  3. The timers with the relayed open, the wire version tests and LLMS: **one gate** (Decisions), of
+     ci.sh check 0): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain file;
+     dannan-custody ceiling answers the larger; three new tests; clocks guide, man page and changelog. **Red seen**
+     (runs19, the mend out: 2 of 17 on the filter failed, the two that need the mend; build/ceil-red.txt; accepted by
+     the coordinating session). **Its gate is running on a Pi** (begun 21:56Z; at 22:42Z the build stood at 288 of
+     330; two cores held until 00:27Z; output to build/gate-ceil.log when it ends). Then: read the log (build 0, the
+     PASSED count, docs 0, no FAILED), from build/wt-develop `bash ../land.sh fix/custody-ceiling ../land-ceil.txt
+     ceil`, push develop to origin and forge, follow hosted CI, send the coordinating session the counts, tell Mimir
+     and Dagda the commit.
+  3. The timers with the relayed open, the wire version tests, the sweep's mend (below) and LLMS: **one gate**
+     (Decisions), of
      `scratch/gate-three` (build/three/wt-three, local: timers-on-port with fix/wire-tests-forced and
      feature/llms-0.16 merged in). After the ceiling lands: merge develop into each of the three branches and into
      the gate tree, check, gate (build/gate-three.log), three squashes back to back (timers, wire tests, LLMS), the
