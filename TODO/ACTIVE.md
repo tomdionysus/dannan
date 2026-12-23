@@ -53,11 +53,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      ci.sh check 0): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain file;
      dannan-custody ceiling answers the larger; three new tests; clocks guide, man page and changelog. **Red seen**
      (runs19, the mend out: 2 of 17 on the filter failed, the two that need the mend; build/ceil-red.txt; accepted by
-     the coordinating session). **Its gate is green** (2026-12-23 23:05Z, at fbc8fa1a: build 0, 2791 of 2791
-     passed, docs 0, no FAILED; build/gate-ceil.log). Next: from build/wt-develop `bash ../land.sh
-     fix/custody-ceiling ../land-ceil.txt ceil`, push develop to origin and forge, follow hosted CI, send the
-     coordinating session the counts, tell Mimir and Dagda the commit. The Pi claim is moved to the red runs
-     (runs20, then runs21), until 00:33Z.
+     the coordinating session). **Landed** (squash 43958c3e, record eb23c577; gate 2791 of 2791 at
+     fbc8fa1a, build 0, docs 0; develop pushed to origin and forge; accepted by the coordinating session; Mimir, Dagda
+     told). Hosted run 51458190621 on eb23c577 is followed (build/ci-ceil.log): report red at once.
   3. The timers with the relayed open, the wire version tests, the sweep's mend (below) and LLMS: **one gate**
      (Decisions), of
      `scratch/gate-three` (build/three/wt-three, local: timers-on-port with fix/wire-tests-forced and
@@ -109,11 +107,28 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      `whole` stays false and `left` counts the names while a replica is away and the deadline is short.
   Seen and left alone: a record that cannot be finished (no majority for one of its slots) still takes all the sweep
   has left at its slot, as before; bounding a finish the same way is a question for after 0.16.0.
-- **The coordinating session asks of Mimir's Codec chain call (2026-12-23, to answer after the ceiling's gate):** is
-  it additive (optional, no wire or layout change, existing codecs untouched) and small enough to land in 0.16.0 red
-  first, or 0.17.0 work? Dagda 0.10.0's DurableStore wants it and builds on 0.16.0. **Owed:** read the store's Codec
-  and its keep path, answer with reasons; if it moves scope it goes to the maintainer through the coordinating
-  session. Not yet read.
+- **Mimir's Codec chain call: answered to the coordinating session (2026-12-23), the maintainer to be asked.** Read at
+  eb23c577: the Codec is `agree::MemoryStore::Codec` and Dagda's DurableStore takes that same type. No wire change;
+  existing codecs untouched; the layout grows by one std::function (an ABI change: a minor, never a patch). Small in
+  code (the member, about ten lines in MemoryStore::prepared(), tests red first, docs), no change to Agreement seen.
+  But AcceptorStore::keep()'s contract ("every delta is checked before any is applied") gains a sentence: a store may
+  keep on chain alone, which puts "the delta applies" on the hosted system's codec; a faulty codec then costs a
+  committed value nobody holds, bounded by DurableStore stopping its vote. Recommendation, agreed by the coordinating
+  session: 0.16.0, the narrow shape (optional member, MemoryStore uses it and still applies, the one contract
+  sentence), its own landing with its own red and gate after the gate of four. **Owed:** ask the maintainer by
+  AskUserQuestion once the gate of four is running, with both costs put plainly (left out: Dagda 0.10.0 without the
+  append-only keep until 0.17.0, Mimir's large-value writes reading and hashing the whole value); tell the
+  coordinating session, Dagda and Mimir his answer.
+- **Admin kit, questions answered 2026-12-23 (askers and the coordinating session told):** Lir: hosted message types
+  are names registered with RouteTable::add, never numbers; the kit has no password sign-on, bearer credentials
+  through the Verifier port only. Mimir: a configured token stays refused on step-up routes. Lugh: it takes develop
+  eb23c577 for its Verifier adapter; **api.h's Verifier, Verdict and Principal are settled for 0.16.0, and a change to
+  that port before the tag goes to the coordinating session first** (it would cost five services). Tir Admin and the
+  coordinating session told where the kit stands (the maintainer: "Your Tir Admin plugin should be higher priority";
+  Dannan has no plugin, its part is the kit, on develop). **Owed, once the gate of four runs:** review Mimir's
+  build/designs/admin-api.md draft 2 as the kit's owner, and its three questions (stream ceilings per subject and in
+  all in ApiOptions or each service's own; the two-certificate admin listener and its config names; what changed in
+  the kit since its pin that a host must adopt).
 - **Dagda asks `sched::ClassWaits` for one more count (2026-12-23; not for 0.16.0, not blocking; not yet checked
   here):** the waits that ended unadmitted at their own deadline or no-progress window while they were holding back
   the waiters behind them (queued with holding set, nothing ahead holding them back; not a stop or a cancel), with a
