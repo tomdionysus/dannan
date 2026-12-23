@@ -733,6 +733,12 @@ once they are on apt.
   per-name round counts about 10 thread hops and 12 to 14 whole-value copies a write, and it expects to ask, with a
   measurement and through the coordinating session, for a batched or log-shaped change in 0.17.0. The fairness remedy
   must not stand in that change's way.
+  Mimir's profile (2026-12-23; mimir build/gate-results/2026-12-23-prof1/SUMMARY.md): a lone node, MemoryStore, no
+  network or disk, 130 to 267 us of CPU a write against Valkey 8's 14 us; 25 to 43% of samples in malloc, free and
+  memcpy; Dannan's agreement code 12% (MemoryStore load, keep and prepared; Attempt and Accept teardown; keep_last; Run
+  construction): a strand, timer and Attempt per write, and whole-value copies. The batched or log-shaped round's
+  design (after 0.16.0; its placement is the maintainer's, with the design in hand) carries a per-write CPU budget
+  measured the same way.
 - **(A)'s guarantee is scoped to the stamped change's own name** (the coordinating session, 2026-12-23, option 1): a
   raise orders only changes of its own name. Reason: Kvasir, the only consumer, routes every raise and change of a range
   through the range's name; a slot-wide raise reads the whole slot and needs its own design, recorded as a 0.17.0
