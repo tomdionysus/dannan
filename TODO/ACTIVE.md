@@ -101,6 +101,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     without it begins at the wall, and a stamp can repeat. Mend: load() takes the larger of the two, the first raise
     seals it; red test first (custody given with the wall behind the file's ceiling). Recommended for 0.16.0, after (A);
     placement asked of the maintainer through the coordinating session. Mimir carries it meanwhile.
+    Mimir's case for the tests: a state Mimir already carried (counter equal to the file) starts cleanly.
   - **Hearth's WebSocket need (2026-12-23, the maintainer's ruling to Hearth; after 0.16.0, placement the maintainer's):**
     RFC 6455 on `http::Server`, the upgrade on an existing route after the router, Origin check and limits; text and
     binary frames, fragmentation, ping/pong, close; a connection port with a fake. Bounds as settings: frame, message,
