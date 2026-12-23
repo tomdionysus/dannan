@@ -5104,8 +5104,7 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     const auto count = std::min(batch, found.names.size() - from);
     const auto first = found.names.begin() + static_cast<std::ptrdiff_t>(from);
     Agreement::forget_on(
-        core, space, found.slot, {first, first + static_cast<std::ptrdiff_t>(count)}, found.set.nodes, found.set.version,
-        std::min(left(), core->tuning.resolve_wait), steps,
+        core, space, found.slot, {first, first + static_cast<std::ptrdiff_t>(count)}, found.set.nodes, found.set.version, left(), steps,
         [self = shared_from_this(), at, from, count](const Outcome& result) {
           // Told already: these were counted as left when it was.
           if (!self->done) return;
