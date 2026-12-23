@@ -94,6 +94,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   session as a need of its own. The run for d796aaae passed, and the three superseded Dependabot pull requests (1 to 3)
   are closed.
 - **Asked of this session, 2026-12-23 (the coordinating session):**
+  - **Hearth's question, after 0.16.0's open items (no work asked):** one agreement register's compare-and-set rounds
+    a second, and how many registers can be live at once, as of 0.16.0, with what limits each (the per-name round's
+    costs, acceptor queues per space, memory per live name), and whether 0.17.0's possible batched round changes it.
+    Answer to the coordinating session, from the code and a measurement, not guessed.
   - Kvasir's stamps: answered directly. Commit stamps are Dannan's (txn_begin, lay with raise_stamp 0, commit with `after`),
     a raise below the floor is a silent no-op, a plain change has no stamp. Open: a snapshot read raising the slot's floor
     by an identity change with raise_stamp = S. **Placed in 0.16.0** (Decisions). **Begun:** `feature/snapshot-raise`
