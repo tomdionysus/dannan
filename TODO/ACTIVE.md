@@ -116,14 +116,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     **Progress (2026-12-23 15:10Z):** a1849d84 (local), the stub `change_stamped()` (the stamp the clock's, unchecked)
     with six `StampedChange.*` tests, adoption across names and on the same name included; scratch tree
     build/stamp/wt-stampred at it; build/runs16.sh runs it red, queued for a Pi (the lost one still unreachable,
-    noted on the board). **Asked of the coordinating session:** (1, recommended) scope the guarantee to raises on the
-    stamped change's own name, or (2) a slot-wide raise that reads and finishes the whole slot (0.17.0). Building
-    meanwhile what both share, uncommitted in wt-stamp: `Accept::stamp`, checked in on_accept (refused at or below the
-    floor with the floor told, else the floor raised to it), two acceptor tests in agree_caspaxos_test.cpp; the wire done
-    (a form byte after forget_floor, bit 1 prefix, bit 2 stamp; an accept answer may tell the floor with a refusal, the
-    old refusal test amended, since that rule changed; `AgreementWire.AStampedAcceptCarriesItsStampAfterTheFloors`).
-    Next: commit that WIP, then the proposer (Attempt: the stamp from now or the floor told + 1, retry above a refused
-    floor, the Change handed it), replacing the stub.
+    noted on the board). **Adoption: option 1** (Decisions): a raise orders only changes of its own name.
+    **Built (local, wt-stamp):** 53badfc9, `Accept::stamp` checked in on_accept (refused at or below the floor with the
+    floor told, else raised to it), two acceptor tests, the wire (a form byte after forget_floor, bit 1 prefix, bit 2
+    stamp; an accept answer may tell the floor with a refusal, the old refusal test amended since that rule changed;
+    `AgreementWire.AStampedAcceptCarriesItsStampAfterTheFloors`); 96d1969b, the proposer replacing the stub (a stamped
+    Attempt constructor and fast form, stamp = max(clock, floor told + 1), the Run stamping again above a refused floor,
+    a found earlier accept committed with its own stamp, repeatable and deltas refused, every replica must serve the
+    floor). Unbuilt so far: `tools/ci.sh check` only. **Next:** runs16 (the stub red, queued); then a Pi build and run
+    of 96d1969b on `StampedChange.*:SnapshotRaise.*:AgreementStampFloor.*:AgreementWire.*`; rework the cross-name test
+    to assert the scope (condition 1), the same-name red from a break (3); the one-sentence scope in the header docs
+    of change_stamped and the raise (2); CHANGELOG and docs; gate and land; tell Kvasir the scope.
   - **max_txn_parts (256):** sized and recommended for 0.17.0: record format 2 behind an advert (0.15 and 0.16 decoders
     refuse more than 256), up to max_slots parts, transact() carrying piece manifests (piece registers, 0.17.0), locks and
     resolves batched, proved at thousands of parts across a transfer and a restart; two to three sessions. Consumers:
@@ -701,6 +704,11 @@ once they are on apt.
 
 ## Decisions
 
+- **(A)'s guarantee is scoped to the stamped change's own name** (the coordinating session, 2026-12-23, option 1): a
+  raise orders only changes of its own name. Reason: Kvasir, the only consumer, routes every raise and change of a range
+  through the range's name; a slot-wide raise reads the whole slot and needs its own design, recorded as a 0.17.0
+  question for when a consumer needs cross-name ordering. Conditions: the cross-name test asserts the scope; the header
+  docs say it in one sentence; the same-name red comes from a break. Dannan tells Kvasir when it lands.
 - **Planned work goes in the next minor** (the coordinating session, 2026-12-23, applying the maintainer's rule of
   2026-12-13): contended-round fairness and JSON integers past 64 bits are 0.16.0's, not 0.17.0's. Reason: only the
   maintainer's explicit 0.17.0 list goes later; fairness breaks "every command works whichever node a client talks to".
