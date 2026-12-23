@@ -77,9 +77,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        land-relayed-open.txt, land-forced.txt, land-sweep.txt, land-llms.txt; rec.py keys `timers`, `forced`,
        `sweep`, `llms`). Then restore this ACTIVE.md onto develop as its own commit, follow hosted CI on the final
        tip, report to the coordinating session per branch, tell Kvasir, Dagda and Mimir the commits.
-     - **Two more landings may be owed before the tag** (below): the kit's `<service>:admin` rule (Tir Admin's
-       ruling) and the Codec chain call (the maintainer to be asked). Whether either joins the one gate is the
-       coordinating session's to rule; neither holds the gate of four unless it says so.
+     - **More landings before the tag** (below), none holding the gate of four unless the coordinating session
+       says so: (a) the kit's `<service>:admin` rule, **written** on `fix/admin-scope-includes` (build/admin/wt-admin,
+       off eb23c577: tests c7a72d8f, the rule 4f092a99, ci.sh check 0, pushed), reds not yet run
+       (build/runs22.sh: r1 the tests alone at c7a72d8f, r2 `scratch/admin-r2` 49d08d78 in build/admin/wt-adminred,
+       the service's admin taken for any service's scope, then green, filter `Admin*`; expected r1 fails
+       TheServicesAdminScopeIncludesItsOtherScopes only, r2 fails AnotherServicesAdminScopeIncludesNothingHere
+       only); owed: run it after runs21, tell the coordinating session and Lugh before it lands, ask whether it
+       joins the one gate; (b) the kit's password sign-on (Decisions, 2026-12-23): **design note first**, to the
+       coordinating session, with its place in the order; no code yet; (c) the Codec chain call, if the maintainer
+       says 0.16.0 (to be asked by interactive question once the gate of four runs).
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
@@ -128,12 +135,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   append-only keep until 0.17.0, Mimir's large-value writes reading and hashing the whole value); tell the
   coordinating session, Dagda and Mimir his answer.
 - **Admin kit, questions answered 2026-12-23 (askers and the coordinating session told):** Lir: hosted message types
-  are names registered with RouteTable::add, never numbers; the kit has no password sign-on, bearer credentials
-  through the Verifier port only. Mimir: a configured token stays refused on step-up routes. Lugh: it takes develop
+  are names registered with RouteTable::add, never numbers; the kit had no password sign-on, bearer credentials
+  through the Verifier port only (superseded the same day: Decisions, the kit's password sign-on). Mimir: a configured token stays refused on step-up routes. Lugh: it takes develop
   eb23c577 for its Verifier adapter; **api.h's Verifier, Verdict and Principal are settled for 0.16.0, and a change to
   that port before the tag goes to the coordinating session first** (it would cost five services). Tir Admin and the
   coordinating session told where the kit stands (the maintainer: "Your Tir Admin plugin should be higher priority";
-  Dannan has no plugin, its part is the kit, on develop). **Owed, once the gate of four runs:** review Mimir's
+  Dannan has no plugin, its part is the kit, on develop). Mimir's admin API and plugin ship in Mimir 0.3.0 (the
+  maintainer, 2026-12-23, relayed), so its kit questions are on 0.3.0's path. **Owed, once the gate of four runs:** review Mimir's
   build/designs/admin-api.md draft 2 as the kit's owner, and its three questions (stream ceilings per subject and in
   all in ApiOptions or each service's own; the two-certificate admin listener and its config names; what changed in
   the kit since its pin that a host must adopt).
@@ -357,13 +365,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     (1) **`<service>:admin` includes every other scope of that service**: a route needing `<service>:read` or any
     `<service>:<area>.read` or `.write` takes a credential holding that scope or `<service>:admin`; no other scope
     includes another; whoami still answers the scopes as granted. **This changes the kit before 0.16.0** (the exact
-    match at dannan/admin/api.cpp about line 756, the kit's own routes included): not started; a test seen red
-    first; tell the coordinating session and Lugh before it lands (it is not the Verifier port, but it is
-    dannan/admin). (2) `internal` (500) is in the error table; the kit keeps answering it. (3) A node's token stays
+    match at dannan/admin/api.cpp about line 756, the kit's own routes included): written on
+    `fix/admin-scope-includes` (Resume here, item 3), reds to run; tell the coordinating session and Lugh before
+    it lands (it is not the Verifier port, but it is dannan/admin). (2) `internal` (500) is in the error table; the kit keeps answering it. (3) A node's token stays
     refused at a step-up route; which routes ask for step-up, and what, must be settable by the service's operator.
     Read so far: step-up is per route in the service's own RouteOptions (acr_values, max_age), so a service feeds
-    it from its settings; **owed:** confirm the kit's own routes (Common, DannanRoutes) ask for none, then answer
-    Tir Admin. The console sends plain bearer tokens, no DPoP: the Verifier port needs no request passed to it.
+    it from its settings; the kit's own routes (Common, DannanRoutes) name neither acr_values nor max_age
+    (checked on eb23c577). **Owed:** answer Tir Admin so. The console sends plain bearer tokens, no DPoP: the Verifier port needs no request passed to it.
   - The maintainer: D12.
   - Mimir: its per-try deadline grows with the value's size (Mimir's own change).
   - No 0.16.0 tag, bump or staging without the coordinating session's fresh yes; a version only for new function or a need.
@@ -862,6 +870,18 @@ once they are on apt.
 
 ## Decisions
 
+- **The kit's password sign-on is 0.16.0's** (the maintainer, 2026-12-23, his choice in the coordinating session's
+  interactive round, relayed: "Dannan kit, 0.16.0"): the one password sign-on for services' standalone admin pages is
+  built in Dannan's admin kit, as an adapter of the Verifier port plus its sign-on route; Lir, Louhi, Mimir and
+  Kvasir write none of their own (it answers his 2026-11-20 order to them for "both a username/password and Lugh").
+  The design is Dannan's. The coordinating session's asks, its own words and not the maintainer's: no RSA, a password
+  never logged or echoed, bounded readers, back-off per address and per user, what a signed-on session counts as for
+  step-up said plainly, red first; the design note goes to it before any code, with its place in 0.16.0's order
+  against the gate of four. Reason for the place: one implementation in the lowest project all four reach.
+- **`<service>:admin` includes that service's other scopes, in the kit** (Tir Admin's ruling, 2026-12-23): the rule
+  holds only for a route whose scope is this service's own (`<service>:` prefix); a route naming another service's
+  scope is matched exactly. Reason: the contract says "of that service", and admin here must not open what another
+  service's scope guards.
 - **0.16.0's remaining order** (the coordinating session, 2026-12-23): JSON, (B), (A) on (B), then the timers with the
   relayed open, the wire version tests, LLMS and contended-round fairness, then Boost 1.93.0 with its matrix, the
   sanitized packages and the full matrix once; each gated once, no reruns; tell the coordinating session when all of it
