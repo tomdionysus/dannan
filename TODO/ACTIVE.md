@@ -69,10 +69,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Asked of this session, 2026-12-23 (the coordinating session):**
   - Kvasir's stamps: answered directly. Commit stamps are Dannan's (txn_begin, lay with raise_stamp 0, commit with `after`),
     a raise below the floor is a silent no-op, a plain change has no stamp. Open: a snapshot read raising the slot's floor
-    by an identity change with raise_stamp = S, which no doc or test covers; offered red first, the coordinating session to
-    place it.
-  - **max_txn_parts (256):** design a way past it (a paged or chained part list), size it, say whether it fits 0.16.0
-    without holding it materially. Two consumers: Kvasir across ranges, Mimir's flush and swap above 256 shards.
+    by an identity change with raise_stamp = S. **Placed in 0.16.0** (Decisions); its own branch, red first.
+  - **(A), Kvasir's stamped plain change:** reviewed and sized for the coordinating session (2026-12-23). The prepare-floor
+    form is unsound: the fast path has no prepare, and the floor is per slot while promises are per name. Proposed:
+    the accept carries the stamp, each acceptor refuses it at or below its slot floor (telling the floor) and raises the
+    floor in the same accept, and the proposer retries above it; change_deltas and repeatable refused with a stamp. Reds:
+    the fast path against a raise on another name, adoption of a stamped accept (the floor carried), a decider behind the
+    floor, retry, both refusals. About a day and a half, after (B); recommended for 0.16.0. Kvasir accepted the
+    conditions. **Waiting on the coordinating session's placement.**
+  - **max_txn_parts (256):** sized and recommended for 0.17.0: record format 2 behind an advert (0.15 and 0.16 decoders
+    refuse more than 256), up to max_slots parts, transact() carrying piece manifests (piece registers, 0.17.0), locks and
+    resolves batched, proved at thousands of parts across a transfer and a restart; two to three sessions. Consumers:
+    Kvasir across ranges, Mimir's flush and swap above 256 shards; both refuse past 256 meanwhile. The coordinating
+    session decides.
      - **Then:** the counts here and in COMPLETED.md; fast-forward
        `feature/relayed-open-deadline`, merge develop, gate, land with build/land-relayed-open.txt and a rec.py key, follow
        the hosted run; report to the coordinating session.
@@ -659,6 +668,11 @@ once they are on apt.
   connect's handler closes the socket; a connect that won the race with its bound is a connection; `local_endpoint` with an
   error_code. Reason: a close on the strand ahead of a queued success leaves the handler a dead socket, and the throw ends
   the process.
+- **A snapshot read raises its slot's stamp floor, a guarantee of 0.16.0** (the coordinating session, 2026-12-23): after an
+  identity change with raise_stamp = S, every later commit in the slot stamps above S, fast path and a decider whose clock
+  is behind S included; the guide says so, with the rule that a raise below the floor is a silent no-op. Red test first;
+  a red beyond the missing guarantee goes to the coordinating session before any mend. Tell Kvasir when it lands. Reason:
+  Kvasir's cross-range snapshots ship on 0.16.0, and without it a later commit decided on a slow clock lands at or below S.
 - **The punch race's proof is a tests-only hook (B)** (the coordinating session, 2026-12-23): `PunchOptions::connect_answered`
   runs on the open's strand as a connect answers, and the answer is acted on after what it queued. Reason: the seamless
   proof (A') hung on the reactor's order, which a later Boost could change and turn the test green on the old code; the
