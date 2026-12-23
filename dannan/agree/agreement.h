@@ -691,7 +691,10 @@ class DANNAN_API Agreement {
   ///   slot's floor is raised to as this commits, or 0 to be told it alone. The change that lays an intent passes 0,
   ///   and the highest Outcome::stamp_floor told of any is passed to Transaction::commit() as `after`; the
   ///   change that resolves one of a committed transaction passes its commit stamp. So a transaction commits above
-  ///   every one it follows. Nothing is raised or told unless every node of the set publishes stamps_advert().
+  ///   every one it follows. A snapshot read at S passes S with an identity change of any name of the slot: every
+  ///   transaction that commits in the slot after it stamps above S (0.16.0, a guarantee). The floor only rises, so a
+  ///   raise at or below it is a silent no-op, and Outcome::stamp_floor tells it as it stands. Nothing is raised or
+  ///   told unless every node of the set publishes stamps_advert().
   /// @throws std::invalid_argument for more than one name, as a change of several could be half taken:
   ///   transact() changes several together. A read may name several.
   void change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce,

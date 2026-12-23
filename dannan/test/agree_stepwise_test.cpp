@@ -140,6 +140,33 @@ struct Step {
     EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
     return out ? *out : Outcome{};
   }
+  // A snapshot reader's raise (0.16.0): an identity change of `name` in `slot` by node `at`, raising the slot's floor to `stamp`.
+  Outcome snapshot(size_t at, Slot slot, Name name, uint64_t stamp) {
+    std::optional<Outcome> out;
+    cluster.agreement(at).change(
+        Cluster::space, slot, {std::move(name)}, cluster.genesis().nodes, Cluster::genesis_version,
+        [](std::span<const std::optional<Bytes>> current) { return Changed{{current.begin(), current.end()}, {}, {}, false}; }, {}, 5000ms,
+        world.io.get_executor(), [&](Outcome o) { out = std::move(o); }, stamp);
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+    return out ? *out : Outcome{};
+  }
+  // A register transaction by node `at` writing `name` in `slot`.
+  TxnOutcome transact(size_t at, Slot slot, Name name) {
+    std::optional<TxnOutcome> out;
+    std::optional<std::string> resolved;
+    cluster.agreement(at).transact(
+        Cluster::space, {TxnPart{slot, cluster.genesis().nodes, Cluster::genesis_version, {std::move(name)}}}, options(),
+        [](const std::vector<std::vector<std::optional<Bytes>>>&) {
+          TxnChanged made;
+          made.values = {{Bytes{9}}};
+          return made;
+        },
+        5000ms, world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+    world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out && resolved);
+    return out ? *out : TxnOutcome{};
+  }
   struct Finished {
     std::optional<TxnState> state;
     Outcome out;
@@ -246,6 +273,66 @@ TEST(Stepwise, ADeltaChangeRaisesTheFloorAndIsToldIt) {
   };
   EXPECT_EQ(delta(2, 7'000'000), 7'000'000u);
   EXPECT_EQ(delta(3, 0), 7'000'000u);
+}
+
+// A snapshot read at S raises its slot's floor to S by an identity change of a name of its own (0.16.0, a guarantee): every
+// transaction that commits in the slot after it stamps above S, whatever the deciding node's clock says. Every clock here is
+// far behind S, and nothing but the floor tells a transaction of S.
+constexpr uint64_t snapshot_at = 7'000'000;
+const Name snapshot_name{'s', 'n', 'a', 'p'};
+
+TEST(SnapshotRaise, ALaterTransactionThatLaysItsOwnIntentsCommitsAbove) {
+  Step t(517);
+  ASSERT_TRUE(t.snapshot(2, 0, snapshot_name, snapshot_at).committed);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  ASSERT_LT(t.clock, snapshot_at);
+  const auto locked = t.row(1, 0, 1, 0);
+  ASSERT_TRUE(locked.stamp_floor);
+  EXPECT_GE(*locked.stamp_floor, snapshot_at);
+  const auto committed = t.commit(*txn, {0}, t.resolver(), locked.stamp_floor.value_or(0)).first;
+  ASSERT_TRUE(committed.committed) << committed.why;
+  EXPECT_GT(committed.commit_stamp, snapshot_at);
+}
+
+TEST(SnapshotRaise, ALaterRegisterTransactionCommitsAbove) {
+  Step t(518);
+  ASSERT_TRUE(t.snapshot(2, 0, snapshot_name, snapshot_at).committed);
+  for (size_t at = 0; at < 3; ++at) {
+    SCOPED_TRACE(at);
+    const auto out = t.transact(at, 0, Name{'k', static_cast<uint8_t>('0' + at)});
+    ASSERT_TRUE(out.committed) << out.why;
+    EXPECT_LT(out.id.stamp(), snapshot_at);
+    EXPECT_GT(out.commit_stamp, snapshot_at);
+  }
+}
+
+// A lock taken on one round, by a node that reserved its name before the snapshot: the snapshot's prepare was of
+// another name, so it took no reservation away, and the lock's accept is told the floor all the same.
+TEST(SnapshotRaise, ALockOnTheFastPathIsToldIt) {
+  Step t(519);
+  t.row(1, 0, 1, 0);
+  ASSERT_TRUE(t.row(1, 0, 2, 0).fast);
+  ASSERT_TRUE(t.snapshot(2, 0, snapshot_name, snapshot_at).committed);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  const auto locked = t.row(1, 0, 3, 0);
+  EXPECT_TRUE(locked.fast);
+  ASSERT_TRUE(locked.stamp_floor);
+  EXPECT_GE(*locked.stamp_floor, snapshot_at);
+  const auto committed = t.commit(*txn, {0}, t.resolver(), locked.stamp_floor.value_or(0)).first;
+  ASSERT_TRUE(committed.committed) << committed.why;
+  EXPECT_GT(committed.commit_stamp, snapshot_at);
+}
+
+// The floor only rises: a raise below it changes nothing and is no error, and the floor is told as it stands.
+TEST(SnapshotRaise, ARaiseBelowTheFloorIsASilentNoOp) {
+  Step t(520);
+  ASSERT_TRUE(t.snapshot(2, 0, snapshot_name, snapshot_at).committed);
+  const auto lower = t.snapshot(1, 0, snapshot_name, snapshot_at - 1);
+  ASSERT_TRUE(lower.committed) << lower.why;
+  EXPECT_EQ(lower.stamp_floor, snapshot_at);
+  EXPECT_EQ(t.row(0, 0, 1, 0).stamp_floor, snapshot_at);
 }
 
 TEST(Stepwise, NoFloorIsToldWhileAReplicasStoreKeepsNone) {
