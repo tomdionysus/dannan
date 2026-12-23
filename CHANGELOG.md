@@ -1,5 +1,9 @@
 # Unreleased
 
+- New, JSON: `json::ParseOptions` and a `json::parse` overload taking it. With `refuse_wide_integers` (off by default) a
+  parse refuses an integer outside int64 and uint64, which Boost.JSON otherwise makes a double and so loses digits, and
+  `why` says at which byte it began (Ilmarinen's `--jq`, which must not differ from gojq silently). Exact integers of any
+  size, with a value of Dannan's own, are 0.17.0's.
 - New, wire: a node that shares no wire version with a peer says so. Once the peer has proved itself, the accepting node sends
   a proven refusal naming the versions it speaks, then closes; before, it closed without a word, so only one end could log
   why. Both ends warn once for a peer and count every time (`wire_mismatches` in `Node::traffic()`). A dial closed without an
