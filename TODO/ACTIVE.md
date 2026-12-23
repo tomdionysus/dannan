@@ -718,7 +718,10 @@ once they are on apt.
   sanitized packages and the full matrix once; each gated once, no reruns; tell the coordinating session when all of it
   is on develop and green. Reason: planned work goes in the next minor, not a later one (the maintainer's rule). The
   fairness remedy is not designed until the coordinating session brings Mimir's write-path profile, which may land in
-  the per-name round.
+  the per-name round. Heads-up (2026-12-23): Mimir's gate is a standard Redis server's write rate; its trace of the
+  per-name round counts about 10 thread hops and 12 to 14 whole-value copies a write, and it expects to ask, with a
+  measurement and through the coordinating session, for a batched or log-shaped change in 0.17.0. The fairness remedy
+  must not stand in that change's way.
 - **(A)'s guarantee is scoped to the stamped change's own name** (the coordinating session, 2026-12-23, option 1): a
   raise orders only changes of its own name. Reason: Kvasir, the only consumer, routes every raise and change of a range
   through the range's name; a slot-wide raise reads the whole slot and needs its own design, recorded as a 0.17.0
