@@ -188,6 +188,7 @@ class Node::NodesNoun final : public Nodes {
     return _node._net ? _node._net->peer_latencies() : decltype(latencies()){};
   }
   std::optional<std::chrono::milliseconds> clock_offset(const identity::NodeId& node) const override { return _node._clock_offsets.offset(node); }
+  std::optional<membership::ClockOffsets::Measured> clock_sample(const identity::NodeId& node) const override { return _node._clock_offsets.measured(node); }
   bool clock_in_bounds() const override { return !_node._hlc->out_of_bounds(); }
   std::vector<membership::IdentityReset> identity_resets() const override { return _node._members.identity_resets(); }
   bool apply_identity_reset(const membership::IdentityReset& reset) override { return _node.apply_identity_reset(reset); }
@@ -310,15 +311,15 @@ class Node::NodesNoun final : public Nodes {
 class Node::RoutesNoun final : public Routes {
  public:
   explicit RoutesNoun(Node& node) : _node(node) {}
-  void add(net::MessageType type, net::Registration registration, net::RequestHandler handler) override {
+  net::MessageType add(net::Registration registration, net::RequestHandler handler) override {
     if (_node._started) throw std::logic_error("a type's wire rules are fixed once the node has started");
-    if (_node._table.is_core(type)) throw std::logic_error("message type " + std::to_string(static_cast<uint16_t>(type)) + " is one of Dannan's");
-    _node._table.add(type, std::move(registration));
+    const auto type = _node._table.add(std::move(registration));
     if (handler) bind(type, std::move(handler));
+    return type;
   }
-  void retire(net::MessageType type) override {
+  void retire(const std::string& name) override {
     if (_node._started) throw std::logic_error("message types are retired before the node starts");
-    _node._table.retire(type);
+    _node._table.retire(name);
   }
   void bind(net::MessageType type, net::RequestHandler handler) override {
     if (!handler) return bind_deferred(type, {});
@@ -332,7 +333,7 @@ class Node::RoutesNoun final : public Routes {
                   });
   }
   void bind_deferred(net::MessageType type, net::DeferringHandler handler) override {
-    if (_node._table.is_core(type)) throw std::logic_error("message type " + std::to_string(static_cast<uint16_t>(type)) + " is one of Dannan's");
+    if (_node._table.is_core(type)) throw std::logic_error("message type " + _node._table.name(type) + " is one of Dannan's");
     contract::WriteLock lock(_node._handlers_mutex);
     _node._handlers[type] = std::move(handler);
   }
@@ -495,8 +496,9 @@ class Node::BudgetNoun final : public Budget {
       throw std::invalid_argument("a unit of " + std::string(sched::work_class_name(work)) + " work (" + std::to_string(unit_bytes) +
                                   " bytes) does not fit the node's budget for it (" + std::to_string(room) + " bytes)");
   }
+  sched::MemoryOwner add_owner(const std::string& name) override { return _node._memory.add_owner(name); }
   std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, uint64_t bytes) override {
-    return _node._memory.try_acquire(work, sched::MemoryOwner::hosted_first, bytes);
+    return _node._memory.try_acquire(work, sched::MemoryOwner::hosted, bytes);
   }
   std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, sched::MemoryOwner owner, uint64_t bytes) override {
     return _node._memory.try_acquire(work, hosted(owner), bytes);
@@ -512,9 +514,9 @@ class Node::BudgetNoun final : public Budget {
 
  private:
   static sched::MemoryOwner hosted(sched::MemoryOwner owner) {
-    if (static_cast<uint16_t>(owner) < static_cast<uint16_t>(sched::MemoryOwner::hosted_first))
-      throw std::invalid_argument("memory owner " + std::to_string(static_cast<uint16_t>(owner)) + " is Dannan's; a hosted system numbers its own from " +
-                                  std::to_string(static_cast<uint16_t>(sched::MemoryOwner::hosted_first)));
+    if (static_cast<uint64_t>(owner) < contract::first_named_number)
+      throw std::invalid_argument("memory owner " + contract::number_text(static_cast<uint64_t>(owner)) +
+                                  " is Dannan's; a hosted system names its own (Budget::add_owner)");
     return owner;
   }
 
@@ -691,6 +693,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _inbound(_config.inbound, _files, _config.state_path, _wall, _config.reprobe_while_capable, _config.reprobe_while_incapable, _config.heartbeat),
       _members(initial_self(_config, _identity.id, _identity.durability_epoch, _inbound.capable()), _config.dead_after, _steady, _wall,
                storage::Location(_files, _config.state_path / "membership" / "known-nodes.bin"), _config.forget_after, _config.roster_limits),
+      _clock_offsets(*_steady, _config.clock_sample_lifetime),
       _agreed(_identity.id, storage::Location(_files, _config.state_path / "membership" / "agreed-nodes.bin")),
       _telemetry(_identity.id, _config.fresh_id ? _config.fresh_id() : identity::NodeId::random(_suite.entropy), _steady, _wall,
                  storage::Location(_files, _config.state_path / "telemetry" / "last-known.bin"), _config.telemetry_layout, _config.telemetry_persistence),
@@ -1261,6 +1264,8 @@ status::TrafficTotals Node::traffic() const {
     out.out_bytes[i] = _traffic->out_bytes[i].load(std::memory_order_relaxed);
   }
   out.retire_lingers_cut = _traffic->retire_lingers_cut.load(std::memory_order_relaxed);
+  out.wire_mismatches = _traffic->wire_mismatches.load(std::memory_order_relaxed);
+  out.handshakes_closed = _traffic->handshakes_closed.load(std::memory_order_relaxed);
   return out;
 }
 
@@ -1386,12 +1391,23 @@ void Node::topology_changed(bool quiet) {
   {
     contract::Lock lock(_watch_mutex);
     std::map<identity::NodeId, NodeRecord> now;
-    for (auto& node : _members.active())
-      if (node.id != _identity.id) now.emplace(node.id, std::move(node));
+    std::map<identity::NodeId, uint64_t> arrivals;
+    for (auto& [node, arrival] : _members.arrived()) {
+      if (node.id == _identity.id) continue;
+      arrivals.emplace(node.id, arrival);
+      now.emplace(node.id, std::move(node));
+    }
+    std::vector<identity::NodeId> returned;
     for (const auto& [id, node] : now) {
       const auto before = _told.find(id);
       if (before == _told.end()) {
         changes.push_back({RosterChange::Kind::joined, node});
+        membership = true;
+      } else if (_told_arrivals.at(id) != arrivals.at(id)) {
+        // Silent past dead_after and heard again since the last reading: told as both, in order.
+        changes.push_back({RosterChange::Kind::left, before->second});
+        changes.push_back({RosterChange::Kind::joined, node});
+        returned.push_back(id);
         membership = true;
       } else if (shape_changed(before->second, node)) {
         changes.push_back({RosterChange::Kind::changed, node});
@@ -1407,7 +1423,8 @@ void Node::topology_changed(bool quiet) {
     for (const auto& change : changes)
       if (change.kind == RosterChange::Kind::joined) joined.push_back(change.node.id);
     _told = std::move(now);
-    tell_adverts_locked();
+    _told_arrivals = std::move(arrivals);
+    tell_adverts_locked(returned);
     for (const auto& [_, watcher] : _watchers)
       for (const auto& change : changes) asio::post(watcher.executor, [handler = watcher.handler, change] { handler(change); });
     // A join adds to the agreed roster in memory, and gives a stood-down member its vote back; then
@@ -1436,10 +1453,15 @@ void Node::topology_changed(bool quiet) {
   if (membership) _events.notify(status::NodeEvents::membership);
 }
 
-void Node::tell_adverts_locked() {
+void Node::tell_adverts_locked(const std::vector<identity::NodeId>& returned) {
   if (_advert_watchers.empty()) return;
   const auto now = _steady->now();
   for (auto& [watch_id, watcher] : _advert_watchers) {
+    for (const auto& id : returned) {
+      if (!watcher.told.erase(id)) continue;
+      watcher.last.erase(id);
+      asio::post(watcher.executor, [handler = watcher.handler, change = AdvertChange{id, std::nullopt}] { handler(change); });
+    }
     // Every peer with a value now or one told before.
     std::map<identity::NodeId, std::optional<net::Bytes>> current;
     for (const auto& [id, node] : _told)
@@ -1978,8 +2000,13 @@ void Node::probe_clocks(asio::any_io_executor on, std::function<void()> done) {
   // As the membership pass: a peer that takes no inbound connection and has no session open to it
   // is not dialled for a probe, so a probe never asks level 0 for a path.
   std::vector<NodeRecord> peers;
+  // Kept: the agreed members, a silent one included (judge_clock() counts it until its samples
+  // expire), and the active peers; a peer neither keeps no samples.
+  auto kept = _agreed.members();
   for (auto& node : _members.active())
-    if (node.id != _identity.id && (node.inbound_capable() || _net->has_route(node.id, net::Lane::control))) peers.push_back(std::move(node));
+    if (kept.insert(node.id), node.id != _identity.id && (node.inbound_capable() || _net->has_route(node.id, net::Lane::control)))
+      peers.push_back(std::move(node));
+  _clock_offsets.retain(kept);
   struct Round {
     std::atomic<size_t> left;
     std::function<void()> done;
@@ -2019,7 +2046,8 @@ void Node::probe_clocks(asio::any_io_executor on, std::function<void()> done) {
 void Node::judge_clock() {
   // Against the members not departed (the partition design, 2026-12-08, step 8): a departed member's
   // last offset is no evidence, and a node alone among departed members must still issue. A draining
-  // member is still reachable, so its clock still counts; a silent one counts with its last offset.
+  // member is still reachable, so its clock still counts; a silent one counts with its last offset
+  // while that is within NodeConfig::clock_sample_lifetime.
   auto judged = _agreed.members();
   {
     contract::Lock lock(_watch_mutex);

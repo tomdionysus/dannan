@@ -1,5 +1,30 @@
 # Unreleased
 
+- New, JSON: `json::ParseOptions` and a `json::parse` overload taking it. With `refuse_wide_integers` (off by default) a
+  parse refuses an integer outside int64 and uint64, which Boost.JSON otherwise makes a double and so loses digits, and
+  `why` says at which byte it began (Ilmarinen's `--jq`, which must not differ from gojq silently). Exact integers of any
+  size, with a value of Dannan's own, are 0.17.0's.
+- New, wire: a node that shares no wire version with a peer says so. Once the peer has proved itself, the accepting node sends
+  a proven refusal naming the versions it speaks, then closes; before, it closed without a word, so only one end could log
+  why. Both ends warn once for a peer and count every time (`wire_mismatches` in `Node::traffic()`). A dial closed without an
+  answer is warned of with this node's own versions, as possibly a node before 0.16.0, and counted in `handshakes_closed`.
+  New: `net::WireVersionMismatch` and `net::HandshakeClosed`, both `HandshakeRefused`.
+- Fixed, the roster watch: a peer silent past `dead_after` and heard again, directly or by gossip, before the node next looked at its
+  roster was told to nobody, though a `left` and a `joined` are promised (Ilmarinen's reading). It is now told as `left`, with the
+  record last held, then `joined`, with the new one; an advert watcher is told the withdrawal, then the value. **Behaviour change:** a
+  watcher sees this pair after a short silence where it saw nothing before, and the two incarnations say whether the peer restarted.
+  New: `membership::Membership::arrived()`, the active nodes, each with the number of its arrival.
+- Fixed, HTTP: the server served an HTTP/1.1 request with no Host, and one with several or an invalid one, and
+  refused a target in absolute form (RFC 9112 3.2 and 3.2.2). Each of the first is now 400 before any route or
+  `/health`; an absolute-form target (`http://` or `https://`, no userinfo) is taken, and its authority is the
+  request's host whatever Host says. New: `Exchange::host()`, the host the request is for, as sent.
+- Fixed, clocks: a clock put right while its peers were silent stayed out of bounds until enough of them answered, as
+  each silent member counted with the last offset measured, from when the clock was wrong (Lugh's reading). A clock
+  probe's answer is believed for `NodeConfig::clock_sample_lifetime` (`cluster.clock_sample_ms`, a minute) and no
+  longer; a peer with none newer counts as not yet probed, and one neither agreed nor active is forgotten. New:
+  `Nodes::clock_sample(peer)`, the offset with its age, `age_ms` in `/api/v1/dannan/clock`, and
+  `membership::ClockOffsets` takes a time source and the lifetime.
+
 - New, HTTP: URLs that carry their own permission (`dannan/http/signed_url.h`). `http::UrlSigner` signs a `UrlGrant`: a method, a path
   or everything under a prefix, the time it expires, the query's parameters, and one client where wanted. `check(exchange, now)` gives
   back what was granted, or why not: unsigned or unreadable, not matching, or expired. It is HMAC-SHA3-256 under a key of 32 bytes or
@@ -13,6 +38,18 @@
   with `raise_stamp` on `change` and `change_deltas`; a guarded transaction is refused while a replica of its
   first part's set does not. A transfer carries the floor, and fails, naming the node, where a joining node's store
   would lose one in use (docs/guide/transactions.md, docs/upgrading.md).
+- New, transactions, a guarantee: a snapshot read at stamp S that raises its slot's floor to S, by an identity change
+  of any name of the slot with `raise_stamp` S, orders every later commit in that slot above S, on the fast path
+  too and whatever the deciding node's clock. A raise at or below the floor is a silent no-op, and the floor is told as
+  it stands (docs/guide/transactions.md).
+- New, agreement: a stamped change (`Agreement::change_stamped`, Kvasir's). The change is handed a stamp above its slot's
+  stamp floor, taken from the hosted system's clock or just above the floor where the clock is behind it, and its accept
+  raises the floor to it; an acceptor refuses a stamp at or below its floor, telling the floor, and the change is made
+  again above it. `Outcome::stamp` tells the committed change's. So a change committed after a raise to S is stamped
+  above S. A raise orders only changes of its own name: an accept of the change taken by a minority before a raise of
+  another name may still commit below it. A repeatable change or deltas ends not committed. It needs every replica to
+  publish `stamps_advert()`. Wire: an accept carries a form byte after its floors (a prefix guard, a stamp), and an
+  accept answer may tell the floor with a refusal.
 - Fixed, guards: a guard on an absent name held though the name had been written, cleared and forgotten since it was
   read, as forgetting a name took its `changed_at` too. Each slot now keeps the highest it has forgotten
   (`SlotState::forget_floor`), beside its stamp floor and under the same advert. An absent name reads as it, and a
@@ -40,13 +77,21 @@
 - Fixed: an end of a relayed circuit pays credit in whole batches. Chunks that landed while a credit was being
   written were paid as an odd amount, so where a sender held by its window stopped depended on timing, up to seven
   chunks short of the window. Nothing was lost, and the wire is unchanged.
-- Changed, wire: version 4. The first fragment of a message of more than one tells its total (a u64 at the head of
-  its payload, counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in
-  and gives it back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match.
-  A 64 MiB message no longer waits for its last fragment and then copies 64 MiB in one turn of the session's strand.
-  Wire 3 is still spoken: with a 0.15 peer nothing is told, and the message is joined one fragment per turn once
-  its last fragment is in, so the session's other requests and reads go on between them and each fragment is
-  progress for the call it answers.
+- Breaking, wire: version 4 alone, so every node of a cluster stops and starts again together (docs/upgrading.md). A
+  message type is 64 bits, in a header of 32 bytes (a frame costs 60 bytes, where it cost 56).
+- Breaking, API: a hosted system registers its message types by name, `system/message`, and the name gives the 64-bit
+  number (`net::message_type(name)`, a constant). `Routes::add(registration, handler)` returns the type and
+  `Routes::retire(name)` takes the name; `net::first_user_type` is gone, and nobody chooses a number. Two names on one
+  number on a node are refused, the error giving both. `net::WorkStats::unrecognised` counts what arrived of types
+  nothing here handles, and only the first 256 such types have timings of their own.
+- Breaking, API: a hosted system names its memory owners the same way. `sched::MemoryOwner` is 64 bits,
+  `sched::memory_owner(name)` is the owner a name stands for, and `Budget::add_owner(name)` takes the name into use, so
+  `RetainedMemoryStats::owner_names` gives it beside the figure. `MemoryOwner::hosted_first` and the ranges kept for Dagda
+  and Ilmarinen are gone; `Budget::reserve(work, bytes)` charges `MemoryOwner::hosted`.
+- Changed, wire: the first fragment of a message of more than one tells its total (a u64 at the head of its payload,
+  counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in and gives it
+  back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match. A 64 MiB
+  message no longer waits for its last fragment and then copies 64 MiB in one turn of the session's strand.
 - Added, the admin server kit (`dannan::admin`; docs/guide/admin.md): a Tir service's admin API on
   `dannan::http`, as Tir Admin's contract states it. `admin::Api` adds routes, each with its scope, behind one
   `admin::Verifier`, and before each handler answers the preflight, resolves the bearer credential (401
@@ -112,9 +157,22 @@
   slot was written, cleared or created since `read_prefix()` gave the revision, a digest of every name under it and its version,
   made by the port `crypto::Hash` (the last argument of `Agreement`'s constructor). Each acceptor gives its revision with the
   promise; where they differ the prefix's names are paged (`agree_prefix`, message 38, answered by 124) and the majority's
-  revision worked out; each checks again at the accept. A refusal tells `prefix_failed` and the revision held now. Names in
-  other slots are not seen. `AcceptorStore::load_prefix()` has a default. Refused unless every replica of the set publishes
+  revision worked out; each checks again at the accept. A refusal tells `prefix_failed` and the revision held now. `Registers`
+  takes a separator byte, its constructor's last argument, and places a name by the part before the first one, so every name under a prefix
+  that holds it is in one slot; any other prefix is refused. `Registers::misplaced()` tells the names kept in another slot than the
+  facade places them in, and no prefix is guarded by until a whole pass has found none. `AcceptorStore::load_prefix()` has a default. Refused unless every replica of the set publishes
   `Agreement::prefix_advert(space)`; an unguarded message's bytes do not change.
+- Fixed, agreement: every finished call (a change, read, transfer, forget or catch-up) was kept, with its change function and its
+  caller's, until its deadline, as the deadline's timer, which cannot be cancelled, owned it, from 0.9.0 to 0.15.0: about 10 KB a call, so a node making
+  1000 calls a second under a 30-second deadline held some 300 MB for nothing, and a million names written under a long deadline ran
+  out of memory (`std::bad_alloc` under a 9 GB cap, at about 10 KB a name). The timer now holds a call only until it finishes. A sweep (`txn_sweep()`) was kept the same way, with its resolver
+  and the names of the slot in hand; and a fetch begun again that waited for retained memory kept its answer, and what that holds,
+  until the fetch's deadline after room was made. Neither does now. A call nothing else answers is still told at its deadline.
+- Added, agreement: `AcceptorStore::load_page(slot, prefix, after, limit, done)`, a page of a slot's names in name order. A names
+  page (recovery, repair, `Registers::names()` and `misplaced()`) and a prefix page (`read_prefix()`) read the store through it, a
+  store page at a time, going on past names the page leaves out; each read the whole slot or prefix per page before, so going
+  through a slot of n names read about n * n / limit states. The default sorts and cuts `load_prefix()`; `MemoryStore` walks the
+  page alone.
 - Added, the applied window's release and grouped encoding (Mimir's ask B): `AppliedWindow::release(issuer,
   open)` keeps a rising watermark per issuer (`OperationIssuer`, an id's node and epoch; `OperationId::issuer()`
   and `counter()`) and drops that issuer's ids below it, leaving no span; a note of one is `Noted::released`,

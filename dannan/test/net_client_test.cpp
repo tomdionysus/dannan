@@ -18,6 +18,9 @@
 #include <sys/socket.h>
 
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/read.hpp>
+#include <boost/asio/write.hpp>
 #include <cstdio>
 #include <fstream>
 #include <future>
@@ -27,8 +30,10 @@
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/net/client.h"
 #include "dannan/net/server.h"
+#include "dannan/net/wire_notices.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/gate.h"
+#include "dannan/test/fixtures/other_wire.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -45,13 +50,13 @@ namespace asio = boost::asio;
 using namespace std::chrono_literals;
 using sched::FrameType;
 
-constexpr MessageType put_object{2005};
-constexpr MessageType slow{1200};
-constexpr MessageType sluggish{1201};
-constexpr MessageType news{1202};
-constexpr MessageType sluggish_throw{1203};
-constexpr MessageType hurried{1204};
-constexpr MessageType noticed{4242};
+constexpr MessageType put_object = message_type("test/put_object");
+constexpr MessageType slow = message_type("test/slow");
+constexpr MessageType sluggish = message_type("test/sluggish");
+constexpr MessageType news = message_type("test/news");
+constexpr MessageType sluggish_throw = message_type("test/sluggish_throw");
+constexpr MessageType hurried = message_type("test/hurried");
+constexpr MessageType noticed = message_type("test/noticed");
 
 // An io context on its own threads, and the Suite its nodes use.
 struct Io {
@@ -69,25 +74,25 @@ struct Io {
   }
 };
 
-Credentials cluster_key(const crypto::Suite& suite) {
+Credentials cluster_key(const crypto::Suite& suite, const std::string& secret = "client test") {
   test::TempDir dir;
-  std::ofstream(dir.path() / "k") << "client test";
+  std::ofstream(dir.path() / "k") << secret;
   return Credentials(suite, test::load_cluster_key(dir.path() / "k"));
 }
 
 std::shared_ptr<const RouteTable> table() {
   auto routes = RouteTable::with_dannan_types();
-  routes.add(put_object, {"put_object", Lanes::data, Frames::not_control, false});
-  routes.add(slow, {"slow", Lanes::control, Frames::control_only, false});
-  routes.add(sluggish, {"sluggish", Lanes::control, Frames::control_only, false});
-  routes.add(news, {"news", Lanes::control, Frames::any, true});
-  routes.add(sluggish_throw, {"sluggish_throw", Lanes::control, Frames::control_only, false});
-  Registration quick{"hurried", Lanes::control, Frames::control_only, false};
+  routes.add({"test/put_object", Lanes::data, Frames::not_control, false});
+  routes.add({"test/slow", Lanes::control, Frames::control_only, false});
+  routes.add({"test/sluggish", Lanes::control, Frames::control_only, false});
+  routes.add({"test/news", Lanes::control, Frames::any, true});
+  routes.add({"test/sluggish_throw", Lanes::control, Frames::control_only, false});
+  Registration quick{"test/hurried", Lanes::control, Frames::control_only, false};
   quick.no_progress = 100ms;
-  routes.add(hurried, quick);
-  Registration watched{"noticed", Lanes::control, Frames::control_only, false};
+  routes.add(quick);
+  Registration watched{"test/noticed", Lanes::control, Frames::control_only, false};
   watched.stall_notice = 1h;
-  routes.add(noticed, watched);
+  routes.add(watched);
   return std::make_shared<const RouteTable>(std::move(routes));
 }
 
@@ -154,6 +159,7 @@ struct Node {
     server_options.log = tuning.log;
     // A node's limits are its own, both ends: the tests set them through the client's options.
     server_options.session_limits = tuning.session_limits;
+    server_options.socket = tuning.socket;
     server = std::make_unique<Server>(
         io.context, "127.0.0.1", 0, server_options,
         [this](const membership::NodeRecord& peer, FrameType, const Message& request, Answer& answer) {
@@ -500,7 +506,7 @@ TEST(Client, ACallWithNoProgressFailsAtTheLanesDeadline) {
   const auto took = std::chrono::steady_clock::now() - started;
   EXPECT_FALSE(stalled.reply);
   EXPECT_NE(stalled.failure.find("cancelled for retry"), std::string::npos) << stalled.failure;
-  EXPECT_NE(stalled.failure.find("slow"), std::string::npos) << stalled.failure;
+  EXPECT_NE(stalled.failure.find("test/slow"), std::string::npos) << stalled.failure;
   EXPECT_GE(took, 300ms);
   EXPECT_LT(took, 3s);
   b.gate.open();
@@ -1359,7 +1365,7 @@ TEST(Journal, AStallIsNoticedAgainEachPeriodAndACancelSaysSo) {
   const auto stalled = call(a, b.self, slow);
   stepper.join();
   EXPECT_FALSE(stalled.reply);
-  EXPECT_EQ(log->count(status::LogLevel::debug, "(control) peer=" + to_string(b.self.id).substr(0, 12) + " message=slow age_ms="), 3u);
+  EXPECT_EQ(log->count(status::LogLevel::debug, "(control) peer=" + to_string(b.self.id).substr(0, 12) + " message=test/slow age_ms="), 3u);
   EXPECT_EQ(log->count(status::LogLevel::debug, "RPC made no progress for 10800000 ms"), 1u);
   EXPECT_EQ(log->count(status::LogLevel::debug, "cancelled for retry"), 1u);
 }
@@ -1860,7 +1866,7 @@ TEST(Journal, AStallsWordsAreMachasAndTheCallerGetsTheSame) {
   stepper.join();
   b.gate.open();
   EXPECT_FALSE(stalled.reply);
-  const auto named = "(control) peer=" + to_string(b.self.id).substr(0, 12) + " message=slow age_ms=";
+  const auto named = "(control) peer=" + to_string(b.self.id).substr(0, 12) + " message=test/slow age_ms=";
   EXPECT_EQ(log->count(status::LogLevel::debug, "RPC stalled " + named), 1u);
   EXPECT_EQ(log->count(status::LogLevel::debug, " no_progress_ms=3600000; deadline_ms=7200000"), 1u);
   EXPECT_EQ(log->count(status::LogLevel::debug, "RPC made no progress for 7200000 ms " + named), 1u);
@@ -1931,6 +1937,234 @@ TEST(Client, ACallAfterAFailedDialDialsAgainUnlessToldToWait) {
   EXPECT_FALSE(call(e, f.self).reply);
   const auto at_once = call(e, f.self);
   EXPECT_TRUE(at_once.reply) << at_once.failure;
+}
+
+// A far end that reads each hello, writes what `answer` makes of it (nothing, for an empty answer) and
+// closes: a node of another version, as a dialler meets it.
+class FarEnd : public std::enable_shared_from_this<FarEnd> {
+ public:
+  using Answer = std::function<Bytes(std::span<const uint8_t> hello)>;
+  FarEnd(Io& io, Answer answer) : _acceptor(io.context, {asio::ip::make_address("127.0.0.1"), 0}), _answer(std::move(answer)) {
+    record.id = identity::NodeId::random();
+    record.host = "127.0.0.1";
+    record.port = _acceptor.local_endpoint().port();
+  }
+  static std::shared_ptr<FarEnd> start(Io& io, Answer answer) {
+    auto made = std::make_shared<FarEnd>(io, std::move(answer));
+    made->accept();
+    return made;
+  }
+
+  membership::NodeRecord record;
+
+ private:
+  struct Taken {
+    explicit Taken(asio::ip::tcp::socket from) : socket(std::move(from)) {}
+    asio::ip::tcp::socket socket;
+    std::array<uint8_t, 4> length{};
+    Bytes hello;
+    Bytes reply;
+  };
+
+  void accept() {
+    _acceptor.async_accept([self = shared_from_this()](const boost::system::error_code& error, asio::ip::tcp::socket socket) {
+      if (error) return;
+      self->answer(std::make_shared<Taken>(std::move(socket)));
+      self->accept();
+    });
+  }
+  void answer(const std::shared_ptr<Taken>& taken) {
+    asio::async_read(taken->socket, asio::buffer(taken->length), [self = shared_from_this(), taken](const boost::system::error_code& error, size_t) {
+      if (error) return;
+      Reader length(taken->length);
+      taken->hello.resize(length.u32());
+      asio::async_read(taken->socket, asio::buffer(taken->hello), [self, taken](const boost::system::error_code& body_error, size_t) {
+        if (body_error) return;
+        taken->reply = self->_answer(taken->hello);
+        // The socket closes as the last handler lets go of it.
+        asio::async_write(taken->socket, asio::buffer(taken->reply), [taken](const boost::system::error_code&, size_t) {});
+      });
+    });
+  }
+
+  asio::ip::tcp::acceptor _acceptor;
+  Answer _answer;
+};
+
+// What a node answers a raw dialler that sends `hello` (without its u32 length), up to its close.
+Bytes answer_to(Io& io, const Node& node, const Bytes& hello) {
+  asio::ip::tcp::socket socket(io.context);
+  socket.connect({asio::ip::make_address("127.0.0.1"), node.self.port});
+  asio::write(socket, asio::buffer(test::with_length(hello)));
+  Bytes answer;
+  boost::system::error_code ended;
+  asio::read(socket, asio::dynamic_buffer(answer), ended);
+  EXPECT_EQ(ended, asio::error::eof);
+  return answer;
+}
+
+// The system's own congestion control, so a kernel without the default one adds no warning to those counted.
+ClientOptions warning_of_handshakes_only(std::shared_ptr<test::RecordingSink> log) {
+  ClientOptions tuning;
+  tuning.log = std::move(log);
+  tuning.socket.congestion_control.clear();
+  return tuning;
+}
+
+TEST(WireVersions, ANoticeIsGivenOncePerPeerUntilItAgreesAndOfSoManyAtOnce) {
+  WireNotices notices(2);
+  EXPECT_TRUE(notices.first("a"));
+  EXPECT_FALSE(notices.first("a"));
+  EXPECT_TRUE(notices.first("b"));
+  EXPECT_FALSE(notices.first("c")) << "past the bound";
+  notices.agreed("a");
+  EXPECT_TRUE(notices.first("c"));
+  EXPECT_FALSE(notices.first("a")) << "past the bound again";
+  notices.agreed("never told");
+}
+
+// A node left on an older wire dials this one (0.16.0): told both ranges by a proven refusal, warned of
+// once with both, counted each time, and news again once it has agreed and gone back.
+TEST(WireVersions, AnAcceptorTellsAProvenPeerAndWarnsOnce) {
+  Io io;
+  auto log = std::make_shared<test::RecordingSink>();
+  auto tuning = warning_of_handshakes_only(log);
+  Node here(io, tuning);
+  const auto key = cluster_key(io.crypto.suite());
+  membership::NodeRecord old;
+  old.id = identity::NodeId::random();
+  old.host = "127.0.0.1";
+  old.port = 1;
+  const auto line = "node " + to_string(old.id).substr(0, 12) + " at 127.0.0.1 refused: it speaks wire version 3..3, this node 4..4";
+  for (uint64_t dials = 1; dials <= 3; ++dials) {
+    const auto hello = test::hello_speaking(key, old, {3, 3});
+    EXPECT_EQ(answer_to(io, here, hello), test::with_length(test::refusal_naming(key, hello, {4, 4})));
+    EXPECT_EQ(here.traffic->wire_mismatches.load(), dials);
+    EXPECT_EQ(log->count(status::LogLevel::warn, line), 1u);
+  }
+  EXPECT_EQ(log->lines(status::LogLevel::warn).size(), 1u) << log->text();
+
+  // Upgraded, it is let in.
+  {
+    asio::ip::tcp::socket socket(io.context);
+    socket.connect({asio::ip::make_address("127.0.0.1"), here.self.port});
+    asio::write(socket, asio::buffer(test::with_length(test::hello_speaking(key, old, {4, 4}))));
+    ASSERT_TRUE(eventually([&] { return here.client->has_route(old.id, Lane::control); }));
+  }
+  (void)answer_to(io, here, test::hello_speaking(key, old, {3, 3}));
+  EXPECT_EQ(here.traffic->wire_mismatches.load(), 4u);
+  EXPECT_EQ(log->count(status::LogLevel::warn, line), 2u);
+}
+
+// One that cannot prove it is of this cluster is sent nothing, warned of nowhere and not counted.
+TEST(WireVersions, AnAcceptorTellsAStrangerNothing) {
+  Io io;
+  auto log = std::make_shared<test::RecordingSink>();
+  auto tuning = warning_of_handshakes_only(log);
+  Node here(io, tuning);
+  membership::NodeRecord stranger;
+  stranger.id = identity::NodeId::random();
+  stranger.host = "127.0.0.1";
+  stranger.port = 1;
+  EXPECT_TRUE(answer_to(io, here, test::hello_speaking(cluster_key(io.crypto.suite(), "another cluster"), stranger, {3, 3})).empty());
+  EXPECT_EQ(here.traffic->wire_mismatches.load(), 0u);
+  EXPECT_TRUE(log->lines(status::LogLevel::warn).empty()) << log->text();
+}
+
+// This node dials one that answers with its versions: both ranges warned of once, each dial counted, and
+// the call told why.
+TEST(WireVersions, ADiallerToldTheVersionsWarnsOnce) {
+  Io io;
+  auto log = std::make_shared<test::RecordingSink>();
+  auto tuning = warning_of_handshakes_only(log);
+  Node here(io, tuning);
+  const auto key = cluster_key(io.crypto.suite());
+  std::atomic<bool> upgraded{false};
+  membership::NodeRecord record;
+  record.id = identity::NodeId::random();
+  record.host = "127.0.0.1";
+  const auto far = FarEnd::start(io, [&upgraded, key, record](std::span<const uint8_t> hello) {
+    if (upgraded) return server_handshake(key, record, 65536, hello, {"127.0.0.1", 1}).response_blob;
+    return test::with_length(test::refusal_naming(key, hello, {3, 3}));
+  });
+  record.port = far->record.port;
+  const auto line = "the node at 127.0.0.1:" + std::to_string(record.port) + " refused this one: it speaks wire version 3..3, this node 4..4";
+  for (uint64_t dials = 1; dials <= 3; ++dials) {
+    const auto outcome = call(here, record);
+    EXPECT_FALSE(outcome.reply);
+    EXPECT_NE(outcome.failure.find("no common wire version: ours 4..4, theirs 3..3"), std::string::npos) << outcome.failure;
+    EXPECT_EQ(here.traffic->wire_mismatches.load(), dials);
+    EXPECT_EQ(log->count(status::LogLevel::warn, line), 1u);
+  }
+  EXPECT_EQ(here.traffic->handshakes_closed.load(), 0u);
+  EXPECT_EQ(log->lines(status::LogLevel::warn).size(), 1u) << log->text();
+
+  // It agrees once, then is put back: news again, once.
+  upgraded = true;
+  EXPECT_FALSE(call(here, record).reply) << "it closes after its handshake";
+  upgraded = false;
+  EXPECT_TRUE(eventually([&] {
+    (void)call(here, record);
+    return log->count(status::LogLevel::warn, line) == 2;
+  }));
+  (void)call(here, record);
+  EXPECT_EQ(log->count(status::LogLevel::warn, line), 2u);
+}
+
+// One that closes without a word, as every node before 0.16.0 does: this node's own range, once, and
+// what it may be, which cannot be known from here.
+TEST(WireVersions, ADiallerClosedOnWithoutAWordSaysItsOwnVersions) {
+  Io io;
+  auto log = std::make_shared<test::RecordingSink>();
+  auto tuning = warning_of_handshakes_only(log);
+  Node here(io, tuning);
+  const auto far = FarEnd::start(io, [](std::span<const uint8_t>) { return Bytes{}; });
+  for (uint64_t dials = 1; dials <= 3; ++dials) {
+    const auto outcome = call(here, far->record);
+    EXPECT_FALSE(outcome.reply);
+    EXPECT_NE(outcome.failure.find("closed by the peer before it answered"), std::string::npos) << outcome.failure;
+    EXPECT_EQ(here.traffic->handshakes_closed.load(), dials);
+  }
+  EXPECT_EQ(here.traffic->wire_mismatches.load(), 0u);
+  const auto warnings = log->lines(status::LogLevel::warn);
+  ASSERT_EQ(warnings.size(), 1u) << log->text();
+  EXPECT_NE(warnings[0].find("the node at 127.0.0.1:" + std::to_string(far->record.port) + " closed the handshake without saying why"), std::string::npos)
+      << warnings[0];
+  EXPECT_NE(warnings[0].find("this node speaks wire version 4..4: possibly a node before 0.16.0"), std::string::npos) << warnings[0];
+}
+
+// Neither refusal is a reason to dial sooner: lane upkeep waits the backoff out each time, 250 ms doubling
+// to 4 s. A failed dial is counted under the lock its backoff is set in, so the count says it stands.
+TEST(WireVersions, LaneUpkeepNeverRedialsARefusalInsideItsBackoff) {
+  for (const bool told : {true, false}) {
+    SCOPED_TRACE(told ? "told the versions" : "closed on");
+    Io io;
+    test::SteppedTime time;
+    ClientOptions tuning;
+    tuning.time = &time;
+    tuning.heartbeat = 24h;
+    tuning.dead_after = 72h;
+    Node here(io, tuning);
+    const auto far = FarEnd::start(io, [told, key = cluster_key(io.crypto.suite())](std::span<const uint8_t> hello) {
+      return told ? test::with_length(test::refusal_naming(key, hello, {3, 3})) : Bytes{};
+    });
+    uint64_t dials = 0;
+    here.client->open_lane(far->record, Lane::control);
+    for (const auto wait : {250ms, 500ms, 1000ms, 2000ms, 4000ms, 4000ms}) {
+      ++dials;
+      ASSERT_EQ(here.client->stats().dials, dials) << wait.count();
+      ASSERT_TRUE(eventually([&] { return here.client->stats().dial_failures == dials; }));
+      here.client->open_lane(far->record, Lane::control);
+      time.advance(wait - 1ms);
+      here.client->open_lane(far->record, Lane::control);
+      EXPECT_EQ(here.client->stats().dials, dials) << "redialled inside " << wait.count() << " ms";
+      time.advance(1ms);
+      here.client->open_lane(far->record, Lane::control);
+    }
+    ++dials;
+    ASSERT_TRUE(eventually([&] { return here.client->stats().dial_failures == dials; }));
+    EXPECT_EQ((told ? here.traffic->wire_mismatches : here.traffic->handshakes_closed).load(), dials);
+  }
 }
 
 // A session's limits on a peer's messages reach it from the server's options (0.13.0, the audit:
@@ -2011,7 +2245,7 @@ TEST(Journal, ATypesOwnNoticeReplacesItsLanes) {
     writes.recorded();
     time.advance(1h);
     EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, "RPC stalled (control) peer=") >= 1; }));
-    EXPECT_GE(log->count(status::LogLevel::debug, " message=noticed age_ms="), 1u);
+    EXPECT_GE(log->count(status::LogLevel::debug, " message=test/noticed age_ms="), 1u);
     b.gate.open();
   });
   EXPECT_TRUE(call(a, b.self, noticed).reply);
@@ -2044,7 +2278,7 @@ TEST(Journal, TheFirstNoticeCountsFromTheCallNotFromItsArming) {
   armed = true;
   std::thread stepper([&] {
     b.gate.wait_for_entries(1);
-    EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, " message=noticed age_ms=") >= 1; }));
+    EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, " message=test/noticed age_ms=") >= 1; }));
     b.gate.open();
   });
   EXPECT_TRUE(call(a, b.self, noticed).reply);

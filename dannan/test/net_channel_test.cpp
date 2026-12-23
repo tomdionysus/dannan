@@ -8,8 +8,8 @@
 // The authenticated channel, sans I/O: the inventory's transport rows "frame
 // size negotiated at the handshake, bounded by config", "authenticated
 // encrypted channel: AEAD per fragment with counters, a session id", and
-// the handshake, now wire 3 through the Suite (TODO/2026-12-06-crypto-ports.md,
-// "The wire: handshake v3"): a version range, the highest common version
+// the handshake, wire 4 through the Suite (TODO/2026-12-06-crypto-ports.md,
+// "The wire: handshake v3", whose handshake wire 4 keeps): a version range, the highest common version
 // chosen, the observed address in the ack, and the path token of a punched or
 // relayed connection inside the hello.
 
@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <tuple>
 
 #include "dannan/crypto/openssl/adapters.h"
@@ -26,6 +27,7 @@
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/forged_certificate.h"
+#include "dannan/test/fixtures/other_wire.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
@@ -82,6 +84,18 @@ struct Cluster {
     return suite.certificates.revoke(suite.identity, ca_key, node, number, now_ms, std::move(reason));
   }
 };
+
+// The version mismatch `handshake` is refused with; none if it is refused for anything else.
+std::optional<WireVersionMismatch> mismatch_of(const std::function<void()>& handshake) {
+  try {
+    handshake();
+    ADD_FAILURE() << "not refused";
+  } catch (const WireVersionMismatch& mismatch) {
+    return mismatch;
+  } catch (const HandshakeRefused&) {
+  }
+  return std::nullopt;
+}
 
 // Every test makes its handshakes with the stack's own Suite, made for the test.
 class ChannelTest : public ::testing::Test {
@@ -241,38 +255,150 @@ TEST_F(Channel, AlteredHandshakeBytesAreRefused) {
   EXPECT_THROW(client.finish(body(reply.response_blob)), HandshakeRefused);
 }
 
-// The wire is versions 3 and 4 (0.16.0: wire 4's first fragment tells its message's total, the join fix ruled
-// 2026-12-15): two nodes of this build agree on 4, and one that speaks only 3 (0.15.x) is met on 3. A cluster key
-// and a certificate prove the same version (TODO/2026-12-06-crypto-ports.md). A range this build does not speak is
-// refused as it is built.
-TEST_F(Channel, TheWireIsVersionsThreeAndFour) {
-  EXPECT_EQ(min_wire_version, 3);
+// The wire is version 4 alone (the maintainer, 2026-12-20: no mixing): message types are 64 bits, and nothing
+// translates between them and wire 3's 16. A cluster key and a certificate prove the same version. A range this
+// build does not speak is refused as it is built.
+TEST_F(Channel, TheWireIsVersionFour) {
+  EXPECT_EQ(min_wire_version, 4);
   EXPECT_EQ(max_wire_version, 4);
   const auto k = key("cluster");
   const auto pair = handshake(k, 65536, k, 65536);
   EXPECT_EQ(pair.client.version, 4);
   EXPECT_EQ(pair.server.version, 4);
-  ClientHandshake old(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{3, 3});
-  const auto met = server_handshake(k, node("b"), 65536, body(old.hello_blob()), {"h", 1});
-  EXPECT_EQ(met.session.version, 3);
-  EXPECT_EQ(old.finish(body(met.response_blob)).version, 3);
   EXPECT_FALSE(pair.client.peer_certificate);
   EXPECT_EQ(pair.client.suite, &suite());
   EXPECT_EQ(pair.server.suite, &suite());
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{1, 2}), std::invalid_argument);
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{5, 9}), std::invalid_argument);
+  for (const auto range : {WireVersions{1, 2}, WireVersions{3, 3}, WireVersions{5, 9}})
+    EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, range), std::invalid_argument) << range.max;
   EXPECT_FALSE(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{1, 9}).hello_blob().empty());
 }
 
+// The hand-made hello is a good one but for its range: the same made with this build's own is answered.
 TEST_F(Channel, AHelloWithNoCommonVersionIsRefused) {
   const auto k = key("cluster");
-  ClientHandshake client(k, node("10.0.0.1"), 65536, Lane::control);
-  try {
-    (void)server_handshake(k, node("10.0.0.2"), 65536, body(client.hello_blob()), {"192.0.2.7", 1}, nullptr, WireVersions{5, 6});
-    ADD_FAILURE() << "a hello below our range was answered";
-  } catch (const HandshakeRefused& refused) {
-    EXPECT_NE(std::string(refused.what()).find("no common wire version"), std::string::npos) << refused.what();
+  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, test::hello_speaking(k, node("10.0.0.1"), {4, 4}), {"192.0.2.7", 1}).session.version, 4);
+  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, test::hello_speaking(k, node("10.0.0.1"), {3, 9}), {"192.0.2.7", 1}).session.version, 4);
+  for (const auto range : {WireVersions{3, 3}, WireVersions{5, 6}}) {
+    const auto from = node("10.0.0.1");
+    const auto hello = test::hello_speaking(k, from, range);
+    const auto refused = mismatch_of([&] { (void)server_handshake(k, node("10.0.0.2"), 65536, hello, {"192.0.2.7", 1}); });
+    ASSERT_TRUE(refused) << range.min;
+    EXPECT_EQ(to_string(refused->theirs), to_string(range));
+    EXPECT_EQ(to_string(refused->ours), "4..4");
+    ASSERT_TRUE(refused->peer);
+    EXPECT_EQ(*refused->peer, from.id);
+    EXPECT_NE(std::string(refused->what()).find("no common wire version: ours 4..4, theirs " + to_string(range)), std::string::npos) << refused->what();
+    // Byte for byte what the wire's description lays out, its u32 length first.
+    EXPECT_EQ(refused->refusal, test::with_length(test::refusal_naming(k, hello, {4, 4})));
   }
+}
+
+// The refusal opens with a version below every wire's own, so a dialler that knows no refusals (0.15.0)
+// reads it as a version outside its range, and refuses it as it always has.
+TEST_F(Channel, ARefusalOpensWithAVersionNoWireHas) {
+  const auto k = key("cluster");
+  const auto hello = test::hello_speaking(k, node("10.0.0.1"), {3, 3});
+  const auto refused = mismatch_of([&] { (void)server_handshake(k, node("10.0.0.2"), 65536, hello, {"192.0.2.7", 1}); });
+  ASSERT_TRUE(refused);
+  Reader envelope(body(refused->refusal));
+  const auto ack = envelope.bytes(max_handshake_blob);
+  Reader reader(ack);
+  EXPECT_EQ(reader.u16(), 0);
+}
+
+// Only a peer that proved itself is told anything, or is worth a warning.
+TEST_F(Channel, AStrangerWithAnotherRangeIsAPlainRefusal) {
+  const auto ours = key("ours");
+  const auto by_theirs = test::hello_speaking(key("theirs"), node("a"), {3, 3});
+  EXPECT_FALSE(mismatch_of([&] { (void)server_handshake(ours, node("b"), 65536, by_theirs, {"h", 1}); }));
+  auto altered = test::hello_speaking(ours, node("a"), {3, 3});
+  altered.back() ^= 1;
+  EXPECT_FALSE(mismatch_of([&] { (void)server_handshake(ours, node("b"), 65536, altered, {"h", 1}); }));
+  // A revoked node is a stranger too.
+  Cluster cluster(suite());
+  const auto a = node("a");
+  const auto b = node("b");
+  const Credentials client(suite(), cluster.credential(a));
+  const Credentials server(suite(), cluster.credential(b));
+  const ClientHandshake hello(client, a, 65536, Lane::control);
+  const auto later = [&] { (void)server_handshake(server, b, 65536, body(hello.hello_blob()), {"h", 1}, nullptr, WireVersions{5, 9}); };
+  EXPECT_TRUE(mismatch_of(later));
+  cluster.revoked.push_back(cluster.revoke(a.id, 1, "lost"));
+  EXPECT_FALSE(mismatch_of(later));
+}
+
+// A dialler told the other end's versions by a refusal that proves itself, by key and by certificate,
+// has them to log; a refusal from this build's own acceptor is one it believes.
+TEST_F(Channel, ADiallerBelievesAProvenRefusal) {
+  const auto k = key("cluster");
+  ClientHandshake by_key(k, node("a"), 65536, Lane::control);
+  const auto told = mismatch_of([&] { (void)by_key.finish(test::refusal_naming(k, body(by_key.hello_blob()), {3, 3})); });
+  ASSERT_TRUE(told);
+  EXPECT_EQ(to_string(told->theirs), "3..3");
+  EXPECT_EQ(to_string(told->ours), "4..4");
+
+  Cluster cluster(suite());
+  const auto a = node("a");
+  const auto b = node("b");
+  const Credentials client(suite(), cluster.credential(a));
+  const Credentials server(suite(), cluster.credential(b));
+  ClientHandshake by_certificate(client, a, 65536, Lane::control);
+  const auto certified = mismatch_of([&] { (void)by_certificate.finish(test::refusal_naming(server, body(by_certificate.hello_blob()), {5, 7})); });
+  ASSERT_TRUE(certified);
+  EXPECT_EQ(to_string(certified->theirs), "5..7");
+
+  for (const auto& [mine, record, theirs] : {std::tuple(k, a, k), std::tuple(client, a, server)}) {
+    ClientHandshake dialler(mine, record, 65536, Lane::control);
+    const auto sent = mismatch_of([&] { (void)server_handshake(theirs, b, 65536, body(dialler.hello_blob()), {"h", 1}, nullptr, WireVersions{5, 9}); });
+    ASSERT_TRUE(sent);
+    EXPECT_TRUE(mismatch_of([&] { (void)dialler.finish(body(sent->refusal)); }));
+  }
+}
+
+// One that proves nothing tells the dialler nothing but that it was refused.
+TEST_F(Channel, AForgedOrReplayedRefusalIsNotBelieved) {
+  const auto k = key("cluster");
+  const auto believed = [&](const Credentials& mine, const membership::NodeRecord& record, const std::function<Bytes(std::span<const uint8_t>)>& answer) {
+    ClientHandshake dialler(mine, record, 65536, Lane::control);
+    return mismatch_of([&] { (void)dialler.finish(answer(body(dialler.hello_blob()))); }).has_value();
+  };
+  const auto a = node("a");
+  EXPECT_TRUE(believed(k, a, [&](auto hello) { return test::refusal_naming(k, hello, {3, 3}); }));
+  EXPECT_FALSE(believed(k, a, [&](auto hello) { return test::refusal_naming(key("theirs"), hello, {3, 3}); })) << "another cluster's key";
+  EXPECT_FALSE(believed(k, a, [&](auto) {
+    const ClientHandshake earlier(k, a, 65536, Lane::control);
+    return test::refusal_naming(k, body(earlier.hello_blob()), {3, 3});
+  })) << "the refusal of an earlier dial";
+  // The body is a u32 length, u16 0, u16 min, u16 max, u8 kind.
+  EXPECT_FALSE(believed(k, a, [&](auto hello) {
+    auto altered = test::refusal_naming(k, hello, {3, 3});
+    altered[9] ^= 1;
+    return altered;
+  })) << "a range written over";
+  EXPECT_FALSE(believed(k, a, [&](auto hello) {
+    auto altered = test::refusal_naming(k, hello, {3, 3});
+    altered[10] = 9;
+    return altered;
+  })) << "a kind of proof there is not";
+
+  Cluster cluster(suite());
+  Cluster other(suite());
+  const auto b = node("b");
+  const Credentials client(suite(), cluster.credential(a));
+  const Credentials server(suite(), cluster.credential(b));
+  const Credentials stranger(suite(), other.credential(b));
+  const auto by_server = [&](auto hello) { return test::refusal_naming(server, hello, {5, 7}); };
+  EXPECT_TRUE(believed(client, a, by_server));
+  EXPECT_FALSE(believed(client, a, [&](auto hello) { return test::refusal_naming(stranger, hello, {5, 7}); })) << "another cluster's certificate";
+  EXPECT_FALSE(believed(k, a, by_server)) << "a certificate, to a node that holds none";
+  EXPECT_FALSE(believed(client, a, [&](auto hello) { return test::refusal_naming(k, hello, {3, 3}); })) << "a key, to a node that holds none";
+  EXPECT_FALSE(believed(client, a, [&](auto hello) {
+    auto altered = by_server(hello);
+    altered.back() ^= 1;
+    return altered;
+  })) << "a signature altered";
+  cluster.revoked.push_back(cluster.revoke(b.id, server.certificate->own.serial(), "lost"));
+  EXPECT_FALSE(believed(client, a, by_server)) << "a revoked node's certificate";
 }
 
 // Every primitive comes from the credentials' Suite: the key exchange, the MAC, the KDF, the hash,
@@ -453,7 +579,8 @@ TEST_F(Channel, AnAckOutsideTheRangeIsRefused) {
     ack[0] = 0;
     ack[1] = 0;
   });
-  EXPECT_NE(zero.find("outside our range"), std::string::npos) << zero;
+  // Version 0 opens a refusal (wire 4), which an ack's fields are not.
+  EXPECT_NE(zero.find("malformed handshake"), std::string::npos) << zero;
 }
 
 TEST_F(Channel, ANegotiatedFrameAboveTheLimitIsRefused) {
@@ -505,13 +632,13 @@ TEST_F(Channel, ANodeWithBothMeetsEither) {
   EXPECT_TRUE(by_certificate(handshake(both(a), a, Credentials(suite(), cluster.credential(b)), b)));
   ClientHandshake certificate_only(Credentials(suite(), cluster.credential(a)), a, 65536, Lane::control);
   EXPECT_THROW(server_handshake(Credentials(k), b, 65536, body(certificate_only.hello_blob()), {"h", 1}), HandshakeRefused);
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{3, 2}), std::invalid_argument);
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{0, 3}), std::invalid_argument);
+  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{5, 4}), std::invalid_argument);
+  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{0, 4}), std::invalid_argument);
   EXPECT_THROW(Credentials().versions(), std::logic_error);
 }
 
 // A node speaks certificates only by holding no cluster key, and then never meets a key-only node
-// (0.13.0, the audit; on wire 3 the proof, not the version, says how). The versions a node
+// (0.13.0, the audit; since wire 3 the proof, not the version, says how). The versions a node
 // speaks ride in its credentials: a range this build does not speak is refused on either side.
 TEST_F(Channel, ANodeMaySpeakCertificatesOnly) {
   Cluster cluster{suite()};
@@ -519,7 +646,7 @@ TEST_F(Channel, ANodeMaySpeakCertificatesOnly) {
   const auto a = node("10.0.0.1");
   const auto b = node("10.0.0.2");
   const Credentials strict(suite(), cluster.credential(b));
-  EXPECT_EQ(strict.versions().min, 3);
+  EXPECT_EQ(strict.versions().min, 4);
   Credentials both(k);
   both.certificate = cluster.credential(a);
   EXPECT_TRUE(handshake(both, a, strict, b).server.peer_certificate);
@@ -685,30 +812,96 @@ TEST_F(Frames, AtWireFourAFirstFragmentTellsItsMessagesTotal) {
   EXPECT_THROW(sealer.seal(9, FrameType::control, message::members, true, false, Bytes(pair.client.max_frame - 7, 0), 1 << 20), std::invalid_argument);
 }
 
-// At wire 3 (a 0.15.x peer) no fragment tells a total, and a first fragment's payload is all message.
-TEST_F(Frames, AtWireThreeNoFragmentTellsATotal) {
-  auto pair = established();
-  pair.client.version = pair.server.version = 3;
-  const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
-  FrameSealer sealer(pair.client, routes);
-  FrameOpener opener(pair.server, routes);
-  EXPECT_THROW(sealer.seal(7, FrameType::control, message::members, true, false, Bytes{1, 2, 3}, 1000), std::invalid_argument);
-  const auto wire = sealer.seal(7, FrameType::control, message::members, true, false, Bytes{1, 2, 3});
-  (void)opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
-  const auto opened = opener.open(std::span(wire).subspan(frame_header_size));
-  EXPECT_FALSE(opened.total);
-  EXPECT_EQ(opened.payload, Bytes({1, 2, 3}));
+// A frame sealed here by hand, under the client's key, so a case can send what no sealer would. The header is
+// the caller's own bytes.
+Bytes sealed_by_hand(const Established& session, const Bytes& header, const Bytes& payload) {
+  Bytes out = header;
+  out.resize(header.size() + 12 + 16 + payload.size());
+  const std::span<uint8_t> whole(out);
+  const auto nonce = whole.subspan(header.size(), 12);
+  session.suite->entropy.fill(nonce);
+  session.suite->frames.seal_into(session.keys.tx, nonce, payload, whole.subspan(header.size() + 28), whole.first(header.size()),
+                                  whole.subspan(header.size() + 12, 16));
+  return out;
 }
 
-// At wire 4 a first fragment too short to hold its total ends the session.
-TEST_F(Frames, AtWireFourAFirstFragmentWithoutRoomForItsTotalIsRefused) {
-  auto pair = established();
-  auto three = pair.client;
-  three.version = 3;
+// Wire 4's header: magic u16, frame, flags, size u32, type u64, counter u64, request id u64.
+Bytes header_by_hand(uint8_t flags, uint32_t size, uint64_t type, uint64_t counter, uint64_t request_id) {
+  Writer out;
+  out.u16(0x444e);
+  out.u8(static_cast<uint8_t>(FrameType::control));
+  out.u8(flags);
+  out.u32(size);
+  out.u64(type);
+  out.u64(counter);
+  out.u64(request_id);
+  return out.take();
+}
+
+// The header's layout is the wire spec's: a frame laid out by hand from it opens, all 64 bits of the type
+// with it, and the sealer's own header is those bytes.
+TEST_F(Frames, TheHeaderIsThirtyTwoBytesAsTheSpecLaysThemOut) {
+  const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
-  FrameSealer sealer(three, routes);
   FrameOpener opener(pair.server, routes);
-  const auto wire = sealer.seal(7, FrameType::control, message::members, true, false, Bytes(7, 1));
+  const auto header = header_by_hand(3, 2, 0xb1d0801dcb80cc2f, 1, 0x0102030405060708);
+  ASSERT_EQ(header.size(), 32u);
+  ASSERT_EQ(frame_header_size, 32u);
+  const auto wire = sealed_by_hand(pair.client, header, Bytes{4, 5});
+  (void)opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
+  const auto opened = opener.open(std::span(wire).subspan(frame_header_size));
+  EXPECT_EQ(opened.type, MessageType{0xb1d0801dcb80cc2f});
+  EXPECT_EQ(opened.request_id, 0x0102030405060708u);
+  EXPECT_EQ(opened.payload, Bytes({4, 5}));
+  FrameSealer sealer(pair.client, routes);
+  const auto sealed = sealer.seal(0x0102030405060708, FrameType::control, MessageType{0xb1d0801dcb80cc2f}, true, true, Bytes{4, 5});
+  EXPECT_EQ(Bytes(sealed.begin(), sealed.begin() + frame_header_size), header);
+}
+
+// A wire-3 frame (0.15.x's) has the same first two bytes, then the rest of its magic, 0 and 1, where wire 4
+// has the frame's type and flags: no type is 0, so the header alone refuses it, whatever follows.
+TEST_F(Frames, AWireThreeFrameIsRefusedAtItsHeader) {
+  const auto pair = established();
+  FrameOpener opener(pair.server, std::make_shared<const RouteTable>(RouteTable::with_dannan_types()));
+  Writer three;
+  three.u32(0x444e0001);
+  three.u8(static_cast<uint8_t>(FrameType::control));
+  three.u8(3);
+  three.u16(1);
+  three.u32(4);
+  three.u64(1);
+  three.u64(7);
+  auto wire = three.take();
+  ASSERT_EQ(wire.size(), 28u);
+  wire.resize(frame_header_size);
+  EXPECT_THROW(opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size)), FrameRefused);
+}
+
+// Each byte of the header wrong on its own: refused at the header where a field cannot be so, and by the
+// tag, which covers all of it, where it could.
+TEST_F(Frames, AnyByteOfTheHeaderChangedIsRefused) {
+  const auto pair = established();
+  const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
+  for (size_t at = 0; at < frame_header_size; ++at) {
+    FrameSealer sealer(pair.client, routes);
+    FrameOpener opener(pair.server, routes);
+    auto wire = sealer.seal(1, FrameType::control, MessageType{0xb1d0801dcb80cc2f}, true, true, Bytes(8, 1));
+    wire[at] ^= 0x80;
+    EXPECT_THROW(
+        {
+          (void)opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
+          (void)opener.open(std::span(wire).subspan(frame_header_size));
+        },
+        FrameRefused)
+        << at;
+  }
+}
+
+// A first fragment too short to hold its total ends the session.
+TEST_F(Frames, AFirstFragmentWithoutRoomForItsTotalIsRefused) {
+  const auto pair = established();
+  FrameOpener opener(pair.server, std::make_shared<const RouteTable>(RouteTable::with_dannan_types()));
+  const auto wire = sealed_by_hand(pair.client, header_by_hand(1, 7, static_cast<uint64_t>(message::members), 1, 7), Bytes(7, 1));
   (void)opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
   EXPECT_THROW(opener.open(std::span(wire).subspan(frame_header_size)), FrameRefused);
 }
@@ -749,23 +942,22 @@ TEST_F(Frames, WithAPoolFramesOpenIntoBuffersOfTheLargestFrame) {
   EXPECT_EQ(small.payload.capacity(), 100u);
 }
 
-// A 28-byte header, a 12-byte nonce and a 16-byte tag around the payload;
-// the header opens with Dannan's magic, "DN" and the wire's number.
+// The header opens with Dannan's magic, "DN"; the wire's version is the handshake's to settle.
 TEST_F(Frames, OpenWithDannansMagic) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   FrameSealer sealer(pair.client, routes);
   const auto wire = sealer.seal(1, FrameType::control, message::ping, true, true, Bytes{});
-  EXPECT_EQ(Bytes(wire.begin(), wire.begin() + 4), (Bytes{'D', 'N', 0, 1}));
+  EXPECT_EQ(Bytes(wire.begin(), wire.begin() + 4), (Bytes{'D', 'N', 1, 3}));
 }
 
-// The overhead: header, nonce and tag.
-TEST_F(Frames, CostFiftySixBytesOfOverhead) {
+// The overhead: a 32-byte header, a 12-byte nonce and a 16-byte tag.
+TEST_F(Frames, CostSixtyBytesOfOverhead) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   FrameSealer sealer(pair.client, routes);
-  EXPECT_EQ(sealer.seal(1, FrameType::control, message::ping, true, true, Bytes(100, 0)).size(), 156u);
-  EXPECT_EQ(frame_overhead, 56u);
+  EXPECT_EQ(sealer.seal(1, FrameType::control, message::ping, true, true, Bytes(100, 0)).size(), 160u);
+  EXPECT_EQ(frame_overhead, 60u);
 }
 
 TEST_F(Frames, NothingLargerThanTheNegotiatedLimitIsSent) {
@@ -811,12 +1003,12 @@ TEST_F(Frames, AReplayedFragmentIsRefused) {
 TEST_F(Frames, AMessageOffItsLaneOrClassIsRefusedOnItsHeader) {
   const auto pair = established();
   auto table = RouteTable::with_dannan_types();
-  table.add(MessageType{1028}, {"get_object", Lanes::data, net::Frames::not_control, false});
+  const auto get_object = table.add({"test/get_object", Lanes::data, net::Frames::not_control, false});
   const auto routes = std::make_shared<const RouteTable>(std::move(table));
   // The sender's table has never heard of the rule; the receiver's has.
   FrameSealer sealer(pair.client, std::make_shared<const RouteTable>(RouteTable::with_dannan_types()));
   FrameOpener opener(pair.server, routes);
-  const auto wire = sealer.seal(1, FrameType::control, MessageType{1028}, true, true, Bytes{1});
+  const auto wire = sealer.seal(1, FrameType::control, get_object, true, true, Bytes{1});
   EXPECT_THROW(opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size)), FrameRefused);
 }
 

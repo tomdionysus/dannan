@@ -95,6 +95,12 @@ class DANNAN_API AcceptorStore {
   /// is held. The default loads the whole slot, values and all, and drops the rest: a store that can walk its
   /// names in order answers from the prefix's range alone.
   virtual void load_prefix(Slot slot, std::span<const uint8_t> prefix, std::function<void(Held)> done);
+  /// A page of it (0.16.0): what load_prefix() gives, but only the names after `after` (none: from the first), in name order
+  /// (name_before()), and at most `limit` of them; fewer than `limit` say the prefix ends there. A names page, and so a recovery, a
+  /// repair, Registers::names() and Registers::misplaced(), and a prefix page, and so Registers::read_prefix(), ask for a slot page
+  /// by page. The default calls load_prefix() and sorts and cuts what it gives, so each page costs the whole prefix, and going
+  /// through a slot of n names about n * n / limit: a store that walks its names in order answers from the page alone.
+  virtual void load_page(Slot slot, std::span<const uint8_t> prefix, const std::optional<Name>& after, size_t limit, std::function<void(Held)> done);
   /// What keep() did: everything, or nothing.
   struct Kept {
     /// Kept, durably.
@@ -270,6 +276,8 @@ struct DANNAN_API Outcome {
   /// Committed, by a call that asked for the slot's stamp floor of a set whose every store keeps it (0.16.0): the
   /// highest its acceptors told. Empty where it was not asked for, or a replica's store keeps none.
   std::optional<uint64_t> stamp_floor;
+  /// Committed, by change_stamped(): the stamp the committed attempt's change was handed.
+  std::optional<uint64_t> stamp;
   /// Committed: the slot's forget floor (0.16.0), the highest its acceptors told; zero where nothing was ever
   /// forgotten there, or a replica's store keeps no floors.
   Ballot forget_floor;
@@ -685,12 +693,29 @@ class DANNAN_API Agreement {
   ///   slot's floor is raised to as this commits, or 0 to be told it alone. The change that lays an intent passes 0,
   ///   and the highest Outcome::stamp_floor told of any is passed to Transaction::commit() as `after`; the
   ///   change that resolves one of a committed transaction passes its commit stamp. So a transaction commits above
-  ///   every one it follows. Nothing is raised or told unless every node of the set publishes stamps_advert().
+  ///   every one it follows. A snapshot read at S passes S with an identity change of any name of the slot: every
+  ///   transaction that commits in the slot after it stamps above S (0.16.0, a guarantee). The floor only rises, so a
+  ///   raise at or below it is a silent no-op, and Outcome::stamp_floor tells it as it stands. Nothing is raised or
+  ///   told unless every node of the set publishes stamps_advert(). A raise orders only stamped changes of its own
+  ///   name (change_stamped()): one of another name, taken by a minority before the raise, may still commit below it.
   /// @throws std::invalid_argument for more than one name, as a change of several could be half taken:
   ///   transact() changes several together. A read may name several.
   void change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce,
               std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
               std::optional<uint64_t> raise_stamp = std::nullopt);
+  /// change(), stamped (0.16.0, Kvasir's): `change` is handed a stamp above the slot's stamp floor as the accept finds it,
+  /// and the accept raises the floor to it. Each acceptor refuses an accept whose stamp is at or below its floor, telling
+  /// the floor, and the change is made again above it. The stamp is taken from `now`, the hosted system's clock, or just
+  /// above the floor where the clock is behind it; Outcome::stamp tells the committed change's. So a change committed
+  /// after a raise to S is stamped above S. A raise orders only changes of its own name: one of the stamped change's
+  /// name either holds the change, read before it, or the change commits above it or never, while an accept of the
+  /// change taken by a minority before a raise of another name may still commit below that raise. A change that says
+  /// it is repeatable (Changed::repeatable) or gives deltas ends not committed, its outcome known: made again, it would
+  /// be made under another stamp. It is refused unless every node of the set publishes stamps_advert().
+  /// @throws std::invalid_argument for other than one name, or no change or clock.
+  void change_stamped(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, StampedChange change,
+                      std::function<uint64_t()> now, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                      std::function<void(Outcome)> done);
   /// change(), guarded (0.16.0): it commits only if every guard's name was last altered at the guard's
   /// ballot (Guard; of an absent name, the changed_at a strict read told for it; a clear is a change). The
   /// guards are promised in the prepare and checked at its majority, and each acceptor refuses the
@@ -718,8 +743,8 @@ class DANNAN_API Agreement {
   /// cleared or created since read_prefix() gave `prefix.revision`, checked in the round that commits. `guards` may be empty; with both, both
   /// must hold. The name changed may itself be under the prefix.
   ///
-  /// **Only names of this slot are seen.** A name under the prefix that the caller's slot function puts in another slot
-  /// is not looked at, and nothing fails to say so: a system that guards by a prefix keeps every name under it in one slot.
+  /// **A prefix here is of one slot's names.** The slot is part of which register is meant, so the same name in another slot is another
+  /// register, and is not looked at. agree::Registers, which places names itself, takes only a prefix whose names are all in one slot.
   ///
   /// Compared for equality alone. Any forget() in the slot alters the revision, so the guard then fails once though nothing under the
   /// prefix changed; clearing a transaction's record does not. A refusal sets `guard_failed`, `prefix_failed` and the

@@ -272,8 +272,10 @@ json::object DannanRoutes::clock() const {
   json::array offsets;
   for (const auto& [node, _] : _votes()) {
     if (node == self) continue;
-    if (const auto offset = _nodes.clock_offset(node))
-      offsets.push_back(json::object{{"id", identity::to_string(node)}, {"offset_ms", static_cast<int64_t>(offset->count())}});
+    if (const auto sample = _nodes.clock_sample(node))
+      offsets.push_back(json::object{{"id", identity::to_string(node)},
+                                     {"offset_ms", static_cast<int64_t>(sample->offset.count())},
+                                     {"age_ms", static_cast<int64_t>(sample->age.count())}});
   }
   const auto stats = _hlc.stats();
   json::value why = nullptr;

@@ -260,6 +260,35 @@ struct Space {
 
 namespace {
 
+// A page's names read from the store a store page at a time (AcceptorStore::load_page), kept where `wanted` says, until
+// `enough` are kept or the store has no more: names left out may fill whole store pages, and the page goes on past them.
+// The slot's record is the first store page's.
+struct Gathering {
+  std::shared_ptr<AcceptorStore> store;
+  Slot slot = 0;
+  Bytes prefix;
+  size_t enough = 0;
+  std::function<bool(const SlotState&, const Name&, const AcceptorState&)> wanted;
+  std::function<void(Held)> done;
+  std::optional<Held> out{};
+};
+
+void gather(std::shared_ptr<Gathering> gathering, std::optional<Name> after) {
+  auto& store = *gathering->store;
+  store.load_page(gathering->slot, gathering->prefix, after, gathering->enough, [gathering](Held page) {
+    auto& g = *gathering;
+    if (!g.out) g.out = Held{page.slot, page.floor, {}, {}};
+    const bool last = page.names.size() < g.enough;
+    for (size_t i = 0; i < page.names.size() && i < page.states.size(); ++i) {
+      if (!g.wanted(g.out->slot, page.names[i], page.states[i])) continue;
+      g.out->names.push_back(page.names[i]);
+      g.out->states.push_back(std::move(page.states[i]));
+    }
+    if (last || page.names.empty() || g.out->names.size() >= g.enough) return g.done(std::move(*g.out));
+    gather(gathering, std::move(page.names.back()));
+  });
+}
+
 // A request as the acceptor serves it, whichever kind.
 struct Request {
   enum class Kind { prepare, accept, purge, settle, seed } kind;
@@ -937,18 +966,21 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       auto told = wait->refusal("a fetch begun again would keep " + std::to_string(wait->excess) +
                                 " bytes past fetch_keep_bytes, more than this node's retained-memory ledger may ever hold for it, or the node is stopping");
       if (first) return told;
-      wait->answer(std::move(told));
+      std::exchange(wait->answer, nullptr)(std::move(told));
       return std::nullopt;
     }
     if (!attempt.lease || wait->over.exchange(true)) return std::nullopt;
     auto charge = std::make_shared<std::vector<sched::RetainedMemoryLedger::Lease>>();
     charge->push_back(std::move(*attempt.lease));
+    // The winner takes what the wait held: its deadline's task, still pending, keeps nothing of the fetch's (0.16.0).
+    auto answer = std::exchange(wait->answer, nullptr);
+    auto refusal = std::exchange(wait->refusal, nullptr);
     const auto space = wait->space.lock();
     if (!space) {
-      wait->answer(wait->refusal("this node no longer serves the space"));
+      answer(refusal("this node no longer serves the space"));
       return std::nullopt;
     }
-    load_piece(space, wait->from, std::move(wait->fetch), wait->answer, wait->refusal, std::move(charge));
+    load_piece(space, wait->from, std::move(wait->fetch), std::move(answer), std::move(refusal), std::move(charge));
     return std::nullopt;
   }
 
@@ -1275,8 +1307,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     return net::Message{net::message::ok, {}, {}};
   }
 
-  // A page of a slot's names, from the store's value-less load of the whole slot: no store gains a
-  // method. Answered later, once the store has loaded.
+  // A page of a slot's names, read from the store a page at a time. Answered later, once the store has loaded.
   std::optional<net::Message> serve_names(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer, bool again) {
     NamesMessage request;
     try {
@@ -1298,31 +1329,35 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       return refused("the sender's slot table (count or genesis set) differs from this node's");
     }
     if (!space->store->ready()) return refused("this acceptor is catching up");
-    space->store->load(request.slot, {}, true, false, [request, answer](Held held) {
-      NamesAnswer out;
-      out.served = held.slot.served;
-      out.pending = held.slot.served && held.slot.pending_from;
-      if (out.pending) out.pending_from = held.slot.pending_from;
-      std::vector<size_t> order;
-      // A name of an older set than the slot is served by is no name of the slot's.
-      const auto version = held.slot.served ? held.slot.served->version : 0;
-      for (size_t i = 0; i < held.names.size() && i < held.states.size(); ++i)
-        if (counts_for(held.states[i], version) && (!request.after || name_before(*request.after, held.names[i]))) order.push_back(i);
-      std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return name_before(held.names[a], held.names[b]); });
-      // Bounded by count and by bytes, so a page of long names stays one message.
-      size_t bytes = 0;
-      for (const auto i : order) {
-        if (out.names.size() >= request.limit || (!out.names.empty() && bytes + held.names[i].size() > max_piece)) {
-          out.more = true;
-          break;
-        }
-        bytes += held.names[i].size() + 48;
-        out.names.push_back(held.names[i]);
-        out.changed_at.push_back(held.states[i].changed_at);
-        out.has_value.push_back(holds_value(held.states[i]) ? 1 : 0);
-      }
-      answer(net::Message{net::message::agree_names_reply, encode(out), {}});
-    });
+    // One past the page, to know whether names lie past it. A name of an older set than the slot is served by is no
+    // name of the slot's.
+    const auto after = request.after;
+    gather(std::make_shared<Gathering>(Gathering{
+               space->store,
+               request.slot,
+               {},
+               size_t{request.limit} + 1,
+               [](const SlotState& record, const Name&, const AcceptorState& state) { return counts_for(state, record.served ? record.served->version : 0); },
+               [request, answer](Held held) {
+                 NamesAnswer out;
+                 out.served = held.slot.served;
+                 out.pending = held.slot.served && held.slot.pending_from;
+                 if (out.pending) out.pending_from = held.slot.pending_from;
+                 // Bounded by count and by bytes, so a page of long names stays one message.
+                 size_t bytes = 0;
+                 for (size_t i = 0; i < held.names.size(); ++i) {
+                   if (out.names.size() >= request.limit || (!out.names.empty() && bytes + held.names[i].size() > max_piece)) {
+                     out.more = true;
+                     break;
+                   }
+                   bytes += held.names[i].size() + 48;
+                   out.names.push_back(held.names[i]);
+                   out.changed_at.push_back(held.states[i].changed_at);
+                   out.has_value.push_back(holds_value(held.states[i]) ? 1 : 0);
+                 }
+                 answer(net::Message{net::message::agree_names_reply, encode(out), {}});
+               }}),
+           after);
     return std::nullopt;
   }
 
@@ -1352,32 +1387,43 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     }
     if (!space->store->ready()) return refused("this acceptor is catching up");
     if (!checks_prefixes(*space)) return refused("this acceptor checks no prefix guard");
-    const Bytes of = request.prefix;
-    space->store->load_prefix(request.slot, of, [request = std::move(request), genesis = current_genesis(), answer](Held loaded) {
-      PrefixAnswer out;
-      out.served = loaded.slot.served;
-      if (out.served) out.pending_from = loaded.slot.pending_from;
-      const auto serving = out.served.value_or(genesis);
-      if (serving != request.set) {
-        out.refused = refusal_of("the slot is served by another set here");
-        out.refused->serving = out.served;
-        return answer(net::Message{net::message::agree_prefix_reply, encode(out), {}});
-      }
-      auto held = held_under(loaded, serving.version);
-      out.held.forget_floor = held.forget_floor;
-      // Bounded by count and by bytes, so a page of long names stays one message.
-      size_t bytes = 0;
-      for (auto& entry : held.entries) {
-        if (request.after && !name_before(*request.after, entry.name)) continue;
-        if (out.held.entries.size() >= request.limit || (!out.held.entries.empty() && bytes + entry.name.size() > max_piece)) {
-          out.more = true;
-          break;
-        }
-        bytes += entry.name.size() + 96;
-        out.held.entries.push_back(std::move(entry));
-      }
-      answer(net::Message{net::message::agree_prefix_reply, encode(out), {}});
-    });
+    // One past the page, to know whether names lie past it; only names a revision counts.
+    const auto after = request.after;
+    const auto first_set = current_genesis();
+    const auto slot = request.slot;
+    const size_t enough = size_t{request.limit} + 1;
+    Bytes of = request.prefix;
+    gather(std::make_shared<Gathering>(
+               Gathering{space->store, slot, std::move(of), enough,
+                         [first_set](const SlotState& record, const Name& name, const AcceptorState& state) {
+                           return !state.accepted.zero() && counts_for(state, record.served.value_or(first_set).version) && !is_reserved(name);
+                         },
+                         [request = std::move(request), first_set, answer](Held loaded) {
+                           PrefixAnswer out;
+                           out.served = loaded.slot.served;
+                           if (out.served) out.pending_from = loaded.slot.pending_from;
+                           const auto serving = out.served.value_or(first_set);
+                           if (serving != request.set) {
+                             out.refused = refusal_of("the slot is served by another set here");
+                             out.refused->serving = out.served;
+                             return answer(net::Message{net::message::agree_prefix_reply, encode(out), {}});
+                           }
+                           auto held = held_under(loaded, serving.version);
+                           out.held.forget_floor = held.forget_floor;
+                           // Bounded by count and by bytes, so a page of long names stays one message.
+                           size_t bytes = 0;
+                           for (auto& entry : held.entries) {
+                             if (request.after && !name_before(*request.after, entry.name)) continue;
+                             if (out.held.entries.size() >= request.limit || (!out.held.entries.empty() && bytes + entry.name.size() > max_piece)) {
+                               out.more = true;
+                               break;
+                             }
+                             bytes += entry.name.size() + 96;
+                             out.held.entries.push_back(std::move(entry));
+                           }
+                           answer(net::Message{net::message::agree_prefix_reply, encode(out), {}});
+                         }}),
+           after);
     return std::nullopt;
   }
 
@@ -1462,9 +1508,10 @@ void ask_prefix(const SharedCore& core, const identity::NodeId& node, PrefixMess
   core->send(
       node, net::message::agree_prefix, std::move(request), left,
       [core, node, ask = std::move(ask), until, round, steps, moving, done = std::move(done), so_far = std::move(so_far)](std::optional<net::Bytes> answer,
-                                                                                                                          Unanswered unanswered) {
-        asio::post(steps, [core, node, ask, until, round, steps, moving, done, told = so_far, answer = std::move(answer),
-                           unanswered = std::move(unanswered)]() mutable {
+                                                                                                                          Unanswered unanswered) mutable {
+        // What is gathered so far is moved on, never copied: a copy a page makes n names cost n * n / page.
+        asio::post(steps, [core, node, ask = std::move(ask), until, round, steps, moving = std::move(moving), done = std::move(done), told = std::move(so_far),
+                           answer = std::move(answer), unanswered = std::move(unanswered)]() mutable {
           const auto untold = [&done](std::string why, std::optional<ReplicaSet> serving = std::nullopt) {
             PrefixTold out;
             out.serving = std::move(serving);
@@ -1526,8 +1573,22 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     size_t recipients = 0;
     std::set<identity::NodeId> refused;
     std::set<identity::NodeId> took;
+    // A stamped change's stamp, which a later attempt that finds this accept in the values commits with it.
+    std::optional<uint64_t> stamp{};
   };
   std::vector<Sent> sent;
+  // A stamped change's (0.16.0): the hosted clock, the lowest stamp of each attempt; and the highest floor a refusal of
+  // a stamp told, which the next attempt stamps above.
+  std::function<uint64_t()> stamp_now;
+  uint64_t stamp_refused = 0;
+  // The stamp the committed change carries: its own attempt's, or the earlier accept's it found in the values.
+  std::optional<uint64_t> committed_stamp() const {
+    if (attempt->stamp()) return attempt->stamp();
+    if (const auto& found = attempt->found_own())
+      for (const auto& each : sent)
+        if (each.ballot == *found) return each.stamp;
+    return std::nullopt;
+  }
   // The stamp the slot's floor is raised to, zero to ask for it alone: never below what an accept of this run
   // already sent raised it to, as a retry may find that accept in its bases and not make the change again.
   std::optional<uint64_t> raise;
@@ -1642,16 +1703,38 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     return std::min(core->tuning.first_round * (int64_t{1} << doublings), left());
   }
 
+  // What the deadline's wait holds: the run until it finishes, then nothing. The schedule cannot be cancelled and its wait
+  // lives until the deadline (a timer, or a simulation's event), so a wait owning the run would keep every finished run, its
+  // change and its caller's functions a deadline long; one holding it weakly would let go a run nothing else holds, one whose
+  // peers' questions were dropped, before the deadline could answer it (0.16.0). Touched on the strand only. The wait alone
+  // owns it: a run owning it too would own itself, and outlive a node that stops with its waits unrun.
+  struct Watch {
+    std::shared_ptr<Run> run;
+  };
+  std::weak_ptr<Watch> watch;
+
   // The deadline on the injected time, through the core's schedule.
   void arm_watch() {
     const auto remaining = std::max(std::chrono::ceil<std::chrono::milliseconds>(deadline - core->time->now()), std::chrono::milliseconds(0));
-    core->schedule(remaining, [self = shared_from_this()] {
-      asio::post(self->strand, [self] {
-        if (self->finished) return;
+    auto waiting = watch.lock();
+    if (!waiting) {
+      waiting = std::make_shared<Watch>();
+      watch = waiting;
+    }
+    waiting->run = shared_from_this();
+    core->schedule(remaining, [held = std::move(waiting), on = strand] {
+      asio::post(on, [held] {
+        const auto self = held->run;
+        if (!self || self->finished) return;
         if (self->late()) return self->fail(self->attempt ? self->attempt->why() : std::string(), true);
         self->arm_watch();
       });
     });
+  }
+
+  // A finished run is let go by its wait, in a turn of its own, so nothing of it is on the stack when it goes.
+  void let_watch_go() {
+    if (auto waiting = watch.lock()) asio::post(strand, [held = std::move(waiting)] { held->run.reset(); });
   }
 
   // The owner's change and its reduction run within `step`: what one throws fails its change and
@@ -1672,6 +1755,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   void begin(uint64_t above) {
     if (finished) return;
     if (raise && attempt && !attempt->prepare().to && attempt->accept()) raise = std::max(*raise, attempt->accept()->raise_stamp.value_or(0));
+    if (attempt) stamp_refused = std::max(stamp_refused, attempt->stamp_refused());
     if (late()) return fail(attempt ? attempt->why() : std::string(), true);
     ++generation;
     ++attempts;
@@ -1692,6 +1776,10 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       }
     }
     attempt = std::make_unique<Attempt>(finishing ? Attempt::transfer(finishing->first, finishing->second, slot, ballot) : make(ballot));
+    if (attempt->is_stamped()) {
+      const auto above_refused = stamp_refused + (stamp_refused < std::numeric_limits<uint64_t>::max() ? 1 : 0);
+      if (!ran([&] { attempt->stamp_from(std::max(stamp_now(), above_refused)); })) return;
+    }
     if (!attempt->prepare().to) attempt->own(may_be_taken());
     if (!attempt->prepare().to && prefix)
       attempt->guard_prefix(
@@ -1907,6 +1995,9 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // A guarded transaction's: without the floor, whoever alters a guard's name next could commit below it.
     if (!accept.guards.empty() && raise && (!accept.raise_stamp || !core->stamps_served(space, attempt->prepare().set.nodes)))
       return fail("a replica of the set no longer publishes that its store keeps the stamp floor", false);
+    // A stamp is checked against the floor of every acceptor that takes it: one whose store keeps none could not.
+    if (accept.stamp && (!accept.raise_stamp || !core->stamps_served(space, attempt->prepare().set.nodes)))
+      return fail("a stamped change needs every replica of the set to publish that its store keeps the stamp floor", false);
     // Once the slot is moved to a node that cannot hold its floor, a majority of the new set could answer without it,
     // and a transaction commit below one it follows. A transfer already begun is finished all the same: nothing else
     // could use the slot until it is.
@@ -1930,7 +2021,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       // again, and one that cannot tell never changes it twice.
       // A decline's identity accept is not: found by a retry, it would read as this change taken.
       if (accept.prefix && !prefix_before) prefix_before = attempt->prefix_before();
-      if (!attempt->declined_change()) sent.push_back(Sent{accept.ballot, attempt->result(), generation, attempt->recipients().size(), {}, {}});
+      if (!attempt->declined_change())
+        sent.push_back(Sent{accept.ballot, attempt->result(), generation, attempt->recipients().size(), {}, {}, committed_stamp()});
     }
     outstanding = 0;
     send_made(std::move(made));
@@ -2176,9 +2268,11 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     for (auto& each : out.changed_at)
       if (each.zero()) each = out.forget_floor;
     if (attempt->prepare().raise_stamp && (raise || attempt->prepare().to)) out.stamp_floor = attempt->stamp_floor();
+    if (out.committed && attempt->is_stamped()) out.stamp = committed_stamp();
     if (attempt->prepare().to) out.names = attempt->names();
     asio::post(reply, [done = std::move(done), out = std::move(out)] { done(out); });
     core->notify(space, slot, *attempt);
+    let_watch_go();
   }
 
   void fail(std::string why, bool timed_out) {
@@ -2192,6 +2286,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     out.prefix_failed = attempt && attempt->prefix_failed();
     out.why = timed_out ? "not committed within the deadline" + (why.empty() ? std::string() : ": " + why) : std::move(why);
     asio::post(reply, [done = std::move(done), out = std::move(out)] { done(out); });
+    let_watch_go();
   }
 
   static void start(const std::shared_ptr<Run>& run) {
@@ -2443,6 +2538,37 @@ void Agreement::change(std::string space, Slot slot, std::vector<Name> names, st
   if (names.size() > 1) throw std::invalid_argument("a change names one register, and transact() changes several; a read may name several");
   any_change_on(_core, std::move(space), slot, std::move(names), std::move(replicas), version, std::move(change), std::move(reduce), deadline,
                 std::move(executor), std::move(done), false, {}, raise_stamp);
+}
+
+void Agreement::change_stamped(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
+                               StampedChange change, std::function<uint64_t()> now, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+                               std::function<void(Outcome)> done) {
+  if (names.size() != 1) throw std::invalid_argument("a stamped change names one register");
+  if (!change || !now) throw std::invalid_argument("a stamped change needs its change and a clock");
+  check_slot(slot, _core->table);
+  const auto set = ReplicaSet::of(std::move(replicas), version);
+  const auto key = Core::last_key(space, slot, set, names);
+  auto make = [set, slot, names, change, genesis = _core->current_genesis()](Ballot ballot) { return Attempt(set, slot, ballot, names, change, genesis); };
+  auto run = std::make_shared<Run>(_core, std::move(space), slot, std::move(make), _core->time->now() + deadline, std::move(executor), std::move(done));
+  // The floors are asked for at every attempt, so each stamps above the floor its promisers tell.
+  run->raise = 0;
+  run->stamp_now = now;
+  run->make_fast = [core = _core, key, set, slot, names, change, now]() -> std::optional<Attempt> {
+    auto last = core->take_last(key);
+    if (!last) return std::nullopt;
+    // No acceptor has told a floor yet: the accept finds it, and is refused at it.
+    return Attempt::fast(set, slot, last->reserved, names, change, now(), last->ballot, last->values, last->changed_at, last->ancestry);
+  };
+  run->on_commit = [core = _core, key](const Attempt& committed, const Ballot& reserved) {
+    core->keep_last(key, Core::Last{committed.prepare().ballot,
+                                    reserved,
+                                    committed.values(),
+                                    committed.changed_at(),
+                                    {},
+                                    false,
+                                    committed.accept() ? committed.accept()->ancestry : std::vector<std::vector<Ballot>>{}});
+  };
+  Run::start(run);
 }
 
 void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
@@ -4811,9 +4937,23 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     return std::max(std::chrono::milliseconds(0), std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now()));
   }
 
+  // What the deadline's wait holds: the sweep until it is told, then nothing, as a run's (0.16.0), and owned
+  // by the wait alone. Touched on `steps` only.
+  struct Watch {
+    std::shared_ptr<Sweeping> sweep;
+  };
+  std::weak_ptr<Watch> watch;
+
   void start() {
     // A store may never answer, and a forget has a deadline for each of its rounds: told by this one.
-    core->schedule(left(), [self = shared_from_this()] { asio::post(self->steps, [self] { self->stop("the deadline passed"); }); });
+    auto waiting = std::make_shared<Watch>();
+    watch = waiting;
+    waiting->sweep = shared_from_this();
+    core->schedule(left(), [held = std::move(waiting), on = steps] {
+      asio::post(on, [held] {
+        if (const auto self = held->sweep) self->stop("the deadline passed");
+      });
+    });
     next();
   }
 
@@ -4821,6 +4961,8 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     if (!done) return;
     asio::post(executor, [done = std::move(done), out = out] { done(out); });
     done = nullptr;
+    // Let go in a turn of its own, so nothing of the sweep is on the stack when it goes.
+    if (auto waiting = watch.lock()) asio::post(steps, [held = std::move(waiting)] { held->sweep.reset(); });
   }
   void stop(const std::string& why) {
     out.why = why + " at slot " + std::to_string(slot) + (out.why.empty() ? "" : "; before it, " + out.why);

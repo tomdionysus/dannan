@@ -140,6 +140,33 @@ struct Step {
     EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
     return out ? *out : Outcome{};
   }
+  // A snapshot reader's raise (0.16.0): an identity change of `name` in `slot` by node `at`, raising the slot's floor to `stamp`.
+  Outcome snapshot(size_t at, Slot slot, Name name, uint64_t stamp) {
+    std::optional<Outcome> out;
+    cluster.agreement(at).change(
+        Cluster::space, slot, {std::move(name)}, cluster.genesis().nodes, Cluster::genesis_version,
+        [](std::span<const std::optional<Bytes>> current) { return Changed{{current.begin(), current.end()}, {}, {}, false}; }, {}, 5000ms,
+        world.io.get_executor(), [&](Outcome o) { out = std::move(o); }, stamp);
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+    return out ? *out : Outcome{};
+  }
+  // A register transaction by node `at` writing `name` in `slot`.
+  TxnOutcome transact(size_t at, Slot slot, Name name) {
+    std::optional<TxnOutcome> out;
+    std::optional<std::string> resolved;
+    cluster.agreement(at).transact(
+        Cluster::space, {TxnPart{slot, cluster.genesis().nodes, Cluster::genesis_version, {std::move(name)}}}, options(),
+        [](const std::vector<std::vector<std::optional<Bytes>>>&) {
+          TxnChanged made;
+          made.values = {{Bytes{9}}};
+          return made;
+        },
+        5000ms, world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+    world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out && resolved);
+    return out ? *out : TxnOutcome{};
+  }
   struct Finished {
     std::optional<TxnState> state;
     Outcome out;
@@ -246,6 +273,197 @@ TEST(Stepwise, ADeltaChangeRaisesTheFloorAndIsToldIt) {
   };
   EXPECT_EQ(delta(2, 7'000'000), 7'000'000u);
   EXPECT_EQ(delta(3, 0), 7'000'000u);
+}
+
+// A snapshot read at S raises its slot's floor to S by an identity change of a name of its own (0.16.0, a guarantee): every
+// transaction that commits in the slot after it stamps above S, whatever the deciding node's clock says. Every clock here is
+// far behind S, and nothing but the floor tells a transaction of S.
+constexpr uint64_t snapshot_at = 7'000'000;
+const Name snapshot_name{'s', 'n', 'a', 'p'};
+
+TEST(SnapshotRaise, ALaterTransactionThatLaysItsOwnIntentsCommitsAbove) {
+  Step t(517);
+  ASSERT_TRUE(t.snapshot(2, 0, snapshot_name, snapshot_at).committed);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  ASSERT_LT(t.clock, snapshot_at);
+  const auto locked = t.row(1, 0, 1, 0);
+  ASSERT_TRUE(locked.stamp_floor);
+  EXPECT_GE(*locked.stamp_floor, snapshot_at);
+  const auto committed = t.commit(*txn, {0}, t.resolver(), locked.stamp_floor.value_or(0)).first;
+  ASSERT_TRUE(committed.committed) << committed.why;
+  EXPECT_GT(committed.commit_stamp, snapshot_at);
+}
+
+TEST(SnapshotRaise, ALaterRegisterTransactionCommitsAbove) {
+  Step t(518);
+  ASSERT_TRUE(t.snapshot(2, 0, snapshot_name, snapshot_at).committed);
+  for (size_t at = 0; at < 3; ++at) {
+    SCOPED_TRACE(at);
+    const auto out = t.transact(at, 0, Name{'k', static_cast<uint8_t>('0' + at)});
+    ASSERT_TRUE(out.committed) << out.why;
+    EXPECT_LT(out.id.stamp(), snapshot_at);
+    EXPECT_GT(out.commit_stamp, snapshot_at);
+  }
+}
+
+// A lock taken on one round, by a node that reserved its name before the snapshot: the snapshot's prepare was of
+// another name, so it took no reservation away, and the lock's accept is told the floor all the same.
+TEST(SnapshotRaise, ALockOnTheFastPathIsToldIt) {
+  Step t(519);
+  t.row(1, 0, 1, 0);
+  ASSERT_TRUE(t.row(1, 0, 2, 0).fast);
+  ASSERT_TRUE(t.snapshot(2, 0, snapshot_name, snapshot_at).committed);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  const auto locked = t.row(1, 0, 3, 0);
+  EXPECT_TRUE(locked.fast);
+  ASSERT_TRUE(locked.stamp_floor);
+  EXPECT_GE(*locked.stamp_floor, snapshot_at);
+  const auto committed = t.commit(*txn, {0}, t.resolver(), locked.stamp_floor.value_or(0)).first;
+  ASSERT_TRUE(committed.committed) << committed.why;
+  EXPECT_GT(committed.commit_stamp, snapshot_at);
+}
+
+// The floor only rises: a raise below it changes nothing and is no error, and the floor is told as it stands.
+TEST(SnapshotRaise, ARaiseBelowTheFloorIsASilentNoOp) {
+  Step t(520);
+  ASSERT_TRUE(t.snapshot(2, 0, snapshot_name, snapshot_at).committed);
+  const auto lower = t.snapshot(1, 0, snapshot_name, snapshot_at - 1);
+  ASSERT_TRUE(lower.committed) << lower.why;
+  EXPECT_EQ(lower.stamp_floor, snapshot_at);
+  EXPECT_EQ(t.row(0, 0, 1, 0).stamp_floor, snapshot_at);
+}
+
+// A stamped change (0.16.0, Kvasir's) writes the stamp it was handed, so a reader sees which change it holds.
+const Name row_name{'r', 'o', 'w'};
+
+Bytes stamp_bytes(uint64_t stamp) {
+  Bytes out(8);
+  for (size_t i = 0; i < 8; ++i) out[i] = static_cast<uint8_t>(stamp >> (8 * (7 - i)));
+  return out;
+}
+
+uint64_t stamp_of(const std::optional<Bytes>& value) {
+  EXPECT_TRUE(value && value->size() == 8);
+  uint64_t out = 0;
+  if (value && value->size() == 8)
+    for (const auto byte : *value) out = out << 8 | byte;
+  return out;
+}
+
+// Node `at`'s stamped change of the row in slot 0, its clock at `now`.
+Outcome stamped(Step& t, size_t at, uint64_t now, bool repeatable = false, std::chrono::milliseconds deadline = 5000ms) {
+  std::optional<Outcome> out;
+  t.cluster.agreement(at).change_stamped(
+      Cluster::space, 0, {row_name}, t.cluster.genesis().nodes, Cluster::genesis_version,
+      [repeatable](std::span<const std::optional<Bytes>>, uint64_t stamp) { return Changed{{stamp_bytes(stamp)}, {}, {}, repeatable}; }, [now] { return now; },
+      deadline, t.world.io.get_executor(), [&](Outcome o) { out = std::move(o); });
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  EXPECT_TRUE(out);
+  return out ? *out : Outcome{};
+}
+
+// The row as node `at` reads it, strictly.
+std::optional<Bytes> read_row(Step& t, size_t at) {
+  std::optional<Outcome> out;
+  t.cluster.agreement(at).read(Cluster::space, 0, {row_name}, t.cluster.genesis().nodes, Cluster::genesis_version, {}, 5000ms, t.world.io.get_executor(),
+                               [&](Outcome o) { out = std::move(o); });
+  t.world.run_until([&] { return out.has_value(); }, 4'000'000);
+  EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+  return out && out->committed ? out->values.at(0) : std::nullopt;
+}
+
+// Node 0 alone, every link to and from it broken.
+void isolate_first(Step& t) {
+  for (size_t other = 1; other < 3; ++other) {
+    t.cluster.block(0, other);
+    t.cluster.block(other, 0);
+  }
+}
+
+// A deciding node whose clock is behind a raise of another name of the slot stamps above it.
+TEST(StampedChange, IsStampedAboveTheFloorWhereTheClockIsBehindIt) {
+  Step t(521);
+  ASSERT_TRUE(t.snapshot(2, 0, snapshot_name, snapshot_at).committed);
+  const auto out = stamped(t, 1, 1'000'000);
+  ASSERT_TRUE(out.committed) << out.why;
+  ASSERT_TRUE(out.stamp);
+  EXPECT_GT(*out.stamp, snapshot_at);
+  ASSERT_EQ(out.values.size(), 1u);
+  EXPECT_EQ(stamp_of(out.values[0]), *out.stamp);
+}
+
+// Where the clock is ahead of the floor, its stamp is the clock's, and the floor is raised to it.
+TEST(StampedChange, TakesTheClocksStampAndRaisesTheFloorToIt) {
+  Step t(522);
+  const auto out = stamped(t, 1, 9'000'000);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.stamp, 9'000'000u);
+  EXPECT_EQ(stamp_of(read_row(t, 2)), 9'000'000u);
+  EXPECT_EQ(t.row(0, 0, 1, 0).stamp_floor, 9'000'000u);
+}
+
+// On one round: the node reserved the row before a raise of another name, whose prepare took no reservation away, so only
+// the accept can find the floor. Each acceptor refuses it at the floor, and the change is made again above.
+TEST(StampedChange, OnTheFastPathIsRefusedAtTheFloorAndMadeAgainAbove) {
+  Step t(523);
+  ASSERT_TRUE(stamped(t, 1, 1'000'000).committed);
+  ASSERT_TRUE(stamped(t, 1, 2'000'000).fast);
+  ASSERT_TRUE(t.snapshot(2, 0, snapshot_name, snapshot_at).committed);
+  const auto out = stamped(t, 1, 3'000'000);
+  ASSERT_TRUE(out.committed) << out.why;
+  ASSERT_TRUE(out.stamp);
+  EXPECT_GT(*out.stamp, snapshot_at);
+  EXPECT_GE(out.attempts, 2u);
+  EXPECT_EQ(stamp_of(read_row(t, 0)), *out.stamp);
+}
+
+// Made again, a change would be made under another stamp.
+TEST(StampedChange, ARepeatableChangeIsRefused) {
+  Step t(524);
+  const auto out = stamped(t, 1, 1'000'000, true);
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_FALSE(out.why.empty());
+}
+
+// The guarantee's scope (the coordinating session, 2026-12-23): a raise orders only changes of its own name. A stamped change
+// taken only by its proposer's acceptor, then a raise of another name that reached a majority without it, then a proposer
+// that adopts the change: it commits as it was taken, below the raise.
+TEST(StampedChange, AdoptedAfterARaiseOfAnotherNameIsNotOrderedByIt) {
+  Step t(525);
+  ASSERT_TRUE(stamped(t, 0, 1'000'000).committed);
+  ASSERT_TRUE(stamped(t, 0, 2'000'000).fast);
+  t.cluster.block(0, 1);
+  t.cluster.block(0, 2);
+  ASSERT_FALSE(stamped(t, 0, 3'000'000, false, 1000ms).committed);
+  isolate_first(t);
+  const auto raised = t.snapshot(2, 0, snapshot_name, snapshot_at);
+  ASSERT_TRUE(raised.committed) << raised.why;
+  EXPECT_EQ(raised.stamp_floor, snapshot_at);
+  t.cluster.unblock_all();
+  t.cluster.crash(2);
+  EXPECT_EQ(stamp_of(read_row(t, 1)), 3'000'000u) << "adopted as its proposer's acceptor took it";
+  static_assert(3'000'000 < snapshot_at, "below the raise");
+}
+
+// The same, the raise made on the row itself: it adopts the change first, so its snapshot holds it.
+TEST(StampedChange, AdoptedByARaiseOfItsOwnNameIsInTheSnapshot) {
+  Step t(526);
+  ASSERT_TRUE(stamped(t, 0, 1'000'000).committed);
+  ASSERT_TRUE(stamped(t, 0, 2'000'000).fast);
+  t.cluster.block(0, 1);
+  t.cluster.block(0, 2);
+  ASSERT_FALSE(stamped(t, 0, 3'000'000, false, 1000ms).committed);
+  t.cluster.unblock_all();
+  t.cluster.crash(2);
+  const auto raised = t.snapshot(1, 0, row_name, snapshot_at);
+  ASSERT_TRUE(raised.committed) << raised.why;
+  ASSERT_EQ(raised.values.size(), 1u);
+  EXPECT_EQ(stamp_of(raised.values[0]), 3'000'000u) << "the raise holds the change, ordered first";
+  EXPECT_EQ(raised.values[0], read_row(t, 0));
+  EXPECT_EQ(t.row(1, 0, 1, 0).stamp_floor, snapshot_at);
 }
 
 TEST(Stepwise, NoFloorIsToldWhileAReplicasStoreKeepsNone) {

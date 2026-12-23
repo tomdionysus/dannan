@@ -293,6 +293,9 @@ struct DANNAN_API Accept {
   /// The prepare's prefix: refused where any name under it is promised above the ballot, and taken at the slot's
   /// promise as well as above it, since its own prepare raised that. Nothing is kept for it.
   std::optional<Bytes> prefix{};
+  /// A stamped change's (0.16.0): refused where the slot's stamp floor is at or above it, the floor told with the refusal;
+  /// otherwise taken, and the floor raised to it. A plain change's only, and carried with raise_stamp.
+  std::optional<uint64_t> stamp{};
 };
 
 // Refused; or, for an accept whose deltas this acceptor could not take (its state not at a
@@ -301,7 +304,8 @@ struct DANNAN_API Accept {
 struct DANNAN_API AcceptAnswer {
   std::optional<Refusal> refused;
   std::vector<size_t> need_whole{};
-  /// The slot's stamp floor, when accepted and asked for (Accept::raise_stamp).
+  /// The slot's stamp floor, when accepted and asked for (Accept::raise_stamp); and with a refusal of a stamp at or below it
+  /// (Accept::stamp).
   std::optional<uint64_t> stamp_floor{};
   /// The slot's forget floor, told with the stamp floor and never without it.
   Ballot forget_floor{};
@@ -421,6 +425,8 @@ struct DANNAN_API Changed {
   uint64_t stamp = 0;
 };
 using Change = std::function<Changed(std::span<const std::optional<Bytes>> current)>;
+// A stamped change's (Agreement::change_stamped(), 0.16.0): handed the stamp its accept raises the slot's floor to as well.
+using StampedChange = std::function<Changed(std::span<const std::optional<Bytes>> current, uint64_t stamp)>;
 
 // What a reduction makes of one name's answers: its value (none: absent); or, before it can
 // say, the answers whose values it needs.
@@ -540,6 +546,27 @@ class DANNAN_API Attempt {
   static Attempt fast(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name> names, Change change, Ballot last,
                       const std::vector<std::optional<Bytes>>& values, const std::vector<Ballot>& changed_at,
                       const std::vector<std::vector<Ballot>>& ancestry = {});
+  /// A stamped change of one name (0.16.0): its accept carries the stamp the change is handed, and each acceptor refuses it
+  /// at or below the slot's stamp floor, telling the floor, and otherwise raises the floor to it. The stamp is `from`
+  /// (stamp_from()) or one above the highest floor the promisers told, whichever is higher. A change that answers
+  /// repeatable, or with deltas, throws std::logic_error: made again, it would be made under another stamp. Throws
+  /// std::invalid_argument for other than one name, and as the plain form does.
+  Attempt(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name> names, StampedChange change, ReplicaSet genesis);
+  /// Its fast path, as fast() is: no promiser has told a floor, so the stamp is `from`.
+  static Attempt fast(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name> names, StampedChange change, uint64_t from, Ballot last,
+                      const std::vector<std::optional<Bytes>>& values, const std::vector<Ballot>& changed_at,
+                      const std::vector<std::vector<Ballot>>& ancestry = {});
+  /// A stamped change's lowest stamp: the proposer's clock, or above a floor a refusal told it. Throws std::invalid_argument
+  /// for a change not stamped, or once answered.
+  void stamp_from(uint64_t from);
+  bool is_stamped() const noexcept { return static_cast<bool>(_stamped); }
+  /// The stamp this attempt handed its change; none before it ran it, or where it found an earlier accept of the change
+  /// already in the values (found_own()) or the change declined.
+  const std::optional<uint64_t>& stamp() const noexcept { return _stamp; }
+  /// The highest stamp floor a refusal of this attempt's stamp told.
+  uint64_t stamp_refused() const noexcept { return _stamp_refused; }
+  /// The ballot of the earlier accept of this change (own()) found in the values, which are committed as they are.
+  const std::optional<Ballot>& found_own() const noexcept { return _found_own; }
   // A value-less change of `names` by `self` (part 6): value-less, nothing fetched, the change
   // run on the bases. Every recipient is sent the same accept: the deltas, the ballot only for
   // a name left as it is. An acceptor that lacks a base answers need_whole: it is not counted,
@@ -702,6 +729,9 @@ class DANNAN_API Attempt {
 
  private:
   Attempt() = default;
+  // The fast path's accept, from the last commit, once `out` is made.
+  static Attempt made_fast(Attempt out, Ballot last, const std::vector<std::optional<Bytes>>& values, const std::vector<Ballot>& changed_at,
+                           const std::vector<std::vector<Ballot>>& ancestry);
   bool counted(const identity::NodeId& from);
   void refuse(const identity::NodeId& from, const Refusal& refusal);
   // Whether `nodes` hold a majority of the set, and of `to` for a transfer.
@@ -749,8 +779,16 @@ class DANNAN_API Attempt {
   std::shared_ptr<Bases> _told_bases;
   bool _guard_failed = false;
   bool _guard_intent = false;
-  // Changed::stamp, of the change as this attempt made it.
+  // Changed::stamp, of the change as this attempt made it; a stamped change's own stamp.
   uint64_t _change_stamp = 0;
+  // A stamped change's: the change, its lowest stamp, the stamp handed it, and the floor its refusals told.
+  StampedChange _stamped;
+  uint64_t _stamp_from = 0;
+  std::optional<uint64_t> _stamp;
+  uint64_t _stamp_refused = 0;
+  std::optional<Ballot> _found_own;
+  // The change run on `values`: a stamped one handed its stamp, its answer checked.
+  Changed run_change(std::span<const std::optional<Bytes>> values);
   uint64_t _stamp_floor = 0;
   Ballot _forget_floor;
   // Each answer's floors, the highest kept.

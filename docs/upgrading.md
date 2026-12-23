@@ -6,8 +6,41 @@ that.
 
 ## To 0.16.0 (in progress): for a program built on Dannan
 
+**The whole cluster stops and starts again together.** 0.16.0 speaks wire version 4 alone and 0.15 speaks 3 alone,
+so a node of one and a node of the other cannot talk. Stop every node, upgrade each, then start them. A node keeps
+its id, its state directory and the hosted systems' data.
+
+A node missed out and left on 0.15 finds no peers and the rest of the cluster lists it as gone. Every connection
+between the two is refused at the handshake: the lanes each keeps up are tried again after 250 ms, doubling to
+4 seconds, and a call made meanwhile dials once and fails at once. Nothing is damaged; upgrade the node and start it.
+
+Look for these warnings on the upgraded nodes, each once for a peer until it is mended; every refusal is counted:
+
+- `node <id> at <address> refused: it speaks wire version 3..3, this node 4..4`: that node dialled this one and was
+  missed out. `Node::traffic().wire_mismatches`.
+- `the node at <address> closed the handshake without saying why; this node speaks wire version 4..4: possibly a node
+  before 0.16.0, ...`: this node dialled it. A 0.15 node does not say why it closes, and one of another cluster, or
+  stopping, looks the same. `Node::traffic().handshakes_closed`.
+
+The missed node logs its own refusal at debug only, as 0.15 always has.
+
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- The HTTP server answers 400 to an HTTP/1.1 request without Host, and to any with several Host lines or an
+  invalid one (RFC 9112 3.2). A client that sends none (a hand-written probe or health check, say) must send one;
+  an empty `Host:` is valid. A target in absolute form is now served, its authority taken as the host.
+  `http::Exchange::host()` gives that host; `Exchange`'s constructor, which only the server calls, takes it after
+  the scheme.
+- `Nodes` gains `clock_sample(peer)`, the clock offset with how long ago it was measured: a test double of
+  `Nodes` implements it. `membership::ClockOffsets` is constructed with a `contract::TimeSource` and the
+  lifetime of a sample (`NodeConfig::clock_sample_lifetime`, a minute by default); an offset older is not
+  believed, so `clock_offset()` may give nothing where it gave a stale figure before.
+
+- `Nodes::watch` tells a peer that was silent past `dead_after` and came back as `left`, then `joined`, every time.
+  Before, a return heard before the node had looked at its roster was told to nobody, so a program may see the pair
+  after a short silence where it saw nothing. Nothing need change in one that waits on `joined`; one that does
+  costly work on `left` should expect the `joined` straight after. Compare the two records' `incarnation` to tell a
+  restart from a silence. `Nodes::watch_advert` tells the withdrawal, then the value, in the same case.
 - `sched::ClassWaits` serves by class, then arrival. A limit written on it (Dagda's DATA credit and device slots)
   changes at its repin: `available()` returns `ClassWaits::Fit`, `wait_shared` when it waits on figures it shares
   (the waiter then holds back those behind it), `wait_own` when it waits on its own share or ceiling, `reserved`
@@ -35,9 +68,7 @@ that.
   store that overrides it adds them; it may still answer the whole value, and the node keeps what lies beyond
   the piece for the fetch's next pieces, so a store holding large values does best to answer the range.
   `Fetched` gains `offset`, `total` and `summary`; fill `summary` with the summary of the version answered,
-  or a fetch that sees a merge write mid-way cannot tell. A rolling upgrade needs nothing: a fetcher asks a
-  piece's summary only of a node that publishes `Agreement::summaries_advert(space)`, and a 0.16.0 node answers
-  a 0.15 fetch with 0.15's bytes.
+  or a fetch that sees a merge write mid-way cannot tell.
 - A fetch that sees a summary change starts again and asks its holder to load the value once, whole, and keep it
   for the rest of the fetch, even past `AgreementTuning::fetch_keep_bytes`, so a store written outside agreement
   between every piece does not restart the fetch until its deadline. A holder can therefore hold one whole value
@@ -50,9 +81,7 @@ that.
   `keeps_stamp_floor()`, which answers no by default. A store that writes the record keeps the field with the
   rest, as durably as a promise, and then answers yes; one that answers no goes on as before, but a guarded
   transaction is refused on its slots. Let a store answer yes only where what it already holds reads back as a
-  floor of 0. A rolling upgrade in place needs nothing: the floor is sent and asked for only where every replica of the
-  set publishes `Agreement::stamps_advert(space)`. A slot whose replicas are all upgraded and that a transaction has
-  used is not moved to a node still on 0.15 (the transfer fails, naming it), so upgrade a spare before it is needed.
+  floor of 0.
   Once floors are in use, a node taken back below 0.16.0 drops its own: wipe its store and recover it before it
   votes again.
 - `agree::SlotState` gains `forget_floor` beside it, an `agree::Ballot`: the highest `changed_at` of any name of the
@@ -61,6 +90,12 @@ that.
 - `agree::AcceptorStore` gains `load_prefix(slot, prefix, done)`, for the prefix guard: the slot's record and every name
   under the prefix with its versions, values not needed. Its default loads the whole slot and drops the rest, so nothing need
   change; a store that keeps its names in order overrides it to walk the prefix's range alone.
+- `agree::AcceptorStore` gains `load_page(slot, prefix, after, limit, done)`: what `load_prefix()` gives, but only the names
+  after `after`, in name order (`agree::name_before()`), at most `limit` of them, fewer saying the prefix ends there. Every
+  names page (recovery, repair, `Registers::names()`, `Registers::misplaced()`) and every prefix page (`Registers::read_prefix()`)
+  now reads the store through it. Its default calls `load_prefix()` and sorts and cuts the answer, so nothing need change, but
+  each page then costs the whole prefix, and going through a slot of n names about n * n / limit states: a store that keeps
+  its names in order overrides it to answer from the page alone, as `MemoryStore` does.
 - A transaction's lock is written in a second format (`agree::Intent::base`), 40 bytes longer, where every replica of
   the name's set publishes `Agreement::stamps_advert(space)`, and in 0.15's elsewhere. A 0.15 node outside that set that reads
   such a name is told that it cannot read the lock; it never takes one for a value.
@@ -77,8 +112,7 @@ that.
   `agree::AcceptorStore::keep(slot, held, done, net::Progress)` and calls `note()` as each part of the write is done;
   the old `keep` still works, and its whole length counts as silence. `net::TransportHooks`, `net::SessionLimits` and
   `net::SessionOptions` gain `answer_progress`. A transport of a program's own that holds a deferred answer may tell
-  its caller the same way, or leave it at 0 and behave as 0.15 did. A rolling upgrade needs nothing: a 0.15 node
-  ignores the report, and a 0.15 answerer's callers cut it at the round as before.
+  its caller the same way, or leave it at 0 and behave as 0.15 did.
 - Register forwarding ([guide/transactions.md](guide/transactions.md)): `agree::Registers::apply(op, ...)` makes
   an `agree::RegisterOp` (set, clear, compare-and-set, forget) here, or from a node outside the slot's set
   forwards it to a member. A compare-and-set moves on to the next member when one goes silent; a set, a clear
@@ -86,8 +120,7 @@ that.
   `read` and `forget` are still refused outside the set, with `Outcome::serving`. `agree::Unanswered` gains
   `refused`, set when the peer answered with a refusal rather than going silent; a peer-call port of a
   program's own sets it from `net::refusal_of`, as the node does, or every refusal counts as silence and a
-  forwarded set answers `unknown` where it could have asked the next member. In a rolling upgrade a 0.15 member
-  answers a forward with 501 and is passed; with only 0.15 members the caller is told `serving`, as before.
+  forwarded set answers `unknown` where it could have asked the next member.
 - `agree::Registers::transact` and `names` work from a node outside the slots' sets ([guide/transactions.md](guide/transactions.md)),
   where 0.15.0 refused the transaction: a member of each set makes its steps. A program that looked for that refusal
   and sent its transaction to a member itself may stop doing so. `TxnOutcome` and `Outcome` gain `forwarded`, which names the
@@ -102,7 +135,9 @@ that.
   `Registers::read_prefix()`; an overload of each `change` taking one after its guards; `Outcome` gains `prefix_failed` and
   `prefix_revision`; `Agreement::prefix_advert(space)`. `Agreement`'s constructor takes a `const crypto::Hash*` last, none by default: a
   program that makes its own `Agreement` passes one to serve or use a prefix guard, the same algorithm on every node of the
-  cluster. `Node` passes its suite's. Refused until every replica of the set publishes the advert.
+  cluster. `Node` passes its suite's. Refused until every replica of the set publishes the advert. Through `Registers` it needs the
+  constructor's new last argument, a separator byte, by which names are placed. Giving one to a space that already has
+  names changes the slots they are looked for in: `Registers::misplaced()` tells which are left behind, and the guard is refused until it finds none.
 - `http::RouteOptions` gains `handler_idle`, and `idle` changes meaning. `idle` is the wire bound: it runs only
   while a read or a write is pending and is reset by every partial read and write. `handler_idle` bounds an
   exchange held with nothing pending; unset it equals `idle`, so a route that sets only `idle` is closed when it
@@ -137,39 +172,41 @@ that.
   by `cluster.retire_linger_ms` (default `cluster.dead_after_ms`; 0 closes outright, as 0.15 did). Past the bound
   it closes "retired" and counts it in `status::TrafficTotals::retire_lingers_cut` (`Node::traffic()`).
   `net::SessionOptions` gains `retire_linger` and `on_eof`, `net::SessionLimits` gains `retire_linger`,
-  `net::TransportTraffic` gains `retire_lingers_cut`, and `net::ClientOptions::dead_after` defaults to the new
-  `net::default_dead_after`. A rolling upgrade needs nothing: the wire is unchanged, a 0.15 end closes outright,
-  which a 0.16 end takes as the peer's close, and a 0.16 end's shut side reads as the close a 0.15 end retires on.
+  `net::TransportTraffic` gains `retire_lingers_cut`, `wire_mismatches` and `handshakes_closed`, and `net::ClientOptions::dead_after` defaults to the new
+  `net::default_dead_after`.
   `Session::notify` after this end's retirement notice is now refused with `sent(false)`.
 - The applied window (`agree::AppliedWindow`) gains `release(issuer, open)`, `retire(issuer)`,
   `retire_departed(roster)`, `note_all(batch, now)`, `issuers()`, `Noted::released`, and a third format, grouped
   by issuer with a watermark each, chosen by `AppliedWindowBounds::encoding`. The default stays `v2`, 0.15.0's
-  bytes, so a rolling upgrade needs nothing. A 0.15 node refuses a v3 window, and the format is per window,
-  chosen by whichever node writes it: turn `v3` on only once no node of the cluster runs 0.15.x, then on every
-  node. `release()` needs `v3` (under `v2` it is a `std::logic_error`, as a watermark could not be kept), and a
+  bytes, so windows already kept are read as they are. The format is per window, chosen by whichever node writes
+  it: turn `v3` on on every node together. `release()` needs `v3` (under `v2` it is a `std::logic_error`, as a watermark could not be kept), and a
   `v2` node that reads a v3 window holding a watermark cannot write it back; so turn `v3` on everywhere before
   anything releases. `AppliedWindowBounds::decode_count` (1 << 20, 0.15.0's ceiling) caps the ids a decode takes.
   `OperationId` gains `issuer()` and `counter()`. An operation is retried only by the process that issued its
   id, which is what lets a restarted node's old groups go.
-- Wire version 4: the first fragment of a message of more than one tells the message's total, so the reader takes
-  one buffer for it at once and copies each fragment in as it arrives, rather than joining the whole at the last
-  fragment. Nothing changes for a program on the node. A rolling upgrade needs nothing: a 0.16 node and a 0.15
-  node settle on wire 3, where nothing is told, and the 0.16 end joins such a message one fragment per turn of the
-  session's strand, so the session serves its other requests and reads meanwhile, and each fragment counts as
-  progress for the call it answers.
+- Message types are registered by name, and the name gives the number ([guide/delivery.md](guide/delivery.md)):
+  - `routes().add(type, {"put", ...}, handler)` becomes `routes().add({"my-system/put", ...}, handler)`, and returns
+    the type. The name is `system/message`; a name with no `/`, a space or a control character is refused.
+  - A constant `constexpr net::MessageType put{1234};` becomes `= net::message_type("my-system/put");`. It is still a
+    constant, so it may still be a `case` label. `net::MessageType` is a `uint64_t`: a cast to `uint16_t` cuts it.
+  - `retire(type)` becomes `retire("my-system/put")`. `net::first_user_type` is gone.
+  - Logs and evidence give a type by that name, and one the node does not know as sixteen hex digits.
+- Memory owners are named the same way. `static_cast<sched::MemoryOwner>(hosted_first + n)` becomes
+  `sched::memory_owner("my-system/payload")`, a constant; `budget().add_owner("my-system/payload")`, once, puts the name
+  beside the figure in `RetainedMemoryStats::owner_names` and refuses two names on one number. `MemoryOwner` is a
+  `uint64_t`; `hosted_first`, `hosted_owner_base` and the `dagda_owners_*` and `ilmarinen_owners_first` constants are gone.
+  A program that implements `Budget` itself (a test double) implements `add_owner`.
+- Wire version 4, and no other (above). The first fragment of a message of more than one tells the message's total,
+  so the reader takes one buffer for it at once and copies each fragment in as it arrives, rather than joining the
+  whole at the last fragment. The frame header is 32 bytes, for a 64-bit message type.
 - `agree::Notice` gains `resolved_txn` and `resolved_count` ([guide/transactions.md](guide/transactions.md)), and a
   commit may now tell a value adopted unseen as a repair (`previous` empty, `repair` set), which a receiver that
-  already holds it ignores, as with anti-entropy's repairs. A rolling upgrade needs nothing: a 0.16 node advertises notices as 2 and sends the fields only to a
-  node that does, so a 0.15 node reads its notices as before.
+  already holds it ignores, as with anti-entropy's repairs.
 - A peer's 400 `invalid_request` now stands, as its 413 did: a change whose prepare or accept a majority of its
   replicas cannot read ends as soon as the attempt's answers are in, with "refused for good by too many replicas to
   commit:" and the peer's words, where it was asked again until its deadline. A minority's ends nothing, and a
   transport fault is still retried. A peer-call port of a program's own makes its answer with the new
-  `agree::refused_by(refusal)`, as the node does. A rolling upgrade does not meet it: while any member of the roster
-  runs 0.15.0, a 0.16.0 node sends that member no field it cannot read. What 0.15.0 lacks is told by an advert or
-  settled at the handshake, and a call that needs it is refused before anything is sent (a guarded change), passed
-  to the next member (a forwarded operation, answered 501) or sent in 0.15.0's form (a notice, a fetch, the wire).
-  The one thing left to the operator is the applied window's `v3`, above.
+  `agree::refused_by(refusal)`, as the node does.
 - A change whose accept is larger than the node's own sessions ever queue (120 MiB at the defaults) ends at once,
   committed nowhere, with "too large to send to enough replicas to commit:", the size and the bound, where it was retried
   until its deadline without saying why. So does a transfer its joining nodes could not be sent. New, each with a default
