@@ -4,6 +4,23 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The hybrid clock starts from the larger ceiling when custody was given later (Mimir's), in 0.16.0 (2026-12-23)
+
+One squash onto develop, 43958c3e, from fix/custody-ceiling (placed in 0.16.0 by the maintainer, "Yes, in 0.16.0").
+
+- The fault: a node given key custody after running without it read only its new, empty sealed counter and never the plain `clock/hlc-ceiling`, so
+  its clock began at the wall, and with the wall behind that ceiling a stamp could repeat. Every node given custody late was on this path.
+- The mend: `NodeCeiling::load()` (node.cpp) takes the larger of the sealed counter and the plain file, and the first raise seals it. A plain file that
+  is there and cannot be read refuses the start, as before. `dannan-custody ceiling` answers the larger and names the file it is in.
+- Tests: a node given custody with its wall behind the plain ceiling stamps above it and seals it; a state whose counter equals the file (as a host's
+  own carry leaves it) starts cleanly; the tool answers a plain ceiling above the sealed one.
+- Red: on the code before (scratch, the mend out; runs19, on a build machine), 2 of 17 on the filter failed, the two that need the mend
+  (`Node.ItsHybridClockGivenCustodyStartsAboveThePlainCeilingLeftBehind`, `CustodyTool.CeilingUnderCustodyAnswersAPlainOneAboveTheSealed`); the equal
+  ceilings case passed there, as it should: it guards a start that already worked. Green is the gate.
+- Gate on a build machine, at fbc8fa1a: build 0, dannan_tests 2791 passed, none failed, docs 0. ci.sh check 0. fbc8fa1a is what landed, outside TODO.
+
+Docs: CHANGELOG, guide/clocks.md, the dannan-custody man page.
+
 ## A plain change stamped above the slot's floor (Kvasir's), in 0.16.0 (2026-12-23)
 
 One squash onto develop, 9cfb925a, from feature/stamped-change (placed in 0.16.0 by the coordinating session; option 1, the scope).
