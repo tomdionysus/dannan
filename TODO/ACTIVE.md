@@ -83,8 +83,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   any of them, before or after. sha1dc and Unicode CaseFolding 17.0.0 are vendored and have no advisories. OpenSSL,
   yaml-cpp and GoogleTest are Debian trixie's, kept current by apt. **Boost 1.93.0 goes into dannan-boost with Dannan
   0.16.0** (Decisions); before that, a published 1.92.0 advisory in Asio, Beast or JSON goes to the coordinating
-  session as a need of its own. The three Dependabot pull requests (1 to 3) are superseded: close them once the run
-  is green.
+  session as a need of its own. The run for d796aaae passed, and the three superseded Dependabot pull requests (1 to 3)
+  are closed.
 - **Asked of this session, 2026-12-23 (the coordinating session):**
   - Kvasir's stamps: answered directly. Commit stamps are Dannan's (txn_begin, lay with raise_stamp 0, commit with `after`),
     a raise below the floor is a silent no-op, a plain change has no stamp. Open: a snapshot read raising the slot's floor
