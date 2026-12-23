@@ -291,7 +291,6 @@ net::Bytes encode(const AcceptMessage& message) {
       if (accept.prefix->size() > max_name) throw std::invalid_argument("a prefix is at most a name's length");
       out.bytes(*accept.prefix);
     }
-    if (accept.stamp) out.u64(*accept.stamp);
   }
   return out.take();
 }
