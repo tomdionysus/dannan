@@ -34,6 +34,10 @@
   with `raise_stamp` on `change` and `change_deltas`; a guarded transaction is refused while a replica of its
   first part's set does not. A transfer carries the floor, and fails, naming the node, where a joining node's store
   would lose one in use (docs/guide/transactions.md, docs/upgrading.md).
+- New, transactions, a guarantee: a snapshot read at stamp S that raises its slot's floor to S, by an identity change
+  of any name of the slot with `raise_stamp` S, orders every later commit in that slot above S, on the fast path
+  too and whatever the deciding node's clock. A raise at or below the floor is a silent no-op, and the floor is told as
+  it stands (docs/guide/transactions.md).
 - Fixed, guards: a guard on an absent name held though the name had been written, cleared and forgotten since it was
   read, as forgetting a name took its `changed_at` too. Each slot now keeps the highest it has forgotten
   (`SlotState::forget_floor`), beside its stamp floor and under the same advert. An absent name reads as it, and a
