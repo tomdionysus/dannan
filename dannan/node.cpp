@@ -85,10 +85,13 @@ class NodeCeiling final : public contract::HlcCeiling {
   NodeCeiling(identity::SealedCounters* counters, storage::FileSystem& files, std::filesystem::path state)
       : _counters(counters), _files(files), _state(std::move(state)) {}
   // Absent is no ceiling yet. One that is there and cannot be told refuses the start, as the sealed
-  // counters do: beginning at the wall could issue a stamp this node has issued before.
+  // counters do: beginning at the wall could issue a stamp this node has issued before. A state
+  // given custody after running without it still has the plain file, and its counters begin
+  // empty: the larger is the ceiling, and the first raise seals it.
   uint64_t load() override {
-    if (_counters) return _counters->read(identity::clock_ceiling_label);
-    return identity::read_clock_ceiling(_files, _state).value_or(0);
+    const auto plain = identity::read_clock_ceiling(_files, _state).value_or(0);
+    if (_counters) return std::max(plain, _counters->read(identity::clock_ceiling_label));
+    return plain;
   }
   void raise(uint64_t unix_ms) override {
     if (_counters) return _counters->advance(identity::clock_ceiling_label, unix_ms);
