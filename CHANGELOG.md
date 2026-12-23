@@ -1,5 +1,9 @@
 # Unreleased
 
+- New, JSON: `json::ParseOptions` and a `json::parse` overload taking it. With `refuse_wide_integers` (off by default) a
+  parse refuses an integer outside int64 and uint64, which Boost.JSON otherwise makes a double and so loses digits, and
+  `why` says at which byte it began (Ilmarinen's `--jq`, which must not differ from gojq silently). Exact integers of any
+  size, with a value of Dannan's own, are 0.17.0's.
 - New, wire: a node that shares no wire version with a peer says so. Once the peer has proved itself, the accepting node sends
   a proven refusal naming the versions it speaks, then closes; before, it closed without a word, so only one end could log
   why. Both ends warn once for a peer and count every time (`wire_mismatches` in `Node::traffic()`). A dial closed without an
@@ -34,6 +38,18 @@
   with `raise_stamp` on `change` and `change_deltas`; a guarded transaction is refused while a replica of its
   first part's set does not. A transfer carries the floor, and fails, naming the node, where a joining node's store
   would lose one in use (docs/guide/transactions.md, docs/upgrading.md).
+- New, transactions, a guarantee: a snapshot read at stamp S that raises its slot's floor to S, by an identity change
+  of any name of the slot with `raise_stamp` S, orders every later commit in that slot above S, on the fast path
+  too and whatever the deciding node's clock. A raise at or below the floor is a silent no-op, and the floor is told as
+  it stands (docs/guide/transactions.md).
+- New, agreement: a stamped change (`Agreement::change_stamped`, Kvasir's). The change is handed a stamp above its slot's
+  stamp floor, taken from the hosted system's clock or just above the floor where the clock is behind it, and its accept
+  raises the floor to it; an acceptor refuses a stamp at or below its floor, telling the floor, and the change is made
+  again above it. `Outcome::stamp` tells the committed change's. So a change committed after a raise to S is stamped
+  above S. A raise orders only changes of its own name: an accept of the change taken by a minority before a raise of
+  another name may still commit below it. A repeatable change or deltas ends not committed. It needs every replica to
+  publish `stamps_advert()`. Wire: an accept carries a form byte after its floors (a prefix guard, a stamp), and an
+  accept answer may tell the floor with a refusal.
 - Fixed, guards: a guard on an absent name held though the name had been written, cleared and forgotten since it was
   read, as forgetting a name took its `changed_at` too. Each slot now keeps the highest it has forgotten
   (`SlotState::forget_floor`), beside its stamp floor and under the same advert. An absent name reads as it, and a
