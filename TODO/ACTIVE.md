@@ -84,13 +84,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        the service's admin taken for any service's scope, then green, filter `Admin*`; expected r1 fails
        TheServicesAdminScopeIncludesItsOtherScopes only, r2 fails AnotherServicesAdminScopeIncludesNothingHere
        only); owed: run it after runs21, tell the coordinating session and Lugh before it lands, ask whether it
-       joins the one gate; (b) the kit's password sign-on (Decisions, 2026-12-23): **design note written and sent**
-       (build/designs/admin-password-sign-on.md, draft 1, untracked until its branch starts; a bearer session
-       token, `PasswordSignOn` as the Verifier adapter, a `UserStore` port, `FirstOf`; the Verifier port
-       unchanged), three questions with the coordinating session (plain-listener default, sessions in one
-       node's memory, the per-user back-off's ceiling) and three with Tir Admin (the route's path, the manifest,
-       the acr's name); **no code until the coordinating session answers**; proposed place: after the scope rule; (c) the Codec chain call, if the maintainer
-       says 0.16.0 (to be asked by interactive question once the gate of four runs).
+       joins the one gate; (b) the kit's password sign-on (Decisions, 2026-12-23): **design agreed, code may start
+       after the gate of four** (build/designs/admin-password-sign-on.md, draft 2 plus Tir Admin's rulings,
+       untracked until its branch starts: it goes into TODO/ there). Own branch off develop, own reds, own
+       gate; send the coordinating session the red counts; (c) the Codec chain call: the maintainer answered
+       "0.16.0, but design first" (Decisions): **a design note is owed** answering the two open questions,
+       read by the coordinating session before any code; then its own landing, red and gate.
+     - Owed messages after this update: Mimir is to be told that `admin.users` forms are secrets for its
+       redaction walk, and given the review of its build/designs/admin-api.md draft 3 (read in full; facts
+       gathered: ApiOptions has no stream ceilings, only stream_idle, stream_total, stream_queue_bytes;
+       the two-certificate listener is listen::CertificatePaths chain/key plus classical_chain/classical_key
+       under ClassicalTls::certificate; Mimir's pin is efd28c4f, so what changed in dannan/admin since then
+       is to be listed with basemind git touching).
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
@@ -874,6 +879,21 @@ once they are on apt.
 
 ## Decisions
 
+- **The Codec chain call: "0.16.0, but design first"** (the maintainer, 2026-12-23, by interactive question, both
+  costs put to him): it goes into 0.16.0 only after a written design note answering its two open questions (what a
+  store that has not applied answers to prepare and adoption; need_whole when chain refuses) has been read by the
+  coordinating session. Then its own landing with its own red and gate. The coordinating session, Dagda and Mimir
+  are told.
+- **The sign-on's settled points** (2026-12-23). The coordinating session: the shape accepted; WARN per sign-on on
+  a plain listener and allow, `refuse_plain` to refuse, loopback excepted; sessions in one node's memory for
+  0.16.0, its cost in the guide, a cluster-checkable session later when a service asks (it tells the maintainer);
+  the per-user ceiling 30 s; lifetime, idle and max_age counted on the time source, the wall only for figures
+  shown; the token's fixed prefix and FirstOf routing by prefix; a cost floor WARN; the stored forms as secrets;
+  a configured user's back-off never evicted. Tir Admin, as the contract's owner: `POST` and `DELETE /session`
+  outside `/api/v1/`; the manifest's optional `"password": "/session"`; `urn:dannan:acr:password`; CORS on the
+  route as on the API, and the body only as `application/json`. Where the two differed (CORS on the route), the
+  contract's owner rules, as the coordinating session said it would.
+- **The scope rule lands on its own after the gate of four** (the coordinating session, 2026-12-23).
 - **The kit's password sign-on is 0.16.0's** (the maintainer, 2026-12-23, his choice in the coordinating session's
   interactive round, relayed: "Dannan kit, 0.16.0"): the one password sign-on for services' standalone admin pages is
   built in Dannan's admin kit, as an adapter of the Verifier port plus its sign-on route; Lir, Louhi, Mimir and
