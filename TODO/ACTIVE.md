@@ -52,7 +52,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - **Done:** every client, path maker and server timer on `contract::TimeWait` over the caller's `TimeSource`; stop()
        ends every wait on a frozen clock (proven: `StopEndsAnAdoptWaitWithTheClientRunning`, red on its break, runs11); the
        room and route signals; the IoC timer rule with its 19-file exception list for 0.17.0.
-     - **Now: the punch's closed-socket race** (paths.cpp `simultaneous_open`): an attempt's bound or the window's end closes
+     - **runs12 queued (build/runs12.sh):** the race's red 1d74b2b1 (`ReachPathsWaits.AConnectMet*`, a test-driven io),
+       its cure dad83189 on the wide filter, and sigred rebased with the told fix (scratch 8f3cbe67) on its expected reds
+       (runs8's room-bound "no chunk sent" in sigred follows from the break: no route signal, no circuit).
+     - **The punch's closed-socket race** (paths.cpp `simultaneous_open`): an attempt's bound or the window's end closed
        `tcp` after the connect succeeded but before its handler, and `connected()`'s `local_endpoint()` throws (runs10,
        `LevelZero.TheNextMoveUpWaitsForTheNodesTime`). The coordinating session accepted Option A (2026-12-23): cancel the
        connect, never close it outside the handler; `local_endpoint` with an error_code; a connect that won the race is a
@@ -190,9 +193,12 @@ two moves out of one set that each hold one acceptor block each other.
   further, is kept if the red shows the first is not enough. Tell Mimir the release when it lands.
 - **JSON integers past 64 bits (Ilmarinen, through the coordinating session, 2026-12-23):** dannan/json holds an
   integer as 64 bits, then as a double, so `ilm --jq` loses precision where gojq keeps it. Capability parity makes it
-  Dannan's. Nobody waits (the forge's API emits nothing past 64 bits). **Placed in 0.16.0** by the same rule: an integer
-  outside 64 bits keeps its exact digits (the lexeme) beside its double, and writes them back unchanged; arithmetic
-  stays double. A red first: parse and write back 2^64 and -(2^63)-1 exactly.
+  Dannan's. Nobody waits (the forge's API emits nothing past 64 bits). Placed in 0.16.0 by the same rule, then
+  **found material (2026-12-23):** the API is Boost.JSON's own `value`, which has no kind for an integer past 64 bits and
+  nowhere to keep a number's text; parity with gojq (exact big integers through arithmetic) means a value type of
+  Dannan's own. Told the coordinating session, recommending (a) in 0.16.0 a parse option, default off, that refuses such an
+  integer with where it was, red first; (b) Dannan's own value type with big integers in 0.17.0 if the maintainer wants it.
+  **Waiting on the coordinating session**; neither is begun.
 - `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.** Two
   reports: each route under the prefix missing from `paths`, and each documented path and method
