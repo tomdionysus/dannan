@@ -181,6 +181,7 @@ Moved from ACTIVE.md's "Resume here" when it was cut to the current state; the l
          30 s, then the client's stop ended it), 7 others passed; the green 3391870d `ReachPathsWaits.*` 8 of 8.
          The stop condition is proven. **Waiting on the coordinating session:** the punch race's proof (A, a
          test-driven io, recommended; B, a seam). Then: the fix and its red, the wide green, sigred, mutroom.
+
 ## The hybrid clock starts from the larger ceiling when custody was given later (Mimir's), in 0.16.0 (2026-12-23)
 
 One squash onto develop, 43958c3e, from fix/custody-ceiling (placed in 0.16.0 by the maintainer, "Yes, in 0.16.0").
