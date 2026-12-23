@@ -214,7 +214,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
          window `cancel()` the connect instead of closing it, so only the handler closes the socket, and the
          handler takes a success at its bound as a connection. The deterministic red needs a single-threaded io driven
          by the test; the coordinating session is asked whether a seam is wanted instead.
-         Next: rebuild both, rerun the break, then the green and the reds.
+         **runs11 (build/runs11.log):** the break (scratch 232f66d7 on 3391870d) red on exactly
+         `StopEndsAnAdoptWaitWithTheClientRunning` ("stop() did not let the worker in the handshake's wait go",
+         30 s, then the client's stop ended it), 7 others passed; the green 3391870d `ReachPathsWaits.*` 8 of 8.
+         The stop condition is proven. **Waiting on the coordinating session:** the punch race's proof (A, a
+         test-driven io, recommended; B, a seam). Then: the fix and its red, the wide green, sigred, mutroom.
      - Then: fast-forward `feature/relayed-open-deadline` to `feature/timers-on-port`, merge develop, gate, land with one text
        (build/land-relayed-open.txt, extended) and rec.py key, follow the hosted run; reds, greens, suite count and hosted result
        to the coordinating session.
