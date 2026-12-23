@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <atomic>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <condition_variable>
 #include <deque>
@@ -546,6 +547,50 @@ TEST(ReachPathsWaits, AnOpenEndsWhenItsWindowExpires) {
   const auto [fd, why] = opened.get();
   EXPECT_LT(fd, 0);
   EXPECT_NE(why.find("did not complete"), std::string::npos) << why;
+}
+
+// A connect that met the far end as a wait ended it is a connection, never a socket closed under its
+// handler (0.16.0, runs10: the throw ended the process). The io is the test's own and runs only when
+// told: the first attempt begins, the far end's kernel takes the connection, and only then the step
+// puts the wait's task on the open's strand, ahead of the connect's handler whether the connect
+// answered at once or waits for the reactor.
+std::pair<int, std::string> race_a_met_connect(std::chrono::milliseconds attempt_timeout, std::chrono::milliseconds within) {
+  crypto::openssl::StandardSuite crypto;
+  asio::io_context own;
+  test::SteppedTime time;
+  asio::ip::tcp::acceptor far_end(own, {asio::ip::make_address("127.0.0.1"), 0});
+  std::pair<int, std::string> result{-2, "the open did not end"};
+  PunchOptions options;
+  options.attempt_timeout = attempt_timeout;
+  simultaneous_open(
+      own, time, test::free_port(), {"127.0.0.1", far_end.local_endpoint().port()}, within, crypto.suite().entropy,
+      [&](int fd, int, std::string why) { result = {fd, std::move(why)}; }, {}, options);
+  own.poll_one();
+  asio::ip::tcp::socket met(own);
+  boost::system::error_code accepted;
+  far_end.accept(met, accepted);
+  if (accepted) return {-2, "the far end took no connection: " + accepted.message()};
+  time.advance(std::min(attempt_timeout, within));
+  try {
+    own.run();
+  } catch (const std::exception& error) {
+    return {-2, std::string("the open threw: ") + error.what()};
+  }
+  return result;
+}
+
+TEST(ReachPathsWaits, AConnectMetAsItsBoundEndsIsAConnection) {
+  const auto [fd, why] = race_a_met_connect(10min, 20min);
+  EXPECT_GE(fd, 0) << why;
+  EXPECT_EQ(why, "");
+  if (fd >= 0) ::close(fd);
+}
+
+TEST(ReachPathsWaits, AConnectMetAsTheWindowEndsIsAConnection) {
+  const auto [fd, why] = race_a_met_connect(20min, 10min);
+  EXPECT_GE(fd, 0) << why;
+  EXPECT_EQ(why, "");
+  if (fd >= 0) ::close(fd);
 }
 
 // stop() ends what the path maker waits on whichever clock it runs on: here one that never moves,
