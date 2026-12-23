@@ -522,8 +522,8 @@ TEST(CustodyTool, CeilingIsReadBesideARunningNode) {
   expect_an_hour_ahead(node.ask(node.sealed()), node, ceiling, "identity/counters");
 }
 
-// A plain ceiling from before the node had custody is not what it starts from, and is not passed
-// over in silence.
+// A plain ceiling from before the node had custody is not passed over in silence; below the sealed
+// one, the sealed one is what the node starts from.
 TEST(CustodyTool, CeilingUnderCustodyNamesAPlainOneLeftBehind) {
   CeilingState node;
   const auto ceiling = unix_now() + hour;
@@ -531,6 +531,18 @@ TEST(CustodyTool, CeilingUnderCustodyNamesAPlainOneLeftBehind) {
   identity::write_clock_ceiling(node.files, node.state, 5);
   const auto ran = node.ask(node.sealed());
   expect_an_hour_ahead(ran, node, ceiling, "identity/counters");
+  EXPECT_NE(ran.err.find("hlc-ceiling is there too"), std::string::npos) << ran.err;
+}
+
+// Above the sealed one (custody given to a state that ran without it), the plain ceiling is what
+// the node starts from (0.16.0), and the answer says so.
+TEST(CustodyTool, CeilingUnderCustodyAnswersAPlainOneAboveTheSealed) {
+  CeilingState node;
+  const auto ceiling = unix_now() + hour;
+  node.version_2(5);
+  identity::write_clock_ceiling(node.files, node.state, ceiling);
+  const auto ran = node.ask(node.sealed());
+  expect_an_hour_ahead(ran, node, ceiling, "clock/hlc-ceiling");
   EXPECT_NE(ran.err.find("hlc-ceiling is there too"), std::string::npos) << ran.err;
 }
 
