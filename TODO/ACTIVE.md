@@ -83,15 +83,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   instead goes with the decided-mark answer. Mimir fills its view with Agreement::read instead, and asks two more for
   that answer: (1) what a read of 256 names does when their values pass what a round carries; (2) whether an identity
   change over a name absent at a majority leaves state for it at the acceptors.
-- **A sweep stalls at a slot when a replica is away (Kvasir's finding on develop 9cfb925a, 2026-12-23; not yet read
-  here):** three nodes, the owner of a transaction over slots 1 and 2 dead for good; txn_sweep on the others, 5000 ms:
-  the record finished and both parts resolved, but Swept.whole false, why "the deadline passed at slot 1". Kvasir's
-  reading: the sweep's forget goes through forget_on with all of what is left of the one deadline, needs every
-  replica, and so waits it out; the sweep stops before later slots. No wrong answer. **Owed:** read the sweep's
-  forget path on develop; if later slots' unfinished records really go unswept while a replica is away, propose to
-  the maintainer a small mend for 0.16.0 (finish every slot's records first, forget after; or bound each forget),
-  red test first; if it costs only `whole`, 0.17.0. Send Kvasir and the coordinating session the reading. Kvasir is
-  not blocked (it corrects its test). Answered: MemoryStore's keeps_stamp_floor() is true.
+- **A sweep stalls at a slot when a replica is away (Kvasir's finding on develop 9cfb925a, 2026-12-23): confirmed,
+  and in 0.16.0 (the maintainer, 2026-12-23, "Yes, in 0.16.0").** `Agreement::Sweeping` (agreement.cpp) goes slot by
+  slot: finish the slot's records, forget its cleared names, then the next slot. The forget (`forget_on`) is given all
+  that is left of the sweep's one deadline and needs every replica, so with one silent it waits the deadline out at
+  the first slot with a cleared record; later slots are never loaded, and their unfinished records are finished by
+  no sweep while the replica is away. No wrong answer (a reader that meets an intent still finishes it). **The
+  mend:** finish every slot's records first, then forget in a second pass, each forget bounded and not given the
+  whole deadline. **Red first**, in the simulator with stepped time: records in two slots, the owner dead, one
+  replica silent; the sweep must finish both, and today finishes one. Branch `fix/sweep-finishes-first` off develop.
+  It may join the one gate as a fourth landing, under the same conditions (Decisions). **Owed:** the red, the mend,
+  the docs (CHANGELOG, the guide's sweep section, the header's contract); tell Kvasir and the coordinating session
+  when it lands. Kvasir is not blocked (it corrects its test). Answered: MemoryStore's keeps_stamp_floor() is true.
 - **Dagda builds its 0.16.0 repin against develop in a private prefix** (asked 2026-12-23): no installed prefix of
   develop exists on a Pi; told to build from 5ad4c7ea, and that the timers landing changes API and wire. **Owed:**
   tell Dagda each landing's commit.
@@ -875,6 +878,12 @@ once they are on apt.
   the last shown equal to the gated tree outside TODO; (3) if the combined gate fails, nothing is mended in the
   combined tree: one at a time, the smallest first, to find which; (4) done is reported only with the hosted run on
   the final tip. The record says the two intermediate commits were not separately gated.
+- **The sweep's mend is in 0.16.0, and may join the one gate as a fourth landing** (the maintainer placed it,
+  2026-12-23, asked by question: "Yes, in 0.16.0"; the gate is the coordinating session's ruling, its own). Why
+  0.16.0: finishing a dead owner's records is what a sweep is for, and it fails at it for every later slot exactly
+  while a replica is away. Why the one gate: the same conditions hold for four as for three (its red seen first,
+  the squashes back to back, the last shown equal to the gated tree outside TODO, a failed combined gate falls back
+  to one at a time, the hosted run with it), and a fourth cold build is saved.
 - **Waiting sessions build against develop before the tag** (the coordinating session, on the maintainer's yes,
   2026-12-23): each builds against Dannan's develop in a private prefix, so integration reports come before the tag;
   a fault found that way comes here and to the coordinating session at once. Reason: faults found before the tag cost
