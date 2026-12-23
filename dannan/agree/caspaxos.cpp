@@ -278,6 +278,19 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
     out.answer.refused = refusal("a reservation is a plain accept's, above its ballot");
     return out;
   }
+  if (request.stamp) {
+    if (request.to || !request.raise_stamp) {
+      out.answer.refused = refusal("a stamp is a plain accept's, carried with the floor");
+      return out;
+    }
+    // A raise at or above it may have been read already: the change is made again above.
+    if (*request.stamp <= held.slot.stamp_floor) {
+      out.answer.refused = refusal("the stamp is at or below the slot's stamp floor");
+      out.answer.stamp_floor = held.slot.stamp_floor;
+      out.answer.forget_floor = held.slot.forget_floor;
+      return out;
+    }
+  }
   // A delta needs its base held here exactly; otherwise the name is asked for whole and
   // nothing is kept. A name already at this ballot is this accept again (resent, or replayed):
   // kept already, its delta never applied twice.
@@ -340,6 +353,7 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
   }
   // Never to the accept's own ballot or past it: no proposer is told a floor that high.
   if (request.raise_stamp && request.forget_floor < request.ballot) keep.slot.forget_floor = std::max(keep.slot.forget_floor, request.forget_floor);
+  if (request.stamp) keep.slot.stamp_floor = std::max(keep.slot.stamp_floor, *request.stamp);
   raise_floors(request, keep.slot, out.answer);
   out.keep = std::move(keep);
   return out;
