@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A snapshot read's raise orders later commits above it (Kvasir's), in 0.16.0 (2026-12-23)
+
+One squash onto develop, 91b7a856, from feature/snapshot-raise (placed in 0.16.0 by the coordinating session).
+
+- The guarantee already held: an acceptor raises its slot's stamp floor on a prepare as well as an accept, so a raise to S by an identity change orders
+  every later commit in the slot above S. Now documented (agreement.h, the transactions guide) and tested: four `SnapshotRaise.*` tests (a transaction
+  laying its own intents, register transactions from every node, a lock on the fast path told the floor, a raise below the floor a silent no-op).
+- Red: a break that never sends the caller's raise (a1b5d6e1) failed all four; green 91 of 91 on the floor's neighbours (runs15, on a build machine).
+- Gate on a build machine, at ba1e1434: build 0, dannan_tests 2779 passed, none failed, docs 0. ci.sh check 0. ba1e1434 is what landed, outside TODO.
+
+Docs: CHANGELOG, agreement.h, guide/transactions.md.
+
 ## JSON integers past 64 bits refused on request (Ilmarinen's), in 0.16.0 (2026-12-23)
 
 One squash onto develop, 59cca094, from feature/json-refuse-wide (the coordinating session's ruling: refuse now, exact in 0.17.0).
