@@ -59,7 +59,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   3. The timers with the relayed open, the wire version tests, the sweep's mend (below) and LLMS: **one gate**
      (Decisions), of
      `scratch/gate-three` (build/three/wt-three, local; at e4683356 it holds the timers, the wire tests and LLMS
-     from before the ceiling landed). State, 2026-12-24 00:00Z:
+     from before the ceiling landed). State, 2026-12-23 23:50Z:
      - Reds: the timers' seen (runs11 to runs13). The wire tests' **seen** (runs20, the forced control's own warning
        counted: 4 of 6 `WireVersions.*` failed, the four that count warnings; build/forced-red.txt written). The
        sweep's **part seen** (runs21, build/runs21.log): r1 (the mend out) built and failed exactly the three new
@@ -69,21 +69,21 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        (d2cf0159 on fix/sweep-finishes-first, pushed; no behaviour in it). The coordinating session accepts it as a
        build that failed, not a rerun: r1's red stands, and r2, r3 and green run once on d2cf0159. runs21's last
        stage was the green on the mended tip (it compiled, which 8cb0e1a4 cannot): **24 of 24 passed**, filter
-       `Sweep.*:ClearedRecords.*:RecordsLeft.*`. **Running now** (2026-12-23 23:30Z, background, output
-       build/runs23.log at each stage's end; the Pi claim runs to 01:07Z, move it if it runs long, release it at
-       the end): `bash runs23.sh <IP>`: r2 and r3 as `scratch/sweep-r2b` 683436cc and
-       `scratch/sweep-r3b` 2fd8011e (the two breaks picked onto d2cf0159, in build/sweep/wt-sweepred2), r2 must
-       fail the step's-time test, r3 the count test and the first; then it runs runs22 (the admin scope rule's
-       reds, below). A new test failing on the branch is a finding, never rerun. Then write build/sweep-red.txt.
-       LLMS has no tests. Hosted CI on develop eb23c577 (run 51458190621): **success**, all steps.
+       `Sweep.*:ClearedRecords.*:RecordsLeft.*`. runs23 (build/runs23.log), on d2cf0159, each once: r2
+       (`scratch/sweep-r2b` 683436cc, a forget given all the sweep has left) **1 of 24 failed**,
+       `Sweep.AForgetHasAStepsTimeAndNotAllTheSweepHasLeft`; r3 (`scratch/sweep-r3b` 2fd8011e, what a stopped
+       sweep had found not counted) **2 of 24 failed**, `AReplicaAwayLeavesTheForgettingAndNoLaterSlotsRecord` and
+       `WhatItHadFoundWhenItStoppedIsCountedAsLeft`. As expected; build/sweep-red.txt written. So every red of
+       the four is seen. LLMS has no tests. Hosted CI on develop eb23c577 (run 51458190621): **success**. runs23
+       goes on into runs22 (the admin scope rule's reds, below; the Pi claim runs to 01:07Z).
      - **Owed in the report to the coordinating session** (its ask, 2026-12-23): how a branch that never compiled
        is kept off the forge next time without Mac builds. The means chosen: a mend is committed locally and not
        pushed until its first compile on a Pi has passed; `tools/ci.sh check` alone never earns a push of code.
      - develop eb23c577 (with the ceiling) is merged into feature/timers-on-port (de1ecc3e and after),
-       fix/wire-tests-forced (0d90b61c) and feature/llms-0.16 (4fadb960); ci.sh check 0 on each; pushed. **Not yet
-       into fix/sweep-finishes-first** (d2cf0159): merge it only after runs23's sweep stages end, so the green run
-       measures what the reds did.
-     - Next: merge eb23c577 into the sweep's branch; merge all four branches into the gate tree; ci.sh check; gate
+       fix/wire-tests-forced (0d90b61c) and feature/llms-0.16 (4fadb960); ci.sh check 0 on each; pushed. Into
+       fix/sweep-finishes-first as 618594e2 (after the reds; ci.sh check 0), **local, not pushed**: its first
+       compile on a Pi is the gate tree's (Decisions).
+     - Next: merge all four branches into the gate tree; ci.sh check; gate
        it (from build/three/wt-three, `LIMIT=6000 bash ../../gate-on.sh <IP> > ../../gate-three.log`); from
        build/wt-develop `bash ../land3.sh` (four squashes and records: timers, wire tests, the sweep's mend, LLMS;
        then EQUAL or DIFFERS against the gate tree; push only on EQUAL; build/land3.txt says how; messages
@@ -100,9 +100,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        joins the one gate; (b) the kit's password sign-on (Decisions, 2026-12-23): **design agreed, code may start
        after the gate of four** (build/designs/admin-password-sign-on.md, draft 2 plus Tir Admin's rulings,
        untracked until its branch starts: it goes into TODO/ there). Own branch off develop, own reds, own
-       gate; send the coordinating session the red counts; (c) the Codec chain call: the maintainer answered
-       "0.16.0, but design first" (Decisions): **a design note is owed** answering the two open questions,
-       read by the coordinating session before any code; then its own landing, red and gate.
+       gate; send the coordinating session the red counts; (c) the Codec chain call ("0.16.0, but design first",
+       Decisions): the note is written and read, draft 2 and then code (below).
      - Messages sent 2026-12-23: the Codec ruling to the coordinating session, Dagda and Mimir; to Mimir also
        that `admin.users` forms are secrets for its redaction walk, and the facts for its three kit questions
        (no stream count ceilings in ApiOptions today, so its own option names for now; the two-certificate
@@ -114,32 +113,27 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        the audit line logs the acr; the stream sets event_bytes and writes an SSE comment when quiet; it adopts
        f4550260's ApiOptions fields. Kit candidates it raised, **not placed**: a count of streams per subject and
        in all, and a notice to a stream's handler that its client has gone while nothing is pending.
-     - **Epona's question (2026-12-23, open, no hurry beyond the gate; the coordinating session wants the answer
-       in one line through Epona):** which fixtures a hosted system uses for its fakes. Known: SteppedTime and
-       SteppedWall are in dannan/test/fixtures/stepped_time.h, installed with `dannan::testing`, and nothing under
-       dannan/test/fixtures changed between the shared prefix's 5ad4c7ea and eb23c577. Still to look up before
-       answering: the executor arrangement the fixtures expect, and whether a one-process fake of Agreement is
-       installed (dannan/test/fixtures/sim, ports.h) or Epona's fake of its Once port is its own.
-     - **The Codec note, facts gathered, not yet written** (build/designs/codec-chain.md, to the coordinating
-       session before code, then Dagda and Mimir). Read at eb23c577: the acceptor (caspaxos.cpp, the accept's
-       check near line 299) answers need_whole itself, before the store, when the held ballot is not the delta's
-       base or the held summary is not the one the proposer ran on; MemoryStore::prepared() (memory_store.cpp
-       117) calls apply only at exactly the base. So: (1) chain is called only where the base is held, with the
-       summary and length the store already has; need_whole stays decided as now, and chain answering nothing
-       is never need_whole by itself: the store falls back to reading the base and apply(), and need_whole is
-       apply's nothing. (2) A store that kept on chain alone answers a value-less prepare from what it holds
-       (ballot, has_value, the chained summary) and makes the value at the first read that wants it (load with
-       values, value()); a delta that then does not apply means it voted for what it cannot produce: it never
-       answers a wrong value, answers the name as not held, and stops voting as a store that lost state does
-       (ready() false) until caught up. (3) MemoryStore uses chain and still applies, and a mismatch (apply's
-       nothing, or another summary or length) is the codec's fault found in every sim test: to settle in the
-       note whether that answers need_whole with a count, or refuses. (4) **A finding for the note:** a store
-       fills the summary of a whole value itself (summary(value)), and acceptors compare summaries, so chain
-       needs a summary that is a function of the value alone and can be advanced by a delta without the value;
-       the default SHA-256 cannot be, so a codec with chain brings its own summary, and its strength is the
-       codec owner's to argue (a merge write changes a value without changing its ballot, so the summary is
-       then the only check that a delta's base is this store's). No change to AcceptorState, Held or the wire;
-       the length is the store's own to keep.
+     - **Epona's fixtures question: answered** (2026-12-23, with the one line for the coordinating session): the
+       installed `dannan::testing` at the shared prefix's 5ad4c7ea is current (nothing under dannan/test/fixtures
+       changed up to eb23c577); test::SteppedTime, test::SteppedWall and the sim world are what it uses; no fake
+       of Agreement is installed or planned, so its port fakes are its own, checked against the real Agreement
+       in the sim world.
+     - **The Codec note: draft 1 read whole by the coordinating session** (build/designs/codec-chain.md,
+       untracked; sent also to Dagda and Mimir with their questions). Mimir answered (2026-12-23): its shipped
+       code sets no codec; its design's summary becomes a fixed field the record carries, so summary(value)
+       reads it out; chain answers for every agreement delta and nothing only for one its decoder refuses; the
+       part of the summary that merge writes change must be order-free and is not designed yet; it recommends
+       its 0.3.0 apply at every keep on a durable store. Dagda has not answered. The rulings are under
+       Decisions. **Draft 2 is owed before code**, with four mends: (a) name exactly which faults can make "a
+       delta that does not apply when the value is made" (as it reads: a summary that does not name one value,
+       by a merge write outside agreement or a weak owner's summary; an apply that is not deterministic; a
+       damaged record), say if there is a fourth (then it reads the note again), and say what a store does when
+       the chain answer alone was wrong (the made value's summary differs from the chained one it has been
+       answering to prepares) and whether that too is state lost after a vote; (b) keep()'s contract sentence
+       says the store owes the value across a restart: the same value after a crash at any point between the
+       keep and the making; (c) the summary finding goes in the contract: chain with the default summary is
+       refused at construction, tested; (d) test 1 adds that chain is never asked for a whole value. Code may
+       start once (a) to (d) are in draft 2 and the gate of four is running; its own landing, red and gate.
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
@@ -923,6 +917,18 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The Codec chain call's shape for 0.16.0** (the coordinating session, 2026-12-23, having read the note's draft
+  1 whole): the narrow shape is accepted as Dannan's own change, since MemoryStore still applies at every keep and
+  so gains no way to lose anything. On a chain fault MemoryStore counts and goes on by apply, with one WARN naming
+  the space at the first fault (not per fault), so it is seen outside tests. A codec that sets chain and leaves
+  the default summary is refused at construction: it cannot be right, so that is an invariant and not a nanny.
+  The hardening (the accept carries the summary and length the delta leaves, checked by the acceptor at the keep)
+  is written into the 0.17.0 batched round's design. **The hold** (the maintainer's ruling of that night on a
+  store's loss, "accept the loss - no"): Dannan's contract may allow a store to keep without applying, but no
+  durable store ships keep-on-chain-alone on trust until either that 0.17.0 check exists or the owner's argument
+  for its summary is written, reviewed by the coordinating session and put to the maintainer. The coordinating
+  session tells Dagda and Mimir; it does not hold 0.16.0.
 
 - **The Codec chain call: "0.16.0, but design first"** (the maintainer, 2026-12-23, by interactive question, both
   costs put to him): it goes into 0.16.0 only after a written design note answering its two open questions (what a
