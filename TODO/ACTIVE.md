@@ -67,11 +67,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      wire tests' is owed first, build/runs20.sh on the ceiling red's tree (the absent control's warning counted,
      scratch 83ac4a35: the warning-counting `WireVersions.*` tests must fail); LLMS has no tests. Ready: develop
      merged into all three (2026-12-23 21:20Z), upgrading.md's entries for the timers (eb6c42e8), the catch_up
-     contract line on the LLMS branch (e138e7d7); build/land3.sh (run from build/wt-develop: the three squashes and
-     records, then EQUAL or DIFFERS against the gate tree; push only on EQUAL; build/land3.txt says how), the three
-     messages (land-relayed-open.txt, land-forced.txt, land-llms.txt) and rec.py's keys `timers`, `forced`, `llms`
-     (they read build/gate-three.log; `forced` reads build/forced-red.txt, to be written from runs20). Afterwards
-     restore this ACTIVE.md onto develop as its own commit.
+     contract line on the LLMS branch (e138e7d7); build/land3.sh (run from build/wt-develop: now four squashes and
+     records, timers, wire tests, the sweep's mend, LLMS, then EQUAL or DIFFERS against the gate tree; push only on
+     EQUAL; build/land3.txt says how), the four messages (land-relayed-open.txt, land-forced.txt, land-sweep.txt,
+     land-llms.txt) and rec.py's keys `timers`, `forced`, `sweep`, `llms` (they read build/gate-three.log; `forced`
+     reads build/forced-red.txt, to be written from runs20; `sweep` reads build/sweep-red.txt, from runs21).
+     Afterwards restore this ACTIVE.md onto develop as its own commit. The gate tree does not yet hold the sweep's
+     mend or the ceiling: merge develop (once the ceiling lands) and fix/sweep-finishes-first into it first.
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
@@ -84,17 +86,29 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   that answer: (1) what a read of 256 names does when their values pass what a round carries; (2) whether an identity
   change over a name absent at a majority leaves state for it at the acceptors.
 - **A sweep stalls at a slot when a replica is away (Kvasir's finding on develop 9cfb925a, 2026-12-23): confirmed,
-  and in 0.16.0 (the maintainer, 2026-12-23, "Yes, in 0.16.0").** `Agreement::Sweeping` (agreement.cpp) goes slot by
-  slot: finish the slot's records, forget its cleared names, then the next slot. The forget (`forget_on`) is given all
-  that is left of the sweep's one deadline and needs every replica, so with one silent it waits the deadline out at
-  the first slot with a cleared record; later slots are never loaded, and their unfinished records are finished by
-  no sweep while the replica is away. No wrong answer (a reader that meets an intent still finishes it). **The
-  mend:** finish every slot's records first, then forget in a second pass, each forget bounded and not given the
-  whole deadline. **Red first**, in the simulator with stepped time: records in two slots, the owner dead, one
-  replica silent; the sweep must finish both, and today finishes one. Branch `fix/sweep-finishes-first` off develop.
-  It may join the one gate as a fourth landing, under the same conditions (Decisions). **Owed:** the red, the mend,
-  the docs (CHANGELOG, the guide's sweep section, the header's contract); tell Kvasir and the coordinating session
-  when it lands. Kvasir is not blocked (it corrects its test). Answered: MemoryStore's keeps_stamp_floor() is true.
+  in 0.16.0 (the maintainer, 2026-12-23, "Yes, in 0.16.0"), written, its red owed.** The fault: `Agreement::Sweeping`
+  (agreement.cpp) finished a slot's records, then forgot its cleared names with all that was left of the sweep's one
+  deadline; a forget needs every replica, so with one silent it waited the deadline out at the first such slot and
+  never loaded the later ones. No wrong answer. **The mend, on `fix/sweep-finishes-first` (8cb0e1a4, pushed; worktree
+  build/sweep/wt-sweep; ci.sh check 0):** twice through: every slot's records finished first, the names forgotten
+  afterwards, each forget given `min(left, AgreementTuning::resolve_wait)`; `Swept::left` also counts what a stopped
+  sweep had found and not dealt with (the names waiting, the records in hand), and a sweep stopped while forgetting
+  says so in `why`. Three tests in agree_transaction_sweep_test.cpp (`Sweep.AReplicaAwayLeavesTheForgettingAndNoLaterSlotsRecord`,
+  `Sweep.AForgetHasAStepsTimeAndNotAllTheSweepHasLeft`, `Sweep.WhatItHadFoundWhenItStoppedIsCountedAsLeft`). Docs done:
+  CHANGELOG, guide/transactions.md, agreement.h. **Not yet built or run anywhere.** **Owed, in order:**
+  1. `bash runs21.sh <IP> > runs21.log` from build/, after runs20 on the same Pi (it builds on the ceiling red's kept
+     remote tree, REMOTE=wt-ceilred): three scratch breaks in build/sweep/wt-sweepred (local branches
+     `scratch/sweep-r1` the mend out: all three new tests must fail; `-r2` a forget given all that is left: the step's
+     time test must fail; `-r3` the count out: the count test and the first must fail), then the branch itself green
+     on `Sweep.*:ClearedRecords.*:RecordsLeft.*`. A new test that fails on the branch is a finding: the two asserts
+     most at risk are the exact `left` counts and the `why` texts, written from the design and not yet seen run.
+  2. Write build/sweep-red.txt (the three reds' counts and the green's) for rec.py's key `sweep`.
+  3. It joins the one gate as a fourth landing (Decisions): merge it into `scratch/gate-three`; build/land3.sh lands
+     it third (message build/land-sweep.txt), LLMS last.
+  4. Tell Kvasir and the coordinating session the commit when it lands. Kvasir is told the mend's shape and that
+     `whole` stays false and `left` counts the names while a replica is away and the deadline is short.
+  Seen and left alone: a record that cannot be finished (no majority for one of its slots) still takes all the sweep
+  has left at its slot, as before; bounding a finish the same way is a question for after 0.16.0.
 - **Dagda builds its 0.16.0 repin against develop in a private prefix** (asked 2026-12-23): no installed prefix of
   develop exists on a Pi; told to build from 5ad4c7ea, and that the timers landing changes API and wire. **Owed:**
   tell Dagda each landing's commit.
