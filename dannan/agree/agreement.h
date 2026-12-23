@@ -829,6 +829,11 @@ class DANNAN_API Agreement {
   /// committing ballot, with the slot recorded as served by `replicas`. The store says ready() once
   /// every name it serves has caught up, by this or by its own transfer.
   ///
+  /// The store must not be voting on `names` while the call runs, as one catching up is not: the
+  /// install is the store's own load and keep, outside the order its acceptor takes prepares and
+  /// accepts in, so an accept it took in between would be written over by the older value read. A
+  /// store that kept its state does not call this; to see what is committed it reads (read()).
+  ///
   /// An unfinished transfer it meets is finished first, to this set or from it; from it, the call then
   /// ends not committed, with the set that serves the slot in Outcome::serving.
   ///
