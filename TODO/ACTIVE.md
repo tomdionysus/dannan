@@ -52,9 +52,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - **Done:** every client, path maker and server timer on `contract::TimeWait` over the caller's `TimeSource`; stop()
        ends every wait on a frozen clock (proven: `StopEndsAnAdoptWaitWithTheClientRunning`, red on its break, runs11); the
        room and route signals; the IoC timer rule with its 19-file exception list for 0.17.0.
-     - **runs12 queued (build/runs12.sh):** the race's red 1d74b2b1 (`ReachPathsWaits.AConnectMet*`, a test-driven io),
-       its cure dad83189 on the wide filter, and sigred rebased with the told fix (scratch 8f3cbe67) on its expected reds
-       (runs8's room-bound "no chunk sent" in sigred follows from the break: no route signal, no circuit).
+     - **runs12 (mars, build/runs12.log):** the race tests 1d74b2b1 failed alike with and without the cure dad83189 —
+       not the race: in Boost 1.92's epoll reactor a connect's result is read when the descriptor's operation runs, so a
+       step taken before the io runs puts the wait's task first and the connect is aborted (the old, right path). The
+       cure's green: 209 passed of the wide filter, failing only those two and
+       `Health.ALivenessBudgetIsSpentInTheInjectedTime`, whose precondition waited for 20 clock reads only the old polling
+       probe made (now waits for the probe's bound to watch the clock, 213462fe). sigred (scratch 8f3cbe67): red on the
+       seven signal tests, the room-bound test passed. **Waiting on the coordinating session (asked 2026-12-23):** A' (no
+       seam: the test steps inside its own handler queued so the reactor's harvest precedes it, recommended) or B (a
+       tests-only hook as a connect answers). The two tests stay, to be reworked by the answer.
      - **The punch's closed-socket race** (paths.cpp `simultaneous_open`): an attempt's bound or the window's end closed
        `tcp` after the connect succeeded but before its handler, and `connected()`'s `local_endpoint()` throws (runs10,
        `LevelZero.TheNextMoveUpWaitsForTheNodesTime`). The coordinating session accepted Option A (2026-12-23): cancel the
