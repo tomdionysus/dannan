@@ -79,6 +79,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   instead goes with the decided-mark answer. Mimir fills its view with Agreement::read instead, and asks two more for
   that answer: (1) what a read of 256 names does when their values pass what a round carries; (2) whether an identity
   change over a name absent at a majority leaves state for it at the acceptors.
+- **A sweep stalls at a slot when a replica is away (Kvasir's finding on develop 9cfb925a, 2026-12-23; not yet read
+  here):** three nodes, the owner of a transaction over slots 1 and 2 dead for good; txn_sweep on the others, 5000 ms:
+  the record finished and both parts resolved, but Swept.whole false, why "the deadline passed at slot 1". Kvasir's
+  reading: the sweep's forget goes through forget_on with all of what is left of the one deadline, needs every
+  replica, and so waits it out; the sweep stops before later slots. No wrong answer. **Owed:** read the sweep's
+  forget path on develop; if later slots' unfinished records really go unswept while a replica is away, propose to
+  the maintainer a small mend for 0.16.0 (finish every slot's records first, forget after; or bound each forget),
+  red test first; if it costs only `whole`, 0.17.0. Send Kvasir and the coordinating session the reading. Kvasir is
+  not blocked (it corrects its test). Answered: MemoryStore's keeps_stamp_floor() is true.
+- **Dagda builds its 0.16.0 repin against develop in a private prefix** (asked 2026-12-23): no installed prefix of
+  develop exists on a Pi; told to build from 5ad4c7ea, and that the timers landing changes API and wire. **Owed:**
+  tell Dagda each landing's commit.
 - **Detail:**
   1. **The wire version tests, the condition forced:** `fix/wire-tests-forced` (build/wt-sockets, d58b6528) asks for a congestion control no kernel has, so every
      Linux machine gives the warning, and counts every warning but that one. Its run (`WireVersions.*:Journal.*`) passed, 31 tests (build/carrier-runs2.log). Next: gate, land.
