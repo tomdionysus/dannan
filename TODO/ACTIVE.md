@@ -43,9 +43,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
-- **Current order (2026-12-23 18:00Z; Decisions, "0.16.0's remaining order"):** the JSON gate (running on a Pi,
-  build/gate-json.log), land; (B) `feature/snapshot-raise` (develop merged, 0a5f0096): gate, land, tell Kvasir copying
-  the coordinating session; (A) `feature/stamped-change` (proven, runs18): rebase onto landed (B), fuzzers build,
+- **Current order (2026-12-23 18:00Z; Decisions, "0.16.0's remaining order"):** JSON **landed** (59cca094, record
+  4e19f4c1 in develop's COMPLETED.md; gate 2775 of 2775; hosted run 51416002208 green, 15 jobs); (B)
+  `feature/snapshot-raise` (develop merged, ba1e1434): gate running on a Pi (build/gate-snap.log), then land with
+  build/land-snap.txt and rec.py key `snap`, tell Kvasir copying the coordinating session; rec.py key `stamp` drafted
+  for (A); the fuzzers need no change (Accept::stamp has a default); (A) `feature/stamped-change` (proven, runs18): rebase onto landed (B), fuzzers build,
   develop merged, gate, land, tell Kvasir the scope; the timers with the relayed open; the wire version tests; LLMS;
   contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
   matrix once; then the maintainer's yes. Detail of each below.
@@ -80,7 +82,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `feature/relayed-open-deadline`, merge develop, gate, land with build/land-relayed-open.txt and a rec.py key, follow
        the hosted run; report to the coordinating session.
      - **Then, also 0.16.0 (placed by the coordinating session, 2026-12-23), in order:** JSON integers past 64 bits
-       (`feature/json-refuse-wide`, squashed a541ba02 on develop d796aaae, pushed; next its gate and landing); (B) the snapshot raise
+       (landed, 59cca094); (B) the snapshot raise
        and (A) the stamped change (below, "Asked of this session"), each on its own branch, red first; contended-round
        fairness (under "The list kept since the 0.15.0 tag").
 - **Low priority, in the gaps (the maintainer, 2026-12-23, through the coordinating session):** "update common packages
