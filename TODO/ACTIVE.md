@@ -131,10 +131,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     **runs16 (stub a1849d84):** red, 3 of 10 failed (clock behind, fast path, repeatable), as expected. **runs17:** the
     first build failed in one test only (a helper out of scope, a conversion); mended. **runs17b (4d2ef88d's parent):**
     115 of 116 on the wide filter, the stamped tests green; the one, the floor-refusal wire test, was my amendment's slip
-    (a prepare's refusal copied after it was reset), mended in 4d2ef88d. **Next: runs18** (build/runs18.sh, waiting for
-    two cores): the green on `StampedChange.*:AgreementStampFloor.*:AgreementWire.*`, then three breaks on scratch
-    branches in wt-stampred: `scratch/stamp-break-adopt` (the base the lowest ballot: both adoption tests red, condition
-    3), `-acceptor` (no stamp check: the acceptor and stamped tests red), `-wire` (the stamp left off: the wire test red).
+    (a prepare's refusal copied after it was reset), mended in 4d2ef88d. **runs18 (build/runs18.log): proven.** Green 34 of 34 on
+    `StampedChange.*:AgreementStampFloor.*:AgreementWire.*`; scratch breaks in wt-stampred: `scratch/stamp-break-adopt`
+    (the base the lowest ballot) failed both adoption tests (condition 3); `-acceptor` (no stamp check) both acceptor
+    tests and the fast path; `-wire` (the stamp left off) the wire test and the five stamped tests riding on it.
     Then merge develop, gate, land, tell Kvasir the scope.
   - **max_txn_parts (256):** sized and recommended for 0.17.0: record format 2 behind an advert (0.15 and 0.16 decoders
     refuse more than 256), up to max_slots parts, transact() carrying piece manifests (piece registers, 0.17.0), locks and
