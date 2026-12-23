@@ -61,9 +61,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        seven signal tests, the room-bound test passed.
      - **The punch's closed-socket race, proven by B (82ff76e1):** `PunchOptions::connect_answered`, a tests-only hook run
        on the open's strand as a connect answers, with the answer acted on after whatever the hook queued; the two race
-       tests step the clock inside it. **runs13 (mars, running, build/runs13.sh):** the break 43d17e73 (scratch: the waits
-       close the socket again) on the two race tests, expected red; then the green 82ff76e1 on the wide filter, which also
-       runs the Health precondition mend.
+       tests step the clock inside it. Its first run did not build (the hook's field missing from two aggregate inits under
+       -Werror, mended 29ae7815). **runs13 (mars, running, build/runs13.sh):** the break 8bb9c188 (scratch: the waits close
+       the socket again) on the two race tests, expected red; then the green 29ae7815 on the wide filter, which also runs
+       the Health precondition mend. **runs14** follows it: the JSON red 64e3eb87 and green f9eb30ed on `Json.*`
+       (local commits on feature/json-refuse-wide, squashed before the push).
+- **Asked of this session, 2026-12-23 (the coordinating session):**
+  - Kvasir's stamps: answered directly. Commit stamps are Dannan's (txn_begin, lay with raise_stamp 0, commit with `after`),
+    a raise below the floor is a silent no-op, a plain change has no stamp. Open: a snapshot read raising the slot's floor
+    by an identity change with raise_stamp = S, which no doc or test covers; offered red first, the coordinating session to
+    place it.
+  - **max_txn_parts (256):** design a way past it (a paged or chained part list), size it, say whether it fits 0.16.0
+    without holding it materially. Two consumers: Kvasir across ranges, Mimir's flush and swap above 256 shards.
      - **Then:** the counts here and in COMPLETED.md; fast-forward
        `feature/relayed-open-deadline`, merge develop, gate, land with build/land-relayed-open.txt and a rec.py key, follow
        the hosted run; report to the coordinating session.
