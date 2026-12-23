@@ -109,6 +109,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      `whole` stays false and `left` counts the names while a replica is away and the deadline is short.
   Seen and left alone: a record that cannot be finished (no majority for one of its slots) still takes all the sweep
   has left at its slot, as before; bounding a finish the same way is a question for after 0.16.0.
+- **Dagda asks `sched::ClassWaits` for one more count (2026-12-23; not for 0.16.0, not blocking; not yet checked
+  here):** the waits that ended unadmitted at their own deadline or no-progress window while they were holding back
+  the waiters behind them (queued with holding set, nothing ahead holding them back; not a stop or a cancel), with a
+  reader beside gave_up() and no_progress(). Operators read it to tell a large waiter that starved and gave way from
+  ordinary give-ups. With it Dagda deletes its second copy of the ordered wait (dagda/store/ordered_waits.h; one
+  copy, the stack's rule). Dagda offers the simpler definition too (any holding waiter that expired). **Owed, after
+  0.16.0's gate:** read ClassWaits::wait() and prove the count cannot be had from what it tells already; then the
+  maintainer places it (0.17.0 by my leaning: a new reader is an API addition). Dagda told it is recorded.
+  Dagda's report the same day: its feature/dannan-0160 compiles whole against develop 5ad4c7ea with no warning, from
+  upgrading.md alone; its suite was running.
 - **Dagda builds its 0.16.0 repin against develop in a private prefix** (asked 2026-12-23): no installed prefix of
   develop exists on a Pi; told to build from 5ad4c7ea, and that the timers landing changes API and wire. **Owed:**
   tell Dagda each landing's commit.
