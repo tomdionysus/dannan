@@ -84,8 +84,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        the service's admin taken for any service's scope, then green, filter `Admin*`; expected r1 fails
        TheServicesAdminScopeIncludesItsOtherScopes only, r2 fails AnotherServicesAdminScopeIncludesNothingHere
        only); owed: run it after runs21, tell the coordinating session and Lugh before it lands, ask whether it
-       joins the one gate; (b) the kit's password sign-on (Decisions, 2026-12-23): **design note first**, to the
-       coordinating session, with its place in the order; no code yet; (c) the Codec chain call, if the maintainer
+       joins the one gate; (b) the kit's password sign-on (Decisions, 2026-12-23): **design note written and sent**
+       (build/designs/admin-password-sign-on.md, draft 1, untracked until its branch starts; a bearer session
+       token, `PasswordSignOn` as the Verifier adapter, a `UserStore` port, `FirstOf`; the Verifier port
+       unchanged), three questions with the coordinating session (plain-listener default, sessions in one
+       node's memory, the per-user back-off's ceiling) and three with Tir Admin (the route's path, the manifest,
+       the acr's name); **no code until the coordinating session answers**; proposed place: after the scope rule; (c) the Codec chain call, if the maintainer
        says 0.16.0 (to be asked by interactive question once the gate of four runs).
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
@@ -371,7 +375,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     refused at a step-up route; which routes ask for step-up, and what, must be settable by the service's operator.
     Read so far: step-up is per route in the service's own RouteOptions (acr_values, max_age), so a service feeds
     it from its settings; the kit's own routes (Common, DannanRoutes) name neither acr_values nor max_age
-    (checked on eb23c577). **Owed:** answer Tir Admin so. The console sends plain bearer tokens, no DPoP: the Verifier port needs no request passed to it.
+    (checked on eb23c577). Tir Admin answered so (2026-12-23), with rulings 1 and 2 acknowledged. The console sends plain bearer tokens, no DPoP: the Verifier port needs no request passed to it.
   - The maintainer: D12.
   - Mimir: its per-try deadline grows with the value's size (Mimir's own change).
   - No 0.16.0 tag, bump or staging without the coordinating session's fresh yes; a version only for new function or a need.
