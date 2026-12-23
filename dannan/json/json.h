@@ -41,4 +41,13 @@ DANNAN_API std::vector<uint8_t> to_bytes(const value& from);
 DANNAN_API std::optional<value> parse(std::span<const uint8_t> text, std::string* why = nullptr);
 DANNAN_API std::optional<value> parse(std::string_view text, std::string* why = nullptr);
 
+// How a parse goes (0.16.0). An integer outside int64 and uint64 is a double by default, as
+// Boost.JSON makes it, and loses digits; a reader that must not lose them refuses it, and `why`
+// says at which byte it began. Exact integers of any size wait for a value of Dannan's own (0.17.0).
+struct ParseOptions {
+  bool refuse_wide_integers = false;
+};
+DANNAN_API std::optional<value> parse(std::span<const uint8_t> text, const ParseOptions& options, std::string* why = nullptr);
+DANNAN_API std::optional<value> parse(std::string_view text, const ParseOptions& options, std::string* why = nullptr);
+
 }  // namespace dannan::json
