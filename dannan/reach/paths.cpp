@@ -403,8 +403,10 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& time, u
     // far end, beside each attempt (reuse() shares the port).
     asio::ip::tcp::acceptor listener;
     asio::ip::tcp::socket caught;
-    // Every wait is on the caller's time (0.16.0): an attempt's bound, which closes a connect not
-    // yet answered; the pause before the next; and the window, which ends the retries.
+    // Every wait is on the caller's time (0.16.0): an attempt's bound, which cancels a connect not
+    // yet answered; the pause before the next; and the window, which ends the retries. Only the
+    // connect's handler closes `tcp`: a connect that met the far end just as a wait ended has its
+    // answer queued behind the wait's task, and is a connection.
     const contract::TimeSource& time;
     std::shared_ptr<contract::TimeWait> bound;
     std::shared_ptr<contract::TimeWait> pause;
@@ -436,14 +438,14 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& time, u
           done(std::move(then)),
           jitter(seed) {}
 
-    // On the strand, as the window ends, by its time or its expire(): a connect under way is closed
+    // On the strand, as the window ends, by its time or its expire(): a connect under way is cancelled
     // and a pause cut short, so the open ends now, not at its next attempt's bound.
     void close_window() {
       if (finished) return;
       past = true;
       if (connecting) {
         boost::system::error_code ignored;
-        tcp.close(ignored);
+        tcp.cancel(ignored);
       } else if (pause) {
         pause->expire();
       }
@@ -479,14 +481,17 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& time, u
       bound = contract::TimeWait::start(strand, time, time.now() + options.attempt_timeout, [self = shared_from_this(), number] {
         if (!self->connecting || self->attempts != number) return;
         boost::system::error_code ignored;
-        self->tcp.close(ignored);
+        self->tcp.cancel(ignored);
       });
       tcp.async_connect(remote, [self = shared_from_this()](const boost::system::error_code& connect_error) {
         self->connecting = false;
         if (self->bound) self->bound->cancel();
         if (self->finished) return;
-        if (!connect_error) return self->connected(self->tcp);
-        self->last_error = connect_error == asio::error::operation_aborted ? "timed out" : connect_error.message();
+        if (!connect_error) {
+          if (self->connected(self->tcp)) return;
+        } else {
+          self->last_error = connect_error == asio::error::operation_aborted ? "timed out" : connect_error.message();
+        }
         boost::system::error_code ignored;
         self->tcp.close(ignored);
         // A refusal is the far end's kernel answering before its own connect has begun,
@@ -503,12 +508,20 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& time, u
         self->again(self->options.retry_pause);
       });
     }
-    void connected(asio::ip::tcp::socket& socket) {
+    // The open's one connection, handed over; false, with why, when the socket cannot tell its own
+    // address, and the caller goes on as for any failed attempt.
+    bool connected(asio::ip::tcp::socket& socket) {
+      boost::system::error_code error;
+      const auto local = socket.local_endpoint(error);
+      if (error) {
+        last_error = "local_endpoint: " + error.message();
+        return false;
+      }
       finish();
       // A congestion control it could not have is the node's server's and client's to warn of.
       (void)net::peer_socket_options(socket.native_handle(), options.socket);
-      const int family = socket.local_endpoint().protocol().family();
-      done(socket.release(), family, "");
+      done(socket.release(), local.protocol().family(), "");
+      return true;
     }
     void listen() {
       if (listener.is_open()) return;
@@ -530,7 +543,7 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& time, u
         if (accept_error || self->finished) return;
         boost::system::error_code error;
         const auto from = self->caught.remote_endpoint(error);
-        if (!error && from.address() == self->remote.address() && from.port() == self->remote.port()) return self->connected(self->caught);
+        if (!error && from.address() == self->remote.address() && from.port() == self->remote.port() && self->connected(self->caught)) return;
         boost::system::error_code ignored;
         self->caught.close(ignored);
         if (self->listener.is_open()) self->accept_one();
@@ -548,10 +561,7 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& time, u
         listener.accept(queued, error);
         if (error) break;
         const auto from = queued.remote_endpoint(error);
-        if (!error && from.address() == remote.address() && from.port() == remote.port()) {
-          connected(queued);
-          return true;
-        }
+        if (!error && from.address() == remote.address() && from.port() == remote.port() && connected(queued)) return true;
         boost::system::error_code ignored;
         queued.close(ignored);
         error = {};
