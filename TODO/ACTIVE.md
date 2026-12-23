@@ -119,8 +119,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     noted on the board). **Asked of the coordinating session:** (1, recommended) scope the guarantee to raises on the
     stamped change's own name, or (2) a slot-wide raise that reads and finishes the whole slot (0.17.0). Building
     meanwhile what both share, uncommitted in wt-stamp: `Accept::stamp`, checked in on_accept (refused at or below the
-    floor with the floor told, else the floor raised to it), two acceptor tests in agree_caspaxos_test.cpp; next the wire
-    (a form byte after forget_floor; an accept answer's floor with a stamp refusal), then the proposer.
+    floor with the floor told, else the floor raised to it), two acceptor tests in agree_caspaxos_test.cpp; the wire done
+    (a form byte after forget_floor, bit 1 prefix, bit 2 stamp; an accept answer may tell the floor with a refusal, the
+    old refusal test amended, since that rule changed; `AgreementWire.AStampedAcceptCarriesItsStampAfterTheFloors`).
+    Next: commit that WIP, then the proposer (Attempt: the stamp from now or the floor told + 1, retry above a refused
+    floor, the Change handed it), replacing the stub.
   - **max_txn_parts (256):** sized and recommended for 0.17.0: record format 2 behind an advert (0.15 and 0.16 decoders
     refuse more than 256), up to max_slots parts, transact() carrying piece manifests (piece registers, 0.17.0), locks and
     resolves batched, proved at thousands of parts across a transfer and a restart; two to three sessions. Consumers:
