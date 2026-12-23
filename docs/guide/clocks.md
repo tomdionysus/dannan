@@ -50,6 +50,11 @@ restarts begins after every stamp it issued before, even if the wall was set bac
 restart does not shorten the third rule's wait: deleting the ceiling would, and would let stamps repeat. The
 ceiling is written only while stamps are issued: an idle node writes nothing.
 
+With key custody the ceiling is a sealed counter beside the node's key; without, the plain file
+`clock/hlc-ceiling`. A node given custody after running without it starts from the larger of the two, and
+its first stamp seals it, so the plain file left behind lets no stamp repeat (0.16.0). Keep the file: it is
+read at every start.
+
 ## When a node refuses to stamp
 
 From 0.15.0 `now()` refuses for a second reason, the third rule above. Every release from 0.9.0 to 0.14
