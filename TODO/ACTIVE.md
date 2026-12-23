@@ -65,24 +65,26 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        -Werror, mended 29ae7815). **runs13 (mars, build/runs13.log): proven.** The break 8bb9c188 (scratch: the waits close
        the socket again) failed both race tests; the green 29ae7815 passed 212 of 212 on the wide filter, the Health
        precondition mend included. Mars then went unreachable (memory, the coordinating session thinks): runs14 and
-       runs15 there are to be rerun on another Pi, a lost node and not a result. **runs14** follows it: the JSON red 64e3eb87 and green f9eb30ed on `Json.*`
-       (local commits on feature/json-refuse-wide, squashed before the push).
+       runs15 there were lost with the node, not results; both claims released. **Rerunning on another Pi** (2 cores, until
+       17:15Z): runs14, the JSON red 64e3eb87 and green f9eb30ed on `Json.*` (local commits on feature/json-refuse-wide,
+       squashed before the push), then runs15 (below). When mars answers again, kill the old processes there.
      - **Then:** the counts here and in COMPLETED.md; fast-forward
        `feature/relayed-open-deadline`, merge develop, gate, land with build/land-relayed-open.txt and a rec.py key, follow
        the hosted run; report to the coordinating session.
-     - **Then, also 0.16.0 (placed by the coordinating session, 2026-12-23):** contended-round fairness, and JSON integers
      - **Then, also 0.16.0 (placed by the coordinating session, 2026-12-23), in order:** JSON integers past 64 bits
        (`feature/json-refuse-wide`, build/json/wt-json, off develop 091f2b53; red and green in runs14); (B) the snapshot raise
        and (A) the stamped change (below, "Asked of this session"), each on its own branch, red first; contended-round
        fairness (under "The list kept since the 0.15.0 tag").
 - **Low priority, in the gaps (the maintainer, 2026-12-23, through the coordinating session):** "update common packages
   and dependencies to their latest versions. There are a lot of exploits in the wild right now." Our own stack stays at
-  its pins; no build Pi's or live host's or the Mac's system packages. Dannan's third-party list: the workflow actions
-  (checkout v4.4.0, upload-artifact v4.6.2, codecov v5.5.5, codeql v4.39.6; latest majors v7.0.1, v7.0.2, v7.1.1, and
-  codeql's newest), vendored sha1dc and Unicode CaseFolding 17.0.0, Boost 1.92.0 (the dannan-boost package: a newer Boost
-  goes to the coordinating session, not moved here), and Debian trixie's OpenSSL, yaml-cpp and GoogleTest (current by
-  apt). Branch `chore/deps-2026-12`, audit before and after (actions and vendored copies against advisories), suite on a
-  Pi, CI green, squash; report to the coordinating session with the CVEs fixed.
+  its pins; no build Pi's or live host's or the Mac's system packages. **Done for the actions:** checkout 4.4.0 to
+  7.0.1, upload-artifact 4.6.2 to 7.0.2, codecov 5.5.5 to 7.1.1, CodeQL 4.39.6 to 4.39.7, landed on develop as d796aaae
+  (the coordinating session approved it; hosted run 51359787737 to follow). GitHub's advisories list nothing against
+  any of them, before or after. sha1dc and Unicode CaseFolding 17.0.0 are vendored and have no advisories. OpenSSL,
+  yaml-cpp and GoogleTest are Debian trixie's, kept current by apt. **Boost 1.93.0 goes into dannan-boost with Dannan
+  0.16.0** (Decisions); before that, a published 1.92.0 advisory in Asio, Beast or JSON goes to the coordinating
+  session as a need of its own. The three Dependabot pull requests (1 to 3) are superseded: close them once the run
+  is green.
 - **Asked of this session, 2026-12-23 (the coordinating session):**
   - Kvasir's stamps: answered directly. Commit stamps are Dannan's (txn_begin, lay with raise_stamp 0, commit with `after`),
     a raise below the floor is a silent no-op, a plain change has no stamp. Open: a snapshot read raising the slot's floor
@@ -93,7 +95,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     prepare as well as an accept (caspaxos.cpp raise_floors), so they may pass on current code; then the guarantee only
     lacked its words and tests, which the coordinating session is told. Break: a1b5d6e1 in build/snap/wt-snapred
     (scratch, the caller's raise never sent). **build/runs15.sh** runs the green on the floor's neighbours, then the
-    break on `SnapshotRaise.*`; not yet started (queue for 2 cores after runs13/14).
+    break on `SnapshotRaise.*`; running after runs14 on the same Pi.
   - **(A), Kvasir's stamped plain change:** reviewed and sized for the coordinating session (2026-12-23). The prepare-floor
     form is unsound: the fast path has no prepare, and the floor is per slot while promises are per name. Proposed:
     the accept carries the stamp, each acceptor refuses it at or below its slot floor (telling the floor) and raises the
@@ -150,7 +152,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
   coordinating session). Mimir will say whether its batching needs the count of drops.
 - **Before the 0.16.0 tag** (the coordinating session, 2026-12-16): develop's hosted CI green; the full matrix (ASan, UBSan, TSan) once, as
-  it is a minor; LLMS.yaml brought up to date and rationalised; then **the maintainer's own fresh yes**, asked by us with a copy to the
+  it is a minor; LLMS.yaml brought up to date and rationalised; dannan-boost moved to Boost 1.93.0 (Decisions) and
+  the matrix run on it; then **the maintainer's own fresh yes**, asked by us with a copy to the
   coordinating session. No tag, version step, staging or announcement before it.
 - **Build cluster:** claim per step; queue with `claim-board wait`. The FIFO gate's tree and the progress tree each keep an
   incremental build (build dir build/ci/release). The maintainer switches the machines off at times (2026-12-16): a gate cut off is run again, not a fault.
@@ -306,8 +309,6 @@ two moves out of one set that each hold one acceptor block each other.
 
 **Waiting on the maintainer**
 - **0.16.0's two agreement items** above, Aonbharr's Host and absolute-form work, and `sim::Disk`'s new mode: confirm.
-- **Dependabot:** Dannan's two pull requests (actions/checkout 4 to 7, codecov-action 5 to 7) are
-  held.
 - **The open defect:** a retiring session can close "peer closed" instead of "retired".
   - Once both ends have retired, our read can take the EOF before our write's completion settles
     us as retired.
@@ -697,6 +698,9 @@ once they are on apt.
   the adoption test shows the floor raise is not carried when another proposer adopts the value, back to the
   coordinating session before mending. Tell Kvasir when it lands. Reason: Kvasir's cross-range commits ship on 0.16.0 at
   one round per commit, and a floor taken from the prepare alone misses the fast path and raises through other names.
+- **Boost 1.93.0 goes into dannan-boost with Dannan 0.16.0** (the coordinating session, 2026-12-23): Reason: the
+  next-minor rule, and 0.16.0 is already a one-way move every consumer rebuilds for, so it costs them nothing more. A
+  published 1.92.0 advisory in what the stack uses (Asio, Beast, JSON) before then is a need of its own, told at once.
 - **max_txn_parts past 256 is 0.17.0's** (the coordinating session, 2026-12-23): with piece registers, record format 2
   behind an advert, batched locks and resolves, proved at thousands of parts across a transfer and a restart. Reason: it
   depends on piece registers and would hold 0.16.0; the maintainer had already ruled "a later release" (2026-12-16).
