@@ -4962,10 +4962,10 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
 
   void start() {
     // A store may never answer, and a forget has a deadline for each of its rounds: told by this one.
-    auto waiting = std::make_shared<Watch>();
-    watch = waiting;
-    waiting->sweep = shared_from_this();
-    core->schedule(left(), [held = std::move(waiting), on = steps] {
+    auto watching = std::make_shared<Watch>();
+    watch = watching;
+    watching->sweep = shared_from_this();
+    core->schedule(left(), [held = std::move(watching), on = steps] {
       asio::post(on, [held] {
         if (const auto self = held->sweep) self->stop("the deadline passed");
       });
@@ -4978,7 +4978,7 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     asio::post(executor, [done = std::move(done), out = out] { done(out); });
     done = nullptr;
     // Let go in a turn of its own, so nothing of the sweep is on the stack when it goes.
-    if (auto waiting = watch.lock()) asio::post(steps, [held = std::move(waiting)] { held->sweep.reset(); });
+    if (auto watching = watch.lock()) asio::post(steps, [held = std::move(watching)] { held->sweep.reset(); });
   }
   void stop(const std::string& why) {
     out.why = why + (forgetting ? " forgetting cleared names" : "") + " at slot " + std::to_string(slot) + (out.why.empty() ? "" : "; before it, " + out.why);
