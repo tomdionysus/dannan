@@ -58,20 +58,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        cure's green: 209 passed of the wide filter, failing only those two and
        `Health.ALivenessBudgetIsSpentInTheInjectedTime`, whose precondition waited for 20 clock reads only the old polling
        probe made (now waits for the probe's bound to watch the clock, 213462fe). sigred (scratch 8f3cbe67): red on the
-       seven signal tests, the room-bound test passed. **Waiting on the coordinating session (asked 2026-12-23):** A' (no
-       seam: the test steps inside its own handler queued so the reactor's harvest precedes it, recommended) or B (a
-       tests-only hook as a connect answers). The two tests stay, to be reworked by the answer.
-     - **The punch's closed-socket race** (paths.cpp `simultaneous_open`): an attempt's bound or the window's end closed
-       `tcp` after the connect succeeded but before its handler, and `connected()`'s `local_endpoint()` throws (runs10,
-       `LevelZero.TheNextMoveUpWaitsForTheNodesTime`). The coordinating session accepted Option A (2026-12-23): cancel the
-       connect, never close it outside the handler; `local_endpoint` with an error_code; a connect that won the race is a
-       connection. The red is a test-driven single-threaded io that steps the clock with the connection made and its handler
-       not yet run; proven on the Pis, and if it does not force the order every time, back to the coordinating session.
-     - **Then:** the wide green; sigred and mutroom rebased; the counts here and in COMPLETED.md; fast-forward
+       seven signal tests, the room-bound test passed.
+     - **The punch's closed-socket race, proven by B (82ff76e1):** `PunchOptions::connect_answered`, a tests-only hook run
+       on the open's strand as a connect answers, with the answer acted on after whatever the hook queued; the two race
+       tests step the clock inside it. **runs13 (mars, running, build/runs13.sh):** the break 43d17e73 (scratch: the waits
+       close the socket again) on the two race tests, expected red; then the green 82ff76e1 on the wide filter, which also
+       runs the Health precondition mend.
+     - **Then:** the counts here and in COMPLETED.md; fast-forward
        `feature/relayed-open-deadline`, merge develop, gate, land with build/land-relayed-open.txt and a rec.py key, follow
        the hosted run; report to the coordinating session.
      - **Then, also 0.16.0 (placed by the coordinating session, 2026-12-23):** contended-round fairness, and JSON integers
-       past 64 bits (both below, under "The list kept since the 0.15.0 tag").
+       past 64 bits (both below, under "The list kept since the 0.15.0 tag"). JSON is begun: `feature/json-refuse-wide`
+       (build/json/wt-json, off develop 091f2b53), its tests written, red next.
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
   4. **Develop's hosted CI is green** at 091f2b53 (run 50891208845, 2026-12-21, all 15 jobs), told to the coordinating session.
@@ -202,9 +200,9 @@ two moves out of one set that each hold one acceptor block each other.
   Dannan's. Nobody waits (the forge's API emits nothing past 64 bits). Placed in 0.16.0 by the same rule, then
   **found material (2026-12-23):** the API is Boost.JSON's own `value`, which has no kind for an integer past 64 bits and
   nowhere to keep a number's text; parity with gojq (exact big integers through arithmetic) means a value type of
-  Dannan's own. Told the coordinating session, recommending (a) in 0.16.0 a parse option, default off, that refuses such an
-  integer with where it was, red first; (b) Dannan's own value type with big integers in 0.17.0 if the maintainer wants it.
-  **Waiting on the coordinating session**; neither is begun.
+  Dannan's own. **Ruled (the maintainer, 2026-12-23, "Refuse now, exact in 0.17"):** in 0.16.0 `json::ParseOptions`
+  with `refuse_wide_integers` (default off) refuses such an integer and says at which byte it began; exact big integers,
+  with a value type of Dannan's own, in 0.17.0. Begun on `feature/json-refuse-wide`.
 - `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.** Two
   reports: each route under the prefix missing from `paths`, and each documented path and method
@@ -650,8 +648,15 @@ once they are on apt.
   If either would hold 0.16.0 materially, say so with the reason first.
 - **The punch's race is cured by cancelling, not closing** (the coordinating session, 2026-12-23, Option A): only the
   connect's handler closes the socket; a connect that won the race with its bound is a connection; `local_endpoint` with an
-  error_code. Proof: a test-driven io, no new seam, red on the Pis; if it cannot force the order every time, ask again.
-  Reason: a close on the strand ahead of a queued success leaves the handler a dead socket, and the throw ends the process.
+  error_code. Reason: a close on the strand ahead of a queued success leaves the handler a dead socket, and the throw ends
+  the process.
+- **The punch race's proof is a tests-only hook (B)** (the coordinating session, 2026-12-23): `PunchOptions::connect_answered`
+  runs on the open's strand as a connect answers, and the answer is acted on after what it queued. Reason: the seamless
+  proof (A') hung on the reactor's order, which a later Boost could change and turn the test green on the old code; the
+  hook forces the order every time and fits the ports rule. (A test-driven io alone failed: runs12.)
+- **JSON integers past 64 bits are refused on request now, exact in 0.17.0** (the maintainer, 2026-12-23, "Refuse now,
+  exact in 0.17"): an opt-in parse option, default off, says where; Dannan's own value type with big integers waits.
+  Reason: Boost.JSON's `value` has no kind for them, and a value type of our own is not a patch-sized change.
 - **Stop is proven at the path maker, not the node** (2026-12-22): Node::stop's `cancel_outbound_calls` stops the client,
   which cancels the adopt's handshake before `Paths::stop()`, so a node-level test passes with the path maker's stop broken.
   Paths is handed its client and never stops it, so its own stop must end its waits; the test keeps the client running.
