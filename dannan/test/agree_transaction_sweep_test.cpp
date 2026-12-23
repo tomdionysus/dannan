@@ -90,8 +90,8 @@ struct Swept {
     EXPECT_EQ(resolved, "");
     return out ? out->id : TxnId{};
   }
-  // A record as its owner left it, in slot 2, and its name.
-  Name leave(const TxnId& id, TxnState state, uint64_t expiry = 100, std::vector<Slot> slots = {0, 1}) {
+  // A record as its owner left it, in slot 2 unless given, and its name.
+  Name leave(const TxnId& id, TxnState state, uint64_t expiry = 100, std::vector<Slot> slots = {0, 1}, Slot at = 2) {
     TxnRecord record;
     record.state = state;
     record.expiry_stamp = expiry;
@@ -104,7 +104,7 @@ struct Swept {
         record.values.push_back(slot == 3 ? std::vector<std::optional<Bytes>>{} : std::vector<std::optional<Bytes>>{bytes("new")});
       }
     }
-    set(2, record_name(id), encode_record(record));
+    set(at, record_name(id), encode_record(record));
     return record_name(id);
   }
   void lock(Slot slot, const TxnId& id) { set(slot, bytes("a"), encode_intent(Intent{id, 2, bytes("old")})); }
@@ -467,6 +467,80 @@ TEST(Sweep, PastItsDeadlineSaysWhereItStopped) {
   EXPECT_NE(out->why.find("slot 2"), std::string::npos) << out->why;
   t.cluster.unblock_all();
   EXPECT_TRUE(t.get(2, name, 2));
+}
+
+// A forget needs every replica of its slot and a finish a majority of it. With one replica away, every slot's
+// records are still finished, and only the forgetting is left (found by a hosted system, 2026-12-23: the forget of
+// the first slot took all the sweep's time, and the next slot's record was finished by no sweep).
+TEST(Sweep, AReplicaAwayLeavesTheForgettingAndNoLaterSlotsRecord) {
+  Swept t(137);
+  const auto first = t.leave(id_at(10), TxnState::aborted, 100, {0, 1}, 1);
+  const auto second = t.leave(id_at(11), TxnState::aborted);
+  t.settle();
+  for (const size_t from : {1, 2}) t.cluster.block(from, 0);
+  const auto out = t.sweep(1, 0, {}, 5000ms);
+  ASSERT_TRUE(out);
+  EXPECT_EQ(out->finished, 2u) << out->why;
+  EXPECT_EQ(out->forgotten, 0u);
+  EXPECT_EQ(out->left, 2u) << out->why;
+  EXPECT_FALSE(out->whole);
+  EXPECT_NE(out->why.find("forgetting cleared names at slot 1"), std::string::npos) << out->why;
+  t.cluster.unblock_all();
+  EXPECT_FALSE(t.get(1, first));
+  EXPECT_FALSE(t.get(2, second));
+  // Its replicas back, the next sweep forgets both names.
+  const auto again = t.sweep(1, 0);
+  ASSERT_TRUE(again);
+  EXPECT_TRUE(again->whole) << again->why;
+  EXPECT_EQ(again->finished, 0u);
+  EXPECT_EQ(again->forgotten, 2u) << again->why;
+  EXPECT_EQ(again->left, 0u) << again->why;
+  for (size_t at = 0; at < 3; ++at) EXPECT_EQ(t.states(at), 0u);
+}
+
+// A forget has a step's time (AgreementTuning::resolve_wait), not all the sweep has left: a slot with a replica away
+// costs the other slots that and no more, so a sweep given long enough still goes through every slot.
+TEST(Sweep, AForgetHasAStepsTimeAndNotAllTheSweepHasLeft) {
+  Swept t(138);
+  t.cluster.tuning_for = [](size_t) {
+    Agreement::Tuning tuning;
+    tuning.resolve_wait = 1000ms;
+    return tuning;
+  };
+  for (size_t i = 0; i < t.cluster.size(); ++i) t.cluster.restart(i);
+  t.leave(id_at(10), TxnState::aborted, 100, {0, 1}, 1);
+  t.leave(id_at(11), TxnState::aborted);
+  t.settle();
+  for (const size_t from : {1, 2}) t.cluster.block(from, 0);
+  const auto began = t.world.now_ms();
+  const auto out = t.sweep(1, 0, {}, 600'000ms);
+  ASSERT_TRUE(out);
+  EXPECT_TRUE(out->whole) << out->why;
+  EXPECT_EQ(out->finished, 2u) << out->why;
+  EXPECT_EQ(out->forgotten, 0u);
+  EXPECT_EQ(out->left, 2u) << out->why;
+  EXPECT_NE(out->why.find("slot 1: cleared records' names were not forgotten"), std::string::npos) << out->why;
+  // Two forgets of a step each, and the rounds before them: nowhere near the sweep's own ten minutes.
+  EXPECT_LT(t.world.now_ms() - began, 10'000u);
+}
+
+// What a sweep found and had not dealt with when it stopped is left too: the names waiting to be forgotten, and
+// the record it was finishing.
+TEST(Sweep, WhatItHadFoundWhenItStoppedIsCountedAsLeft) {
+  Swept t(139, 0, 100);
+  t.transact(1);
+  t.leave(id_at(11), TxnState::aborted);
+  t.settle();
+  ASSERT_EQ(t.states(1, 1), 1u);
+  for (const size_t to : {0, 2}) t.cluster.block(1, to);
+  const auto out = t.sweep(1, 0, {}, 500ms);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->whole);
+  EXPECT_EQ(out->finished, 0u);
+  EXPECT_EQ(out->forgotten, 0u);
+  EXPECT_EQ(out->left, 2u) << out->why;
+  EXPECT_NE(out->why.find("at slot 2"), std::string::npos) << out->why;
+  EXPECT_EQ(out->why.find("forgetting"), std::string::npos) << out->why;
 }
 
 // A store that lost its state may not hold every record: a sweep of it would say it found none.

@@ -4913,6 +4913,10 @@ struct Agreement::Finishing : std::enable_shared_from_this<Finishing> {
 // What transactions left in the slots this node serves, from its own store's names: each record finished if it
 // may be, then the cleared ones' names forgotten. Slot by slot and one step at a time, on its own strand, until
 // the deadline, the Agreement's end or the last slot.
+//
+// Twice through: every slot's records are finished before any name is forgotten (0.16.0). A finish needs a
+// majority of a slot's set and a forget every replica of it, so a forget made slot by slot, with a replica away,
+// waited the sweep's deadline out at the first slot and left every later slot's records to nobody.
 struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
   // Names forgotten by one change.
   static constexpr size_t batch = 64;
@@ -4932,6 +4936,18 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
   ReplicaSet set;
   std::vector<Name> records;
   std::vector<Name> absent;
+  // The records in hand not yet answered for.
+  size_t unfinished = 0;
+  // The names without a value of each slot gone through, forgotten once the last slot's records are finished;
+  // how many of them no forget has been tried for; and whether that has begun.
+  struct Cleared {
+    Slot slot = 0;
+    ReplicaSet set;
+    std::vector<Name> names;
+  };
+  std::vector<Cleared> cleared;
+  size_t waiting = 0;
+  bool forgetting = false;
 
   std::chrono::milliseconds left() const {
     return std::max(std::chrono::milliseconds(0), std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now()));
@@ -4965,7 +4981,10 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     if (auto waiting = watch.lock()) asio::post(steps, [held = std::move(waiting)] { held->sweep.reset(); });
   }
   void stop(const std::string& why) {
-    out.why = why + " at slot " + std::to_string(slot) + (out.why.empty() ? "" : "; before it, " + out.why);
+    out.why = why + (forgetting ? " forgetting cleared names" : "") + " at slot " + std::to_string(slot) + (out.why.empty() ? "" : "; before it, " + out.why);
+    // What was found and not dealt with is left as well.
+    out.left += unfinished + waiting;
+    unfinished = waiting = 0;
     tell();
   }
   void leave(size_t count, const std::string& why) {
@@ -4995,8 +5014,8 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
   void next() {
     if (over()) return;
     if (slot >= core->table.slots) {
-      out.whole = true;
-      return tell();
+      forgetting = true;
+      return forget(0, 0);
     }
     const auto served = core->find(space);
     if (!served) return stop("the space is served no more");
@@ -5028,6 +5047,7 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     if (records.empty() && absent.empty()) return pass();
     set = settled ? *held.slot.served : known(slot);
     if (!set.contains(core->self)) return pass();
+    unfinished = records.size();
     finish(0);
   }
   ReplicaSet known(Slot at) const {
@@ -5038,7 +5058,13 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
 
   void finish(size_t i) {
     if (over()) return;
-    if (i == records.size()) return forget(0);
+    if (i == records.size()) {
+      if (!absent.empty()) {
+        waiting += absent.size();
+        cleared.push_back(Cleared{slot, set, std::move(absent)});
+      }
+      return pass();
+    }
     const auto& name = records[i];
     Intent intent;
     intent.record_slot = slot;
@@ -5047,6 +5073,9 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     Agreement::finish_on(
         core, space, intent, std::nullopt, std::move(sets), now, false, left(), steps,
         [self = shared_from_this(), i](std::optional<TxnState> state, const TxnRecord&, const Outcome& result) {
+          // Told already: the record was counted as left when it was.
+          if (!self->done) return;
+          --self->unfinished;
           if (state == TxnState::pending) {
             ++self->out.live;
           } else if (!state || !result.committed) {
@@ -5060,19 +5089,32 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
         resolver);
   }
 
-  void forget(size_t from) {
+  // The second time through: the names of `cleared[at]` from `from` on, a batch at a time. A forget waits for
+  // every replica, so each has a step's time and not all the sweep has left: a slot with a replica away then
+  // costs the others that, and no more.
+  void forget(size_t at, size_t from) {
+    if (at < cleared.size()) slot = cleared[at].slot;
     if (over()) return;
-    if (from == absent.size()) return pass();
-    const auto count = std::min(batch, absent.size() - from);
-    const auto first = absent.begin() + static_cast<std::ptrdiff_t>(from);
+    if (at == cleared.size()) {
+      out.whole = true;
+      return tell();
+    }
+    const auto& found = cleared[at];
+    if (from == found.names.size()) return forget(at + 1, 0);
+    const auto count = std::min(batch, found.names.size() - from);
+    const auto first = found.names.begin() + static_cast<std::ptrdiff_t>(from);
     Agreement::forget_on(
-        core, space, slot, {first, first + static_cast<std::ptrdiff_t>(count)}, set.nodes, set.version, left(), steps,
-        [self = shared_from_this(), from, count](const Outcome& result) {
+        core, space, found.slot, {first, first + static_cast<std::ptrdiff_t>(count)}, found.set.nodes, found.set.version,
+        std::min(left(), core->tuning.resolve_wait), steps,
+        [self = shared_from_this(), at, from, count](const Outcome& result) {
+          // Told already: these were counted as left when it was.
+          if (!self->done) return;
+          self->waiting -= count;
           if (result.forgotten)
             self->out.forgotten += count;
           else
             self->leave(count, "cleared records' names were not forgotten: " + result.why);
-          self->forget(from + count);
+          self->forget(at, from + count);
         },
         true);
   }

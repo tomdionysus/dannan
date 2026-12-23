@@ -1,5 +1,11 @@
 # Unreleased
 
+- Fixed, transactions: with a replica away, `Agreement::txn_sweep()` spent its whole deadline forgetting the cleared names of
+  the first slot that had any, since a forget needs every replica, and so never reached the slots after it: a dead owner's
+  records there were finished by no sweep until the replica came back (Kvasir's finding). No answer was wrong; a reader that
+  met an intent still finished it. A sweep now finishes every slot's records first and forgets names afterwards, each forget
+  waiting `AgreementTuning::resolve_wait` at most. **Behaviour change:** `Swept::left` also counts what a sweep that stopped
+  had found and not dealt with, and a sweep stopped while forgetting says so in `why`.
 - New, JSON: `json::ParseOptions` and a `json::parse` overload taking it. With `refuse_wide_integers` (off by default) a
   parse refuses an integer outside int64 and uint64, which Boost.JSON otherwise makes a double and so loses digits, and
   `why` says at which byte it began (Ilmarinen's `--jq`, which must not differ from gojq silently). Exact integers of any
