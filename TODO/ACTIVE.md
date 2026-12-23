@@ -96,6 +96,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   session as a need of its own. The run for d796aaae passed, and the three superseded Dependabot pull requests (1 to 3)
   are closed.
 - **Asked of this session, 2026-12-23 (the coordinating session):**
+  - **The clock ceiling lost on gaining custody (Mimir, 2026-12-23; confirmed by reading):** node.cpp NodeCeiling::load()
+    reads only the sealed counter when counters exist, never the plain file, so a state given custody after running
+    without it begins at the wall, and a stamp can repeat. Mend: load() takes the larger of the two, the first raise
+    seals it; red test first (custody given with the wall behind the file's ceiling). Recommended for 0.16.0, after (A);
+    placement asked of the maintainer through the coordinating session. Mimir carries it meanwhile.
   - **Hearth's WebSocket need (2026-12-23, the maintainer's ruling to Hearth; after 0.16.0, placement the maintainer's):**
     RFC 6455 on `http::Server`, the upgrade on an existing route after the router, Origin check and limits; text and
     binary frames, fragmentation, ping/pong, close; a connection port with a fake. Bounds as settings: frame, message,
