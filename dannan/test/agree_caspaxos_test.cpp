@@ -3316,7 +3316,8 @@ TEST(AgreementWire, AStampedAcceptCarriesItsStampAfterTheFloors) {
   const auto unstamped = encode(AcceptMessage{"mimir", accept});
   accept.stamp = 9;
   const auto stamped = encode(AcceptMessage{"mimir", accept});
-  EXPECT_TRUE(extends(unstamped, stamped));
+  ASSERT_LT(unstamped.size(), stamped.size());
+  EXPECT_TRUE(std::equal(unstamped.begin(), unstamped.end(), stamped.begin()));
   EXPECT_EQ(decode_accept(stamped).accept.stamp, 9u);
   EXPECT_FALSE(decode_accept(stamped).accept.prefix);
   for (size_t size = unstamped.size() + 1; size < stamped.size(); ++size)
@@ -3329,7 +3330,7 @@ TEST(AgreementWire, AStampedAcceptCarriesItsStampAfterTheFloors) {
   const auto prefixed = decode_accept(encode(AcceptMessage{"mimir", accept})).accept;
   EXPECT_FALSE(prefixed.stamp);
   EXPECT_EQ(prefixed.prefix, bytes("p/"));
-  for (const uint8_t form : {0, 4}) {
+  for (const uint8_t form : {uint8_t{0}, uint8_t{4}}) {
     auto bad = stamped;
     bad[unstamped.size()] = form;
     EXPECT_THROW(decode_accept(bad), net::DecodeError) << int{form};
