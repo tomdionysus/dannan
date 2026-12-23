@@ -1013,12 +1013,13 @@ class DANNAN_API Agreement {
     size_t live = 0;
     /// Cleared records' names forgotten on every replica, those just finished among them.
     size_t forgotten = 0;
-    /// Records and names left for another sweep, `why` giving the first one's reason.
+    /// Records and names left for another sweep, `why` giving the first one's reason. What a sweep that
+    /// stopped had found and not dealt with is counted too (0.16.0).
     size_t left = 0;
     /// Why something was left, or why the sweep stopped; empty when nothing was.
     std::string why;
-    /// Whether every slot was gone through; false when the deadline passed, the Agreement ended, or this node's
-    /// store was catching up.
+    /// Whether every slot was gone through, for its records and then for its names; false when the deadline
+    /// passed, the Agreement ended, or this node's store was catching up.
     bool whole = false;
   };
 
@@ -1035,6 +1036,11 @@ class DANNAN_API Agreement {
   /// It reads this node's own store, slot by slot, for the slots whose set includes this node. A record is
   /// held by a majority, so a call on every member finds them all. A live transaction's is left, and so is one
   /// this build cannot read. Safe beside any transaction, finisher or other sweep.
+  ///
+  /// Every slot's records are finished before any name is forgotten (0.16.0): a finish needs a majority of
+  /// a slot's set and a forget every replica of it. With a replica away the records are still finished, every
+  /// slot's, and the names are left, counted and told why. Each forget waits AgreementTuning::resolve_wait at
+  /// most, and never past the deadline.
   /// @param serving each slot's set where this node's store has no settled record of it; empty, or for a slot it
   ///   does not know: the genesis set. Asked on the Agreement's executor.
   /// @param now the hybrid clock's stamp: a pending transaction whose expiry it is past is aborted. 0: none is.

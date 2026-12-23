@@ -302,7 +302,15 @@ Two things can be left that no reader or writer comes across:
 whose space has transactions calls it on every member, after a start and then now and again**, an hour apart, say,
 with the node's hybrid stamp, so that a record past its expiry can be aborted, and with its resolver if it lays
 intents of its own. It costs a listing of the node's own names and nothing on the network where there is nothing to
-finish. Its answer counts what it finished, forgot and left, and says why. A host that never calls it loses nothing
+finish. Its answer counts what it finished, forgot and left, and says why.
+
+It finishes every slot's records before it forgets any name. A finish needs a majority of a slot's replicas and a
+forget every one of them, so **while a replica is away a sweep still finishes every record, and leaves the names**:
+`left` counts them, `why` says the first reason, and the next sweep with every replica back forgets them. A forget
+waits for its slot's replicas `AgreementTuning::resolve_wait` at most, so a sweep given longer than that for each
+such slot still goes through them all (`whole`); one given less stops at its deadline, forgetting.
+
+A host that never calls it loses nothing
 and answers nothing wrongly: its replicas' stores grow by a record for each owner that dies at such a moment, and
 by some hundred bytes for each transaction cleared while a replica was away.
 
