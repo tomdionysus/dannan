@@ -36,7 +36,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-**In progress, 2026-12-22 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
+**In progress, 2026-12-23 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
@@ -124,9 +124,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     Attempt constructor and fast form, stamp = max(clock, floor told + 1), the Run stamping again above a refused floor,
     a found earlier accept committed with its own stamp, repeatable and deltas refused, every replica must serve the
     floor). Unbuilt so far: `tools/ci.sh check` only. **Next:** runs16 (the stub red, queued); then a Pi build and run
-    of 96d1969b on `StampedChange.*:SnapshotRaise.*:AgreementStampFloor.*:AgreementWire.*`; rework the cross-name test
-    to assert the scope (condition 1), the same-name red from a break (3); the one-sentence scope in the header docs
-    of change_stamped and the raise (2); CHANGELOG and docs; gate and land; tell Kvasir the scope.
+    of 96d1969b on `StampedChange.*:SnapshotRaise.*:AgreementStampFloor.*:AgreementWire.*`, with the same-name test's
+    red from a break (condition 3); CHANGELOG and docs; gate and land; tell Kvasir the scope. Done since: the scope in
+    the header docs of change_stamped and the raise (condition 2) and the cross-name test renamed
+    `AdoptedAfterARaiseOfAnotherNameIsNotOrderedByIt`, asserting the adopted change commits at 3,000,000 below the raise
+    (condition 1), a83e4c37; the same-name test asserts the raise holds the change, 757a9952. runs16 runs the stub
+    a1849d84, so its cross-name test is the old one.
   - **max_txn_parts (256):** sized and recommended for 0.17.0: record format 2 behind an advert (0.15 and 0.16 decoders
     refuse more than 256), up to max_slots parts, transact() carrying piece manifests (piece registers, 0.17.0), locks and
     resolves batched, proved at thousands of parts across a transfer and a restart; two to three sessions. Consumers:
