@@ -94,6 +94,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   session as a need of its own. The run for d796aaae passed, and the three superseded Dependabot pull requests (1 to 3)
   are closed.
 - **Asked of this session, 2026-12-23 (the coordinating session):**
+  - **Hearth's WebSocket need (2026-12-23, the maintainer's ruling to Hearth; after 0.16.0, placement the maintainer's):**
+    RFC 6455 on `http::Server`, the upgrade on an existing route after the router, Origin check and limits; text and
+    binary frames, fragmentation, ping/pong, close; a connection port with a fake. Bounds as settings: frame, message,
+    idle, upgrade to first message (the token comes first), connections per node. Second law: a bounded send queue,
+    past it a close with a status the host sees. Close one or all of a subject's, told when and why each ends. No
+    permessage-deflate; one subprotocol of the host's. The frame parser bounded and fuzzed. Proposed for 0.17.0. Open:
+    whether Lir has RFC 6455 framing (MQTT over WebSocket); if so it moves down into Dannan once and Lir links it (no
+    duplication). Ask Lir after 0.16.0, then answer the coordinating session with the design.
   - **Hearth's question, after 0.16.0's open items (no work asked):** one agreement register's compare-and-set rounds
     a second, and how many registers can be live at once, as of 0.16.0, with what limits each (the per-name round's
     costs, acceptor queues per space, memory per live name), and whether 0.17.0's possible batched round changes it.
