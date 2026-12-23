@@ -283,7 +283,16 @@ net::Bytes encode(const AcceptMessage& message) {
   // Trailing, and only when guarded, as the prepare's; the forget floor with the stamp, never alone.
   put_trailing(out, accept);
   if (accept.raise_stamp) put(out, accept.forget_floor);
-  put_prefix(out, accept);
+  // Then, where either follows the floors, a form byte: 1 a prefix guard's prefix, 2 a stamped change's stamp, in that order.
+  if (accept.prefix || accept.stamp) {
+    if (!accept.raise_stamp) throw std::invalid_argument("a prefix guard or a stamp asks for the floors");
+    out.u8(static_cast<uint8_t>((accept.prefix ? 1 : 0) | (accept.stamp ? 2 : 0)));
+    if (accept.prefix) {
+      if (accept.prefix->size() > max_name) throw std::invalid_argument("a prefix is at most a name's length");
+      out.bytes(*accept.prefix);
+    }
+    if (accept.stamp) out.u64(*accept.stamp);
+  }
   return out.take();
 }
 
@@ -596,7 +605,18 @@ AcceptMessage decode_accept(std::span<const uint8_t> bytes) {
   out.accept.raise_stamp = get_stamp(in);
   if (out.accept.raise_stamp) out.accept.forget_floor = get_ballot(in);
   if (!(out.accept.forget_floor < out.accept.ballot) && !out.accept.forget_floor.zero()) throw DecodeError("a forget floor not below the accept's ballot");
-  out.accept.prefix = get_prefix(in, out.accept.to || out.accept.fast_from);
+  if (in.remaining() > 0) {
+    const auto form = in.u8();
+    if (form == 0 || form > 3) throw DecodeError("an accept's trailing form is a prefix, a stamp or both");
+    if (form & 1) {
+      if (out.accept.to || out.accept.fast_from) throw DecodeError("a transfer or a fast accept is never guarded");
+      out.accept.prefix = in.bytes(max_name);
+    }
+    if (form & 2) {
+      if (out.accept.to) throw DecodeError("a transfer is never stamped");
+      out.accept.stamp = in.u64();
+    }
+  }
   in.finish();
   return out;
 }
@@ -651,7 +671,8 @@ AcceptAnswer decode_accept_answer(std::span<const uint8_t> bytes) {
   if (out.refused && !out.need_whole.empty()) throw DecodeError("a refusal that also needs names whole");
   out.stamp_floor = get_stamp(in);
   if (out.stamp_floor) out.forget_floor = get_ballot(in);
-  if (out.stamp_floor && (out.refused || !out.need_whole.empty())) throw DecodeError("an accept not taken that also tells the stamp floor");
+  // A refusal tells the floor only where a stamp at or below it was refused.
+  if (out.stamp_floor && !out.need_whole.empty()) throw DecodeError("an accept needing names whole that also tells the stamp floor");
   in.finish();
   return out;
 }

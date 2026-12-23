@@ -293,6 +293,9 @@ struct DANNAN_API Accept {
   /// The prepare's prefix: refused where any name under it is promised above the ballot, and taken at the slot's
   /// promise as well as above it, since its own prepare raised that. Nothing is kept for it.
   std::optional<Bytes> prefix{};
+  /// A stamped change's (0.16.0): refused where the slot's stamp floor is at or above it, the floor told with the refusal;
+  /// otherwise taken, and the floor raised to it. A plain change's only, and carried with raise_stamp.
+  std::optional<uint64_t> stamp{};
 };
 
 // Refused; or, for an accept whose deltas this acceptor could not take (its state not at a
@@ -301,7 +304,8 @@ struct DANNAN_API Accept {
 struct DANNAN_API AcceptAnswer {
   std::optional<Refusal> refused;
   std::vector<size_t> need_whole{};
-  /// The slot's stamp floor, when accepted and asked for (Accept::raise_stamp).
+  /// The slot's stamp floor, when accepted and asked for (Accept::raise_stamp); and with a refusal of a stamp at or below it
+  /// (Accept::stamp).
   std::optional<uint64_t> stamp_floor{};
   /// The slot's forget floor, told with the stamp floor and never without it.
   Ballot forget_floor{};
