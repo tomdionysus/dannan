@@ -26,6 +26,7 @@
 #include <thread>
 
 #include "dannan/crypto/openssl/standard.h"
+#include "dannan/identity/clock_ceiling.h"
 #include "dannan/identity/durable_file.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/storage/faulting_file_system.h"
@@ -2726,6 +2727,65 @@ TEST(Node, ItsHybridClocksCeilingIsASealedCounterWithCustody) {
   const auto stamp = node.context().hlc().now();
   EXPECT_GT(node.context().identity().counter("dannan/hlc"), stamp.unix_ms());
   EXPECT_FALSE(std::filesystem::exists(dir.path() / "a" / "clock" / "hlc-ceiling"));
+}
+
+// A state that ran without custody keeps its ceiling in the plain file; given custody later, its
+// sealed counters begin empty. The node starts from the larger of the two, so a wall behind the
+// plain ceiling repeats no stamp, and the first raise seals it (Mimir's finding, 2026-12-23).
+TEST(Node, ItsHybridClockGivenCustodyStartsAboveThePlainCeilingLeftBehind) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  test::SteppedWall wall(1'790'000'000'000);
+  const auto state = dir.path() / "a";
+  {
+    Node node(io.context, io.root.ports({.wall = &wall}), config(state, key));
+    (void)node.context().hlc().now();
+  }
+  const auto ceiling = wall.unix_ms() + 3'000;
+  identity::write_clock_ceiling(io.root.files(), state, ceiling);
+  const auto source = identity::KeySource::typed_passphrase(
+      [] {
+        const std::string p = "node passphrase";
+        return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(p.data()), p.size()));
+      },
+      identity::Argon2Costs{1024, 1, 1});
+  (void)identity::KeyCustody::create(io.root.files(), state, source, io.crypto.suite());
+  auto with = config(state, key);
+  with.custody = source;
+  Node node(io.context, io.root.ports({.wall = &wall}), with);
+  const auto stamp = node.context().hlc().now();
+  EXPECT_GT(stamp.unix_ms(), ceiling);
+  EXPECT_GT(node.context().identity().counter("dannan/hlc"), ceiling);
+}
+
+// A state whose sealed counter already holds the plain ceiling, as Mimir's carry leaves it (equal,
+// not above), starts cleanly and stamps past both.
+TEST(Node, ItsHybridClockStartsWhenTheSealedAndPlainCeilingsAreEqual) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  test::SteppedWall wall(1'790'000'000'000);
+  const auto state = dir.path() / "a";
+  const auto source = identity::KeySource::typed_passphrase(
+      [] {
+        const std::string p = "node passphrase";
+        return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(p.data()), p.size()));
+      },
+      identity::Argon2Costs{1024, 1, 1});
+  (void)identity::KeyCustody::create(io.root.files(), state, source, io.crypto.suite());
+  auto with = config(state, key);
+  with.custody = source;
+  uint64_t sealed = 0;
+  {
+    Node node(io.context, io.root.ports({.wall = &wall}), with);
+    (void)node.context().hlc().now();
+    sealed = node.context().identity().counter("dannan/hlc");
+  }
+  ASSERT_GT(sealed, 0u);
+  identity::write_clock_ceiling(io.root.files(), state, sealed);
+  Node node(io.context, io.root.ports({.wall = &wall}), with);
+  EXPECT_GT(node.context().hlc().now().unix_ms(), sealed);
 }
 
 // Without custody the ceiling is a durable file, and a disk that will not take it refuses the

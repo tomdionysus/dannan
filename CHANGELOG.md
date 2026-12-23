@@ -53,6 +53,10 @@
   why. Both ends warn once for a peer and count every time (`wire_mismatches` in `Node::traffic()`). A dial closed without an
   answer is warned of with this node's own versions, as possibly a node before 0.16.0, and counted in `handshakes_closed`.
   New: `net::WireVersionMismatch` and `net::HandshakeClosed`, both `HandshakeRefused`.
+- Fixed, the hybrid clock: a node given key custody after running without it began at the wall, as its new sealed
+  counters held no ceiling and the plain `clock/hlc-ceiling` was no longer read, so with the wall behind that ceiling a
+  stamp could repeat (Mimir's). The node now starts from the larger of the two, and its first stamp seals it.
+  `dannan-custody ceiling` answers the larger and names the file it is in.
 - Fixed, the roster watch: a peer silent past `dead_after` and heard again, directly or by gossip, before the node next looked at its
   roster was told to nobody, though a `left` and a `joined` are promised (Ilmarinen's reading). It is now told as `left`, with the
   record last held, then `joined`, with the new one; an advert watcher is told the withdrawal, then the value. **Behaviour change:** a
