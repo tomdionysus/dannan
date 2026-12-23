@@ -461,6 +461,7 @@ TEST(StampedChange, AdoptedByARaiseOfItsOwnNameIsInTheSnapshot) {
   const auto raised = t.snapshot(1, 0, row_name, snapshot_at);
   ASSERT_TRUE(raised.committed) << raised.why;
   ASSERT_EQ(raised.values.size(), 1u);
+  EXPECT_EQ(stamp_of(raised.values[0]), 3'000'000u) << "the raise holds the change, ordered first";
   EXPECT_EQ(raised.values[0], read_row(t, 0));
   EXPECT_EQ(t.row(1, 0, 1, 0).stamp_floor, snapshot_at);
 }
