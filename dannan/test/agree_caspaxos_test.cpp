@@ -2907,6 +2907,44 @@ TEST(AgreementStampFloor, AnAcceptSentAgainIsToldTheFloorAsItIsNow) {
   EXPECT_EQ(acceptors.accept(node(1), node(1), lock).stamp_floor, 20u);
 }
 
+// A stamped change's accept (0.16.0): refused at or below the floor, the floor told and nothing kept; above it, taken and
+// the floor raised to the stamp.
+TEST(AgreementStampFloor, AStampedAcceptIsRefusedAtTheFloorAndRaisesItAbove) {
+  Acceptors acceptors;
+  acceptors.slots[node(1)].stamp_floor = 20;
+  for (const uint64_t at : {10u, 20u}) {
+    SCOPED_TRACE(at);
+    Accept low{three, std::nullopt, slot, ballot(at, 1), {bytes("k")}, {bytes("v")}, {ballot(at, 1)}, std::nullopt, std::nullopt};
+    low.raise_stamp = 0;
+    low.stamp = at;
+    const auto refused = acceptors.accept(node(1), node(1), low);
+    ASSERT_TRUE(refused.refused);
+    EXPECT_EQ(refused.stamp_floor, 20u);
+    EXPECT_EQ(acceptors.slots[node(1)].stamp_floor, 20u);
+    EXPECT_FALSE(acceptors.prepare(node(1), node(1), Prepare{three, std::nullopt, slot, ballot(at + 1, 1), {bytes("k")}}).states.at(0).value);
+  }
+  Accept high{three, std::nullopt, slot, ballot(30, 1), {bytes("k")}, {bytes("w")}, {ballot(30, 1)}, std::nullopt, std::nullopt};
+  high.raise_stamp = 0;
+  high.stamp = 21;
+  const auto taken = acceptors.accept(node(1), node(1), high);
+  ASSERT_FALSE(taken.refused);
+  EXPECT_EQ(taken.stamp_floor, 21u);
+  EXPECT_EQ(acceptors.slots[node(1)].stamp_floor, 21u);
+}
+
+// A stamp is a plain accept's and comes with the floor: a transfer's, or one that does not ask for the floor, is refused.
+TEST(AgreementStampFloor, AStampWithoutTheFloorOrOnATransferIsRefused) {
+  Acceptors acceptors;
+  Accept bare{three, std::nullopt, slot, ballot(1, 1), {bytes("k")}, {bytes("v")}, {ballot(1, 1)}, std::nullopt, std::nullopt};
+  bare.stamp = 5;
+  EXPECT_TRUE(acceptors.accept(node(1), node(1), bare).refused);
+  Accept moving{three, ReplicaSet::of({node(1), node(2), node(4)}, 2), slot, ballot(2, 1), {}, {}, {}, std::nullopt, std::nullopt};
+  moving.raise_stamp = 0;
+  moving.stamp = 5;
+  EXPECT_TRUE(acceptors.accept(node(1), node(1), moving).refused);
+  EXPECT_EQ(acceptors.slots[node(1)].stamp_floor, 0u);
+}
+
 // A check at one majority and a later lock at another share an acceptor, and the lock's proposer hears the highest.
 TEST(AgreementStampFloor, ALockAtAnotherMajorityHearsTheChecksStamp) {
   Acceptors acceptors;
@@ -3227,11 +3265,17 @@ TEST(AgreementWire, RefusesAStampFloorCutShortOrOnARefusal) {
   auto cut = encode(taken);
   cut.pop_back();
   EXPECT_THROW(decode_accept_answer(cut), net::DecodeError);
+  // An accept's refusal tells it where a stamp at or below it was refused (0.16.0); a prepare's never does.
   taken.refused = Refusal{"no", std::nullopt, std::nullopt, std::nullopt};
+  const auto refused = decode_accept_answer(encode(taken));
+  EXPECT_TRUE(refused.refused);
+  EXPECT_EQ(refused.stamp_floor, 7u);
+  taken.refused.reset();
+  taken.need_whole = {0};
   EXPECT_THROW(decode_accept_answer(encode(taken)), net::DecodeError);
   PrepareAnswer promised;
   promised.stamp_floor = 7;
-  promised.refused = taken.refused;
+  promised.refused = Refusal{"no", std::nullopt, std::nullopt, std::nullopt};
   EXPECT_THROW(decode_prepare_answer(encode(promised)), net::DecodeError);
 }
 
@@ -3262,6 +3306,46 @@ TEST(AgreementWire, TheForgetFloorFollowsTheStampAndIsNeverAlone) {
     EXPECT_THROW(decode_accept_answer(cut(carried_taken, size)), net::DecodeError) << size;
   for (size_t size = plain_accept.size() + 1; size < carried_accept.size(); ++size)
     EXPECT_THROW(decode_accept(cut(carried_accept, size)), net::DecodeError) << size;
+}
+
+// A stamped change's accept (0.16.0) carries its stamp after the floors, with or without a prefix, on the fast path too; cut short,
+// with a form past both, without the floors, or on a transfer, it is refused.
+TEST(AgreementWire, AStampedAcceptCarriesItsStampAfterTheFloors) {
+  Accept accept{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, {bytes("v")}, {ballot(4, 1)}, std::nullopt, std::nullopt};
+  accept.raise_stamp = 0;
+  const auto unstamped = encode(AcceptMessage{"mimir", accept});
+  accept.stamp = 9;
+  const auto stamped = encode(AcceptMessage{"mimir", accept});
+  ASSERT_LT(unstamped.size(), stamped.size());
+  EXPECT_TRUE(std::equal(unstamped.begin(), unstamped.end(), stamped.begin()));
+  EXPECT_EQ(decode_accept(stamped).accept.stamp, 9u);
+  EXPECT_FALSE(decode_accept(stamped).accept.prefix);
+  for (size_t size = unstamped.size() + 1; size < stamped.size(); ++size)
+    EXPECT_THROW(decode_accept(Bytes(stamped.begin(), stamped.begin() + static_cast<std::ptrdiff_t>(size))), net::DecodeError) << size;
+  accept.prefix = bytes("p/");
+  const auto both = decode_accept(encode(AcceptMessage{"mimir", accept})).accept;
+  EXPECT_EQ(both.stamp, 9u);
+  EXPECT_EQ(both.prefix, bytes("p/"));
+  accept.stamp.reset();
+  const auto prefixed = decode_accept(encode(AcceptMessage{"mimir", accept})).accept;
+  EXPECT_FALSE(prefixed.stamp);
+  EXPECT_EQ(prefixed.prefix, bytes("p/"));
+  for (const uint8_t form : {uint8_t{0}, uint8_t{4}}) {
+    auto bad = stamped;
+    bad[unstamped.size()] = form;
+    EXPECT_THROW(decode_accept(bad), net::DecodeError) << int{form};
+  }
+  Accept fast{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, {bytes("v")}, {ballot(4, 1)}, ballot(3, 1), std::nullopt};
+  fast.raise_stamp = 0;
+  fast.stamp = 9;
+  EXPECT_EQ(decode_accept(encode(AcceptMessage{"mimir", fast})).accept.stamp, 9u);
+  Accept bare{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, {bytes("v")}, {ballot(4, 1)}, std::nullopt, std::nullopt};
+  bare.stamp = 9;
+  EXPECT_THROW(encode(AcceptMessage{"mimir", bare}), std::invalid_argument);
+  Accept moving{three, ReplicaSet::of({node(1), node(2), node(3)}, 2), slot, ballot(4, 1), {}, {}, {}, std::nullopt, std::nullopt};
+  moving.raise_stamp = 0;
+  moving.stamp = 9;
+  EXPECT_THROW(decode_accept(encode(AcceptMessage{"mimir", moving})), net::DecodeError);
 }
 
 // No acceptor promises a ballot at or below its floor, so no honest proposer is told one that high.
