@@ -841,6 +841,18 @@ once they are on apt.
   construction): a strand, timer and Attempt per write, and whole-value copies. The batched or log-shaped round's
   design (after 0.16.0; its placement is the maintainer's, with the design in hand) carries a per-write CPU budget
   measured the same way.
+  **Mimir's addition for the 0.17.0 design (2026-12-23, agreed with Dagda; nothing before 0.16.0's gate):** one more
+  optional call in the store's Codec beside apply and summary: `chain(summary, length, delta) -> (summary, length)`,
+  or nothing. Contract: when it answers, the delta applies to any value with that summary and length, and the answer
+  is exactly summary() and the length of apply()'s result; nothing: the store reads the base and applies, as now. Why:
+  DurableStore's keep of a delta reads the base whole, applies and hashes the whole result for every value over
+  4 KiB, so an accept costs the value and not the delta. With it a store keeps the delta and the new summary and
+  length with no read of the base; a delta that does not apply would then be found only at the next read, after the
+  keep was answered durable, so the contract must be certain (Mimir holds it by a property test and a fuzz target on
+  the delta's decoder). **Owed in the design:** whether prepare answers and adoption (accepted ballot, base ballot,
+  delta, the summary the delta leaves) hold for a store that has not applied the delta; whether need_whole stays the
+  store's answer when chain refuses and the base is not held. Dagda builds its half once the Codec has the call;
+  Mimir passes the answer on.
   **Mimir's review request (2026-12-23, after 0.16.0):** sections 6 and 4.2 of mimir
   build/designs/write-path-rethink.md (at Mimir's efd28c4f): (a) a batched round, many names to one set in one message
   each way, one acceptor pass; (b) an accept carrying an operation against a base ballot, applied by the hosted system's
