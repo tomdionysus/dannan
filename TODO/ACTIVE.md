@@ -768,7 +768,9 @@ once they are on apt.
   ballot, base, delta and its summary from each prepare answer, the whole fetched from a holder; the chained summary is
   acceptable; intents as deltas through txn_begin is the path; (f) needs its own proof. Asked of the maintainer through
   the coordinating session: Mimir's 64 MiB inline value against Dannan moving no large data (recommended about 1 MiB,
-  larger in Dagda by reference).
+  larger in Dagda by reference). Mimir's side, given to the coordinating session: a low limit ships with large values
+  in Dagda in the same Mimir release; rounds and merge runs carry small effects, so only the whole-value fetch (catch-up,
+  need_whole) needs the by-reference path. For the design: a low limit on a round's payload costs Mimir little.
 - **(A)'s guarantee is scoped to the stamped change's own name** (the coordinating session, 2026-12-23, option 1): a
   raise orders only changes of its own name. Reason: Kvasir, the only consumer, routes every raise and change of a range
   through the range's name; a slot-wide raise reads the whole slot and needs its own design, recorded as a 0.17.0
