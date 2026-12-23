@@ -4,6 +4,17 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## JSON integers past 64 bits refused on request (Ilmarinen's), in 0.16.0 (2026-12-23)
+
+One squash onto develop, 59cca094, from feature/json-refuse-wide (the coordinating session's ruling: refuse now, exact in 0.17.0).
+
+- `json::ParseOptions` and a `json::parse` overload taking it. With `refuse_wide_integers` (off by default) a parse refuses an integer outside int64
+  and uint64, which Boost.JSON otherwise makes a double, and `why` says at which byte it began.
+- Red: on the code before, 1 of 7 tests failed (`Json.ARefusingParseSaysWhereAnIntegerPast64BitsBegan`); green 7 of 7 (runs14, on a build machine).
+- Gate on a build machine, at a541ba02: build 0, dannan_tests 2775 passed, none failed, docs 0. ci.sh check 0. a541ba02 is what landed, outside TODO.
+
+Docs: CHANGELOG, the header's contract.
+
 ## The wire version tests on a kernel without BBR, in 0.16.0 (2026-12-21)
 
 One squash onto develop, 4c84b933, from fix/wire-test-sockets. Tests only: hosted run 50879466389, the first of the named types, was red on four WireVersions tests.
