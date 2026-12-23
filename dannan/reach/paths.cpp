@@ -484,29 +484,35 @@ void simultaneous_open(asio::io_context& io, const contract::TimeSource& time, u
         self->tcp.cancel(ignored);
       });
       tcp.async_connect(remote, [self = shared_from_this()](const boost::system::error_code& connect_error) {
-        self->connecting = false;
-        if (self->bound) self->bound->cancel();
-        if (self->finished) return;
-        if (!connect_error) {
-          if (self->connected(self->tcp)) return;
-        } else {
-          self->last_error = connect_error == asio::error::operation_aborted ? "timed out" : connect_error.message();
-        }
-        boost::system::error_code ignored;
-        self->tcp.close(ignored);
-        // A refusal is the far end's kernel answering before its own connect has begun,
-        // on a path with nothing to drop the SYN (loopback, a LAN): two connects meet
-        // there only if they overlap within a round trip. So from here this end also
-        // listens on its punch port, and the far end's connect lands on it. Two fixed
-        // ports make one connection at most: a SYN that comes while this end connects
-        // meets that connect, and the listener closes only once the open has its one.
-        // Behind a NAT the SYN is dropped, not refused, and the connect simply runs on.
-        if (connect_error == asio::error::connection_refused) {
-          self->listen();
-          return self->again(self->after_refusal());
-        }
-        self->again(self->options.retry_pause);
+        if (!self->options.connect_answered) return self->answered(connect_error);
+        self->options.connect_answered();
+        asio::post(self->strand, [self, connect_error] { self->answered(connect_error); });
       });
+    }
+    // On the strand: an attempt's connect has answered.
+    void answered(const boost::system::error_code& connect_error) {
+      connecting = false;
+      if (bound) bound->cancel();
+      if (finished) return;
+      if (!connect_error) {
+        if (connected(tcp)) return;
+      } else {
+        last_error = connect_error == asio::error::operation_aborted ? "timed out" : connect_error.message();
+      }
+      boost::system::error_code ignored;
+      tcp.close(ignored);
+      // A refusal is the far end's kernel answering before its own connect has begun,
+      // on a path with nothing to drop the SYN (loopback, a LAN): two connects meet
+      // there only if they overlap within a round trip. So from here this end also
+      // listens on its punch port, and the far end's connect lands on it. Two fixed
+      // ports make one connection at most: a SYN that comes while this end connects
+      // meets that connect, and the listener closes only once the open has its one.
+      // Behind a NAT the SYN is dropped, not refused, and the connect simply runs on.
+      if (connect_error == asio::error::connection_refused) {
+        listen();
+        return again(after_refusal());
+      }
+      again(options.retry_pause);
     }
     // The open's one connection, handed over; false, with why, when the socket cannot tell its own
     // address, and the caller goes on as for any failed attempt.

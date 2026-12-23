@@ -182,6 +182,9 @@ struct DANNAN_API PunchOptions {
   std::chrono::milliseconds attempt_timeout{700};
   // The pause before another attempt after one failed other than by refusal.
   std::chrono::milliseconds retry_pause{100};
+  // Tests only (0.16.0): runs on the open's strand as a connect answers, and the answer is acted on
+  // after whatever it queued there, so a test can end the attempt between the two.
+  std::function<void()> connect_answered;
 };
 
 // A TCP simultaneous open from local `port` to `to`, retried until
