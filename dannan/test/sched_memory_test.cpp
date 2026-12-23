@@ -31,7 +31,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-constexpr auto hosted = static_cast<MemoryOwner>(256);
+constexpr auto hosted = memory_owner("test/hosted");
 
 // 1000 bytes: control reserve 100, foreground 200, loader 100, reassembly 50.
 RetainedMemoryLedger ledger() { return RetainedMemoryLedger(1000, 100, 200, 100, 50, &ledger_clock); }
@@ -137,6 +137,42 @@ TEST(RetainedMemory, CountsBytesPerOwner) {
   const auto stats = memory.stats();
   EXPECT_EQ(stats.owner_bytes.at(hosted), 10u);
   EXPECT_EQ(stats.owner_bytes.at(MemoryOwner::rpc_frame), 20u);
+}
+
+// Every figure can be read by name: Dannan's own always, a hosted system's once it is added. One
+// charged and never added keeps its figure, without a name.
+TEST(RetainedMemory, NamesTheOwnersHoldingBytes) {
+  auto memory = ledger();
+  EXPECT_EQ(memory.add_owner("test/hosted"), hosted);
+  EXPECT_EQ(memory.add_owner("test/hosted"), hosted);
+  constexpr auto unnamed = memory_owner("test/unnamed");
+  std::vector<RetainedMemoryLedger::Lease> held;
+  for (const auto owner : {MemoryOwner::rpc_frame, MemoryOwner::transfer_buffers, MemoryOwner::deferred_reply, MemoryOwner::bulk_frame, MemoryOwner::fetch_kept,
+                           MemoryOwner::hosted, hosted, unnamed}) {
+    auto lease = memory.try_acquire(WorkClass::control, owner, 10);
+    ASSERT_TRUE(lease);
+    held.push_back(std::move(*lease));
+  }
+  const std::map<MemoryOwner, std::string> names = {
+      {MemoryOwner::rpc_frame, "dannan/rpc-frame"},
+      {MemoryOwner::transfer_buffers, "dannan/transfer-buffers"},
+      {MemoryOwner::deferred_reply, "dannan/deferred-reply"},
+      {MemoryOwner::bulk_frame, "dannan/bulk-frame"},
+      {MemoryOwner::fetch_kept, "dannan/fetch-kept"},
+      {MemoryOwner::hosted, "dannan/hosted"},
+      {hosted, "test/hosted"},
+  };
+  const auto stats = memory.stats();
+  EXPECT_EQ(stats.owner_names, names);
+  EXPECT_EQ(stats.owner_bytes.at(unnamed), 10u);
+  held.clear();
+  EXPECT_TRUE(memory.stats().owner_names.empty());
+}
+
+TEST(RetainedMemory, RefusesAnOwnerNameThatIsNotWellFormed) {
+  auto memory = ledger();
+  EXPECT_THROW((void)memory.add_owner("hosted"), std::invalid_argument);
+  EXPECT_THROW((void)memory.add_owner(""), std::invalid_argument);
 }
 
 // Inbound reassembly gets a small reserve ahead of the lower-class gates and
@@ -302,7 +338,7 @@ TEST(MemoryLimit, TheFloorIsTheCallers) {
 // Macha's rule for the reassembly reserve: a queued lower waiter does not shut
 // reassembly out of it, a queued foreground does, and it is bounded, not absolute.
 TEST(RetainedMemory, ReassemblyUsesItsReserveBesideALowerWaiter) {
-  constexpr auto other_owner = static_cast<MemoryOwner>(static_cast<uint16_t>(MemoryOwner::hosted_first) + 1);
+  constexpr auto other_owner = memory_owner("test/other");
   RetainedMemoryLedger ledger(100, 10, 30, 10, 5, &ledger_clock);
   auto publication = ledger.try_acquire(WorkClass::loader, other_owner, 60);
   ASSERT_TRUE(publication.has_value());

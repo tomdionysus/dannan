@@ -318,15 +318,15 @@ TEST(Node, TwoClustersInOneProcessTouchNothingOfEachOther) {
 // come from it and go back once the handler returns, and a reply goes back once written, so a
 // second transfer of the size reuses what the first took.
 TEST(Node, LargeTransfersGoRoundTheNodesBufferPool) {
-  constexpr net::MessageType echo{1100};
+  constexpr net::MessageType echo = net::message_type("test/echo");
   Pair pair({}, [&](Node& a) {
-    a.context().routes().add(echo, {"echo", net::Lanes::data, net::Frames::not_control, false},
+    a.context().routes().add({"test/echo", net::Lanes::data, net::Frames::not_control, false},
                              [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
                                return net::Handled::processed({net::message::ok, request.payload, {}});
                              });
   });
   // The caller knows the type's wire rules too: its lane is DATA.
-  pair.b->context().routes().add(echo, {"echo", net::Lanes::data, net::Frames::not_control, false}, {});
+  pair.b->context().routes().add({"test/echo", net::Lanes::data, net::Frames::not_control, false}, {});
   pair.b->start();
   const auto a = pair.a->context().identity().id();
   ASSERT_TRUE(eventually([&] { return knows(*pair.b, a); }));
@@ -839,10 +839,10 @@ TEST(Node, ACallIsWatchedOnlyIfItAsks) {
   EXPECT_EQ(NodeConfig{}.data_no_progress, 0ms);
   EXPECT_EQ(NodeConfig{}.control_stall_notice, 0ms);
   EXPECT_EQ(NodeConfig{}.data_stall_notice, 0ms);
-  constexpr net::MessageType held{1301};
+  constexpr net::MessageType held = net::message_type("test/held");
   test::Gate gate;
   Pair pair({}, [&](Node& a) {
-    a.context().routes().add(held, {"held", net::Lanes::control, net::Frames::control_only, false},
+    a.context().routes().add({"test/held", net::Lanes::control, net::Frames::control_only, false},
                              [&](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
                                gate.enter_and_wait();
                                return net::Handled::processed({net::message::ok, request.payload, {}});
@@ -898,12 +898,12 @@ std::optional<membership::NodeRecord> record_of(const Node& node, const identity
 }
 
 // Two types on A that count their calls, for the fault's tests.
-constexpr net::MessageType faulted_type{1311};
-constexpr net::MessageType passed_type{1312};
+constexpr net::MessageType faulted_type = net::message_type("test/faulted");
+constexpr net::MessageType passed_type = net::message_type("test/passed");
 std::function<void(Node&)> counted_types(std::atomic<int>& handled) {
   return [&handled](Node& a) {
     for (const auto type : {faulted_type, passed_type})
-      a.context().routes().add(type, {type == faulted_type ? "faulted" : "passed", net::Lanes::control, net::Frames::control_only, false},
+      a.context().routes().add({type == faulted_type ? "test/faulted" : "test/passed", net::Lanes::control, net::Frames::control_only, false},
                                [&handled](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
                                  ++handled;
                                  return net::Handled::processed({net::message::ok, request.payload, {}});
@@ -1085,11 +1085,11 @@ TEST(Node, ReleasingAStallFailsItsHeldCallsAndCancellingFailsTheRest) {
 // thread; the caller on the other node gets that reply, and a request it
 // drops is refused rather than left to the caller's deadline.
 TEST(Node, AHostedHandlerAnswersLaterFromAnotherThread) {
-  constexpr net::MessageType later{1302};
+  constexpr net::MessageType later = net::message_type("test/later");
   std::mutex mutex;
   std::vector<net::Answer> kept;
   Pair pair({}, [&](Node& a) {
-    a.context().routes().add(later, {"later", net::Lanes::data, net::Frames::not_control, false});
+    a.context().routes().add({"test/later", net::Lanes::data, net::Frames::not_control, false});
     a.context().routes().bind_deferred(later, [&](const membership::NodeRecord&, sched::FrameType, const net::Message& request, net::Answer& answer) {
       if (request.payload == net::Bytes{0}) return net::Handled::deferred();  // dropped: answer stays in the call
       std::lock_guard lock(mutex);
@@ -1098,7 +1098,7 @@ TEST(Node, AHostedHandlerAnswersLaterFromAnotherThread) {
     });
   });
   // Both ends know the type: its lane is the caller's to choose.
-  pair.b->context().routes().add(later, {"later", net::Lanes::data, net::Frames::not_control, false});
+  pair.b->context().routes().add({"test/later", net::Lanes::data, net::Frames::not_control, false});
   pair.b->start();
   const auto a = pair.a->context().identity().id();
   ASSERT_TRUE(eventually([&] { return knows(*pair.b, a); }));
@@ -1193,10 +1193,10 @@ TEST(Node, MutualSeedsSettleOnOneSessionAndStopDialling) {
 
 // What one node says it sent is what the other says it received, class by class.
 TEST(Node, TrafficAgreesAcrossTwoNodesByClass) {
-  constexpr net::MessageType echo{1302};
+  constexpr net::MessageType echo = net::message_type("test/echo");
   Pair pair({}, [&](Node& a) {
     a.context().routes().add(
-        echo, {"echo", net::Lanes::both, net::Frames::any, false},
+        {"test/echo", net::Lanes::both, net::Frames::any, false},
         [](const membership::NodeRecord&, sched::FrameType, const net::Message&) { return net::Handled::processed({net::message::ok, {}, {}}); });
   });
   pair.b->start();
@@ -1211,19 +1211,19 @@ TEST(Node, TrafficAgreesAcrossTwoNodesByClass) {
     const auto got = pair.a->diagnostics().traffic;
     return sent.out_bytes[index] == got.in_bytes[index] && sent.in_bytes[index] == got.out_bytes[index];
   }));
-  EXPECT_EQ(pair.b->diagnostics().traffic.out_bytes[index], 10056u);
+  EXPECT_EQ(pair.b->diagnostics().traffic.out_bytes[index], 10060u);
 }
 
-// A number given up is not reused, and not re-registered by mistake.
-TEST(Node, ARetiredMessageNumberIsRefused) {
+// A name given up is not registered again by mistake.
+TEST(Node, ARetiredMessageNameIsRefused) {
   test::TempDir dir;
   Io io;
   Node node(io.context, io.root.ports(), config(dir.path() / "a", cluster_key(dir.path())));
-  node.context().routes().retire(net::MessageType{549});
-  EXPECT_THROW(node.context().routes().add(net::MessageType{549}, {"taken", net::Lanes::control, net::Frames::control_only, false}), std::invalid_argument);
-  EXPECT_THROW(node.context().routes().retire(net::MessageType{1}), std::invalid_argument);
+  node.context().routes().retire("test/taken");
+  EXPECT_THROW(node.context().routes().add({"test/taken", net::Lanes::control, net::Frames::control_only, false}), std::invalid_argument);
+  EXPECT_THROW(node.context().routes().retire("ping"), std::invalid_argument);
   node.start();
-  EXPECT_THROW(node.context().routes().retire(net::MessageType{550}), std::logic_error);
+  EXPECT_THROW(node.context().routes().retire("test/other"), std::logic_error);
   node.stop();
 }
 
@@ -1370,10 +1370,10 @@ TEST(Node, TheTelemetryRecordCarriesTheTransportsCounts) {
 // A hosted system that is nothing but a counter: a user type registered
 // through the Context, called across the cluster, its count in Status.
 TEST(Node, ACounterRunsOnIt) {
-  constexpr net::MessageType add{1300};
+  constexpr net::MessageType add = net::message_type("test/counter_add");
   Pair pair({}, [&](Node& a) {
     std::atomic<uint64_t>* total = &a.context().status().counter("counter.total");
-    a.context().routes().add(add, {"counter_add", net::Lanes::control, net::Frames::control_only, false},
+    a.context().routes().add({"test/counter_add", net::Lanes::control, net::Frames::control_only, false},
                              [total](const membership::NodeRecord&, FrameType, const net::Message& request) {
                                net::Reader reader(request.payload);
                                const auto amount = reader.u64();
@@ -1383,9 +1383,9 @@ TEST(Node, ACounterRunsOnIt) {
                                return net::Handled::processed({net::message::ok, writer.take(), {}});
                              });
     // A core type is not a hosted system's to take.
-    EXPECT_THROW(a.context().routes().add(net::message::ping, {"mine", net::Lanes::control, net::Frames::any, false}, {}), std::logic_error);
+    EXPECT_THROW(a.context().routes().add({"ping", net::Lanes::control, net::Frames::any, false}, {}), std::invalid_argument);
   });
-  pair.b->context().routes().add(add, {"counter_add", net::Lanes::control, net::Frames::control_only, false},
+  pair.b->context().routes().add({"test/counter_add", net::Lanes::control, net::Frames::control_only, false},
                                  [](const membership::NodeRecord&, FrameType, const net::Message&) { return net::Handled::unrecognised(); });
   pair.b->start();
   const auto a = pair.a->context().nodes().self();
@@ -1400,16 +1400,16 @@ TEST(Node, ACounterRunsOnIt) {
   }
   EXPECT_EQ(pair.a->context().status().snapshot().counters.at("counter.total"), 15u);
   // Routes are fixed once a node has started.
-  EXPECT_THROW(pair.a->context().routes().add(net::MessageType{1302}, {"late", net::Lanes::control, net::Frames::any, false}, {}), std::logic_error);
+  EXPECT_THROW(pair.a->context().routes().add({"test/late", net::Lanes::control, net::Frames::any, false}, {}), std::logic_error);
 }
 
 // A call never waits past its deadline.
 TEST(Node, ACallEndsAtItsDeadline) {
-  constexpr net::MessageType slow{1301};
+  constexpr net::MessageType slow = net::message_type("test/slow");
   std::promise<void> release;
   auto released = release.get_future().share();
   Pair pair({}, [&](Node& a) {
-    a.context().routes().add(slow, {"slow", net::Lanes::control, net::Frames::control_only, false},
+    a.context().routes().add({"test/slow", net::Lanes::control, net::Frames::control_only, false},
                              [released](const membership::NodeRecord&, FrameType, const net::Message&) {
                                released.wait();
                                return net::Handled::processed();
@@ -1430,11 +1430,11 @@ TEST(Node, ACallEndsAtItsDeadline) {
 // A call whose deadline passes is cancelled, not left running: it holds no
 // reply slot after it (Dagda asked, 2026-11-04).
 TEST(Node, ACallFreesItsReplySlotAtItsDeadline) {
-  constexpr net::MessageType slow{1313};
+  constexpr net::MessageType slow = net::message_type("test/slow");
   std::promise<void> release;
   auto released = release.get_future().share();
   Pair pair({}, [&](Node& a) {
-    a.context().routes().add(slow, {"slow", net::Lanes::control, net::Frames::control_only, false},
+    a.context().routes().add({"test/slow", net::Lanes::control, net::Frames::control_only, false},
                              [released](const membership::NodeRecord&, FrameType, const net::Message&) {
                                released.wait();
                                return net::Handled::processed();
@@ -1606,10 +1606,13 @@ TEST(Node, ABudgetBelowOneUnitIsRefused) {
 TEST(Node, ABudgetChargesTheHostedOwnerNamed) {
   Pair pair;
   auto& budget = pair.a->context().budget();
-  const auto payload = static_cast<sched::MemoryOwner>(static_cast<uint16_t>(sched::MemoryOwner::hosted_first) + 3);
+  const auto payload = budget.add_owner("test/payload");
+  EXPECT_EQ(payload, sched::memory_owner("test/payload"));
   auto lease = budget.reserve(sched::WorkClass::foreground, payload, 4096);
   ASSERT_TRUE(lease);
   EXPECT_EQ(budget.stats().owner_bytes.at(payload), 4096u);
+  EXPECT_EQ(budget.stats().owner_names.at(payload), "test/payload");
+  EXPECT_THROW((void)budget.add_owner("payload"), std::invalid_argument);
   lease.reset();
   const auto after = budget.stats().owner_bytes;
   EXPECT_TRUE(!after.contains(payload) || after.at(payload) == 0u);
@@ -1631,7 +1634,7 @@ TEST(Node, ABudgetWaitsForRoomUnderADeadlineAndACancel) {
     c.reassembly_reserve_bytes = 8ull << 20;
   });
   auto& budget = pair.a->context().budget();
-  const auto owner = sched::MemoryOwner::hosted_first;
+  const auto owner = budget.add_owner("test/reads");
   // Take all the loader class may hold, a MiB at a time.
   std::vector<sched::RetainedMemoryLedger::Lease> held;
   while (auto lease = budget.reserve(sched::WorkClass::loader, owner, 1ull << 20)) held.push_back(std::move(*lease));
@@ -2013,14 +2016,14 @@ TEST(Node, ReportsItsContextVersion) {
   EXPECT_EQ(pair.a->context().version(), context_version);
 }
 
-constexpr net::MessageType echo_type{1310};
-constexpr net::MessageType news_type{1311};
+constexpr net::MessageType echo_type = net::message_type("test/echo");
+constexpr net::MessageType news_type = net::message_type("test/news");
 
 // Routes are bound and unbound while the node runs, as a subsystem starts
 // and stops; an unbound type answers 501; unbinding waits for calls in
 // flight on it.
 TEST(Node, RoutesBindAndUnbindWhileRunning) {
-  Pair pair({}, [](Node& a) { a.context().routes().add(echo_type, {"echo", net::Lanes::control, net::Frames::control_only, false}); });
+  Pair pair({}, [](Node& a) { a.context().routes().add({"test/echo", net::Lanes::control, net::Frames::control_only, false}); });
   pair.b->start();
   const auto a = pair.a->context().nodes().self();
   auto outcome = pair.b->context().routes().call_and_wait(a, echo_type, {1}, FrameType::control, 5s);
@@ -2395,11 +2398,10 @@ TEST(Node, AWatcherHearsTheRosterChange) {
 TEST(Node, TheThreeBroadcastsReachPeers) {
   std::atomic<int> heard{0};
   Pair pair({}, [&](Node& a) {
-    a.context().routes().add(news_type, {"news", net::Lanes::control, net::Frames::any, true},
-                             [&](const membership::NodeRecord&, FrameType, const net::Message&) {
-                               ++heard;
-                               return net::Handled::processed();
-                             });
+    a.context().routes().add({"test/news", net::Lanes::control, net::Frames::any, true}, [&](const membership::NodeRecord&, FrameType, const net::Message&) {
+      ++heard;
+      return net::Handled::processed();
+    });
   });
   pair.b->start();
   const auto a_id = pair.a->context().identity().id();
@@ -2446,11 +2448,11 @@ TEST(Node, ExposesTelemetryReadinessDiagnosticsActivityAndObservations) {
 // A worker blocked in a call is released before it is joined: outbound
 // calls are cancelled first, the rest of the node after.
 TEST(Node, CancellingOutboundCallsReleasesAWaitingWorker) {
-  constexpr net::MessageType slow{1312};
+  constexpr net::MessageType slow = net::message_type("test/slow");
   std::promise<void> release;
   auto released = release.get_future().share();
   Pair pair({}, [&](Node& a) {
-    a.context().routes().add(slow, {"slow", net::Lanes::control, net::Frames::control_only, false},
+    a.context().routes().add({"test/slow", net::Lanes::control, net::Frames::control_only, false},
                              [released](const membership::NodeRecord&, FrameType, const net::Message&) {
                                released.wait();
                                return net::Handled::processed();
@@ -2816,7 +2818,7 @@ TEST(Node, AnAutomaticNodeReprobesAndItsCapabilityReachesAPeer) {
 // One traffic instance: a node's accepted sessions and its dialled ones count
 // in the same place.
 TEST(Node, ItsDialledAndAcceptedSessionsCountInOneInstance) {
-  constexpr net::MessageType echo_data{4243};
+  constexpr net::MessageType echo_data = net::message_type("test/echo_data");
   const auto answer = [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
     return net::Handled::processed({net::message::ok, request.payload, {}});
   };
@@ -2824,10 +2826,10 @@ TEST(Node, ItsDialledAndAcceptedSessionsCountInOneInstance) {
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
   Node a(io.context, io.root.ports(), config(dir.path() / "a", key));
-  a.context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
+  a.context().routes().add({"test/echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
   a.start();
   Node b(io.context, io.root.ports(), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
-  b.context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
+  b.context().routes().add({"test/echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
   b.start();
   const auto b_id = b.context().identity().id();
   ASSERT_TRUE(eventually([&] { return knows(a, b_id); }));
@@ -2867,7 +2869,7 @@ TEST(StateLock, ASecondNodeOnOneStatePathIsRefused) {
 // The node's timer and a call's deadline follow its injected time, so a
 // hosted system testing on stepped time can move them.
 TEST(Time, AfterAndACallsDeadlineFollowTheInjectedTime) {
-  constexpr net::MessageType held{4244};
+  constexpr net::MessageType held = net::message_type("test/held");
   test::Gate gate;
   test::GateOpener opener(gate);
   test::SteppedTime time;
@@ -2878,7 +2880,7 @@ TEST(Time, AfterAndACallsDeadlineFollowTheInjectedTime) {
   Node a(io.context, io.root.ports({.time = &time}), a_config);
   a.start();
   Node b(io.context, io.root.ports(), config(dir.path() / "b", key));
-  b.context().routes().add(held, {"held", net::Lanes::control, net::Frames::control_only, false},
+  b.context().routes().add({"test/held", net::Lanes::control, net::Frames::control_only, false},
                            [&](const membership::NodeRecord&, sched::FrameType, const net::Message&) {
                              gate.enter_and_wait();
                              return net::Handled::processed({net::message::ok, {}, {}});
@@ -2957,14 +2959,14 @@ TEST(Node, ARosterThatCannotBeWrittenIsAFaultAndTheNodeGoesOn) {
 // An authenticated peer is on the roster before its first request can be read, on a
 // session it dialled: there is no window for "not a node of this cluster".
 TEST(Node, APeersFirstRequestFindsItOnTheRoster) {
-  constexpr net::MessageType ask{4245};
+  constexpr net::MessageType ask = net::message_type("test/ask");
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
   std::atomic<int> refused{0};
   std::atomic<int> allowed{0};
   Node a(io.context, io.root.ports(), config(dir.path() / "a", key));
-  a.context().routes().add(ask, {"ask", net::Lanes::control, net::Frames::any, false},
+  a.context().routes().add({"test/ask", net::Lanes::control, net::Frames::any, false},
                            [&](const membership::NodeRecord& peer, sched::FrameType, const net::Message&) {
                              contract::Principal principal;
                              principal.kind = contract::Principal::Kind::node;
@@ -3033,8 +3035,8 @@ class MeetingAead final : public crypto::Aead {
 // by this order; each is forced in its own test (Session.AFrameOpenedAsAnotherThreadClosesIsNotAdmitted,
 // Scheduler.AJobWhoseSessionClosedIsNotStarted).
 TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
-  constexpr net::MessageType news{4246};
-  constexpr net::MessageType held{4247};
+  constexpr net::MessageType news = net::message_type("test/news");
+  constexpr net::MessageType held = net::message_type("test/held");
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
@@ -3044,13 +3046,13 @@ TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
   const auto released = let_go.get_future().share();
   std::promise<void> holding;
   Node b(io.context, io.root.ports(), config(dir.path() / "b", key));
-  b.context().routes().add(held, {"held", net::Lanes::control, net::Frames::any, false},
+  b.context().routes().add({"test/held", net::Lanes::control, net::Frames::any, false},
                            [&](const membership::NodeRecord&, sched::FrameType, const net::Message&) {
                              holding.set_value();
                              released.wait();
                              return net::Handled::processed({net::message::ok, {}, {}});
                            });
-  b.context().routes().add(news, {"news", net::Lanes::control, net::Frames::any, true},
+  b.context().routes().add({"test/news", net::Lanes::control, net::Frames::any, true},
                            [](const membership::NodeRecord&, sched::FrameType, const net::Message&) { return net::Handled::processed(); });
   b.start();
 
@@ -3063,7 +3065,7 @@ TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
   std::atomic<int> heard{0};
   const auto started = [&](const Ports& ports) {
     auto a = std::make_unique<Node>(io.context, ports, a_config);
-    a->context().routes().add(news, {"news", net::Lanes::control, net::Frames::any, true},
+    a->context().routes().add({"test/news", net::Lanes::control, net::Frames::any, true},
                               [&](const membership::NodeRecord&, sched::FrameType, const net::Message&) {
                                 ++heard;
                                 return net::Handled::processed();

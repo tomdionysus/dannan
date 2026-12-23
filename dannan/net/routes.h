@@ -16,21 +16,26 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
+#include <utility>
 
+#include "dannan/contract/names.h"
 #include "dannan/export.h"
 #include "dannan/sched/work.h"
 
 namespace dannan::net {
 
-/// A wire message type: a 16-bit number.
+/// A wire message type: a 64-bit number.
 ///
-/// Dannan's core types are below first_user_type; the rest are the hosted systems', each
-/// registered at start with its own rules (wire v1, section 4).
-enum class MessageType : uint16_t {};
+/// Dannan's core types are below contract::first_named_number; the rest are the hosted systems',
+/// each registered at start by its name, which gives its number, and with its own rules (the wire
+/// spec, section 4). Dannan keeps no list of them.
+enum class MessageType : uint64_t {};
 
-/// The first number a hosted system may register. User types run from here, registered freely
-/// (the maintainer, 2026-11-04).
-inline constexpr uint16_t first_user_type = 512;
+/// The type a hosted name stands for, "system/message": a constant, so it may be a case label.
+/// @throws std::invalid_argument for a name that is not well formed; in a constant expression it
+///   does not compile.
+constexpr MessageType message_type(std::string_view name) { return MessageType{contract::name_number(name)}; }
 
 /// The lane a session carries. Each session carries exactly one. Wire values are fixed.
 enum class Lane : uint8_t {
@@ -47,8 +52,7 @@ DANNAN_API const char* lane_name(Lane) noexcept;
 
 /// Dannan's own message types, with their wire v1 numbers: requests from 1, replies from 100.
 ///
-/// They are listed for logs, tests and tools. A hosted system never sends them itself, and never
-/// registers a number below first_user_type.
+/// They are listed for logs, tests and tools. A hosted system never sends them itself.
 namespace message {
 /// @cond DANNAN_CORE_TYPES
 inline constexpr MessageType ping{1};
@@ -152,13 +156,14 @@ enum class Frames : uint8_t {
 ///
 /// @code
 /// net::Registration put;
-/// put.name = "put";
+/// put.name = "dagda/put";
 /// put.lanes = net::Lanes::data;
 /// put.frames = net::Frames::not_control;
 /// put.ordered = true;
 /// @endcode
 struct DANNAN_API Registration {
-  /// The type's name in logs and evidence.
+  /// The type's name, which gives its number: "system/message", the system's own name before the
+  /// first '/' (contract::well_formed_name()). It is the name in logs and evidence.
   std::string name;
   /// The lanes it may travel on.
   Lanes lanes = Lanes::control;
@@ -193,21 +198,25 @@ class DANNAN_API RouteTable {
  public:
   /// A table holding Dannan's core types, which keep Dannan's rules.
   ///
-  /// Every number from first_user_type is a user type: registered by a hosted system with its
-  /// own rules, or not registered on this node at all.
-  static RouteTable with_dannan_types();
+  /// Every other type is a user type: registered by a hosted system with its own rules, or not
+  /// registered on this node at all.
+  /// @param number how a name is numbered: the wire spec's rule, except in a test that needs two
+  ///   names on one number.
+  static RouteTable with_dannan_types(contract::NameTable::Number number = contract::name_number);
 
-  /// Registers a user type with its rules.
+  /// Registers a user type, by its registration's name, with its rules.
   ///
-  /// @throws std::invalid_argument for a number below first_user_type, one already registered,
-  ///         or one retired.
-  void add(MessageType type, Registration registration);
+  /// @return the type.
+  /// @throws std::invalid_argument for a name that is not well formed, one already registered or
+  ///         retired, or one whose number another name holds here (the error gives both names: choose
+  ///         another for one of them).
+  MessageType add(Registration registration);
 
-  /// Marks a number as no longer in use, so it is never reused for something else while old peers
-  /// may still send it: add() refuses it from then on.
+  /// Marks a name as no longer in use, so it is never given to something else while old peers may
+  /// still send it: add() refuses it from then on.
   ///
-  /// @throws std::invalid_argument under the same limits as add().
-  void retire(MessageType type);
+  /// @throws std::invalid_argument for a name that is registered, or under add()'s limits.
+  void retire(const std::string& name);
 
   /// The type's registration, or null for a type nobody registered. The pointer lives as long as
   /// the table.
@@ -221,7 +230,7 @@ class DANNAN_API RouteTable {
   /// travels on the probe lane.
   bool allowed(MessageType type, Lane lane, sched::FrameType frame) const noexcept;
 
-  /// Whether the number is below first_user_type: Dannan's, known to this version or not.
+  /// Whether the number is below contract::first_named_number: Dannan's, known to this version or not.
   bool is_core(MessageType type) const noexcept;
   /// Whether the type is registered as a notification.
   bool is_notification(MessageType type) const noexcept;
@@ -232,13 +241,15 @@ class DANNAN_API RouteTable {
   /// Whether the type is a notification handled on the session's strand.
   bool is_on_session(MessageType type) const noexcept;
 
-  /// The registered name, or the number in decimal for a type nobody registered.
+  /// The registered name, or the number (contract::number_text()) for a type nobody registered.
   std::string name(MessageType type) const;
 
   /// @cond PRIVATE
  private:
+  explicit RouteTable(contract::NameTable names) : _names(std::move(names)) {}
   void add_core(MessageType type, Registration registration);
 
+  contract::NameTable _names;
   std::map<MessageType, Registration> _types;
   std::set<MessageType> _retired;
   /// @endcond

@@ -29,22 +29,18 @@ WireFragment fragment(uint64_t id, bool first, bool last, size_t bytes, FrameTyp
   return WireFragment{id, frame, type, first, last, Bytes(bytes, 0x5a)};
 }
 
-// A message with no told total (wire 3) is joined by join_some(), a fragment a call, once its last
-// fragment has come: the message as pushed, else as join_some() finishes it.
-std::optional<Frame> whole(MessageAssembler& assembler, std::optional<Frame> pushed) {
-  if (pushed) return pushed;
-  for (size_t calls = 0; assembler.joining(); ++calls) {
-    if (calls > 100000) return std::nullopt;
-    if (auto done = assembler.join_some()) return done;
-  }
-  return std::nullopt;
+// The first fragment of a message of more than one, telling its total.
+WireFragment first_of(uint64_t id, size_t bytes, uint64_t total, FrameType frame = FrameType::loader) {
+  auto out = fragment(id, true, false, bytes, frame);
+  out.total = total;
+  return out;
 }
 
 TEST(Assembler, JoinsFragmentsIntoOneMessage) {
   MessageAssembler assembler(4, 1024, 1024);
-  EXPECT_FALSE(assembler.push(fragment(1, true, false, 3)));
+  EXPECT_FALSE(assembler.push(first_of(1, 3, 12)));
   EXPECT_FALSE(assembler.push(fragment(1, false, false, 4)));
-  const auto done = whole(assembler, assembler.push(fragment(1, false, true, 5)));
+  const auto done = assembler.push(fragment(1, false, true, 5));
   ASSERT_TRUE(done);
   EXPECT_EQ(done->request_id, 1u);
   EXPECT_EQ(done->message.payload.size(), 12u);
@@ -52,8 +48,8 @@ TEST(Assembler, JoinsFragmentsIntoOneMessage) {
   EXPECT_EQ(assembler.incomplete_bytes(), 0u);
 }
 
-// A finished message holds exactly its own size, however many fragments it came in: no
-// fragment says how large the whole will be, and appending each grew the payload by doubling,
+// A finished message holds exactly its own size, however many fragments it came in. Appending
+// each fragment to a buffer not sized for the whole grew the payload by doubling,
 // so a 16 MiB extent with Dagda's 36 bytes of header ended in a 32 MiB block, held as long as
 // the receiver kept the message (Dagda's heaptrack of its repair case, 2026-11-22). The bytes
 // arrive in order and intact.
@@ -66,9 +62,9 @@ TEST(Assembler, AFinishedMessageHoldsExactlyItsSize) {
     const auto bytes = std::min(piece, size - at);
     Bytes payload(bytes);
     for (size_t i = 0; i < bytes; ++i) payload[i] = static_cast<uint8_t>((at + i) * 31);
-    done = assembler.push(WireFragment{7, FrameType::loader, MessageType{1029}, at == 0, at + bytes == size, std::move(payload)});
+    done = assembler.push(WireFragment{7, FrameType::loader, MessageType{1029}, at == 0, at + bytes == size, std::move(payload),
+                                       at == 0 ? std::optional<uint64_t>(size) : std::nullopt});
   }
-  done = whole(assembler, std::move(done));
   ASSERT_TRUE(done);
   const auto& payload = done->message.payload;
   ASSERT_EQ(payload.size(), size);
@@ -86,8 +82,10 @@ TEST(Assembler, WithAPoolTheJoinedBufferComesFromItAndTheFragmentsGoBack) {
   MessageAssembler assembler(4, 64 * 1024 * 1024, 64 * 1024 * 1024, nullptr, pool);
   const auto deliver = [&](uint64_t id) {
     std::optional<Frame> done;
-    for (size_t i = 0; i < 4; ++i) done = assembler.push(WireFragment{id, FrameType::loader, MessageType{1029}, i == 0, i == 3, Bytes(piece, 0x11)});
-    return whole(assembler, std::move(done));
+    for (size_t i = 0; i < 4; ++i)
+      done = assembler.push(WireFragment{id, FrameType::loader, MessageType{1029}, i == 0, i == 3, Bytes(piece, 0x11),
+                                         i == 0 ? std::optional<uint64_t>(4 * piece) : std::nullopt});
+    return done;
   };
   auto first = deliver(3);
   ASSERT_TRUE(first);
@@ -102,55 +100,41 @@ TEST(Assembler, WithAPoolTheJoinedBufferComesFromItAndTheFragmentsGoBack) {
   EXPECT_EQ(second->message.payload, Bytes(4 * piece, 0x11));
 }
 
-// With no told total (wire 3), the last fragment does not join the message: a peer on the old wire would make
-// one step copy the whole of it on the session's strand (the 64 MiB stall, 2026-12-15). It waits, counted in
-// the incomplete budget, and each join_some() copies one fragment and gives it back, the message once whole.
-TEST(Assembler, AnUntoldMessageIsJoinedAFragmentACall) {
-  auto pool = std::make_shared<sched::BufferPool>(1024 * 1024, 1);
-  MessageAssembler assembler(4, 1024, 1024, nullptr, pool);
-  EXPECT_FALSE(assembler.join_some()) << "nothing waits";
-  const auto piece = [](uint8_t value) { return Bytes(4, value); };
-  EXPECT_FALSE(assembler.push(WireFragment{6, FrameType::loader, MessageType{1029}, true, false, piece(1)}));
-  EXPECT_FALSE(assembler.push(WireFragment{6, FrameType::loader, MessageType{1029}, false, false, piece(2)}));
-  EXPECT_FALSE(assembler.push(WireFragment{6, FrameType::loader, MessageType{1029}, false, true, piece(3)}));
-  ASSERT_TRUE(assembler.joining());
-  EXPECT_EQ(assembler.joining_id(), std::optional<uint64_t>(6));
-  EXPECT_EQ(assembler.incomplete_messages(), 1u);
-  EXPECT_EQ(assembler.incomplete_bytes(), 12u);
-  EXPECT_EQ(pool->stats().kept, 0u);
-  EXPECT_FALSE(assembler.join_some());
-  EXPECT_EQ(pool->stats().kept, 1u) << "one fragment copied and given back a call";
-  EXPECT_FALSE(assembler.join_some());
-  EXPECT_EQ(pool->stats().kept, 2u);
-  const auto done = assembler.join_some();
-  ASSERT_TRUE(done);
-  EXPECT_EQ(done->request_id, 6u);
-  EXPECT_EQ(done->message.payload, (Bytes{1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3}));
-  EXPECT_FALSE(assembler.joining());
-  EXPECT_FALSE(assembler.joining_id());
+// Wire 4 alone: a first fragment of a message of more than one that tells no total ends the session, so nothing
+// is ever gathered in pieces and copied whole in one step (the 64 MiB stall, 2026-12-15).
+TEST(Assembler, AMessageOfMoreThanOneFragmentMustTellItsTotal) {
+  MessageAssembler assembler(4, 1024, 1024);
+  EXPECT_THROW(assembler.push(fragment(6, true, false, 4)), FrameRefused);
   EXPECT_EQ(assembler.incomplete_messages(), 0u);
   EXPECT_EQ(assembler.incomplete_bytes(), 0u);
 }
 
-// A message waiting to be joined that its sender cancels is dropped, with what it holds of the budget and its
-// part-joined buffer; clear() drops one too.
-TEST(Assembler, AMessageWaitingToBeJoinedCanBeDiscardedOrCleared) {
+// A message of one fragment is whole as it comes, and held to the same bounds.
+TEST(Assembler, AMessageOfOneFragmentIsWholeAtOnce) {
+  MessageAssembler assembler(4, 64, 8);
+  auto loose = fragment(1, true, true, 8);
+  loose.payload.reserve(4096);
+  const auto done = assembler.push(std::move(loose));
+  ASSERT_TRUE(done);
+  EXPECT_EQ(done->message.payload, Bytes(8, 0x5a));
+  EXPECT_EQ(done->message.payload.capacity(), 8u) << "it holds its own size, not its reader's buffer";
+  EXPECT_EQ(assembler.incomplete_bytes(), 0u);
+  EXPECT_THROW(assembler.push(fragment(2, true, true, 9)), FrameRefused);
+}
+
+// A message its sender cancels part way is dropped, with what it holds of the budget and its part-joined
+// buffer; clear() drops one too.
+TEST(Assembler, AnIncompleteMessageCanBeDiscardedOrCleared) {
   auto pool = std::make_shared<sched::BufferPool>(1024 * 1024, 1);
   MessageAssembler assembler(4, 1024, 1024, nullptr, pool);
-  for (const uint64_t id : {4, 5}) {
-    EXPECT_FALSE(assembler.push(WireFragment{id, FrameType::loader, MessageType{1029}, true, false, Bytes(64, 1)}));
-    EXPECT_FALSE(assembler.push(WireFragment{id, FrameType::loader, MessageType{1029}, false, true, Bytes(64, 2)}));
-  }
-  EXPECT_FALSE(assembler.join_some());
-  EXPECT_EQ(assembler.joining_id(), std::optional<uint64_t>(4));
+  for (const uint64_t id : {4, 5}) EXPECT_FALSE(assembler.push(first_of(id, 64, 128)));
   const auto kept = pool->stats().kept;
   assembler.discard(4);
   EXPECT_EQ(pool->stats().kept, kept + 1) << "the part-joined buffer went back";
-  EXPECT_EQ(assembler.joining_id(), std::optional<uint64_t>(5));
   EXPECT_EQ(assembler.incomplete_messages(), 1u);
   EXPECT_EQ(assembler.incomplete_bytes(), 128u);
   assembler.clear();
-  EXPECT_FALSE(assembler.joining());
+  EXPECT_EQ(assembler.incomplete_messages(), 0u);
   EXPECT_EQ(assembler.incomplete_bytes(), 0u);
 }
 
@@ -214,52 +198,51 @@ TEST(Assembler, ATotalCountsAgainstTheIncompleteBudgetFromItsFirstFragment) {
 
 TEST(Assembler, BoundsTheIncompleteMessagesTheirBytesAndEachMessage) {
   MessageAssembler assembler(2, 8, 16);
-  EXPECT_FALSE(assembler.push(fragment(1, true, false, 3)));
-  EXPECT_FALSE(assembler.push(fragment(2, true, false, 3)));
-  EXPECT_THROW(assembler.push(fragment(3, true, false, 1)), FrameRefused);
-  EXPECT_THROW(assembler.push(fragment(1, false, false, 3)), FrameRefused);
-  EXPECT_EQ(assembler.incomplete_bytes(), 6u);
+  EXPECT_FALSE(assembler.push(first_of(1, 3, 4)));
+  EXPECT_THROW(assembler.push(first_of(2, 3, 5)), FrameRefused) << "nine bytes incomplete";
+  EXPECT_FALSE(assembler.push(first_of(2, 3, 4)));
+  EXPECT_EQ(assembler.incomplete_bytes(), 8u);
   assembler.discard(2);
   EXPECT_EQ(assembler.incomplete_messages(), 1u);
-  EXPECT_EQ(assembler.incomplete_bytes(), 3u);
+  EXPECT_EQ(assembler.incomplete_bytes(), 4u);
+  MessageAssembler count(2, 1024, 16);
+  EXPECT_FALSE(count.push(first_of(1, 1, 2)));
+  EXPECT_FALSE(count.push(first_of(2, 1, 2)));
+  EXPECT_THROW(count.push(first_of(3, 1, 2)), FrameRefused) << "a third incomplete message";
   MessageAssembler per_message(4, 64, 4);
-  EXPECT_FALSE(per_message.push(fragment(9, true, false, 3)));
-  EXPECT_THROW(per_message.push(fragment(9, false, true, 2)), FrameRefused);
+  EXPECT_THROW(per_message.push(first_of(9, 3, 5)), FrameRefused);
 }
 
 TEST(Assembler, RefusesFragmentsThatBreakTheSequence) {
   MessageAssembler assembler(4, 1024, 1024);
   EXPECT_THROW(assembler.push(fragment(1, false, true, 1)), FrameRefused);
-  EXPECT_FALSE(assembler.push(fragment(2, true, false, 1)));
-  EXPECT_THROW(assembler.push(fragment(2, true, false, 1)), FrameRefused);
+  EXPECT_FALSE(assembler.push(first_of(2, 1, 2)));
+  EXPECT_THROW(assembler.push(first_of(2, 1, 2)), FrameRefused);
   EXPECT_THROW(assembler.push(fragment(2, false, true, 1, FrameType::loader, MessageType{1030})), FrameRefused);
 }
 
 // A message may be promoted on the way, never demoted.
 TEST(Assembler, AClassMayRiseDuringATransferButNeverFall) {
   MessageAssembler assembler(4, 1024, 1024);
-  EXPECT_FALSE(assembler.push(fragment(1, true, false, 1, FrameType::loader)));
+  EXPECT_FALSE(assembler.push(first_of(1, 1, 3)));
   EXPECT_FALSE(assembler.push(fragment(1, false, false, 1, FrameType::foreground)));
   EXPECT_THROW(assembler.push(fragment(1, false, true, 1, FrameType::loader)), FrameRefused);
-  EXPECT_FALSE(assembler.push(fragment(2, true, false, 1, FrameType::speculative)));
+  EXPECT_FALSE(assembler.push(first_of(2, 1, 2, FrameType::speculative)));
   assembler.promote(2, FrameType::read_ahead);
-  const auto done = whole(assembler, assembler.push(fragment(2, false, true, 1, FrameType::read_ahead)));
+  const auto done = assembler.push(fragment(2, false, true, 1, FrameType::read_ahead));
   ASSERT_TRUE(done);
   EXPECT_EQ(done->frame, FrameType::read_ahead);
 }
 
-// A message whole on the wire but still waiting to be joined (wire 3) may still be promoted: its sender's
-// promotion can come after its last fragment.
-TEST(Assembler, AMessageWaitingToBeJoinedMayStillBePromoted) {
+// A later, less urgent promotion never lowers what an earlier one raised.
+TEST(Assembler, APromotionNeverLowersAnIncompleteMessage) {
   MessageAssembler assembler(4, 1024, 1024);
-  EXPECT_FALSE(assembler.push(fragment(3, true, false, 1, FrameType::speculative)));
-  EXPECT_FALSE(assembler.push(fragment(3, false, true, 1, FrameType::speculative)));
-  ASSERT_EQ(assembler.joining_id(), std::optional<uint64_t>(3));
+  EXPECT_FALSE(assembler.push(first_of(3, 1, 2, FrameType::speculative)));
   assembler.promote(3, FrameType::foreground);
   assembler.promote(3, FrameType::loader);
-  const auto done = whole(assembler, std::nullopt);
+  const auto done = assembler.push(fragment(3, false, true, 1, FrameType::foreground));
   ASSERT_TRUE(done);
-  EXPECT_EQ(done->frame, FrameType::foreground) << "promoted while it waited, and never demoted";
+  EXPECT_EQ(done->frame, FrameType::foreground);
 }
 
 TEST(Assembler, ANotificationMustFitOneFrame) {
@@ -280,9 +263,9 @@ TEST(Assembler, ChargesItsBytesUntilTheMessageIsGone) {
     return found == stats.owner_bytes.end() ? uint64_t{0} : found->second;
   };
   MessageAssembler assembler(4, 2048, 2048, &memory);
-  EXPECT_FALSE(assembler.push(fragment(1, true, false, 700)));
+  EXPECT_FALSE(assembler.push(first_of(1, 700, 1000)));
   EXPECT_GE(held(), 700u);
-  auto done = whole(assembler, assembler.push(fragment(1, false, true, 300)));
+  auto done = assembler.push(fragment(1, false, true, 300));
   ASSERT_TRUE(done);
   EXPECT_GE(held(), 1000u);
   auto handed_off = std::move(done->message);
@@ -295,8 +278,8 @@ TEST(Assembler, ChargesItsBytesUntilTheMessageIsGone) {
 TEST(Assembler, RefusesWhatTheMemoryLedgerCannotHold) {
   sched::RetainedMemoryLedger memory(4096, 512, 1024, 512, 512, &ledger_clock);
   MessageAssembler assembler(4, 4096, 4096, &memory);
-  EXPECT_FALSE(assembler.push(fragment(2, true, false, 2000)));
-  EXPECT_THROW(assembler.push(fragment(3, true, false, 1800)), FrameRefused);
+  EXPECT_FALSE(assembler.push(first_of(2, 2000, 2001)));
+  EXPECT_THROW(assembler.push(first_of(3, 1800, 1801)), FrameRefused);
 }
 
 // A session's reader takes a fragment's memory before pushing it (on a node of Ilmarinen's,
@@ -305,7 +288,7 @@ TEST(Assembler, RefusesWhatTheMemoryLedgerCannotHold) {
 TEST(Assembler, AFragmentTheLedgerCannotHoldNowWaitsForARelease) {
   sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512, &ledger_clock);
   MessageAssembler data(4, 4096, 4096, &memory, {}, sched::MemoryOwner::bulk_frame);
-  auto first = fragment(1, true, false, 2000);
+  auto first = first_of(1, 2000, 2600);
   ASSERT_TRUE(data.reserve(first, [] {}));
   EXPECT_FALSE(data.push(std::move(first)));
   auto other = memory.try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 900);
@@ -317,7 +300,7 @@ TEST(Assembler, AFragmentTheLedgerCannotHoldNowWaitsForARelease) {
   other.reset();
   EXPECT_EQ(retries, 1);
   ASSERT_TRUE(data.reserve(last, [] {}));
-  const auto done = whole(data, data.push(std::move(last)));
+  const auto done = data.push(std::move(last));
   ASSERT_TRUE(done);
   EXPECT_EQ(done->message.payload.size(), 2600u);
   EXPECT_GE(memory.stats().owner_bytes.at(sched::MemoryOwner::bulk_frame), 2600u);
@@ -329,7 +312,7 @@ TEST(Assembler, AFullDataLaneLeavesTheControlLaneRoom) {
   sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512, &ledger_clock);
   MessageAssembler data(4, 4096, 4096, &memory, {}, sched::MemoryOwner::bulk_frame);
   MessageAssembler control(4, 4096, 4096, &memory);
-  auto bulk = fragment(1, true, false, 3000);
+  auto bulk = first_of(1, 3000, 3001);
   ASSERT_TRUE(data.reserve(bulk, [] {}));
   EXPECT_FALSE(data.push(std::move(bulk)));
   EXPECT_FALSE(data.reserve(fragment(3, true, false, 100), [] {}));

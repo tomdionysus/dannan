@@ -34,7 +34,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr dannan::net::MessageType greet{1500};
+constexpr dannan::net::MessageType greet = dannan::net::message_type("example/greet");
 
 // The hosted system: everything it does, it does through the Context.
 class Greeter {
@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
     (void)settings;
   };
   // Its message type, registered before the node starts: routes freeze there.
-  spec.prepare = [](dannan::Node& node) { node.context().routes().add(greet, {"greet", dannan::net::Lanes::control, dannan::net::Frames::any, false}); };
+  spec.prepare = [](dannan::Node& node) { node.context().routes().add({"example/greet", dannan::net::Lanes::control, dannan::net::Frames::any, false}); };
 
   std::unique_ptr<Greeter> greeter;
   const dannan::crypto::openssl::StandardSuite crypto;

@@ -1011,7 +1011,7 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
     attempt->abort();
     complete(nullptr, "dial to " + address + " failed: " + (attempt->timed_out ? std::string("timed out") : stage + error));
   };
-  asio::dispatch(attempt->strand, [this, attempt, target, lane, complete, failed] {
+  asio::dispatch(attempt->strand, [this, attempt, target, lane, complete, failed, address] {
     attempt->timer.expires_after(_options.connect_timeout);
     attempt->timer.async_wait([attempt](const boost::system::error_code& error) {
       if (error || attempt->finished) return;
@@ -1020,25 +1020,39 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
     });
     attempt->resolver.async_resolve(
         target.endpoint.host, std::to_string(target.endpoint.port),
-        [this, attempt, target, lane, complete, failed](const boost::system::error_code& error, const asio::ip::tcp::resolver::results_type& results) {
+        [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& error, const asio::ip::tcp::resolver::results_type& results) {
           if (error) return failed("resolve: ", error.message());
           asio::async_connect(
               attempt->tcp, results,
-              [this, attempt, target, lane, complete, failed](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
+              [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
                 if (connect_error) return failed("", connect_error.message());
                 const auto applied = peer_socket_options(attempt->tcp.native_handle(), _options.socket);
                 if (applied.error != 0 && !_warned_of_congestion_control.exchange(true))
                   _log.warn(congestion_control_unavailable(applied.error, _options.socket.congestion_control));
                 attempt->socket.emplace(attempt->strand, Session::Socket::protocol_type(to.protocol().family(), SOCK_STREAM), attempt->tcp.release());
                 async_dial_handshake(*attempt->socket, _options.credentials, _options.local(), _options.max_frame, lane,
-                                     [this, attempt, target, lane, complete, failed](std::exception_ptr refusal, Established established) {
+                                     [this, attempt, target, lane, complete, failed, address](std::exception_ptr refusal, Established established) {
                                        if (refusal) {
                                          try {
                                            std::rethrow_exception(refusal);
+                                         } catch (const WireVersionMismatch& mismatch) {
+                                           _options.traffic->wire_mismatches.fetch_add(1, std::memory_order_relaxed);
+                                           if (_wire_notices.first(address))
+                                             _log.warn("the node at " + address + " refused this one: it speaks wire version " + to_string(mismatch.theirs) +
+                                                       ", this node " + to_string(mismatch.ours));
+                                           return failed("handshake: ", mismatch.what());
+                                         } catch (const HandshakeClosed& closed) {
+                                           _options.traffic->handshakes_closed.fetch_add(1, std::memory_order_relaxed);
+                                           if (_wire_notices.first(address))
+                                             _log.warn("the node at " + address + " closed the handshake without saying why; this node speaks wire version " +
+                                                       to_string(_options.credentials.versions()) +
+                                                       ": possibly a node before 0.16.0, one of another cluster, or one stopping");
+                                           return failed("handshake: ", closed.what());
                                          } catch (const std::exception& refused) {
                                            return failed("handshake: ", refused.what());
                                          }
                                        }
+                                       _wire_notices.agreed(address);
                                        if (target.id && established.peer.id != *target.id)
                                          return failed("", "reached node " + to_string(established.peer.id) + ", not " + to_string(*target.id));
                                        if (lane == Lane::probe) {

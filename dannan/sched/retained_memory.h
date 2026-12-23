@@ -17,8 +17,11 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
+#include "dannan/contract/names.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/export.h"
 #include "dannan/sched/class_waits.h"
@@ -26,10 +29,10 @@
 
 namespace dannan::sched {
 
-/// Who holds retained memory, for the per-owner figures in Status. Dannan names its own owners below
-/// 256; a hosted system numbers its own from `hosted_first` up, so the set of owners is open and a
-/// figure is never Dannan's guess at a hosted system's shape.
-enum class MemoryOwner : uint16_t {
+/// Who holds retained memory, for the per-owner figures in Status. Dannan's own owners are the
+/// constants below; a hosted system's are names of its choosing (memory_owner()), so the set is open
+/// and nobody hands out numbers.
+enum class MemoryOwner : uint64_t {
   /// Inbound frames being reassembled, and requests until their handler returns.
   rpc_frame = 1,
   /// Large buffers the node's BufferPool holds for reuse.
@@ -42,23 +45,15 @@ enum class MemoryOwner : uint16_t {
   /// A value a holder keeps whole for a fetch begun again (0.16.0): what is past the agreement's
   /// fetch_keep_bytes.
   fetch_kept = 5,
-  /// The first number a hosted system's own owners take.
-  hosted_first = 256,
+  /// What a hosted system holds without naming an owner (Budget::reserve(work, bytes)).
+  hosted = 6,
 };
 
-/// Each hosted system's range of owners, registered here before it numbers one, so two systems in
-/// one process never take the same number (Dagda's ask, 2026-12-06; the lowest project every
-/// system reaches keeps the record). A system casts its own numbers to MemoryOwner; Dannan never
-/// reads meaning into them. A new system takes the next range after the last one here.
-inline constexpr uint16_t hosted_owner_base = static_cast<uint16_t>(MemoryOwner::hosted_first);
-/// Dagda's first: hosted_first + 1, its object payloads.
-inline constexpr uint16_t dagda_owners_first = hosted_owner_base + 1;
-/// Dagda's last: hosted_first + 15.
-inline constexpr uint16_t dagda_owners_last = hosted_owner_base + 15;
-/// Ilmarinen: from hosted_first + 16 (its piece cache), open at the top until a later system
-/// registers after it.
-inline constexpr uint16_t ilmarinen_owners_first = hosted_owner_base + 16;
-static_assert(dagda_owners_first > hosted_owner_base && dagda_owners_last < ilmarinen_owners_first, "hosted owner ranges overlap");
+/// The owner a name stands for (contract::name_number()): "system/what", for example "dagda/payload".
+/// A constant expression for a name written in the source. RetainedMemoryLedger::add_owner() takes
+/// the name into use, which is what finds two names on one number and puts the name beside the figure.
+/// @throws std::invalid_argument for a name that is not well formed.
+constexpr MemoryOwner memory_owner(std::string_view name) { return static_cast<MemoryOwner>(contract::name_number(name)); }
 
 /// The ledger as it stands, for Status.
 struct DANNAN_API RetainedMemoryStats {
@@ -80,6 +75,9 @@ struct DANNAN_API RetainedMemoryStats {
   uint64_t reclaimable_bytes = 0;
   /// Held now, by owner.
   std::map<MemoryOwner, uint64_t> owner_bytes;
+  /// The names of the owners in owner_bytes: Dannan's own as "dannan/...", and those add_owner() took.
+  /// One charged without being added has no entry; contract::number_text() writes it.
+  std::map<MemoryOwner, std::string> owner_names;
   /// Leases granted, by WorkClass.
   std::array<uint64_t, 4> admissions{};
   /// Waits begun, by WorkClass.
@@ -175,6 +173,11 @@ class DANNAN_API RetainedMemoryLedger {
   /// Not movable: leases point at it.
   RetainedMemoryLedger(RetainedMemoryLedger&&) = delete;
 
+  /// Takes an owner's name into use, at any time. The same name again gives the same owner. Never waits.
+  /// @return memory_owner(name).
+  /// @throws std::invalid_argument for a name that is not well formed, or one whose number another name
+  ///   holds or is Dannan's.
+  MemoryOwner add_owner(const std::string& name);
   /// Waits until `bytes` may be held. Waits on locks and on other holders.
   /// @param deadline on the steady clock; a default TimePoint: none.
   /// @param cancelled when set and the ledger woken (wake()), the wait ends empty.
@@ -261,6 +264,7 @@ class DANNAN_API RetainedMemoryLedger {
   uint64_t _speculative_durable DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _peak DANNAN_GUARDED_BY(_mutex) = 0;
   std::map<MemoryOwner, uint64_t> _owner_bytes DANNAN_GUARDED_BY(_mutex);
+  contract::NameTable _owner_names DANNAN_GUARDED_BY(_mutex);
   std::array<uint64_t, 4> _admissions DANNAN_GUARDED_BY(_mutex){};
   ClassWaits _classes DANNAN_GUARDED_BY(_mutex);
   uint64_t _shed_requests DANNAN_GUARDED_BY(_mutex) = 0;

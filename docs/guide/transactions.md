@@ -151,7 +151,7 @@ A dannan::agree::PrefixGuard (0.16.0) commits a change only if nothing whose nam
 cleared or created since the names under it were read. A guard needs a name; this one sees a name that did not exist
 at the read.
 
-1. `Registers::read_prefix(slot, prefix, ...)` tells the names under the prefix (`Outcome::names`), the version each is at
+1. `Registers::read_prefix(prefix, ...)` tells the names under the prefix (`Outcome::names`), the version each is at
    (`changed_at`) and their **revision** (`prefix_revision`), an opaque value that any node of the cluster works out alike.
    A cleared name is told until it is forgotten.
 2. Read the values needed, each with `read()`. One whose `changed_at` is not what step 1 told has changed since: begin again.
@@ -160,9 +160,17 @@ at the read.
 
 `Agreement::read_prefix()` and `Agreement::change()` take the same, with the slot and its set named.
 
-- **Only one slot is looked at: the changed name's.** A name under the prefix that lives in another slot is not seen,
-  and nothing fails to say so. slot_of() spreads names over every slot, so a system that guards by a prefix gives its
-  facades a slot function that keeps every name under the prefix together.
+- **The facade needs a separator**, its constructor's last argument: a byte such as `/`. A name's slot is then worked out from the part
+  before its first separator, so every name sharing that part is in one slot. A prefix must hold the separator (`a/`, `a/b/`), and
+  the changed name must be in the prefix's slot, as every name with the same first part is. Any other prefix is refused
+  with `std::invalid_argument`: its names may be in several slots, and a guard sees one.
+- Every node's facades for the space must be given the same slot function and separator, as placement already needs.
+- **Call `Registers::misplaced()` once at the start.** A name written under another placement, or through `Agreement` in a slot of the
+  caller's choosing, would not be seen by the guard. So `read_prefix()` and a change with a prefix guard are refused until a pass over every slot's names has
+  been made whole and found none out of place. It tells each such name, the slot it is in and the slot it belongs in, for the system to
+  move or forget; then ask again. `checked` false means that the pass was cut short, and says why. It walks the whole space,
+  not the prefix alone.
+- In `Agreement` the caller names the slot, so a prefix there is of that slot's names alone.
 - A failed guard sets `guard_failed`, `prefix_failed` and `prefix_revision`, the revision held now, and `unknown` as above. Never try again with that
   one without reading the names again: it covers the change that failed the guard.
 - A revision is compared for equality alone: it says that something changed, not what. It can fail with nothing under the
@@ -170,9 +178,12 @@ at the read.
   locked a name under the prefix, even one aborted. Keep forgets rare in a slot guarded this way.
 - A live transaction's lock under the prefix ends the change at once, told `guard_held`, as on a guard's name. `read_prefix()`
   waits for it, until its deadline. The facade aborts a holder past its lifetime.
-- It is for a prefix of few names: each replica walks every name under the prefix twice for a change, and once for a read. A store
-  that can walk its names in order answers from the prefix's range alone (`AcceptorStore::load_prefix()`); the default loads the
-  slot. Only names and versions cross the wire, and for a change only where the replicas' revisions differ.
+- It is for a prefix of few names: each replica walks every name under the prefix twice for a change, and a read pages through
+  them. A store that can walk its names in order answers from the prefix's range alone (`AcceptorStore::load_prefix()`), and a
+  page from the page alone (`AcceptorStore::load_page()`); the defaults load the slot. Only names and versions cross the wire, and for a change only where the replicas' revisions differ.
+- Measured on one node (Release, `MemoryStore`, 256 slots, every name under one prefix; `dannan-bench names`): at 100,000 names the
+  `misplaced()` pass takes 0.69 s and a `read_prefix()` 0.51 s; at 1,000,000, 4.3 s and 4.2 s, with 1.9 GB resident at the peak.
+  Both grow with the names, as does the whole-space pass with the space.
 - It takes no fast path. `transact()` takes no prefix guard.
 - Every replica of the slot's set must publish `Agreement::prefix_advert(space)`, as a 0.16.0 node does while its store keeps
   the floors (`AcceptorStore::keeps_stamp_floor()`) and it has a hash; otherwise the call is refused before anything is sent.
@@ -248,6 +259,21 @@ resolver, on any node.
 
 A snapshot read at a stamp that meets an intent asks `Agreement::txn_state` with that stamp: a transaction
 still pending is then made to commit above it, so the snapshot never sees one of its writes without the rest.
+
+A snapshot read at stamp S keeps later commits out of what it read by raising each slot it read to S: an identity
+change (one that gives back the values it is shown) of any name of the slot, with `raise_stamp` S. Once it has
+committed, every transaction that commits in that slot stamps above S (0.16.0, a guarantee), whatever the deciding
+node's clock says, on the fast path too: its lock is told the floor, as above. The floor only rises, so a raise at or
+below it changes nothing and is no error; the outcome tells the floor as it stands. It holds while every replica
+publishes `Agreement::stamps_advert`; without that nothing is raised or told.
+
+A row a system changes on its own, outside any transaction, can be stamped the same way: `Agreement::change_stamped`
+hands the change a stamp above the slot's floor, from the system's clock or just above the floor, and its accept
+raises the floor to it (0.16.0). An acceptor refuses a stamp at or below its floor and tells it, and the change is
+made again above. `Outcome::stamp` tells the stamp committed. A change committed after a raise to S is stamped above
+S, but a raise orders only changes of its own name: a snapshot that must order a row's stamped changes raises with
+an identity change of that row. A change that says it is repeatable, or gives deltas, ends not committed, as made
+again it would carry another stamp.
 
 What a hosted system is told of its names, by a commit notice, a repair or `Agreement::recover`, may be an intent
 too: check `is_intent` before taking a value. It is never told of a transaction's record.

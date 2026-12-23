@@ -45,6 +45,10 @@ struct DANNAN_API TransportTraffic {
   std::array<std::atomic<uint64_t>, classes> out_bytes{};
   // Retirements whose peer never closed within retire_linger, closed outright at the bound (0.16.0).
   std::atomic<uint64_t> retire_lingers_cut{0};
+  // Handshakes this node refused, or was refused in, because the two ends share no wire version, each peer
+  // proven; and its own dials that the peer closed without a word (0.16.0).
+  std::atomic<uint64_t> wire_mismatches{0};
+  std::atomic<uint64_t> handshakes_closed{0};
   void note(bool outbound, sched::FrameType frame, uint64_t bytes) noexcept {
     const auto index = static_cast<size_t>(frame);
     if (index < classes) (outbound ? out_bytes : in_bytes)[index].fetch_add(bytes, std::memory_order_release);
@@ -261,9 +265,6 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   // On the strand: charges the fragment read and passes it on, then reads the next; or, when the
   // ledger cannot hold it now, waits for a release (0.14.0).
   void admit();
-  // On the strand: joins one fragment of a message the assembler holds whole but unjoined (an old
-  // wire's), delivering it once joined, and posts itself again while any waits.
-  void join_step();
   // On the strand, when a read ends in error: a retirement ending after both ends said so, or
   // a failure.
   void read_ended(const boost::system::error_code& error);
@@ -305,7 +306,6 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   const std::shared_ptr<std::atomic<bool>> _gone = std::make_shared<std::atomic<bool>>(false);
   // Reader state, on the strand.
   bool _eof_told = false;
-  bool _join_posted = false;
   FrameOpener _opener;
   MessageAssembler _assembler;
   std::array<uint8_t, frame_header_size> _header{};
