@@ -59,17 +59,29 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   3. The timers with the relayed open, the wire version tests, the sweep's mend (below) and LLMS: **one gate**
      (Decisions), of
      `scratch/gate-three` (build/three/wt-three, local; at e4683356 it holds the timers, the wire tests and LLMS
-     from before the ceiling landed). State, 2026-12-23 23:50Z:
+     from before the ceiling landed). State, 2026-12-24 00:00Z:
      - Reds: the timers' seen (runs11 to runs13). The wire tests' **seen** (runs20, the forced control's own warning
        counted: 4 of 6 `WireVersions.*` failed, the four that count warnings; build/forced-red.txt written). The
-       sweep's **running on a Pi** (runs21, background; output to build/runs21.log at each stage's end; the claim
-       runs to 00:33Z, move it if it runs long): r1 must fail all three new tests, r2 the step's-time test, r3 the
-       count test and the first; then the branch green on `Sweep.*:ClearedRecords.*:RecordsLeft.*`. A new test
-       failing on the branch is a finding, never rerun. Then write build/sweep-red.txt. LLMS has no tests.
+       sweep's **part seen** (runs21, build/runs21.log): r1 (the mend out) built and failed exactly the three new
+       Sweep tests, 21 passed. **A finding:** r2 and r3 did not compile, and nor had the branch: the mend's new
+       member `waiting` (a count) was shadowed by two older locals in `Sweeping::start()` and `tell()`, refused by
+       -Werror=shadow; r1 compiled only because it has the member out. Mended by renaming the two locals
+       (d2cf0159 on fix/sweep-finishes-first, pushed; no behaviour in it). The coordinating session accepts it as a
+       build that failed, not a rerun: r1's red stands, and r2, r3 and green run once on d2cf0159. runs21's last
+       stage (still running, background) is the green on the mended tip, filter
+       `Sweep.*:ClearedRecords.*:RecordsLeft.*`. Then `bash runs23.sh <IP> > runs23.log` from build/ (GREEN=1 only
+       if runs21's green did not build the mended tip): r2 and r3 as `scratch/sweep-r2b` 683436cc and
+       `scratch/sweep-r3b` 2fd8011e (the two breaks picked onto d2cf0159, in build/sweep/wt-sweepred2), r2 must
+       fail the step's-time test, r3 the count test and the first; then it runs runs22 (the admin scope rule's
+       reds, below). A new test failing on the branch is a finding, never rerun. Then write build/sweep-red.txt.
+       LLMS has no tests. The Pi claim runs to 00:33Z: move it.
+     - **Owed in the report to the coordinating session** (its ask, 2026-12-23): how a branch that never compiled
+       is kept off the forge next time without Mac builds. The means chosen: a mend is committed locally and not
+       pushed until its first compile on a Pi has passed; `tools/ci.sh check` alone never earns a push of code.
      - develop eb23c577 (with the ceiling) is merged into feature/timers-on-port (de1ecc3e and after),
        fix/wire-tests-forced (0d90b61c) and feature/llms-0.16 (4fadb960); ci.sh check 0 on each; pushed. **Not yet
-       into fix/sweep-finishes-first** (8cb0e1a4): merge it only after runs21 ends, so the green run measures what
-       the reds did.
+       into fix/sweep-finishes-first** (d2cf0159): merge it only after runs23's sweep stages end, so the green run
+       measures what the reds did.
      - Next: merge eb23c577 into the sweep's branch; merge all four branches into the gate tree; ci.sh check; gate
        it (from build/three/wt-three, `LIMIT=6000 bash ../../gate-on.sh <IP> > ../../gate-three.log`); from
        build/wt-develop `bash ../land3.sh` (four squashes and records: timers, wire tests, the sweep's mend, LLMS;
@@ -90,12 +102,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        gate; send the coordinating session the red counts; (c) the Codec chain call: the maintainer answered
        "0.16.0, but design first" (Decisions): **a design note is owed** answering the two open questions,
        read by the coordinating session before any code; then its own landing, red and gate.
-     - Owed messages after this update: Mimir is to be told that `admin.users` forms are secrets for its
-       redaction walk, and given the review of its build/designs/admin-api.md draft 3 (read in full; facts
-       gathered: ApiOptions has no stream ceilings, only stream_idle, stream_total, stream_queue_bytes;
-       the two-certificate listener is listen::CertificatePaths chain/key plus classical_chain/classical_key
-       under ClassicalTls::certificate; Mimir's pin is efd28c4f, so what changed in dannan/admin since then
-       is to be listed with basemind git touching).
+     - Messages sent 2026-12-23: the Codec ruling to the coordinating session, Dagda and Mimir; to Mimir also
+       that `admin.users` forms are secrets for its redaction walk, and the facts for its three kit questions
+       (no stream count ceilings in ApiOptions today, so its own option names for now; the two-certificate
+       listener is listen::CertificatePaths chain/key plus classical_chain/classical_key under
+       ClassicalTls::certificate; the scope rule is the kit's). **Still owed to Mimir:** the review of its
+       build/designs/admin-api.md draft 3 (read in full) and what changed in dannan/admin since its pin efd28c4f
+       that a host must adopt (list it with `basemind -q git touching dannan/admin` from build/wt-develop).
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
@@ -117,7 +130,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   sweep had found and not dealt with (the names waiting, the records in hand), and a sweep stopped while forgetting
   says so in `why`. Three tests in agree_transaction_sweep_test.cpp (`Sweep.AReplicaAwayLeavesTheForgettingAndNoLaterSlotsRecord`,
   `Sweep.AForgetHasAStepsTimeAndNotAllTheSweepHasLeft`, `Sweep.WhatItHadFoundWhenItStoppedIsCountedAsLeft`). Docs done:
-  CHANGELOG, guide/transactions.md, agreement.h. **Not yet built or run anywhere.** **Owed, in order:**
+  CHANGELOG, guide/transactions.md, agreement.h. Built on a Pi at d2cf0159 after the shadowed name was mended (Resume
+  here). **Owed, in order:**
   1. `bash runs21.sh <IP> > runs21.log` from build/, after runs20 on the same Pi (it builds on the ceiling red's kept
      remote tree, REMOTE=wt-ceilred): three scratch breaks in build/sweep/wt-sweepred (local branches
      `scratch/sweep-r1` the mend out: all three new tests must fail; `-r2` a forget given all that is left: the step's
@@ -894,6 +908,16 @@ once they are on apt.
   route as on the API, and the body only as `application/json`. Where the two differed (CORS on the route), the
   contract's owner rules, as the coordinating session said it would.
 - **The scope rule lands on its own after the gate of four** (the coordinating session, 2026-12-23).
+- **CORS on `/session`, as held by the coordinating session** (2026-12-23, no objection to the contract owner's
+  ruling): only the configured allowed origins, never a wildcard and never Allow-Credentials; with no origins
+  configured the route answers no cross-origin page at all (both tested); `application/json` only, else 400,
+  tested with the form types a page can send without a preflight; the token stays in page memory in the console
+  too. The guide says what it costs: a script on an allowed origin can put guesses to the route, bounded by the
+  same back-off.
+- **No push of code before its first compile on a Pi** (2026-12-23, this session's own means, answering the
+  coordinating session): the sweep's mend reached the forge without ever compiling, because `tools/ci.sh check`
+  does not compile and nothing is built on the Mac. A branch's code is committed locally, compiled on a Pi, and
+  only then pushed.
 - **The kit's password sign-on is 0.16.0's** (the maintainer, 2026-12-23, his choice in the coordinating session's
   interactive round, relayed: "Dannan kit, 0.16.0"): the one password sign-on for services' standalone admin pages is
   built in Dannan's admin kit, as an adapter of the Verifier port plus its sign-on route; Lir, Louhi, Mimir and
