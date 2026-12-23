@@ -739,6 +739,12 @@ once they are on apt.
   construction): a strand, timer and Attempt per write, and whole-value copies. The batched or log-shaped round's
   design (after 0.16.0; its placement is the maintainer's, with the design in hand) carries a per-write CPU budget
   measured the same way.
+  **Mimir's review request (2026-12-23, after 0.16.0):** sections 6 and 4.2 of mimir
+  build/designs/write-path-rethink.md (at Mimir's efd28c4f): (a) a batched round, many names to one set in one message
+  each way, one acceptor pass; (b) an accept carrying an operation against a base ballot, applied by the hosted system's
+  function, the whole value only for catch-up; (c) no per-change strand, timer or heap Attempt, no encode, decode or
+  hash for the local acceptor; (d) the batched call per peer per tick for merge runs, with the hybrid stamp; (e)
+  AppliedWindow with its drop count. Reply to Mimir with what is wrong or missing, copying the coordinating session.
 - **(A)'s guarantee is scoped to the stamped change's own name** (the coordinating session, 2026-12-23, option 1): a
   raise orders only changes of its own name. Reason: Kvasir, the only consumer, routes every raise and change of a range
   through the range's name; a slot-wide raise reads the whole slot and needs its own design, recorded as a 0.17.0
