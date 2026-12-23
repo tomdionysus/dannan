@@ -267,6 +267,14 @@ node's clock says, on the fast path too: its lock is told the floor, as above. T
 below it changes nothing and is no error; the outcome tells the floor as it stands. It holds while every replica
 publishes `Agreement::stamps_advert`; without that nothing is raised or told.
 
+A row a system changes on its own, outside any transaction, can be stamped the same way: `Agreement::change_stamped`
+hands the change a stamp above the slot's floor, from the system's clock or just above the floor, and its accept
+raises the floor to it (0.16.0). An acceptor refuses a stamp at or below its floor and tells it, and the change is
+made again above. `Outcome::stamp` tells the stamp committed. A change committed after a raise to S is stamped above
+S, but a raise orders only changes of its own name: a snapshot that must order a row's stamped changes raises with
+an identity change of that row. A change that says it is repeatable, or gives deltas, ends not committed, as made
+again it would carry another stamp.
+
 What a hosted system is told of its names, by a commit notice, a repair or `Agreement::recover`, may be an intent
 too: check `is_intent` before taking a value. It is never told of a transaction's record.
 

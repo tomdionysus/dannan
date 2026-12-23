@@ -8,6 +8,7 @@
 #include "dannan/agree/caspaxos.h"
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -278,6 +279,19 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
     out.answer.refused = refusal("a reservation is a plain accept's, above its ballot");
     return out;
   }
+  if (request.stamp) {
+    if (request.to || !request.raise_stamp) {
+      out.answer.refused = refusal("a stamp is a plain accept's, carried with the floor");
+      return out;
+    }
+    // A raise at or above it may have been read already: the change is made again above.
+    if (*request.stamp <= held.slot.stamp_floor) {
+      out.answer.refused = refusal("the stamp is at or below the slot's stamp floor");
+      out.answer.stamp_floor = held.slot.stamp_floor;
+      out.answer.forget_floor = held.slot.forget_floor;
+      return out;
+    }
+  }
   // A delta needs its base held here exactly; otherwise the name is asked for whole and
   // nothing is kept. A name already at this ballot is this accept again (resent, or replayed):
   // kept already, its delta never applied twice.
@@ -340,6 +354,7 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
   }
   // Never to the accept's own ballot or past it: no proposer is told a floor that high.
   if (request.raise_stamp && request.forget_floor < request.ballot) keep.slot.forget_floor = std::max(keep.slot.forget_floor, request.forget_floor);
+  if (request.stamp) keep.slot.stamp_floor = std::max(keep.slot.stamp_floor, *request.stamp);
   raise_floors(request, keep.slot, out.answer);
   out.keep = std::move(keep);
   return out;
@@ -449,6 +464,36 @@ Attempt::Attempt(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name> nam
   _recipients = _prepare.set.nodes;
 }
 
+Attempt::Attempt(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name> names, StampedChange change, ReplicaSet genesis)
+    : Attempt(
+          std::move(set), slot, ballot, std::move(names),
+          [](std::span<const std::optional<Bytes>>) -> Changed { throw std::logic_error("a stamped change is handed its stamp"); }, {}, std::move(genesis)) {
+  if (!change) throw std::invalid_argument("an attempt needs its change");
+  if (_prepare.names.size() != 1) throw std::invalid_argument("a stamped change names one register");
+  _stamped = std::move(change);
+}
+
+void Attempt::stamp_from(uint64_t from) {
+  if (!_stamped) throw std::invalid_argument("only a stamped change has a stamp");
+  if (!_heard.empty() || _accept) throw std::invalid_argument("a stamp's lowest is set before the first answer");
+  _stamp_from = from;
+}
+
+Changed Attempt::run_change(std::span<const std::optional<Bytes>> values) {
+  if (!_stamped) return _change(values);
+  // Above every floor a promiser told: a stamp at or below one is refused there.
+  if (_stamp_floor == std::numeric_limits<uint64_t>::max()) throw std::logic_error("the slot's stamp floor is at its highest, so no stamp is above it");
+  const auto stamp = std::max(_stamp_from, _stamp_floor + 1);
+  auto changed = _stamped(values, stamp);
+  if (changed.repeatable) throw std::logic_error("a stamped change is never repeatable: made again, it would be made under another stamp");
+  if (!changed.deltas.empty()) throw std::logic_error("a stamped change carries no deltas");
+  if (!changed.decline) {
+    _stamp = stamp;
+    changed.stamp = std::max(changed.stamp, stamp);
+  }
+  return changed;
+}
+
 Attempt Attempt::transfer(ReplicaSet from, ReplicaSet to, Slot slot, Ballot ballot, Reduce reduce) {
   if (ballot.zero()) throw std::invalid_argument("a ballot's counter starts at one");
   if (!(to.version > from.version)) throw std::invalid_argument("a transfer's new set has a version above the old one's");
@@ -481,12 +526,27 @@ std::vector<Bytes> intent_ids(std::span<const std::optional<Bytes>> values) {
 Attempt Attempt::fast(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name> names, Change change, Ballot last,
                       const std::vector<std::optional<Bytes>>& values, const std::vector<Ballot>& changed_at,
                       const std::vector<std::vector<Ballot>>& ancestry) {
+  return made_fast(Attempt(std::move(set), slot, ballot, std::move(names), std::move(change), {}, ReplicaSet{}), last, values, changed_at, ancestry);
+}
+
+Attempt Attempt::fast(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name> names, StampedChange change, uint64_t from, Ballot last,
+                      const std::vector<std::optional<Bytes>>& values, const std::vector<Ballot>& changed_at,
+                      const std::vector<std::vector<Ballot>>& ancestry) {
+  Attempt out(std::move(set), slot, ballot, std::move(names), std::move(change), ReplicaSet{});
+  out.stamp_from(from);
+  return made_fast(std::move(out), last, values, changed_at, ancestry);
+}
+
+Attempt Attempt::made_fast(Attempt out, Ballot last, const std::vector<std::optional<Bytes>>& values, const std::vector<Ballot>& changed_at,
+                           const std::vector<std::vector<Ballot>>& ancestry) {
+  const auto slot = out._prepare.slot;
+  const auto ballot = out._prepare.ballot;
   if (!(ballot > last)) throw std::invalid_argument("the fast path's ballot is above its last");
-  if (values.size() != names.size() || changed_at.size() != names.size()) throw std::invalid_argument("the fast path's last values name a different count");
-  Attempt out(std::move(set), slot, ballot, std::move(names), std::move(change), {}, ReplicaSet{});
+  if (values.size() != out._prepare.names.size() || changed_at.size() != out._prepare.names.size())
+    throw std::invalid_argument("the fast path's last values name a different count");
   out._previous = changed_at;
   out._base_intents = intent_ids(values);
-  auto changed = out._change(values);
+  auto changed = out.run_change(values);
   // Declined: the same values go back unchanged, an identity change, so the decline is a read.
   if (changed.decline) {
     out._declined_change = true;
@@ -499,6 +559,7 @@ Attempt Attempt::fast(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name
   for (size_t i = 0; i < values.size(); ++i) accept.ancestry.push_back(descend(last, i < ancestry.size() ? ancestry[i] : std::vector<Ballot>{}));
   out._result = std::move(changed.result);
   if (!changed.decline) out._change_stamp = changed.stamp;
+  accept.stamp = out._stamp;
   out._accept = std::move(accept);
   out._phase = Phase::accepting;
   return out;
@@ -1105,6 +1166,7 @@ std::optional<Accept> Attempt::change_bases(std::vector<std::optional<Bytes>> cu
     accept.ancestry = descended();
     note_unchanged(accept);
     _result = own->second;
+    _found_own = own->first;
     return accept;
   }
   if (_told_bases) {
@@ -1115,7 +1177,7 @@ std::optional<Accept> Attempt::change_bases(std::vector<std::optional<Bytes>> cu
       else
         _told_bases->push_back(_prepare.raise_stamp ? std::optional(_forget_floor) : std::nullopt);
   }
-  auto changed = _change(current);
+  auto changed = run_change(current);
   // Another proposer may have built on an earlier accept of this change: applied again, it
   // could be in the value twice. Only a repeatable change goes on. A decline is no exception:
   // made over a value that may hold this change's own earlier accept, it could refuse what was
@@ -1149,6 +1211,7 @@ std::optional<Accept> Attempt::change_bases(std::vector<std::optional<Bytes>> cu
     accept.deltas = std::move(changed.deltas);
     for (const auto& base : bases) accept.bases.push_back(base.accepted);
   }
+  accept.stamp = _stamp;
   note_unchanged(accept);
   _result = std::move(changed.result);
   _change_stamp = changed.stamp;
@@ -1319,6 +1382,8 @@ std::optional<Accept> Attempt::on_accept(const identity::NodeId& from, const Acc
   }
   if (late || !counted(from)) return std::nullopt;
   if (answer.refused) {
+    // A stamp refused at the floor: the next attempt stamps above it.
+    if (_accept->stamp && answer.stamp_floor) _stamp_refused = std::max(_stamp_refused, *answer.stamp_floor);
     refuse(from, *answer.refused);
     return std::nullopt;
   }
