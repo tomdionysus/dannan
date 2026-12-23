@@ -53,7 +53,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      format check 0, not yet built): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain
      file; dannan-custody ceiling answers the larger; three new tests (two in node_test, one in custody_tool_test);
      clocks guide, man page and changelog. Its red, `scratch/ceil-break` (build/ceil/wt-ceilred, the mend out), is
-     building on a Pi (build/runs19.sh, build/runs19.log): the new tests must fail there. Two cores are held on that
+     building on a Pi (build/runs19.sh, build/runs19.log): the new tests must fail there. Its first run was ended by
+     its own 40-minute limit before the cold build finished, no result; run again at 21:38Z with the build kept. Two cores are held on that
      same Pi for the gate; the gate starts when the red ends (`LIMIT=6000 bash ../../gate-on.sh <IP>` from the
      worktree, to build/gate-ceil.log). Ready: rec.py's key `ceil` (it reads build/ceil-red.txt, the red's counts, to
      be written from runs19) and build/land-ceil.txt. Then land, push, follow CI, tell Mimir and the coordinating
