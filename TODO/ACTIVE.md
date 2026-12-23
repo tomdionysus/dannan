@@ -59,7 +59,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   3. The timers with the relayed open, the wire version tests, the sweep's mend (below) and LLMS: **one gate**
      (Decisions), of
      `scratch/gate-three` (build/three/wt-three, local; at e4683356 it holds the timers, the wire tests and LLMS
-     from before the ceiling landed). State, 2026-12-23 23:50Z:
+     from before the ceiling landed; now rebuilt, see Next). State, 2026-12-23 23:45Z:
      - Reds: the timers' seen (runs11 to runs13). The wire tests' **seen** (runs20, the forced control's own warning
        counted: 4 of 6 `WireVersions.*` failed, the four that count warnings; build/forced-red.txt written). The
        sweep's **part seen** (runs21, build/runs21.log): r1 (the mend out) built and failed exactly the three new
@@ -83,7 +83,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        fix/wire-tests-forced (0d90b61c) and feature/llms-0.16 (4fadb960); ci.sh check 0 on each; pushed. Into
        fix/sweep-finishes-first as 618594e2 (after the reds; ci.sh check 0), **local, not pushed**: its first
        compile on a Pi is the gate tree's (Decisions).
-     - Next: merge all four branches into the gate tree; ci.sh check; gate
+     - **The gate tree is built**: `scratch/gate-three` at e1720487 (local) holds all four branches and
+       eb23c577; one conflict, CHANGELOG.md, both sides kept (the sweep's entry after the timers'); ci.sh check 0.
+       **Waiting only on the Pi**: runs23 went on into runs22 (the admin scope rule's reds) on this session's
+       2-core claim; when it ends, read build/runs23.log (the `admin` stages), move the claim, start the gate.
+     - Next: gate
        it (from build/three/wt-three, `LIMIT=6000 bash ../../gate-on.sh <IP> > ../../gate-three.log`); from
        build/wt-develop `bash ../land3.sh` (four squashes and records: timers, wire tests, the sweep's mend, LLMS;
        then EQUAL or DIFFERS against the gate tree; push only on EQUAL; build/land3.txt says how; messages
@@ -118,7 +122,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        changed up to eb23c577); test::SteppedTime, test::SteppedWall and the sim world are what it uses; no fake
        of Agreement is installed or planned, so its port fakes are its own, checked against the real Agreement
        in the sim world.
-     - **The Codec note: draft 1 read whole by the coordinating session** (build/designs/codec-chain.md,
+     - **Dagda's report (2026-12-23), answered from reading, not a run:** one sim case of its own, green on
+       0.15.0 and red on 5ad4c7ea: a node cut off for 5 s and healed has no active peer 10 s later, and is whole
+       at 60 s. The reading: since f68838c the sim transport closes a route silent for dead_after_ms (2000), so a
+       heal is crossed only by a membership pass's exchange call, and the pass begun in the split waits out
+       `exchange_budget` (30000 ms) first; Dannan's own sim tests wait on everyone_knows_everyone after a heal
+       (sim_nodes_test.cpp:457 says why). Dagda was given a diagnostic to confirm (the time node 0 regains a
+       peer against its config's exchange_budget); **if it does not confirm, trace it**. Not checked, so a
+       candidate for after the gate: whether the real client fails the calls in flight on a session its health
+       pass closes; the sim's close_route only forgets the route, so the sim may be slower than the real thing.
+     - **The Codec note: draft 2 written and sent to the coordinating session, its answer on cause 4 awaited**
+       (draft 1 was read whole; build/designs/codec-chain.md,
        untracked; sent also to Dagda and Mimir with their questions). Mimir answered (2026-12-23): its shipped
        code sets no codec; its design's summary becomes a fixed field the record carries, so summary(value)
        reads it out; chain answers for every agreement delta and nothing only for one its decoder refuses; the
@@ -132,8 +146,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        answering to prepares) and whether that too is state lost after a vote; (b) keep()'s contract sentence
        says the store owes the value across a restart: the same value after a crash at any point between the
        keep and the making; (c) the summary finding goes in the contract: chain with the default summary is
-       refused at construction, tested; (d) test 1 adds that chain is never asked for a whole value. Code may
-       start once (a) to (d) are in draft 2 and the gate of four is running; its own landing, red and gate.
+       refused at construction, tested; (d) test 1 adds that chain is never asked for a whole value. All four
+       are in draft 2. **(a) found a fourth cause**, so the coordinating session reads it again: no proposer
+       applies its delta (`Changed::deltas` is never read by Dannan; `change_deltas` holds no value), so today
+       an acceptor's apply at the keep is what stops a delta the owner's maker got wrong, and a store keeping on
+       chain alone does not meet it; the 0.17.0 check does not close it for a value-less change. My reading:
+       nothing changes for 0.16.0 (MemoryStore applies at every keep); the hold's owner's argument gains a
+       second part. Draft 2 also settles: a wrong chain answer alone is not state lost (the store answers
+       summary(value) from the making and counts the fault). Code starts once the gate of four is running and
+       the coordinating session has answered on cause 4; its own landing, red and gate. Tests and order are in
+       the note (seven tests; 1, 2, 4, 5 and 6 red first on a Pi).
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
