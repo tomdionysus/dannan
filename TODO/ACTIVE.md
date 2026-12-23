@@ -752,7 +752,14 @@ once they are on apt.
   each way, one acceptor pass; (b) an accept carrying an operation against a base ballot, applied by the hosted system's
   function, the whole value only for catch-up; (c) no per-change strand, timer or heap Attempt, no encode, decode or
   hash for the local acceptor; (d) the batched call per peer per tick for merge runs, with the hybrid stamp; (e)
-  AppliedWindow with its drop count. Reply to Mimir with what is wrong or missing, copying the coordinating session.
+  AppliedWindow with its drop count. **Reviewed 2026-12-23** (the maintainer's "Dannan reviews now", through Mimir and
+  the coordinating session), sent to both: the shape sound; (b) is mostly change_deltas() already (the operation is
+  the delta, applied by the owner's AcceptorStore keep()); missing: catch-up within the same round, delta changes
+  outside "done means done", no stamp, guards or transaction with deltas. The hole raised: an acceptor holds what it
+  accepted, not what was chosen, so a keyspace that is both the AcceptorStore and read locally can show a write that
+  never commits. (a) not atomic, a same-key chain on the fast path, per-set majorities; (c) Dannan's part of the CPU
+  budget to be named, an optional summary kept to catch a divergent apply; (d) a largest value per merge run, Dannan
+  moving no large data; (e) 0.17.0's. Proposed: (a) to (d) in 0.17.0, the design after 0.16.0, placement the maintainer's.
 - **(A)'s guarantee is scoped to the stamped change's own name** (the coordinating session, 2026-12-23, option 1): a
   raise orders only changes of its own name. Reason: Kvasir, the only consumer, routes every raise and change of a range
   through the range's name; a slot-wide raise reads the whole slot and needs its own design, recorded as a 0.17.0
