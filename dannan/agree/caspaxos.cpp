@@ -1056,7 +1056,7 @@ std::optional<Accept> Attempt::gather() {
   const size_t count = _names.size();
   _bases.clear();
   for (const auto& answers : _per_name)
-    _bases.push_back(*std::max_element(answers.begin(), answers.end(), [](const NameState& a, const NameState& b) { return a.accepted < b.accepted; }));
+    _bases.push_back(*std::min_element(answers.begin(), answers.end(), [](const NameState& a, const NameState& b) { return a.accepted < b.accepted; }));
   // Each base whose last change too few of the set hold for it to be known committed: adopted.
   _adopted.assign(count, 0);
   if (!_prepare.to)
