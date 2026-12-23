@@ -66,6 +66,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        the socket again) on the two race tests, expected red; then the green 29ae7815 on the wide filter, which also runs
        the Health precondition mend. **runs14** follows it: the JSON red 64e3eb87 and green f9eb30ed on `Json.*`
        (local commits on feature/json-refuse-wide, squashed before the push).
+     - **Then:** the counts here and in COMPLETED.md; fast-forward
+       `feature/relayed-open-deadline`, merge develop, gate, land with build/land-relayed-open.txt and a rec.py key, follow
+       the hosted run; report to the coordinating session.
+     - **Then, also 0.16.0 (placed by the coordinating session, 2026-12-23):** contended-round fairness, and JSON integers
+     - **Then, also 0.16.0 (placed by the coordinating session, 2026-12-23), in order:** JSON integers past 64 bits
+       (`feature/json-refuse-wide`, build/json/wt-json, off develop 091f2b53; red and green in runs14); (B) the snapshot raise
+       and (A) the stamped change (below, "Asked of this session"), each on its own branch, red first; contended-round
+       fairness (under "The list kept since the 0.15.0 tag").
 - **Asked of this session, 2026-12-23 (the coordinating session):**
   - Kvasir's stamps: answered directly. Commit stamps are Dannan's (txn_begin, lay with raise_stamp 0, commit with `after`),
     a raise below the floor is a silent no-op, a plain change has no stamp. Open: a snapshot read raising the slot's floor
@@ -75,19 +83,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     the accept carries the stamp, each acceptor refuses it at or below its slot floor (telling the floor) and raises the
     floor in the same accept, and the proposer retries above it; change_deltas and repeatable refused with a stamp. Reds:
     the fast path against a raise on another name, adoption of a stamped accept (the floor carried), a decider behind the
-    floor, retry, both refusals. About a day and a half, after (B); recommended for 0.16.0. Kvasir accepted the
-    conditions. **Waiting on the coordinating session's placement.**
+    floor, retry, both refusals, each seen red once. About a day and a half. Kvasir accepted the conditions. **Placed
+    in 0.16.0** (Decisions), built right after (B) on its fixtures.
   - **max_txn_parts (256):** sized and recommended for 0.17.0: record format 2 behind an advert (0.15 and 0.16 decoders
     refuse more than 256), up to max_slots parts, transact() carrying piece manifests (piece registers, 0.17.0), locks and
     resolves batched, proved at thousands of parts across a transfer and a restart; two to three sessions. Consumers:
-    Kvasir across ranges, Mimir's flush and swap above 256 shards; both refuse past 256 meanwhile. The coordinating
-    session decides.
-     - **Then:** the counts here and in COMPLETED.md; fast-forward
-       `feature/relayed-open-deadline`, merge develop, gate, land with build/land-relayed-open.txt and a rec.py key, follow
-       the hosted run; report to the coordinating session.
-     - **Then, also 0.16.0 (placed by the coordinating session, 2026-12-23):** contended-round fairness, and JSON integers
-       past 64 bits (both below, under "The list kept since the 0.15.0 tag"). JSON is begun: `feature/json-refuse-wide`
-       (build/json/wt-json, off develop 091f2b53), its tests written, red next.
+    Kvasir across ranges, Mimir's flush and swap above 256 shards; both refuse past 256 meanwhile. **Placed in 0.17.0**
+    (Decisions).
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
   4. **Develop's hosted CI is green** at 091f2b53 (run 50891208845, 2026-12-21, all 15 jobs), told to the coordinating session.
@@ -673,6 +675,15 @@ once they are on apt.
   is behind S included; the guide says so, with the rule that a raise below the floor is a silent no-op. Red test first;
   a red beyond the missing guarantee goes to the coordinating session before any mend. Tell Kvasir when it lands. Reason:
   Kvasir's cross-range snapshots ship on 0.16.0, and without it a later commit decided on a slow clock lands at or below S.
+- **A stamped plain change, checked in the accept, is 0.16.0's** (the coordinating session, 2026-12-23): the stamp travels
+  in the accept; an acceptor refuses when its slot floor is at or above it, telling the floor; the same accept raises the
+  floor; the retry goes to max(floor told + 1, HLC now). Stamped change_deltas and Changed::repeatable are refused. If
+  the adoption test shows the floor raise is not carried when another proposer adopts the value, back to the
+  coordinating session before mending. Tell Kvasir when it lands. Reason: Kvasir's cross-range commits ship on 0.16.0 at
+  one round per commit, and a floor taken from the prepare alone misses the fast path and raises through other names.
+- **max_txn_parts past 256 is 0.17.0's** (the coordinating session, 2026-12-23): with piece registers, record format 2
+  behind an advert, batched locks and resolves, proved at thousands of parts across a transfer and a restart. Reason: it
+  depends on piece registers and would hold 0.16.0; the maintainer had already ruled "a later release" (2026-12-16).
 - **The punch race's proof is a tests-only hook (B)** (the coordinating session, 2026-12-23): `PunchOptions::connect_answered`
   runs on the open's strand as a connect answers, and the answer is acted on after what it queued. Reason: the seamless
   proof (A') hung on the reactor's order, which a later Boost could change and turn the test green on the old code; the
