@@ -47,12 +47,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   4e19f4c1; gate 2775 of 2775; hosted run 51416002208 green, 15 jobs). (B) the snapshot raise **landed** (91b7a856,
   record 76453df0; gate 2779 of 2779 at ba1e1434; hosted run 51429279978 green, 15 jobs; Kvasir and the coordinating
   session told). Then, in order:
-  1. (A) `feature/stamped-change` (build/stamp/wt-stamp, develop merged, 7222473a, pushed; proven, runs18): its gate
-     is running on a Pi (build/gate-stamp.log). Then `bash ../land.sh feature/stamped-change ../land-stamp.txt stamp`
-     from build/wt-develop, push, follow CI, tell Kvasir the scope (a raise orders only stamped changes of its own
-     name; route raises through the row's own name), send the coordinating session the landing with its counts.
+  1. (A) the stamped change **landed** (9cfb925a, record 5ad4c7ea; gate 2788 of 2788 at 7222473a; Kvasir told the
+     scope, the coordinating session the counts). Its hosted run is being followed (build/ci-stamp.log): report it.
   2. The custody clock ceiling mend, `fix/custody-ceiling` (build/ceil/wt-ceil, pushed, format check 0, not yet
-     built): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain file; dannan-custody
+     built; develop merged, fbc8fa1a): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain file; dannan-custody
      ceiling answers the larger; three new tests (two in node_test, one in custody_tool_test); clocks guide, man page
      and changelog. Its red, `scratch/ceil-break` (build/ceil/wt-ceilred, the mend out), is running on a second Pi
      (build/runs19.sh, build/runs19.log): the new tests must fail there. Then merge develop, gate
@@ -842,6 +840,10 @@ once they are on apt.
   0.17.0", relayed by the coordinating session), beside check_openapi and AppliedWindow; their designs after 0.16.0.
   Reason: planned work goes in the next minor; neither is needed for 0.16.0. Still asked: the 1 MiB inline limit, and
   the custody clock ceiling mend in 0.16.0.
+- **Waiting sessions build against develop before the tag** (the coordinating session, on the maintainer's yes,
+  2026-12-23): each builds against Dannan's develop in a private prefix, so integration reports come before the tag;
+  a fault found that way comes here and to the coordinating session at once. Reason: faults found before the tag cost
+  no patch release.
 - **The custody clock ceiling mend is 0.16.0's** (the maintainer, 2026-12-23, "Yes, in 0.16.0", relayed by the
   coordinating session): behind (A) and before the timers, red test first. Reason: a stamp could repeat on every Mimir
   node given custody.
