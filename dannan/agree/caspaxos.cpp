@@ -279,7 +279,7 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
     out.answer.refused = refusal("a reservation is a plain accept's, above its ballot");
     return out;
   }
-  if (request.stamp) {
+  if (false && request.stamp) {
     if (request.to || !request.raise_stamp) {
       out.answer.refused = refusal("a stamp is a plain accept's, carried with the floor");
       return out;
