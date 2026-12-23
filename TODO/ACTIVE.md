@@ -49,13 +49,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   session told). Then, in order:
   1. (A) the stamped change **landed** (9cfb925a, record 5ad4c7ea; gate 2788 of 2788 at 7222473a; Kvasir told the
      scope, the coordinating session the counts). Its hosted run is being followed (build/ci-stamp.log): report it.
-  2. The custody clock ceiling mend, `fix/custody-ceiling` (build/ceil/wt-ceil, pushed, format check 0, not yet
-     built; develop merged, fbc8fa1a): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain file; dannan-custody
-     ceiling answers the larger; three new tests (two in node_test, one in custody_tool_test); clocks guide, man page
-     and changelog. Its red, `scratch/ceil-break` (build/ceil/wt-ceilred, the mend out), is running on a second Pi
-     (build/runs19.sh, build/runs19.log): the new tests must fail there. Then merge develop, gate
-     (build/gate-ceil.log), a rec.py key `ceil` and build/land-ceil.txt, land, follow CI, tell Mimir and the
-     coordinating session.
+  2. The custody clock ceiling mend, `fix/custody-ceiling` (build/ceil/wt-ceil, develop merged, fbc8fa1a, pushed,
+     format check 0, not yet built): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain
+     file; dannan-custody ceiling answers the larger; three new tests (two in node_test, one in custody_tool_test);
+     clocks guide, man page and changelog. Its red, `scratch/ceil-break` (build/ceil/wt-ceilred, the mend out), is
+     building on a Pi (build/runs19.sh, build/runs19.log): the new tests must fail there. Two cores are held on that
+     same Pi for the gate; the gate starts when the red ends (`LIMIT=6000 bash ../../gate-on.sh <IP>` from the
+     worktree, to build/gate-ceil.log). Ready: rec.py's key `ceil` (it reads build/ceil-red.txt, the red's counts, to
+     be written from runs19) and build/land-ceil.txt. Then land, push, follow CI, tell Mimir and the coordinating
+     session with the counts.
   3. The timers with the relayed open; the wire version tests; LLMS; contended-round fairness (after Mimir's
      profile); Boost 1.93.0 and its matrix; sanitized packages and the full matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
