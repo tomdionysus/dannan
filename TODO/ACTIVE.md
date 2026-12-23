@@ -53,11 +53,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      ci.sh check 0): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain file;
      dannan-custody ceiling answers the larger; three new tests; clocks guide, man page and changelog. **Red seen**
      (runs19, the mend out: 2 of 17 on the filter failed, the two that need the mend; build/ceil-red.txt; accepted by
-     the coordinating session). **Its gate is running on a Pi** (begun 21:56Z; at 22:42Z the build stood at 288 of
-     330; two cores held until 00:27Z; output to build/gate-ceil.log when it ends). Then: read the log (build 0, the
-     PASSED count, docs 0, no FAILED), from build/wt-develop `bash ../land.sh fix/custody-ceiling ../land-ceil.txt
-     ceil`, push develop to origin and forge, follow hosted CI, send the coordinating session the counts, tell Mimir
-     and Dagda the commit.
+     the coordinating session). **Its gate is green** (2026-12-23 23:05Z, at fbc8fa1a: build 0, 2791 of 2791
+     passed, docs 0, no FAILED; build/gate-ceil.log). Next: from build/wt-develop `bash ../land.sh
+     fix/custody-ceiling ../land-ceil.txt ceil`, push develop to origin and forge, follow hosted CI, send the
+     coordinating session the counts, tell Mimir and Dagda the commit. The Pi claim is moved to the red runs
+     (runs20, then runs21), until 00:33Z.
   3. The timers with the relayed open, the wire version tests, the sweep's mend (below) and LLMS: **one gate**
      (Decisions), of
      `scratch/gate-three` (build/three/wt-three, local: timers-on-port with fix/wire-tests-forced and
@@ -109,6 +109,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      `whole` stays false and `left` counts the names while a replica is away and the deadline is short.
   Seen and left alone: a record that cannot be finished (no majority for one of its slots) still takes all the sweep
   has left at its slot, as before; bounding a finish the same way is a question for after 0.16.0.
+- **The coordinating session asks of Mimir's Codec chain call (2026-12-23, to answer after the ceiling's gate):** is
+  it additive (optional, no wire or layout change, existing codecs untouched) and small enough to land in 0.16.0 red
+  first, or 0.17.0 work? Dagda 0.10.0's DurableStore wants it and builds on 0.16.0. **Owed:** read the store's Codec
+  and its keep path, answer with reasons; if it moves scope it goes to the maintainer through the coordinating
+  session. Not yet read.
 - **Dagda asks `sched::ClassWaits` for one more count (2026-12-23; not for 0.16.0, not blocking; not yet checked
   here):** the waits that ended unadmitted at their own deadline or no-progress window while they were holding back
   the waiters behind them (queued with holding set, nothing ahead holding them back; not a stop or a cancel), with a
