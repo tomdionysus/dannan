@@ -70,5 +70,46 @@ TEST(Json, AParseReadsBytesAsText) {
   EXPECT_DOUBLE_EQ(items[3].as_double(), 1.5);
 }
 
+// By default an integer past 64 bits is a double, as Boost.JSON makes it (Ilmarinen, 2026-12-23).
+TEST(Json, AnIntegerPast64BitsIsADoubleByDefault) {
+  const auto parsed = parse(std::string_view("18446744073709551616"), ParseOptions{});
+  ASSERT_TRUE(parsed.has_value());
+  EXPECT_EQ(parsed->kind(), kind::double_);
+}
+
+// A reader that must not lose digits refuses such an integer, and is told where it began.
+TEST(Json, ARefusingParseSaysWhereAnIntegerPast64BitsBegan) {
+  const ParseOptions refuse{.refuse_wide_integers = true};
+  std::string why;
+  EXPECT_FALSE(parse(std::string_view(R"({"a":[1,18446744073709551616]})"), refuse, &why).has_value());
+  EXPECT_NE(why.find("outside 64 bits"), std::string::npos) << why;
+  EXPECT_NE(why.find("byte 8"), std::string::npos) << why;
+  why.clear();
+  const std::string below = "-9223372036854775809";
+  EXPECT_FALSE(parse(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(below.data()), below.size()), refuse, &why).has_value());
+  EXPECT_NE(why.find("byte 0"), std::string::npos) << why;
+  why.clear();
+  EXPECT_FALSE(parse(std::string_view("[123456789012345678901234567890]"), refuse, &why).has_value());
+  EXPECT_NE(why.find("byte 1"), std::string::npos) << why;
+}
+
+// The edges of int64 and uint64 are kept; a number spelt with a fraction or an exponent is a double
+// by its own spelling, and digits in a string are text.
+TEST(Json, ARefusingParseKeepsEverythingElse) {
+  const ParseOptions refuse{.refuse_wide_integers = true};
+  std::string why;
+  const auto edges = parse(std::string_view("[18446744073709551615,-9223372036854775808,0,-0]"), refuse, &why);
+  ASSERT_TRUE(edges.has_value()) << why;
+  EXPECT_EQ(edges->as_array()[0].as_uint64(), std::numeric_limits<std::uint64_t>::max());
+  EXPECT_EQ(edges->as_array()[1].as_int64(), std::numeric_limits<std::int64_t>::min());
+  const auto others = parse(std::string_view(R"({"n":1e30,"f":123456789012345678901234.5,"s":"18446744073709551616\"9"})"), refuse, &why);
+  ASSERT_TRUE(others.has_value()) << why;
+  EXPECT_EQ(others->as_object().at("s").as_string(), "18446744073709551616\"9");
+  // Bad text is still bad text, with its own why.
+  why.clear();
+  EXPECT_FALSE(parse(std::string_view(R"({"a":)"), refuse, &why).has_value());
+  EXPECT_FALSE(why.empty());
+}
+
 }  // namespace
 }  // namespace dannan::json
