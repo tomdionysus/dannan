@@ -340,7 +340,18 @@ two moves out of one set that each hold one acceptor block each other.
   itself, and at one counter the larger node id wins. Remedies it offers: a refused proposer jumps further than one
   counter, or a reservation is not renewed (or yields) once the acceptor has refused another node's prepare since granting
   it. Mimir disables `DISABLED_OneKeyTakesThousandsOfWritesASecondSimulated` until a Dannan release carries a fix and asks
-  which. Which release is the coordinating session's to say (0.16.0's scope is cut; the default is 0.17.0); a red here first.
+  which. **Placed in 0.16.0 (the coordinating session, 2026-12-23):** the maintainer's rule of 2026-12-13 puts planned
+  work in the next minor; it breaks "every command works whichever node a client talks to", and Mimir carries a disabled
+  test; it is not on the explicit 0.17.0 list. The held closures stay recorded, nobody waiting. Plan: its own branch
+  after the timers land; a sim red first (3 nodes, closed-loop writers of one key, every node's clients must commit);
+  remedy recommended: an acceptor that has refused another node's prepare since granting a reservation does not renew
+  it, so the refused proposer's retry at counter+1 is not pre-empted; the alternative, a refused proposer jumping
+  further, is kept if the red shows the first is not enough. Tell Mimir the release when it lands.
+- **JSON integers past 64 bits (Ilmarinen, through the coordinating session, 2026-12-23):** dannan/json holds an
+  integer as 64 bits, then as a double, so `ilm --jq` loses precision where gojq keeps it. Capability parity makes it
+  Dannan's. Nobody waits (the forge's API emits nothing past 64 bits). **Placed in 0.16.0** by the same rule: an integer
+  outside 64 bits keeps its exact digits (the lexeme) beside its double, and writes them back unchanged; arithmetic
+  stays double. A red first: parse and write back 2^64 and -(2^63)-1 exactly.
 - `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.** Two
   reports: each route under the prefix missing from `paths`, and each documented path and method
