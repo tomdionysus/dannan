@@ -1573,8 +1573,22 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     size_t recipients = 0;
     std::set<identity::NodeId> refused;
     std::set<identity::NodeId> took;
+    // A stamped change's stamp, which a later attempt that finds this accept in the values commits with it.
+    std::optional<uint64_t> stamp{};
   };
   std::vector<Sent> sent;
+  // A stamped change's (0.16.0): the hosted clock, the lowest stamp of each attempt; and the highest floor a refusal of
+  // a stamp told, which the next attempt stamps above.
+  std::function<uint64_t()> stamp_now;
+  uint64_t stamp_refused = 0;
+  // The stamp the committed change carries: its own attempt's, or the earlier accept's it found in the values.
+  std::optional<uint64_t> committed_stamp() const {
+    if (attempt->stamp()) return attempt->stamp();
+    if (const auto& found = attempt->found_own())
+      for (const auto& each : sent)
+        if (each.ballot == *found) return each.stamp;
+    return std::nullopt;
+  }
   // The stamp the slot's floor is raised to, zero to ask for it alone: never below what an accept of this run
   // already sent raised it to, as a retry may find that accept in its bases and not make the change again.
   std::optional<uint64_t> raise;
@@ -1741,6 +1755,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   void begin(uint64_t above) {
     if (finished) return;
     if (raise && attempt && !attempt->prepare().to && attempt->accept()) raise = std::max(*raise, attempt->accept()->raise_stamp.value_or(0));
+    if (attempt) stamp_refused = std::max(stamp_refused, attempt->stamp_refused());
     if (late()) return fail(attempt ? attempt->why() : std::string(), true);
     ++generation;
     ++attempts;
@@ -1761,6 +1776,10 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       }
     }
     attempt = std::make_unique<Attempt>(finishing ? Attempt::transfer(finishing->first, finishing->second, slot, ballot) : make(ballot));
+    if (attempt->is_stamped()) {
+      const auto above_refused = stamp_refused + (stamp_refused < std::numeric_limits<uint64_t>::max() ? 1 : 0);
+      if (!ran([&] { attempt->stamp_from(std::max(stamp_now(), above_refused)); })) return;
+    }
     if (!attempt->prepare().to) attempt->own(may_be_taken());
     if (!attempt->prepare().to && prefix)
       attempt->guard_prefix(
@@ -1976,6 +1995,9 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // A guarded transaction's: without the floor, whoever alters a guard's name next could commit below it.
     if (!accept.guards.empty() && raise && (!accept.raise_stamp || !core->stamps_served(space, attempt->prepare().set.nodes)))
       return fail("a replica of the set no longer publishes that its store keeps the stamp floor", false);
+    // A stamp is checked against the floor of every acceptor that takes it: one whose store keeps none could not.
+    if (accept.stamp && (!accept.raise_stamp || !core->stamps_served(space, attempt->prepare().set.nodes)))
+      return fail("a stamped change needs every replica of the set to publish that its store keeps the stamp floor", false);
     // Once the slot is moved to a node that cannot hold its floor, a majority of the new set could answer without it,
     // and a transaction commit below one it follows. A transfer already begun is finished all the same: nothing else
     // could use the slot until it is.
@@ -1999,7 +2021,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       // again, and one that cannot tell never changes it twice.
       // A decline's identity accept is not: found by a retry, it would read as this change taken.
       if (accept.prefix && !prefix_before) prefix_before = attempt->prefix_before();
-      if (!attempt->declined_change()) sent.push_back(Sent{accept.ballot, attempt->result(), generation, attempt->recipients().size(), {}, {}});
+      if (!attempt->declined_change())
+        sent.push_back(Sent{accept.ballot, attempt->result(), generation, attempt->recipients().size(), {}, {}, committed_stamp()});
     }
     outstanding = 0;
     send_made(std::move(made));
@@ -2245,6 +2268,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     for (auto& each : out.changed_at)
       if (each.zero()) each = out.forget_floor;
     if (attempt->prepare().raise_stamp && (raise || attempt->prepare().to)) out.stamp_floor = attempt->stamp_floor();
+    if (out.committed && attempt->is_stamped()) out.stamp = committed_stamp();
     if (attempt->prepare().to) out.names = attempt->names();
     asio::post(reply, [done = std::move(done), out = std::move(out)] { done(out); });
     core->notify(space, slot, *attempt);
@@ -2516,19 +2540,35 @@ void Agreement::change(std::string space, Slot slot, std::vector<Name> names, st
                 std::move(executor), std::move(done), false, {}, raise_stamp);
 }
 
-// Stub, so the tests build and are seen red: the stamp is the clock's, unchecked.
 void Agreement::change_stamped(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
                                StampedChange change, std::function<uint64_t()> now, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                                std::function<void(Outcome)> done) {
-  const auto stamp = now();
-  this->change(
-      std::move(space), slot, std::move(names), std::move(replicas), version,
-      [change = std::move(change), stamp](std::span<const std::optional<Bytes>> current) { return change(current, stamp); }, {}, deadline, std::move(executor),
-      [done = std::move(done), stamp](Outcome out) {
-        if (out.committed) out.stamp = stamp;
-        done(std::move(out));
-      },
-      stamp);
+  if (names.size() != 1) throw std::invalid_argument("a stamped change names one register");
+  if (!change || !now) throw std::invalid_argument("a stamped change needs its change and a clock");
+  check_slot(slot, _core->table);
+  const auto set = ReplicaSet::of(std::move(replicas), version);
+  const auto key = Core::last_key(space, slot, set, names);
+  auto make = [set, slot, names, change, genesis = _core->current_genesis()](Ballot ballot) { return Attempt(set, slot, ballot, names, change, genesis); };
+  auto run = std::make_shared<Run>(_core, std::move(space), slot, std::move(make), _core->time->now() + deadline, std::move(executor), std::move(done));
+  // The floors are asked for at every attempt, so each stamps above the floor its promisers tell.
+  run->raise = 0;
+  run->stamp_now = now;
+  run->make_fast = [core = _core, key, set, slot, names, change, now]() -> std::optional<Attempt> {
+    auto last = core->take_last(key);
+    if (!last) return std::nullopt;
+    // No acceptor has told a floor yet: the accept finds it, and is refused at it.
+    return Attempt::fast(set, slot, last->reserved, names, change, now(), last->ballot, last->values, last->changed_at, last->ancestry);
+  };
+  run->on_commit = [core = _core, key](const Attempt& committed, const Ballot& reserved) {
+    core->keep_last(key, Core::Last{committed.prepare().ballot,
+                                    reserved,
+                                    committed.values(),
+                                    committed.changed_at(),
+                                    {},
+                                    false,
+                                    committed.accept() ? committed.accept()->ancestry : std::vector<std::vector<Ballot>>{}});
+  };
+  Run::start(run);
 }
 
 void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
