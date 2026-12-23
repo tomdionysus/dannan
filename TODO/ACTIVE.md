@@ -77,7 +77,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Asked of this session, 2026-12-23 (the coordinating session):**
   - Kvasir's stamps: answered directly. Commit stamps are Dannan's (txn_begin, lay with raise_stamp 0, commit with `after`),
     a raise below the floor is a silent no-op, a plain change has no stamp. Open: a snapshot read raising the slot's floor
-    by an identity change with raise_stamp = S. **Placed in 0.16.0** (Decisions); its own branch, red first.
+    by an identity change with raise_stamp = S. **Placed in 0.16.0** (Decisions). **Begun:** `feature/snapshot-raise`
+    (build/snap/wt-snap, off develop 091f2b53, pushed), a3052454: four `SnapshotRaise.*` tests in agree_stepwise_test.cpp
+    (a laid-intent transaction, register transactions from every node, a lock on the fast path, a raise below the floor),
+    the guide, agreement.h's raise_stamp note and CHANGELOG. Read from the code: the acceptor raises the floor on a
+    prepare as well as an accept (caspaxos.cpp raise_floors), so they may pass on current code; then the guarantee only
+    lacked its words and tests, which the coordinating session is told. Break: a1b5d6e1 in build/snap/wt-snapred
+    (scratch, the caller's raise never sent). **build/runs15.sh** runs the green on the floor's neighbours, then the
+    break on `SnapshotRaise.*`; not yet started (queue for 2 cores after runs13/14).
   - **(A), Kvasir's stamped plain change:** reviewed and sized for the coordinating session (2026-12-23). The prepare-floor
     form is unsound: the fast path has no prepare, and the floor is per slot while promises are per name. Proposed:
     the accept carries the stamp, each acceptor refuses it at or below its slot floor (telling the floor) and raises the
