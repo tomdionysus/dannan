@@ -1,5 +1,9 @@
 # Unreleased
 
+- Changed, the admin kit (unreleased until now): a credential holding `<service>:admin` passes every route of that
+  service, whatever scope the route names (Tir Admin's contract, admin-api.md). Before, a route's scope was matched
+  exactly, so a person holding only admin was refused the read routes. No other scope includes another, and
+  `whoami` still answers the scopes as granted.
 - New, JSON: `json::ParseOptions` and a `json::parse` overload taking it. With `refuse_wide_integers` (off by default) a
   parse refuses an integer outside int64 and uint64, which Boost.JSON otherwise makes a double and so loses digits, and
   `why` says at which byte it began (Ilmarinen's `--jq`, which must not differ from gojq silently). Exact integers of any
