@@ -38,6 +38,14 @@
   of any name of the slot with `raise_stamp` S, orders every later commit in that slot above S, on the fast path
   too and whatever the deciding node's clock. A raise at or below the floor is a silent no-op, and the floor is told as
   it stands (docs/guide/transactions.md).
+- New, agreement: a stamped change (`Agreement::change_stamped`, Kvasir's). The change is handed a stamp above its slot's
+  stamp floor, taken from the hosted system's clock or just above the floor where the clock is behind it, and its accept
+  raises the floor to it; an acceptor refuses a stamp at or below its floor, telling the floor, and the change is made
+  again above it. `Outcome::stamp` tells the committed change's. So a change committed after a raise to S is stamped
+  above S. A raise orders only changes of its own name: an accept of the change taken by a minority before a raise of
+  another name may still commit below it. A repeatable change or deltas ends not committed. It needs every replica to
+  publish `stamps_advert()`. Wire: an accept carries a form byte after its floors (a prefix guard, a stamp), and an
+  accept answer may tell the floor with a refusal.
 - Fixed, guards: a guard on an absent name held though the name had been written, cleared and forgotten since it was
   read, as forgetting a name took its `changed_at` too. Each slot now keeps the highest it has forgotten
   (`SlotState::forget_floor`), beside its stamp floor and under the same advert. An absent name reads as it, and a
