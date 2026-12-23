@@ -114,8 +114,15 @@ int ceiling(storage::FileSystem& files, const std::filesystem::path& state, cons
     const auto counters = identity::KeyCustody::counters(files, state, *source, suite, v1);
     held = counters.read(identity::clock_ceiling_label);
     from = "identity/counters";
-    // From before the node had custody: not what it starts from, and not to be passed over unsaid.
-    if (files.stat(plain)) std::cerr << "dannan-custody: " << plain.string() << " is there too; a node with key custody does not read it\n";
+    // From before the node had custody: the node starts from the larger, and it is said.
+    if (files.stat(plain)) {
+      const auto left = identity::read_clock_ceiling(files, state).value_or(0);
+      std::cerr << "dannan-custody: " << plain.string() << " is there too; the node starts from the larger\n";
+      if (left > held) {
+        held = left;
+        from = "clock/hlc-ceiling";
+      }
+    }
   } else {
     const auto sealed = files.stat(state / "identity" / "counters");
     if (sealed || sealed.error().kind != storage::ErrorClass::absent)
