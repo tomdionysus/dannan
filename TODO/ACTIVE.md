@@ -62,9 +62,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - **The punch's closed-socket race, proven by B (82ff76e1):** `PunchOptions::connect_answered`, a tests-only hook run
        on the open's strand as a connect answers, with the answer acted on after whatever the hook queued; the two race
        tests step the clock inside it. Its first run did not build (the hook's field missing from two aggregate inits under
-       -Werror, mended 29ae7815). **runs13 (mars, running, build/runs13.sh):** the break 8bb9c188 (scratch: the waits close
-       the socket again) on the two race tests, expected red; then the green 29ae7815 on the wide filter, which also runs
-       the Health precondition mend. **runs14** follows it: the JSON red 64e3eb87 and green f9eb30ed on `Json.*`
+       -Werror, mended 29ae7815). **runs13 (mars, build/runs13.log): proven.** The break 8bb9c188 (scratch: the waits close
+       the socket again) failed both race tests; the green 29ae7815 passed 212 of 212 on the wide filter, the Health
+       precondition mend included. Mars then went unreachable (memory, the coordinating session thinks): runs14 and
+       runs15 there are to be rerun on another Pi, a lost node and not a result. **runs14** follows it: the JSON red 64e3eb87 and green f9eb30ed on `Json.*`
        (local commits on feature/json-refuse-wide, squashed before the push).
      - **Then:** the counts here and in COMPLETED.md; fast-forward
        `feature/relayed-open-deadline`, merge develop, gate, land with build/land-relayed-open.txt and a rec.py key, follow
@@ -74,6 +75,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        (`feature/json-refuse-wide`, build/json/wt-json, off develop 091f2b53; red and green in runs14); (B) the snapshot raise
        and (A) the stamped change (below, "Asked of this session"), each on its own branch, red first; contended-round
        fairness (under "The list kept since the 0.15.0 tag").
+- **Low priority, in the gaps (the maintainer, 2026-12-23, through the coordinating session):** "update common packages
+  and dependencies to their latest versions. There are a lot of exploits in the wild right now." Our own stack stays at
+  its pins; no build Pi's or live host's or the Mac's system packages. Dannan's third-party list: the workflow actions
+  (checkout v4.4.0, upload-artifact v4.6.2, codecov v5.5.5, codeql v4.39.6; latest majors v7.0.1, v7.0.2, v7.1.1, and
+  codeql's newest), vendored sha1dc and Unicode CaseFolding 17.0.0, Boost 1.92.0 (the dannan-boost package: a newer Boost
+  goes to the coordinating session, not moved here), and Debian trixie's OpenSSL, yaml-cpp and GoogleTest (current by
+  apt). Branch `chore/deps-2026-12`, audit before and after (actions and vendored copies against advisories), suite on a
+  Pi, CI green, squash; report to the coordinating session with the CVEs fixed.
 - **Asked of this session, 2026-12-23 (the coordinating session):**
   - Kvasir's stamps: answered directly. Commit stamps are Dannan's (txn_begin, lay with raise_stamp 0, commit with `after`),
     a raise below the floor is a silent no-op, a plain change has no stamp. Open: a snapshot read raising the slot's floor
