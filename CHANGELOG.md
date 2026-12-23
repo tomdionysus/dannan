@@ -16,6 +16,10 @@
   count on `time`, so one deadline runs on one clock and a stepped clock ends them. So do a dial's own bound
   (`connect_timeout`, counted from the call) and the waits for a peer's reverse dial or its session. `Client::stop()`
   ends every such wait at once, on any clock, one that never moves included.
+- Fixed, level 0 paths: a simultaneous open whose connect met the far end just as its attempt's timeout or its window
+  ended closed the socket under the connect's answer, and the answer then threw on the dead socket and ended the
+  process. The timeout and the window now cancel a connect rather than close it, and a connect that met the far end is
+  taken as the connection it is.
 - Changed, API: `reach::observe_from` and `reach::simultaneous_open` take the caller's `contract::TimeSource` after the
   io_context, and a last `BoundTold` that is told the call's bound before it waits. An observation's timeout, and an
   open's window, its attempts' timeouts and its pauses, all count on that time; the observation's real-clock guard is
