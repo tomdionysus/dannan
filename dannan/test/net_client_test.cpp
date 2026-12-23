@@ -705,9 +705,9 @@ TEST(Health, ALivenessBudgetIsSpentInTheInjectedTime) {
   b.hang_pings = 1000;
   time.advance(1h);
   ASSERT_TRUE(b.gate.wait_for_entries(1));
-  // Time standing still spends none of the budget, however often it is read.
-  const auto reads = time.reads();
-  ASSERT_TRUE(eventually([&] { return time.reads() > reads + 20; }));
+  // Time standing still spends none of the budget: the probe's bound watches the clock (0.16.0; it
+  // read the clock in a loop before), and only a step moves it.
+  ASSERT_TRUE(time.await_watchers(1, 10s));
   EXPECT_TRUE(a.client->has_route(b.self.id, Lane::control));
   EXPECT_TRUE(eventually([&] {
     time.advance(5min);
