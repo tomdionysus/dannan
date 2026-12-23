@@ -59,8 +59,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      worktree, to build/gate-ceil.log). Ready: rec.py's key `ceil` (it reads build/ceil-red.txt, the red's counts, to
      be written from runs19) and build/land-ceil.txt. Then land, push, follow CI, tell Mimir and the coordinating
      session with the counts.
-  3. The timers with the relayed open; the wire version tests; LLMS; contended-round fairness (after Mimir's
-     profile); Boost 1.93.0 and its matrix; sanitized packages and the full matrix once; then the maintainer's yes.
+  3. The timers with the relayed open, the wire version tests and LLMS: **one gate** (Decisions), of
+     `scratch/gate-three` (build/three/wt-three, local: timers-on-port with fix/wire-tests-forced and
+     feature/llms-0.16 merged in). After the ceiling lands: merge develop into each of the three branches and into
+     the gate tree, check, gate (build/gate-three.log), three squashes back to back (timers, wire tests, LLMS), the
+     last equal to the gated tree outside TODO, pushed together. Reds: the timers' are seen (runs11 to runs13); the
+     wire tests' is owed first, build/runs20.sh on the ceiling red's tree (the absent control's warning counted,
+     scratch 83ac4a35: the warning-counting `WireVersions.*` tests must fail); LLMS has no tests. Ready: develop
+     merged into all three (2026-12-23 21:20Z), upgrading.md's entries for the timers (eb6c42e8), the catch_up
+     contract line on the LLMS branch (e138e7d7), build/land-relayed-open.txt, rec.py's key `timers`.
+  4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
+     matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
 - **catch_up on a store that votes (Mimir's reading, 2026-12-23; confirmed by reading develop):** catch_up_on
   (agreement.cpp) installs what the read committed by its own load and keep, outside the acceptor's queue, right for
@@ -843,6 +852,13 @@ once they are on apt.
   0.17.0", relayed by the coordinating session), beside check_openapi and AppliedWindow; their designs after 0.16.0.
   Reason: planned work goes in the next minor; neither is needed for 0.16.0. Still asked: the 1 MiB inline limit, and
   the custody clock ceiling mend in 0.16.0.
+- **One gate for the timers, the wire version tests and LLMS** (the coordinating session's ruling, 2026-12-23, resting
+  on the maintainer's "test once"; not the maintainer's own word). Reason: three cold gates for one large change, one
+  test file and one docs change waste about four hours of cluster time. Conditions: (1) each branch's own new tests
+  seen red already, said per branch in the report; (2) the three squashes land back to back and are pushed together,
+  the last shown equal to the gated tree outside TODO; (3) if the combined gate fails, nothing is mended in the
+  combined tree: one at a time, the smallest first, to find which; (4) done is reported only with the hosted run on
+  the final tip. The record says the two intermediate commits were not separately gated.
 - **Waiting sessions build against develop before the tag** (the coordinating session, on the maintainer's yes,
   2026-12-23): each builds against Dannan's develop in a private prefix, so integration reports come before the tag;
   a fault found that way comes here and to the coordinating session at once. Reason: faults found before the tag cost
