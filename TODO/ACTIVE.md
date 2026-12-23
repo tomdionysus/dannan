@@ -58,20 +58,28 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      told). Hosted run 51458190621 on eb23c577 is followed (build/ci-ceil.log): report red at once.
   3. The timers with the relayed open, the wire version tests, the sweep's mend (below) and LLMS: **one gate**
      (Decisions), of
-     `scratch/gate-three` (build/three/wt-three, local: timers-on-port with fix/wire-tests-forced and
-     feature/llms-0.16 merged in). After the ceiling lands: merge develop into each of the three branches and into
-     the gate tree, check, gate (build/gate-three.log), three squashes back to back (timers, wire tests, LLMS), the
-     last equal to the gated tree outside TODO, pushed together. Reds: the timers' are seen (runs11 to runs13); the
-     wire tests' is owed first, build/runs20.sh on the ceiling red's tree (the absent control's warning counted,
-     scratch 83ac4a35: the warning-counting `WireVersions.*` tests must fail); LLMS has no tests. Ready: develop
-     merged into all three (2026-12-23 21:20Z), upgrading.md's entries for the timers (eb6c42e8), the catch_up
-     contract line on the LLMS branch (e138e7d7); build/land3.sh (run from build/wt-develop: now four squashes and
-     records, timers, wire tests, the sweep's mend, LLMS, then EQUAL or DIFFERS against the gate tree; push only on
-     EQUAL; build/land3.txt says how), the four messages (land-relayed-open.txt, land-forced.txt, land-sweep.txt,
-     land-llms.txt) and rec.py's keys `timers`, `forced`, `sweep`, `llms` (they read build/gate-three.log; `forced`
-     reads build/forced-red.txt, to be written from runs20; `sweep` reads build/sweep-red.txt, from runs21).
-     Afterwards restore this ACTIVE.md onto develop as its own commit. The gate tree does not yet hold the sweep's
-     mend or the ceiling: merge develop (once the ceiling lands) and fix/sweep-finishes-first into it first.
+     `scratch/gate-three` (build/three/wt-three, local; at e4683356 it holds the timers, the wire tests and LLMS
+     from before the ceiling landed). State, 2026-12-23 23:50Z:
+     - Reds: the timers' seen (runs11 to runs13). The wire tests' **seen** (runs20, the forced control's own warning
+       counted: 4 of 6 `WireVersions.*` failed, the four that count warnings; build/forced-red.txt written). The
+       sweep's **running on a Pi** (runs21, background; output to build/runs21.log at each stage's end; the claim
+       runs to 00:33Z, move it if it runs long): r1 must fail all three new tests, r2 the step's-time test, r3 the
+       count test and the first; then the branch green on `Sweep.*:ClearedRecords.*:RecordsLeft.*`. A new test
+       failing on the branch is a finding, never rerun. Then write build/sweep-red.txt. LLMS has no tests.
+     - develop eb23c577 (with the ceiling) is merged into feature/timers-on-port (de1ecc3e and after),
+       fix/wire-tests-forced (0d90b61c) and feature/llms-0.16 (4fadb960); ci.sh check 0 on each; pushed. **Not yet
+       into fix/sweep-finishes-first** (8cb0e1a4): merge it only after runs21 ends, so the green run measures what
+       the reds did.
+     - Next: merge eb23c577 into the sweep's branch; merge all four branches into the gate tree; ci.sh check; gate
+       it (from build/three/wt-three, `LIMIT=6000 bash ../../gate-on.sh <IP> > ../../gate-three.log`); from
+       build/wt-develop `bash ../land3.sh` (four squashes and records: timers, wire tests, the sweep's mend, LLMS;
+       then EQUAL or DIFFERS against the gate tree; push only on EQUAL; build/land3.txt says how; messages
+       land-relayed-open.txt, land-forced.txt, land-sweep.txt, land-llms.txt; rec.py keys `timers`, `forced`,
+       `sweep`, `llms`). Then restore this ACTIVE.md onto develop as its own commit, follow hosted CI on the final
+       tip, report to the coordinating session per branch, tell Kvasir, Dagda and Mimir the commits.
+     - **Two more landings may be owed before the tag** (below): the kit's `<service>:admin` rule (Tir Admin's
+       ruling) and the Codec chain call (the maintainer to be asked). Whether either joins the one gate is the
+       coordinating session's to rule; neither holds the gate of four unless it says so.
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
@@ -345,9 +353,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   -config, -membership, -supervise, feature/buffer-pool, feature/zlib, pin-c536e4a, verify/0.11.0-batch), removed once their
   content is shown in develop; the forced tests and named orders; LLMS.yaml before any release.
 - **Waiting:**
-  - Tir Admin (paused), on its resume list by the coordinating session's ruling: `<service>:admin` implying the narrower
-    scopes (the kit keeps exact match meanwhile), and `internal` (500) for the contract's error table (the kit keeps
-    answering it). The vote stays "voting", state "departed", until Tir Admin rules.
+  - Tir Admin ruled both (2026-12-23, in its docs/admin-api.md working tree, uncommitted until its gate):
+    (1) **`<service>:admin` includes every other scope of that service**: a route needing `<service>:read` or any
+    `<service>:<area>.read` or `.write` takes a credential holding that scope or `<service>:admin`; no other scope
+    includes another; whoami still answers the scopes as granted. **This changes the kit before 0.16.0** (the exact
+    match at dannan/admin/api.cpp about line 756, the kit's own routes included): not started; a test seen red
+    first; tell the coordinating session and Lugh before it lands (it is not the Verifier port, but it is
+    dannan/admin). (2) `internal` (500) is in the error table; the kit keeps answering it. (3) A node's token stays
+    refused at a step-up route; which routes ask for step-up, and what, must be settable by the service's operator.
+    Read so far: step-up is per route in the service's own RouteOptions (acr_values, max_age), so a service feeds
+    it from its settings; **owed:** confirm the kit's own routes (Common, DannanRoutes) ask for none, then answer
+    Tir Admin. The console sends plain bearer tokens, no DPoP: the Verifier port needs no request passed to it.
   - The maintainer: D12.
   - Mimir: its per-try deadline grows with the value's size (Mimir's own change).
   - No 0.16.0 tag, bump or staging without the coordinating session's fresh yes; a version only for new function or a need.
