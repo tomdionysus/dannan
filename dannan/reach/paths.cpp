@@ -1148,7 +1148,7 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
         simultaneous_open(
             _io, *_config.time, port, target, left(until, _config.punch_window), _config.credentials.suite->entropy,
             [opened](int descriptor, int family, std::string reason) { opened->set_value({descriptor, family, std::move(reason)}); }, {},
-            PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause}, keep_bound());
+            PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause, {}}, keep_bound());
         auto [descriptor, family, failure] = future.get();
         if (descriptor < 0) {
           why = failure;
@@ -1426,7 +1426,7 @@ net::Handled Paths::punch_go(const NodeRecord& from, const net::Message& request
         });
         if (!adopted) ::close(descriptor);
       },
-      {}, PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause}, keep_bound());
+      {}, PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause, {}}, keep_bound());
   return reply(m::punch_reply, encode(PunchReply{true, {}, observed.second, {}}));
 }
 
