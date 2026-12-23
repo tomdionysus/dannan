@@ -68,13 +68,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        -Werror=shadow; r1 compiled only because it has the member out. Mended by renaming the two locals
        (d2cf0159 on fix/sweep-finishes-first, pushed; no behaviour in it). The coordinating session accepts it as a
        build that failed, not a rerun: r1's red stands, and r2, r3 and green run once on d2cf0159. runs21's last
-       stage (still running, background) is the green on the mended tip, filter
-       `Sweep.*:ClearedRecords.*:RecordsLeft.*`. Then `bash runs23.sh <IP> > runs23.log` from build/ (GREEN=1 only
-       if runs21's green did not build the mended tip): r2 and r3 as `scratch/sweep-r2b` 683436cc and
+       stage was the green on the mended tip (it compiled, which 8cb0e1a4 cannot): **24 of 24 passed**, filter
+       `Sweep.*:ClearedRecords.*:RecordsLeft.*`. **Running now** (2026-12-23 23:30Z, background, output
+       build/runs23.log at each stage's end; the Pi claim runs to 01:07Z, move it if it runs long, release it at
+       the end): `bash runs23.sh <IP>`: r2 and r3 as `scratch/sweep-r2b` 683436cc and
        `scratch/sweep-r3b` 2fd8011e (the two breaks picked onto d2cf0159, in build/sweep/wt-sweepred2), r2 must
        fail the step's-time test, r3 the count test and the first; then it runs runs22 (the admin scope rule's
        reds, below). A new test failing on the branch is a finding, never rerun. Then write build/sweep-red.txt.
-       LLMS has no tests. The Pi claim runs to 00:33Z: move it.
+       LLMS has no tests. Hosted CI on develop eb23c577 (run 51458190621): **success**, all steps.
      - **Owed in the report to the coordinating session** (its ask, 2026-12-23): how a branch that never compiled
        is kept off the forge next time without Mac builds. The means chosen: a mend is committed locally and not
        pushed until its first compile on a Pi has passed; `tools/ci.sh check` alone never earns a push of code.
@@ -106,9 +107,39 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        that `admin.users` forms are secrets for its redaction walk, and the facts for its three kit questions
        (no stream count ceilings in ApiOptions today, so its own option names for now; the two-certificate
        listener is listen::CertificatePaths chain/key plus classical_chain/classical_key under
-       ClassicalTls::certificate; the scope rule is the kit's). **Still owed to Mimir:** the review of its
-       build/designs/admin-api.md draft 3 (read in full) and what changed in dannan/admin since its pin efd28c4f
-       that a host must adopt (list it with `basemind -q git touching dannan/admin` from build/wt-develop).
+       ClassicalTls::certificate; the scope rule is the kit's). The review of its build/designs/admin-api.md
+       draft 3 **sent and taken whole** (2026-12-23): the Relaxation is built and named in its root; the packaged
+       self-signed pair goes in chain and key under ClassicalTls::certificate and WARNs every handshake;
+       `admin.step_up` becomes an accepted acr list plus max_age (its default goes to the coordinating session);
+       the audit line logs the acr; the stream sets event_bytes and writes an SSE comment when quiet; it adopts
+       f4550260's ApiOptions fields. Kit candidates it raised, **not placed**: a count of streams per subject and
+       in all, and a notice to a stream's handler that its client has gone while nothing is pending.
+     - **Epona's question (2026-12-23, open, no hurry beyond the gate; the coordinating session wants the answer
+       in one line through Epona):** which fixtures a hosted system uses for its fakes. Known: SteppedTime and
+       SteppedWall are in dannan/test/fixtures/stepped_time.h, installed with `dannan::testing`, and nothing under
+       dannan/test/fixtures changed between the shared prefix's 5ad4c7ea and eb23c577. Still to look up before
+       answering: the executor arrangement the fixtures expect, and whether a one-process fake of Agreement is
+       installed (dannan/test/fixtures/sim, ports.h) or Epona's fake of its Once port is its own.
+     - **The Codec note, facts gathered, not yet written** (build/designs/codec-chain.md, to the coordinating
+       session before code, then Dagda and Mimir). Read at eb23c577: the acceptor (caspaxos.cpp, the accept's
+       check near line 299) answers need_whole itself, before the store, when the held ballot is not the delta's
+       base or the held summary is not the one the proposer ran on; MemoryStore::prepared() (memory_store.cpp
+       117) calls apply only at exactly the base. So: (1) chain is called only where the base is held, with the
+       summary and length the store already has; need_whole stays decided as now, and chain answering nothing
+       is never need_whole by itself: the store falls back to reading the base and apply(), and need_whole is
+       apply's nothing. (2) A store that kept on chain alone answers a value-less prepare from what it holds
+       (ballot, has_value, the chained summary) and makes the value at the first read that wants it (load with
+       values, value()); a delta that then does not apply means it voted for what it cannot produce: it never
+       answers a wrong value, answers the name as not held, and stops voting as a store that lost state does
+       (ready() false) until caught up. (3) MemoryStore uses chain and still applies, and a mismatch (apply's
+       nothing, or another summary or length) is the codec's fault found in every sim test: to settle in the
+       note whether that answers need_whole with a count, or refuses. (4) **A finding for the note:** a store
+       fills the summary of a whole value itself (summary(value)), and acceptors compare summaries, so chain
+       needs a summary that is a function of the value alone and can be advanced by a delta without the value;
+       the default SHA-256 cannot be, so a codec with chain brings its own summary, and its strength is the
+       codec owner's to argue (a merge write changes a value without changing its ballot, so the summary is
+       then the only check that a delta's base is this store's). No change to AcceptorState, Held or the wire;
+       the length is the store's own to keep.
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
