@@ -696,7 +696,8 @@ class DANNAN_API Agreement {
   ///   every one it follows. A snapshot read at S passes S with an identity change of any name of the slot: every
   ///   transaction that commits in the slot after it stamps above S (0.16.0, a guarantee). The floor only rises, so a
   ///   raise at or below it is a silent no-op, and Outcome::stamp_floor tells it as it stands. Nothing is raised or
-  ///   told unless every node of the set publishes stamps_advert().
+  ///   told unless every node of the set publishes stamps_advert(). A raise orders only stamped changes of its own
+  ///   name (change_stamped()): one of another name, taken by a minority before the raise, may still commit below it.
   /// @throws std::invalid_argument for more than one name, as a change of several could be half taken:
   ///   transact() changes several together. A read may name several.
   void change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce,
@@ -705,11 +706,13 @@ class DANNAN_API Agreement {
   /// change(), stamped (0.16.0, Kvasir's): `change` is handed a stamp above the slot's stamp floor as the accept finds it,
   /// and the accept raises the floor to it. Each acceptor refuses an accept whose stamp is at or below its floor, telling
   /// the floor, and the change is made again above it. The stamp is taken from `now`, the hosted system's clock, or just
-  /// above the floor where the clock is behind it; Outcome::stamp tells the committed attempt's. So a change stamped S is
-  /// ordered after every raise of the slot's floor below S that committed before it, and every raise to S or above that
-  /// commits after it is above S. A change that says it is repeatable (Changed::repeatable) ends not committed: made
-  /// again, it is made under another stamp.
-  /// @throws std::invalid_argument for more than one name.
+  /// above the floor where the clock is behind it; Outcome::stamp tells the committed change's. So a change committed
+  /// after a raise to S is stamped above S. A raise orders only changes of its own name: one of the stamped change's
+  /// name either holds the change, read before it, or the change commits above it or never, while an accept of the
+  /// change taken by a minority before a raise of another name may still commit below that raise. A change that says
+  /// it is repeatable (Changed::repeatable) or gives deltas ends not committed, its outcome known: made again, it would
+  /// be made under another stamp. It is refused unless every node of the set publishes stamps_advert().
+  /// @throws std::invalid_argument for other than one name, or no change or clock.
   void change_stamped(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, StampedChange change,
                       std::function<uint64_t()> now, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                       std::function<void(Outcome)> done);

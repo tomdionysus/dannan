@@ -428,10 +428,10 @@ TEST(StampedChange, ARepeatableChangeIsRefused) {
   EXPECT_FALSE(out.why.empty());
 }
 
-// A stamped change taken only by its proposer's acceptor, then a raise of another name that reached a majority without it,
-// then a proposer that adopts the change. The change was not there when the raise's snapshot read the row, so it may take
-// effect afterwards only above the raise, or never.
-TEST(StampedChange, AdoptedAfterARaiseOfAnotherNameIsAboveIt) {
+// The guarantee's scope (the coordinating session, 2026-12-23): a raise orders only changes of its own name. A stamped change
+// taken only by its proposer's acceptor, then a raise of another name that reached a majority without it, then a proposer
+// that adopts the change: it commits as it was taken, below the raise.
+TEST(StampedChange, AdoptedAfterARaiseOfAnotherNameIsNotOrderedByIt) {
   Step t(525);
   ASSERT_TRUE(stamped(t, 0, 1'000'000).committed);
   ASSERT_TRUE(stamped(t, 0, 2'000'000).fast);
@@ -439,13 +439,13 @@ TEST(StampedChange, AdoptedAfterARaiseOfAnotherNameIsAboveIt) {
   t.cluster.block(0, 2);
   ASSERT_FALSE(stamped(t, 0, 3'000'000, false, 1000ms).committed);
   isolate_first(t);
-  ASSERT_TRUE(t.snapshot(2, 0, snapshot_name, snapshot_at).committed);
-  const auto seen = stamp_of(read_row(t, 2));
-  EXPECT_LT(seen, snapshot_at);
+  const auto raised = t.snapshot(2, 0, snapshot_name, snapshot_at);
+  ASSERT_TRUE(raised.committed) << raised.why;
+  EXPECT_EQ(raised.stamp_floor, snapshot_at);
   t.cluster.unblock_all();
   t.cluster.crash(2);
-  const auto after = stamp_of(read_row(t, 1));
-  EXPECT_TRUE(after == seen || after > snapshot_at) << after;
+  EXPECT_EQ(stamp_of(read_row(t, 1)), 3'000'000u) << "adopted as its proposer's acceptor took it";
+  static_assert(3'000'000 < snapshot_at, "below the raise");
 }
 
 // The same, the raise made on the row itself: it adopts the change first, so its snapshot holds it.
