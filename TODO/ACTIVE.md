@@ -112,7 +112,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     binary frames, fragmentation, ping/pong, close; a connection port with a fake. Bounds as settings: frame, message,
     idle, upgrade to first message (the token comes first), connections per node. Second law: a bounded send queue,
     past it a close with a status the host sees. Close one or all of a subject's, told when and why each ends. No
-    permessage-deflate; one subprotocol of the host's. The frame parser bounded and fuzzed. Proposed for 0.17.0. Open:
+    permessage-deflate; one subprotocol of the host's. The frame parser bounded and fuzzed. **Placed in 0.17.0** (the
+    maintainer, 2026-12-23, "Both in 0.17.0"); the design after 0.16.0. Open:
     whether Lir has RFC 6455 framing (MQTT over WebSocket); if so it moves down into Dannan once and Lir links it (no
     duplication). Ask Lir after 0.16.0, then answer the coordinating session with the design.
   - **Hearth's question, after 0.16.0's open items (no work asked):** one agreement register's compare-and-set rounds
@@ -772,7 +773,8 @@ once they are on apt.
   accepted, not what was chosen, so a keyspace that is both the AcceptorStore and read locally can show a write that
   never commits. (a) not atomic, a same-key chain on the fast path, per-set majorities; (c) Dannan's part of the CPU
   budget to be named, an optional summary kept to catch a divergent apply; (d) a largest value per merge run, Dannan
-  moving no large data; (e) 0.17.0's. Proposed: (a) to (d) in 0.17.0, the design after 0.16.0, placement the maintainer's.
+  moving no large data; (e) 0.17.0's. **(a) to (d) placed in 0.17.0** (the maintainer, 2026-12-23, "Both in 0.17.0"),
+  the design after 0.16.0.
   **Mimir's revision 3** answers it (reads return committed state; the accepted delta kept unapplied beside the key; the
   delta is the command's effects; a chained summary; batches transport only; new (f), several names of one slot all or
   none; needed: done-means-done for deltas, guards with deltas). Answered provisionally: the adopter wants accepted
@@ -809,6 +811,10 @@ once they are on apt.
 - **Boost 1.93.0 goes into dannan-boost with Dannan 0.16.0** (the coordinating session, 2026-12-23): Reason: the
   next-minor rule, and 0.16.0 is already a one-way move every consumer rebuilds for, so it costs them nothing more. A
   published 1.92.0 advisory in what the stack uses (Asio, Beast, JSON) before then is a need of its own, told at once.
+- **Hearth's WebSocket and Mimir's batched round ((a) to (d)) are 0.17.0's** (the maintainer, 2026-12-23, "Both in
+  0.17.0", relayed by the coordinating session), beside check_openapi and AppliedWindow; their designs after 0.16.0.
+  Reason: planned work goes in the next minor; neither is needed for 0.16.0. Still asked: the 1 MiB inline limit, and
+  the custody clock ceiling mend in 0.16.0.
 - **max_txn_parts past 256 is 0.17.0's** (the coordinating session, 2026-12-23): with piece registers, record format 2
   behind an advert, batched locks and resolves, proved at thousands of parts across a transfer and a restart. Reason: it
   depends on piece registers and would hold 0.16.0; the maintainer had already ruled "a later release" (2026-12-16).
