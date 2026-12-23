@@ -65,14 +65,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        -Werror, mended 29ae7815). **runs13 (mars, build/runs13.log): proven.** The break 8bb9c188 (scratch: the waits close
        the socket again) failed both race tests; the green 29ae7815 passed 212 of 212 on the wide filter, the Health
        precondition mend included. Mars then went unreachable (memory, the coordinating session thinks): runs14 and
-       runs15 there were lost with the node, not results; both claims released. **Rerunning on another Pi** (2 cores, until
-       17:15Z): runs14, the JSON red 64e3eb87 and green f9eb30ed on `Json.*` (local commits on feature/json-refuse-wide,
-       squashed before the push), then runs15 (below). When mars answers again, kill the old processes there.
+       runs15 there were lost with the node, not results. Their orphaned builds held mars until killed at 15:39Z; the cause
+       (plain ssh, no hangup reaches the remote job) is mended in build/progress-run.sh and build/gate-on.sh: ssh -tt and
+       exec timeout over a copied remote script, proven on a Pi both ways. **Rerun on another Pi:** runs14 JSON red, 1 of 7
+       failed (`Json.ARefusingParseSaysWhereAnIntegerPast64BitsBegan`), green 7 of 7; runs15 snapshot raise green a3052454,
+       91 of 91 on the wide filter; its break a1b5d6e1 (`SnapshotRaise.*`) finishing at 17:3xZ, build/runs15.log.
      - **Then:** the counts here and in COMPLETED.md; fast-forward
        `feature/relayed-open-deadline`, merge develop, gate, land with build/land-relayed-open.txt and a rec.py key, follow
        the hosted run; report to the coordinating session.
      - **Then, also 0.16.0 (placed by the coordinating session, 2026-12-23), in order:** JSON integers past 64 bits
-       (`feature/json-refuse-wide`, build/json/wt-json, off develop 091f2b53; red and green in runs14); (B) the snapshot raise
+       (`feature/json-refuse-wide`, squashed a541ba02 on develop d796aaae, pushed; next its gate and landing); (B) the snapshot raise
        and (A) the stamped change (below, "Asked of this session"), each on its own branch, red first; contended-round
        fairness (under "The list kept since the 0.15.0 tag").
 - **Low priority, in the gaps (the maintainer, 2026-12-23, through the coordinating session):** "update common packages
@@ -123,13 +125,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     `AgreementWire.AStampedAcceptCarriesItsStampAfterTheFloors`); 96d1969b, the proposer replacing the stub (a stamped
     Attempt constructor and fast form, stamp = max(clock, floor told + 1), the Run stamping again above a refused floor,
     a found earlier accept committed with its own stamp, repeatable and deltas refused, every replica must serve the
-    floor). Unbuilt so far: `tools/ci.sh check` only. **Next:** runs16 (the stub red, queued); then a Pi build and run
-    of 96d1969b on `StampedChange.*:SnapshotRaise.*:AgreementStampFloor.*:AgreementWire.*`, with the same-name test's
-    red from a break (condition 3); CHANGELOG and docs; gate and land; tell Kvasir the scope. Done since: the scope in
-    the header docs of change_stamped and the raise (condition 2) and the cross-name test renamed
-    `AdoptedAfterARaiseOfAnotherNameIsNotOrderedByIt`, asserting the adopted change commits at 3,000,000 below the raise
-    (condition 1), a83e4c37; the same-name test asserts the raise holds the change, 757a9952. runs16 runs the stub
-    a1849d84, so its cross-name test is the old one.
+    floor). Scope (Decisions, option 1): the header docs of change_stamped and the raise say it; the cross-name test,
+    `AdoptedAfterARaiseOfAnotherNameIsNotOrderedByIt`, asserts the adopted change commits at 3,000,000 below another
+    name's raise; the same-name test asserts the raise holds the change; CHANGELOG and the transactions guide written.
+    **runs16 (stub a1849d84):** red, 3 of 10 failed (clock behind, fast path, repeatable), as expected. **runs17:** the
+    first build failed in one test only (a helper out of scope, a conversion); mended. **runs17b (4d2ef88d's parent):**
+    115 of 116 on the wide filter, the stamped tests green; the one, the floor-refusal wire test, was my amendment's slip
+    (a prepare's refusal copied after it was reset), mended in 4d2ef88d. **Next: runs18** (build/runs18.sh, waiting for
+    two cores): the green on `StampedChange.*:AgreementStampFloor.*:AgreementWire.*`, then three breaks on scratch
+    branches in wt-stampred: `scratch/stamp-break-adopt` (the base the lowest ballot: both adoption tests red, condition
+    3), `-acceptor` (no stamp check: the acceptor and stamped tests red), `-wire` (the stamp left off: the wire test red).
+    Then merge develop, gate, land, tell Kvasir the scope.
   - **max_txn_parts (256):** sized and recommended for 0.17.0: record format 2 behind an advert (0.15 and 0.16 decoders
     refuse more than 256), up to max_slots parts, transact() carrying piece manifests (piece registers, 0.17.0), locks and
     resolves batched, proved at thousands of parts across a transfer and a restart; two to three sessions. Consumers:
