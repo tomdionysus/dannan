@@ -2014,7 +2014,7 @@ ClientOptions without_its_congestion_control(std::shared_ptr<test::RecordingSink
 // Every warning but that one: what the handshakes gave.
 std::vector<std::string> handshake_warnings(const test::RecordingSink& log) {
   auto lines = log.lines(status::LogLevel::warn);
-  std::erase_if(lines, [](const std::string& line) { return line.find(congestion_control_unavailable(ENOENT, absent_control)) != std::string::npos; });
+  // Scratch break: the absent control's warning is counted with the rest.
   return lines;
 }
 
