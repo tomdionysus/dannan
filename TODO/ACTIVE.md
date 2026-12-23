@@ -100,7 +100,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     reads only the sealed counter when counters exist, never the plain file, so a state given custody after running
     without it begins at the wall, and a stamp can repeat. Mend: load() takes the larger of the two, the first raise
     seals it; red test first (custody given with the wall behind the file's ceiling). Recommended for 0.16.0, after (A);
-    placement asked of the maintainer through the coordinating session. Mimir carries it meanwhile.
+    **Placed in 0.16.0** (the maintainer, 2026-12-23, "Yes, in 0.16.0"), behind (A), before the timers, branch
+    `fix/custody-ceiling`. Mimir carries it until its pin has the mend.
     Mimir's case for the tests: a state Mimir already carried (counter equal to the file) starts cleanly.
   - **Mimir's durable-start question (2026-12-23, after the 0.16.0 gate):** can a store know a name's accepted value
     was decided? AcceptorState has no decided mark, so a restarted DurableStore cannot tell a minority's accept from a
@@ -815,6 +816,12 @@ once they are on apt.
   0.17.0", relayed by the coordinating session), beside check_openapi and AppliedWindow; their designs after 0.16.0.
   Reason: planned work goes in the next minor; neither is needed for 0.16.0. Still asked: the 1 MiB inline limit, and
   the custody clock ceiling mend in 0.16.0.
+- **The custody clock ceiling mend is 0.16.0's** (the maintainer, 2026-12-23, "Yes, in 0.16.0", relayed by the
+  coordinating session): behind (A) and before the timers, red test first. Reason: a stamp could repeat on every Mimir
+  node given custody.
+- **The inline value limit is about 1 MiB a round or merge run** (the maintainer, 2026-12-23), larger values in Dagda
+  by reference, shipping in Mimir 0.3.0. **Multi-key** accepted as Mimir stated it (about three round trips across
+  slots, two for a guarded EXEC); the one-slot multi-name accept ((f)) is added to 0.17.0, with its own proof.
 - **max_txn_parts past 256 is 0.17.0's** (the coordinating session, 2026-12-23): with piece registers, record format 2
   behind an advert, batched locks and resolves, proved at thousands of parts across a transfer and a restart. Reason: it
   depends on piece registers and would hold 0.16.0; the maintainer had already ruled "a later release" (2026-12-16).
