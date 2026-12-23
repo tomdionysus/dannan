@@ -4983,7 +4983,6 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
   void stop(const std::string& why) {
     out.why = why + (forgetting ? " forgetting cleared names" : "") + " at slot " + std::to_string(slot) + (out.why.empty() ? "" : "; before it, " + out.why);
     // What was found and not dealt with is left as well.
-    out.left += unfinished + waiting;
     unfinished = waiting = 0;
     tell();
   }
