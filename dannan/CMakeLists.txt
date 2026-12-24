@@ -100,6 +100,7 @@ add_library(dannan SHARED
   admin/common.cpp
   admin/dannan_routes.cpp
   admin/lists.cpp
+  admin/sign_on.cpp
   admin/tokens.cpp
   dns/resolver.cpp
   dns/wire.cpp

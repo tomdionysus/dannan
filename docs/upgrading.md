@@ -26,6 +26,10 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- The admin kit gains a password sign-on ([guide/admin.md](guide/admin.md)): `dannan/admin/sign_on.h`, with
+  `admin::PasswordSignOn`, `admin::FirstOf`, `admin::UserStore`, `admin::users_from` and `admin::make_user`, and
+  `dannan-admin user`. Nothing changes for a service that does not use it: no route is added and no configuration
+  is read until its root builds one. `admin::Verifier`, `Verdict`, `Principal`, `Api` and `Call` are as they were.
 - `net::ClientOptions` gains `resolve`, the name resolver a dial asks, and the alias `Resolved` for its completion;
   unset, a dial asks Asio's resolver as before, so nothing need change. A dial, or an adoption, that
   `net::Client::stop()` ends now says "client stopped" and not the error of what the stop closed, and `stop()` and
