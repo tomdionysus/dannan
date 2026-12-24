@@ -60,7 +60,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   state/served-spaces, text; a cut or doubled file refused; load_or_create_node_id writes the empty record before
   it draws an id, never for an old id): red fa518374 plus brace fix, 7 of 8 failed on a Pi (the eighth, loading
   finds nothing, passes on the stub, rightly); code 44cc1910; green 119 of 119 (ServedSpaces, NodeIdentity,
-  StateLock, Node.*); pushed. Next, in order: (a) node_identity.h's load_or_create_node_id doc names the record;
+  StateLock, Node.*); its contract in node_identity.h names the record (053c2cb7); pushed. Next, in order:
   (b) 1c's RosterKeeper (founding, joining, weight_source, the slot move) with the `served/<node id>` registers in
   the roster space, since the acknowledgement needs them; (c) the gate: AgreementTuning or the Agreement's
   construction takes a function from the node that wraps each served store; the wrapper's ready() is false until
