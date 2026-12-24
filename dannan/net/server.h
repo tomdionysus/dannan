@@ -71,6 +71,10 @@ struct DANNAN_API ServerOptions {
   // How long the listener waits, on `time`, before accepting again after an accept failed (out of descriptors,
   // say), rather than spin an io thread while the listener stays readable (0.16.0).
   std::chrono::milliseconds accept_pause{100};
+  // Asked after each accept that succeeded; an error it answers is taken as the accept's own, so the socket
+  // closes and the pause follows. A test's way to fail an accept, which running out of descriptors, a
+  // process-wide state, cannot do deterministically (0.16.0).
+  std::function<boost::system::error_code()> accept_fault;
   // What each accepted peer socket is given.
   PeerSocketOptions socket;
   // SO_REUSEADDR on the listening socket, so a restart binds while old connections linger.
