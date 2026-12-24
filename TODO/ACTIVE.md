@@ -89,11 +89,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        witness on the run that lifts the hold is coverage AND release (arm64) green on
        ADialTimesOutOnTheClientsTime and StopEndsEveryWaitOnAClockThatNeverMoves, by name. Passed to the agent.
        **Written, 02:25Z, and the mend read:** `fix/dial-abort-sticky` (build/stopfix/wt-stop), local, not
-       compiled: d7482cc3 (seven bounded tests plus a resolver seam in ClientOptions, the two flaky tests made to
-       wait for the dial to be accepted), eb10e932 (the mend: a dial ends at once at its bound or stop(); every
-       stage's handler checks `finished` first), 65e32f62 (docs). (a) is forced only with the fake resolver
-       holding, since the step itself is seen by TimeWait::begin: said so to the coordinating session with the
-       counts. Next: the tests commit red on a Pi, then the mend, then the gate.
+       compiled: 909a9746 (seven bounded tests plus a resolver seam in ClientOptions, the two flaky tests made to
+       wait for the dial to be accepted), c2d19382 (the mend: a dial ends at once at its bound or stop(); every
+       stage's handler checks `finished` first), 8c9f4c4e (docs). (a) alone loses nothing (TimeWait::begin sees the step), so the coverage red was (b);
+       test 4, renamed AStepBeforeTheBoundIsTakenStillEndsTheDialWhileItsNameIsResolved, is that order with (b)'s
+       loss behind it and is not counted as a second cause (accepted by the coordinating session). Stated gap, in
+       the mend's commit and the coverage note: the connect handler's late check (client.cpp:1046), no connect seam
+       on loopback; none asked in 0.16.0. Next: the tests commit red on a Pi, then the mend, then the gate.
      - **(ii) tsan (x86-64), exit 66: one report in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`. MECHANISM
        (sent to the coordinating session about 01:58Z; its answer on the red is awaited):** a reporting
        artefact by reading, not a race. The only set_exception in production is reach::observe_from's
@@ -303,7 +305,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        the sweep duty, nothing added), NameBefore.
      - Kit candidates Mimir raised, **not placed** (ask before doing): a count of streams per subject and in
        all; a notice to a stream's handler that its client has gone while nothing is pending.
-  4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
+  4. **The fuzz build instruments only the fuzz binaries** (Epona's finding, relayed by the coordinating session
+     2026-12-24; confirmed by reading): dannan/fuzz/CMakeLists.txt:33-34 gives -fsanitize=fuzzer,address,undefined
+     to `dannan_fuzz_<target>` alone, so the parsers they call carry neither libFuzzer's coverage nor ASan/UBSan
+     under DANNAN_BUILD_FUZZING. The Fuzz.* smoke test is unaffected. Mend: with the option on and libFuzzer found,
+     every Dannan target gets -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined (the top
+     CMakeLists, beside DANNAN_SANITIZE; refused beside thread), the fuzz binaries add -fsanitize=fuzzer at link;
+     docs/building.md. Proof on a Pi: one target's cov: before and after over fixed runs, and a planted
+     out-of-bounds read in a scratch copy of a parser caught only after. Placed by the coordinating session: 0.16.0,
+     after the three mends and a green hosted run.
+  5. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
 - **catch_up on a store that votes (Mimir's reading, 2026-12-23; confirmed by reading develop):** catch_up_on
