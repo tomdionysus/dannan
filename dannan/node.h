@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "dannan/agree/registers.h"
 #include "dannan/context.h"
 #include "dannan/crypto/suite.h"
 #include "dannan/export.h"
@@ -33,6 +34,8 @@
 #include "dannan/net/client.h"
 #include "dannan/net/server.h"
 #include "dannan/net/transport.h"
+#include "dannan/placement/roster_keeper.h"
+#include "dannan/placement/served_gate.h"
 #include "dannan/ports.h"
 #include "dannan/reach/connectivity.h"
 #include "dannan/reach/dial_back.h"
@@ -516,6 +519,8 @@ class DANNAN_API Node final : public Context {
   agree::Agreement& agreement() override { return *_agreement; }
   /// As Context::founding().
   agree::Founding& founding() override { return *_founding; }
+  /// As Context::fresh().
+  bool fresh(const std::string& space) const override { return _gate && _gate->fresh(space); }
   /// As Context::hlc().
   contract::HlcClock& hlc() override { return *_hlc; }
   /// As Context::diagnostics().
@@ -728,6 +733,12 @@ class DANNAN_API Node final : public Context {
   std::unique_ptr<agree::Agreement> _agreement;
   // Founding: declared after the agreement it adopts into, so it goes first.
   std::unique_ptr<agree::Founding> _founding;
+  // The roster space's facade and keeper (0.16.0, the placement paper, part 1), after the agreement they write through.
+  std::unique_ptr<agree::Registers> _roster_registers;
+  std::unique_ptr<placement::RosterKeeper> _roster_keeper;
+  // The served-spaces gate, after the keeper it acknowledges through, so it goes first; every space the agreement serves
+  // but the roster's goes through it.
+  std::unique_ptr<placement::ServedGate> _gate;
 
   struct Watcher {
     boost::asio::any_io_executor executor;

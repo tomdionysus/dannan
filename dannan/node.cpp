@@ -607,6 +607,8 @@ Diagnostics Node::diagnostics() const {
   out.threads = _threads.statuses();
   if (_paths) out.paths = _paths->stats();
   out.hlc = _hlc->stats();
+  if (_gate)
+    for (auto& held : _gate->refused()) out.held_spaces.push_back(Diagnostics::HeldSpace{std::move(held.space), std::move(held.why)});
   return out;
 }
 
@@ -858,7 +860,9 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
         if (!_founding) return asio::post(_io, std::move(then));
         _founding->fetch_from(from, std::move(then));
       },
-      &_memory, &_suite.hash);
+      &_memory, &_suite.hash,
+      // Every store a space is served from goes through the served-spaces gate, built below; the roster's before it.
+      [this](const std::string& space, std::shared_ptr<agree::AcceptorStore> store) { return _gate ? _gate->wrap(space, std::move(store)) : store; });
   agree::Founding::Ports founding;
   founding.executor = _io.get_executor();
   founding.self = _identity.id;
@@ -900,7 +904,59 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     _agreement->serve(
         placement::roster_space, placement::roster_space,
         std::make_shared<agree::FileStore>(_io.get_executor(), _files, std::move(roster), status::ScopedLogger(_log, "roster"), placement::roster_space));
-    _members.set_advert(placement::roster_space, {});
+  }
+  // What this node proposes for itself, published so whoever founds the roster writes it (section 4). The weight is
+  // the fallback until placement.weight and the measured capacity come (part 4).
+  {
+    placement::Proposal own;
+    const auto self = _members.self();
+    own.domain = self.failure_domain.empty() ? self.host : self.failure_domain;
+    if (own.domain.size() > placement::max_roster_domain) own.domain.resize(placement::max_roster_domain);
+    _roster_registers = std::make_unique<agree::Registers>(*_agreement, placement::roster_space, _steady, agree::TxnClock{}, placement::roster_slot);
+    _roster_keeper = std::make_unique<placement::RosterKeeper>(*_agreement, *_roster_registers, placement::roster_space, _identity.id, own, [this] {
+      std::vector<placement::RosterKeeper::Candidate> out;
+      for (const auto& record : _members.active()) {
+        placement::RosterKeeper::Candidate candidate{record.id, std::nullopt};
+        if (const auto value = record.advert(placement::roster_space)) {
+          try {
+            candidate.proposal = placement::decode_proposal(*value);
+          } catch (const net::DecodeError&) {
+          }
+        }
+        out.push_back(std::move(candidate));
+      }
+      return out;
+    });
+    _members.set_advert(placement::roster_space, placement::encode(own));
+  }
+  // The served-spaces gate (part 1): a space votes once it is named in this node's record and the record's sequence is
+  // agreed in the roster space; a record older than the agreed sequence is a restore, and every space recovers first.
+  {
+    placement::ServedGatePorts gate;
+    gate.executor = _io.get_executor();
+    gate.load = [this] { return identity::load_served_spaces(_config.state_path, _files); };
+    gate.store = [this](const identity::ServedSpaces& record) { identity::store_served_spaces(_config.state_path, record, _files); };
+    gate.acknowledged = [this](std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(placement::RosterOutcome)> done) {
+      _roster_keeper->acknowledged(_identity.id, deadline, std::move(executor), std::move(done));
+    };
+    gate.acknowledge = [this](uint64_t sequence, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+                              std::function<void(placement::RosterOutcome)> done) {
+      _roster_keeper->acknowledge(sequence, deadline, std::move(executor), std::move(done));
+    };
+    gate.recover = [this](const std::string& space, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+                          std::function<void(agree::Outcome)> done) {
+      try {
+        _agreement->recover(space, deadline, executor, {}, std::move(done));
+      } catch (const std::invalid_argument& error) {
+        agree::Outcome out;
+        out.why = error.what();
+        asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
+      }
+    };
+    gate.schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { after(wait, std::move(task)); };
+    gate.bootstrap = placement::roster_space;
+    gate.log = status::ScopedLogger(_log, "served");
+    _gate = std::make_unique<placement::ServedGate>(std::move(gate));
   }
   _agreement->set_notice_ceiling(_config.agreement_notice_ceiling);
   _agreement->set_notice_inline(_config.agreement_notice_inline);
@@ -1129,6 +1185,8 @@ void Node::start() {
   _loops.emplace_back([this](std::stop_token stop) { _threads.loop("cluster-roster", stop, [this, stop] { roster_loop(stop); }); });
   // The record kept, published and adopted; or one adopted from a holder already advertising it.
   _founding->start();
+  // The agreed sequence is read once the roster space answers: before the founding, each read fails and is tried again.
+  _gate->start();
 }
 
 void Node::cancel_outbound_calls() {
