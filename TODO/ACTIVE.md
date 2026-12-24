@@ -61,14 +61,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      one job left at 01:30Z, release arm64), then done reported to the coordinating session, or red at once.
   3a. **The admin kit's `<service>:admin` scope rule: landed 2026-12-24**, 57a7fb25 (record e4117020), gate **2835
      of 2835**. Its hosted run 51477915492 was CANCELLED, not red: one pending run a branch, and the Codec's push
-     replaced it. **Owed:** its hosted proof is now run 51482700869 (3b). **A test that step-up is still asked of
+     replaced it. **Owed:** its hosted proof is now run 51484642262 (3b). **A test that step-up is still asked of
      a principal holding `<service>:admin` is owed with the sign-on's tests** (promised to Lugh).
   3b. **The Codec chain call: landed 2026-12-24**, one squash f2bcce7c (record 9be573e7), pushed. Gate once on a
      Pi at 5b716627, its first compile: build 0, **2846 of 2846**, docs 0 (build/gate-codec.log). Reds: 9 of 37 on
      the tests commit; the eleventh test by a scratch break, 1 of 38, that test alone (build/codec-eleventh.log).
-     The coordinating session, Mimir and Dagda have the commit and counts. **Owed:** hosted run 51482700869 on
-     9be573e7 (the scope rule and the Codec together) followed to its end (background task, build/ci-codec.log),
-     then done reported for both, or red at once. The hold and what the 0.17.0 round's design owes are under
+     The coordinating session, Mimir and Dagda have the commit and counts. **Owed:** run 51482700869 on 9be573e7 was cancelled in its turn (the failed-start mend's push replaced it);
+     **hosted run 51484642262 on 15a271ee holds the scope rule, the Codec and the failed-start mend**: follow it
+     to its end (background task, build/ci-unprepare.log, ends "ci rc=N" and a conclusion line), then report
+     done for all three to the coordinating session, or red at once, naming the ASan jobs' result on
+     `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes`. A further push of code to develop
+     while it is pending cancels it again: the next landing's run then carries the proof. The hold and what the 0.17.0 round's design owes are under
      Decisions; the note is build/designs/codec-chain.md. Scratch to clear: build/codec/wt-codecred and
      `scratch/codec-eleventh`, `scratch/codec-red`.
   3c. **The kit's password sign-on** (Decisions): design agreed (build/designs/admin-password-sign-on.md, draft 2
@@ -129,6 +132,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        the code; the docs), not compiled, not pushed. Its report gives the table of endings to kinds, to be checked
        against agreement.cpp before the red compile on a Pi. What `unknown` reads as is its to propose and this
        session's to check: it must not read as "nothing written, begin again".
+       **The maintainer's yes for both, in 0.16.0, is given (Decisions, 01:41Z); it lands after its gate.**
+       At 01:39Z the branch held 838e2aed (the tests, the field unset) and b04acd47 (the code), its docs staged;
+       the lists' three commits were still to come. **Next when the subagent reports:** check its table of
+       endings against agreement.cpp; then one scratch tree for both reds, develop plus the two tests commits
+       cherry-picked (the kind's and the lists', no code), so the wide rebuild agreement.h forces is paid once:
+       claim a Pi, `REMOTE=wt-ceilred LIMIT=6000 bash progress-run.sh <ip> txnkind-red '<filter>' <tree>` from
+       build/; then merge develop, the gate once, push, `land.sh` (rec.py needs a `txnkind` key and
+       build/txnkind-red.txt, build/land-txnkind.txt); tell Epona, Kvasir and the coordinating session.
        **With it, the acceptors of a committed transaction's decide (Epona's, relayed 2026-12-24 01:10Z; placed
        with the kind by the coordinating session as one struct change and one question to the maintainer):** a
        committed Registers::transact answers `accepted`, `refused` and `silent` empty, because TxnOutcome has no
