@@ -55,6 +55,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      validated); Call::has_scope / demand_scope / demand_step_up; the error table with evidence on refuse(); HEAD beside
      GET on the kit's own routes only; 404 for the manifest with no module. Tests red first, code, docs; tell Aonbharr,
      Anghammarad, Tir Admin and the coordinating session on landing.
+     **State (11:20Z):** api.h declared in its final shape (WIP commit on the branch); next, stub bodies, the tests
+     (admin_api_test.cpp and admin_common_test.cpp, appended), reds on a Pi, then the code and docs. Design taken:
+     Code::internal/no_majority/short_of_majority; `json::object evidence = {}` last on error_json, Call::refuse and
+     Api::refuse (`{}` still binds to headers); Code::own unchanged (500 still refused); Call gets `service` in its
+     constructor and the wall from arm(); has_scope/demand_scope/demand_step_up share the route check's code (free
+     functions in api.cpp); HEAD is RouteOptions::head (false by default, set by the kit on its own GET routes,
+     registered on the router in install(), not in added(), so counts, Allow-Methods and the document are unchanged);
+     the manifest is 404 `not_found` when CommonOptions::manifest is empty; OpenAPI: RouteOptions parameters (after
+     the kit's), request_body, responses (merged by status key, the kit's others kept), item_schema (allOf Page plus
+     items for a list route); ApiOptions::schemas merged, the kit's Error and Page kept on a clash.
   2. **The TLS groups list (Louhi's finding; the coordinating session: check and mend in 0.16.0, red first).** Found by
      reading: no non-test path joins a classical group with ":": the Suite's default is X25519MLKEM768 alone and a list
      is required (certificates.cpp:302); the docs, guide and LLMS have no classical list example. The one case is the
