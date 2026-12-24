@@ -45,11 +45,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   a claimed Pi, squash onto develop, counts to the coordinating session per part. No nested domain levels. Nothing
   tagged: 0.16.0 waits for all eight parts, custody_created and his fresh yes.
   In hand:
-  (1) custody_created: red run on a Pi (build/custody-red.log, worktree build/custody/wt-red at f1ba2a6d; the
-  held code, header, guide, upgrading and CHANGELOG in build/custody/wt-custody). Red seen, then commit, green,
-  gate, land, tell Manannan and the coordinating session.
-  (2) Hosted CI on develop c2bcf3c2 (the TLS fix 174d814b, gate 3133 passed), followed in build/ci-51626088402.log.
-  (3) Part 0, agree::FileStore, on feature/file-store (not yet branched). Design: it owns a MemoryStore and answers
+  (1) custody_created: red seen on a Pi (both tests fail); code committed 382b1726 on feature/custody-created,
+  develop merged (5b28b703), pushed. Next: gate on a Pi, land, tell Manannan and the coordinating session.
+  (2) Hosted CI on develop c2bcf3c2 (the TLS fix) green end to end, run 51626088402; reported.
+  (3) Part 0, agree::FileStore, on feature/file-store (worktree build/fstore/wt-fstore). Red commit 25f2d457 is
+  pushed: the tests (test/agree_file_store_test.cpp, 15 of them on the simulated disk) with a stub store. The real
+  file_store.cpp waits at build/fstore/file_store.cpp.real, with MemoryStore's keep_now, held_now, restore and image
+  already in the red commit. Red run on a Pi in progress (build/fstore-red.log). Next: the real code, the guide
+  (docs/guide/founding.md, drafted uncommitted in the worktree) and CHANGELOG, then gate and land. Design: it owns a MemoryStore and answers
   every load from it. keep() keeps in memory, loads the names' resulting states whole, and appends them as one
   record (u32 length, SHA-256, payload: seq, slot, Held) to `log`, synced before `done`. A failed append or sync
   makes it not ready and answers not kept. Replay goes through a new synchronous MemoryStore::restore(slot, Held),
