@@ -1053,5 +1053,49 @@ TEST(Stepwise, ACommitAfterItsAgreementEndedSaysUnreached) {
   EXPECT_EQ(out.ended, TxnEnded::unreached);
 }
 
+// Transaction::commit() is the same decide: its answer names who said what in the round that decided the record
+// (TxnOutcome::accepted, refused and silent, 0.16.0).
+
+bool among(const std::vector<identity::NodeId>& nodes, const identity::NodeId& node) { return std::find(nodes.begin(), nodes.end(), node) != nodes.end(); }
+
+TEST(Stepwise, ACommittedOneNamesAMajorityThatTookItAndEveryReplicaOnce) {
+  Step t(501);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  const auto out = t.commit(*txn, {0, 1, 3}, t.resolver(), 5'000'000).first;
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_GE(out.accepted.size(), t.cluster.genesis().majority());
+  auto all = out.accepted;
+  all.insert(all.end(), out.refused.begin(), out.refused.end());
+  all.insert(all.end(), out.silent.begin(), out.silent.end());
+  std::sort(all.begin(), all.end());
+  auto set = t.cluster.genesis().nodes;
+  std::sort(set.begin(), set.end());
+  EXPECT_EQ(all, set);
+}
+
+// Sent and not heard: the two it was cut off from are the ones told as silent, and neither as having taken it.
+TEST(Stepwise, AnUnheardCommitNamesThoseItNeverReached) {
+  Unheard t(515);
+  ASSERT_NO_FATAL_FAILURE(t.commit_unheard(false));
+  ASSERT_TRUE(t.world.run_until([&] { return t.out.has_value(); }, 8'000'000));
+  ASSERT_NO_FATAL_FAILURE(t.expect_unknown());
+  for (const size_t unheard : {1, 2}) {
+    EXPECT_TRUE(among(t.out->silent, t.cluster.id(unheard)));
+    EXPECT_FALSE(among(t.out->accepted, t.cluster.id(unheard)));
+  }
+}
+
+// Aborted by another: its own round decided nothing of it, and nobody is named.
+TEST(Stepwise, ACommitThatDecidedNothingNamesNobody) {
+  Step t(503);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  t.revoke(txn->id());
+  const auto aborted = t.commit(*txn, {0, 1}, t.resolver()).first;
+  ASSERT_EQ(aborted.ended, TxnEnded::aborted) << aborted.why;
+  EXPECT_TRUE(aborted.accepted.empty() && aborted.refused.empty() && aborted.silent.empty());
+}
+
 }  // namespace
 }  // namespace dannan::agree

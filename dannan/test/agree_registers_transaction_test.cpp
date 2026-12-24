@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <boost/asio/io_context.hpp>
 #include <memory>
@@ -1400,6 +1401,73 @@ TEST(RegistersTxnEnded, ACommitThatReachesNoMajoritySaysUnknown) {
   EXPECT_FALSE(out->committed);
   EXPECT_TRUE(out->unknown) << out->why;
   EXPECT_EQ(out->ended, TxnEnded::unknown);
+}
+
+// Who said what (Outcome::accepted, refused and silent, 0.16.0): a transaction's are those of the round that decided
+// its record, as a change's are its own round's. Before, a committed transaction answered all three empty.
+
+// The three lists as one, in order: equal to a set's nodes in order, each node is in exactly one of them.
+std::vector<identity::NodeId> all_said(const Outcome& out) {
+  auto all = out.accepted;
+  all.insert(all.end(), out.refused.begin(), out.refused.end());
+  all.insert(all.end(), out.silent.begin(), out.silent.end());
+  std::sort(all.begin(), all.end());
+  return all;
+}
+
+std::vector<identity::NodeId> in_order(std::vector<identity::NodeId> nodes) {
+  std::sort(nodes.begin(), nodes.end());
+  return nodes;
+}
+
+bool among(const std::vector<identity::NodeId>& nodes, const identity::NodeId& node) { return std::find(nodes.begin(), nodes.end(), node) != nodes.end(); }
+
+TEST(RegistersTxnEvidence, ACommittedOneNamesAMajorityThatTookItAndEveryReplicaOnce) {
+  Bench t(315);
+  auto registers = t.on(0);
+  const auto out = t.ran([&](auto done) { registers.transact({a, b}, all_appended, 5000ms, t.executor(), done); });
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_GE(out.accepted.size(), t.cluster.genesis().majority());
+  EXPECT_EQ(all_said(out), in_order(t.cluster.genesis().nodes));
+}
+
+// The commit that may or may not have been taken names the acceptors its last round never heard from: what a caller
+// that settles it has to go on.
+TEST(RegistersTxnEvidence, AnUnknownCommitNamesThoseItNeverReached) {
+  Bench t(315);
+  auto registers = t.on(0);
+  std::optional<Outcome> out;
+  registers.transact(
+      {a, b},
+      [&](std::span<const std::optional<Bytes>> current) {
+        for (const size_t to : {1, 2}) t.cluster.block(0, to);
+        return all_appended(current);
+      },
+      10000ms, t.executor(), [&](Outcome o) { out = std::move(o); });
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  ASSERT_TRUE(out->unknown) << out->why;
+  for (const size_t unheard : {1, 2}) {
+    EXPECT_TRUE(among(out->silent, t.cluster.id(unheard)));
+    EXPECT_FALSE(among(out->accepted, t.cluster.id(unheard)));
+  }
+}
+
+// One the facade refused itself, and one that declined, name nobody: no round decided a record.
+TEST(RegistersTxnEvidence, OneThatWasRefusedOrDeclinedNamesNobody) {
+  Bench t(314);
+  t.put(0, a, bytes("1"));
+  auto registers = t.on(0);
+  const auto twice = t.transact(registers, {a, b, a}, all_appended).first;
+  ASSERT_FALSE(twice.committed);
+  EXPECT_TRUE(all_said(twice).empty());
+  const auto declined = t.transact(registers, {a, b}, [](std::span<const std::optional<Bytes>>) {
+                           Changed made;
+                           made.decline = true;
+                           return made;
+                         }).first;
+  ASSERT_TRUE(declined.declined);
+  EXPECT_TRUE(all_said(declined).empty());
 }
 
 }  // namespace

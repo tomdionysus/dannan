@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <boost/asio/io_context.hpp>
 #include <map>
 #include <set>
@@ -1526,6 +1527,94 @@ TEST(GuardedEnded, TheFacadeCarriesAGuardedTransactionsKind) {
   const auto empty = f.together({}, {});
   EXPECT_FALSE(empty.committed);
   EXPECT_EQ(empty.ended, TxnEnded::refused) << empty.why;
+}
+
+// Who said what for a guarded transaction (TxnOutcome::accepted, refused and silent, 0.16.0). One that writes has its
+// record's round. One of guards alone writes no record, so its evidence is its checks', one round in each guarded
+// slot, taken together.
+
+// The three lists as one, in order: equal to a set's nodes in order, each node is in exactly one of them.
+template <typename Told>
+std::vector<identity::NodeId> all_said(const Told& out) {
+  auto all = out.accepted;
+  all.insert(all.end(), out.refused.begin(), out.refused.end());
+  all.insert(all.end(), out.silent.begin(), out.silent.end());
+  std::sort(all.begin(), all.end());
+  return all;
+}
+
+std::vector<identity::NodeId> in_order(std::vector<identity::NodeId> nodes) {
+  std::sort(nodes.begin(), nodes.end());
+  return nodes;
+}
+
+// Whichever way a writing transaction's guards are checked, in its commit's own round or in a round before it, the
+// lists are those of the round that decided its record.
+TEST(GuardedEvidence, AGuardedOneThatWritesNamesItsRecordsRound) {
+  Guarding g;
+  const auto written = g.set(slot, bytes("g"), bytes("one"));
+  const auto in_round = g.transact({Guard{bytes("g"), written.changed_at.at(0)}});
+  ASSERT_TRUE(in_round.committed) << in_round.why;
+  EXPECT_GE(in_round.accepted.size(), g.cluster.genesis().majority());
+  EXPECT_EQ(all_said(in_round), in_order(g.cluster.genesis().nodes));
+
+  GuardedSlots s;
+  const auto elsewhere = s.set(1, bytes("h"), bytes("one"));
+  const auto before = s.run({s.part(0, {bytes("k")}), s.part(1, {}, {Guard{bytes("h"), elsewhere.changed_at.at(0)}})});
+  ASSERT_TRUE(before.committed) << before.why;
+  EXPECT_GE(before.accepted.size(), s.cluster.genesis().majority());
+  EXPECT_EQ(all_said(before), in_order(s.cluster.genesis().nodes));
+}
+
+// One guarded slot, one check: a majority of its set took it, and every replica of the set is told once.
+TEST(GuardedEvidence, GuardsAloneInOneSlotNameAMajorityOfItsSet) {
+  GuardedSlots g;
+  const auto one = g.set(0, bytes("g"), bytes("one"));
+  const auto out = g.run({g.part(0, {}, {Guard{bytes("g"), one.changed_at.at(0)}})});
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_GE(out.accepted.size(), g.cluster.genesis().majority());
+  EXPECT_EQ(all_said(out), in_order(g.cluster.genesis().nodes));
+}
+
+// Two guarded slots, two checks: the lists span both, each node told once and each list in order. A node is told as
+// having accepted only if it took both checks, and two majorities of one set of three share a node at least.
+TEST(GuardedEvidence, GuardsAloneInTwoSlotsNameEveryReplicaAskedOnce) {
+  GuardedSlots g;
+  const auto one = g.set(0, bytes("g"), bytes("one"));
+  const auto two = g.set(1, bytes("h"), bytes("two"));
+  const auto out = g.run({g.part(0, {}, {Guard{bytes("g"), one.changed_at.at(0)}}), g.part(1, {}, {Guard{bytes("h"), two.changed_at.at(0)}})});
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_FALSE(out.accepted.empty());
+  for (const auto* list : {&out.accepted, &out.refused, &out.silent}) EXPECT_TRUE(std::is_sorted(list->begin(), list->end()));
+  EXPECT_EQ(all_said(out), in_order(g.cluster.genesis().nodes));
+}
+
+// A guard that had changed aborts it, in the commit's round or in a check before it: no round decided anything, and
+// nobody is named.
+TEST(GuardedEvidence, OneWhoseGuardFailedNamesNobody) {
+  Guarding g;
+  const auto first = g.set(slot, bytes("g"), bytes("one"));
+  g.set(slot, bytes("g"), bytes("two"));
+  const auto out = g.transact({Guard{bytes("g"), first.changed_at.at(0)}});
+  ASSERT_TRUE(out.guard_failed) << out.why;
+  EXPECT_TRUE(all_said(out).empty());
+
+  GuardedSlots s;
+  const auto one = s.set(0, bytes("g"), bytes("one"));
+  s.set(0, bytes("g"), bytes("two"));
+  const auto alone = s.run({s.part(0, {}, {Guard{bytes("g"), one.changed_at.at(0)}})});
+  ASSERT_TRUE(alone.guard_failed) << alone.why;
+  EXPECT_TRUE(all_said(alone).empty());
+}
+
+// Through the facade, guards alone: Outcome's own lists carry the checks'.
+TEST(GuardedEvidence, TheFacadeCarriesTheChecksOfGuardsAlone) {
+  Facade f;
+  const auto a = f.change(bytes("ag"), {}, "one");
+  const auto held = f.together({}, {Guard{bytes("ag"), a.changed_at.at(0)}, Guard{bytes("bg"), Ballot{}}});
+  ASSERT_TRUE(held.committed) << held.why;
+  EXPECT_FALSE(held.accepted.empty());
+  EXPECT_EQ(all_said(held), in_order(f.cluster.genesis().nodes));
 }
 
 }  // namespace

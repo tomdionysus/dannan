@@ -1985,5 +1985,98 @@ TEST(TransactEnded, ACommitThatReachesNoMajoritySaysUnknown) {
   EXPECT_EQ(out->ended, TxnEnded::unknown);
 }
 
+// Who said what in the round that decided a transaction's record (TxnOutcome::accepted, refused and silent, 0.16.0):
+// evidence, as a change's outcome carries, and never a bare "committed".
+
+// The three lists as one, in order: equal to a set's nodes in order, each node is in exactly one of them.
+std::vector<identity::NodeId> all_said(const TxnOutcome& out) {
+  auto all = out.accepted;
+  all.insert(all.end(), out.refused.begin(), out.refused.end());
+  all.insert(all.end(), out.silent.begin(), out.silent.end());
+  std::sort(all.begin(), all.end());
+  return all;
+}
+
+std::vector<identity::NodeId> in_order(std::vector<identity::NodeId> nodes) {
+  std::sort(nodes.begin(), nodes.end());
+  return nodes;
+}
+
+bool among(const std::vector<identity::NodeId>& nodes, const identity::NodeId& node) { return std::find(nodes.begin(), nodes.end(), node) != nodes.end(); }
+
+TEST(TransactEvidence, ACommittedOneNamesAMajorityThatTookItAndEveryReplicaOnce) {
+  Txn t(61);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  const auto [out, resolved] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, [](const auto& current) {
+    TxnChanged made;
+    made.values = {{current[1][0]}, {current[0][0]}};
+    return made;
+  });
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_GE(out.accepted.size(), t.cluster.genesis().majority());
+  EXPECT_EQ(all_said(out), in_order(t.cluster.genesis().nodes));
+}
+
+// Cut off once every lock is laid: the commit is taken by the other two, and the one that never heard of it is told
+// as silent, not left out.
+TEST(TransactEvidence, AnAcceptorCutOffBeforeTheCommitIsToldAsSilent) {
+  Txn t(61);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  std::optional<TxnOutcome> out;
+  t.cluster.agreement(0).transact(
+      Cluster::space, {t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, {[&] { return ++t.clock; }, 60'000},
+      [&](const auto&) {
+        t.cluster.block(0, 2);
+        t.cluster.block(2, 0);
+        return TxnChanged{{{bytes("3")}, {bytes("4")}}, {}, false};
+      },
+      10000ms, t.world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [](std::string) {});
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  ASSERT_TRUE(out->committed) << out->why;
+  EXPECT_TRUE(among(out->silent, t.cluster.id(2)));
+  EXPECT_EQ(in_order(out->accepted), in_order(t.cluster.ids({0, 1})));
+  EXPECT_TRUE(out->refused.empty());
+  EXPECT_EQ(all_said(*out), in_order(t.cluster.genesis().nodes));
+}
+
+// A commit that reached no other acceptor: whom it was asked of is told with the unknown, and neither of those it
+// never reached is told as having taken it.
+TEST(TransactEvidence, AnUnknownCommitNamesThoseItNeverReached) {
+  Txn t(66);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  std::optional<TxnOutcome> out;
+  t.cluster.agreement(0).transact(
+      Cluster::space, {t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, {[&] { return ++t.clock; }, 60'000},
+      [&](const auto&) {
+        for (const size_t to : {1, 2}) t.cluster.block(0, to);
+        return TxnChanged{{{bytes("3")}, {bytes("4")}}, {}, false};
+      },
+      10000ms, t.world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [](std::string) {});
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  ASSERT_TRUE(out->unknown) << out->why;
+  for (const size_t unreached : {1, 2}) {
+    EXPECT_TRUE(among(out->silent, t.cluster.id(unreached))) << unreached;
+    EXPECT_FALSE(among(out->accepted, t.cluster.id(unreached))) << unreached;
+  }
+}
+
+// One that did not commit and is not unknown names nobody: there was no round of its commit.
+TEST(TransactEvidence, OneThatWasDeclinedOrAbortedNamesNobody) {
+  Txn d(63);
+  ASSERT_TRUE(d.set(0, 0, bytes("a"), bytes("1")).committed);
+  const auto [declined, settled] = d.run({d.part(0, {bytes("a")}), d.part(2, {bytes("c")})}, [](const auto&) {
+    TxnChanged made;
+    made.decline = true;
+    return made;
+  });
+  ASSERT_TRUE(declined.declined);
+  EXPECT_TRUE(all_said(declined).empty());
+}
+
 }  // namespace
 }  // namespace dannan::agree

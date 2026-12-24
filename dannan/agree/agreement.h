@@ -545,6 +545,21 @@ struct DANNAN_API TxnOutcome {
   /// `unreached`, with the flags above keeping their meaning (`guard_failed` and `guard_held` go with `aborted`).
   /// Transaction::commit() answers it as transact() does.
   TxnEnded ended = TxnEnded::none;
+  /// Who said what, as in Outcome (0.16.0): the acceptors that took the last round of the commit of the transaction's
+  /// record, the round that decided it or found it decided. Told when committed, and when `unknown`, where it is who
+  /// was asked for a commit that may have been taken; empty on every other ending, and where the record's set does not
+  /// hold this node and no member of it answered. Made by a member of the record's set, the round is that member's.
+  ///
+  /// A transaction of guards alone writes no record, and commits on its checks, one round in each guarded slot, each
+  /// with its own replica set. Its lists are those rounds taken together: `accepted` is every node that took every
+  /// check asked of it, `refused` every node that refused any, and `silent` the rest of those asked; each sorted, and
+  /// no node twice. The lists then span the guarded slots' replica sets and are not one round's: every check had a
+  /// majority of its own set, yet with more than one guarded slot `accepted` may hold fewer than a majority of any.
+  std::vector<identity::NodeId> accepted{};
+  /// Those that refused that round, or any check of a transaction of guards alone; as `accepted` says.
+  std::vector<identity::NodeId> refused{};
+  /// Those asked that had not answered when it was decided; as `accepted` says.
+  std::vector<identity::NodeId> silent{};
 };
 
 /// Leaderless per-key agreement over the cluster, as Context::agreement().
