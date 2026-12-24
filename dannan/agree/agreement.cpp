@@ -2477,6 +2477,17 @@ void Agreement::serve(std::string space, std::string capability, std::shared_ptr
   if (served->options.anti_entropy.count() > 0 && !notices) throw std::invalid_argument("anti-entropy repairs what notices tell: it needs on_committed");
   const auto interval = served->options.anti_entropy;
   if (interval.count() > 0) served->entropy = std::make_shared<Entropy>(_core->table.slots);
+  if (_core->wrap) {
+    // Refused before the wrap: a duplicate must not reach the gate, which would hold a second store for a space whose
+    // first still votes.
+    {
+      contract::Lock lock(_core->mutex);
+      if (_core->spaces.contains(space)) throw std::invalid_argument("the space " + space + " is already served");
+    }
+    store = _core->wrap(space, std::move(store));
+    if (!store) throw std::invalid_argument("the wrap of " + space + "'s store gave none");
+    served->store = store;
+  }
   {
     contract::Lock lock(_core->mutex);
     if (!_core->spaces.emplace(space, std::move(served)).second) throw std::invalid_argument("the space " + space + " is already served");
