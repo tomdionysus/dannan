@@ -56,16 +56,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   it, and a value agreed there reads back after a restart. The code is set aside at build/roster/node.cpp.1b (copy
   it over dannan/node.cpp after the red run): serve plus `_members.set_advert(roster_space, {})` after the founding,
   node.cpp:~890. 1b DONE: red seen on a Pi, code 89c501b6, green 135 of 135 (Node.*, RosterTest.*, FileStoreTest.*),
-  pushed. Now the served-spaces record, step one: identity::ServedSpaces (dannan/identity/served_spaces.h: names,
-  with, adopting, load_served_spaces, store_served_spaces; file state/served-spaces, text, "dannan-served-spaces 1",
-  "sequence N", "space X" lines, a cut or doubled file refused); load_or_create_node_id writes the empty record
-  before it draws an id, never for an old id. Red commit fa518374 (test/identity_served_spaces_test.cpp, 8 tests,
-  crash at every cut point of a first start) with a stub; the real code is set aside at build/roster/
-  served_spaces.cpp.real and build/roster/node_identity.cpp.real (copy over after the red run). Waiting in the
-  claim queue (task b1n3qv7gf). Step two, open design: hosts serve through context.agreement().serve() directly
-  (context.h:619), so the gate (no serve before the acknowledgement; ready() false on a restore until caught_up)
-  sits in Agreement's serve path through a port the node gives it, a wrapper over the store; FileStore's
-  ready_if_empty comes from !record.names(space).
+  pushed. Served-spaces record step one DONE: identity::ServedSpaces (dannan/identity/served_spaces.h; file
+  state/served-spaces, text; a cut or doubled file refused; load_or_create_node_id writes the empty record before
+  it draws an id, never for an old id): red fa518374 plus brace fix, 7 of 8 failed on a Pi (the eighth, loading
+  finds nothing, passes on the stub, rightly); code 44cc1910; green 119 of 119 (ServedSpaces, NodeIdentity,
+  StateLock, Node.*); pushed. Next, in order: (a) node_identity.h's load_or_create_node_id doc names the record;
+  (b) 1c's RosterKeeper (founding, joining, weight_source, the slot move) with the `served/<node id>` registers in
+  the roster space, since the acknowledgement needs them; (c) the gate: AgreementTuning or the Agreement's
+  construction takes a function from the node that wraps each served store; the wrapper's ready() is false until
+  the space is named and acknowledged, and on a restore (agreed sequence above the local one) until caught_up();
+  the node calls recover() on each space then, and adopts the agreed sequence once all have caught up; FileStore's
+  ready_if_empty comes from !record.names(space); Status names a space still refused. Serve stays synchronous.
   1b and 1c also carry the served-spaces record (Hearth's question; agreed with the coordinating session and Dagda,
   2026-12-24; Decisions, "The served-spaces record"): durable beside the node id, made empty before an id is drawn;
   a new space is named (sequence raised, synced) and then acknowledged by compare_and_set of the agreed register
