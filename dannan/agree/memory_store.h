@@ -104,7 +104,8 @@ class DANNAN_API MemoryStore final : public AcceptorStore {
   Bytes summary_of(const Bytes& value) const;
   // What `held` keeps for each name, or nothing with the reason: need_whole's indices, or none
   // for a refusal of the whole keep.
-  std::optional<std::vector<AcceptorState>> prepared(Slot slot, const Held& held, Kept& refusal) const DANNAN_REQUIRES(_mutex);
+  // `chain_faults`: how many of its deltas the codec's chain answered wrongly for.
+  std::optional<std::vector<AcceptorState>> prepared(Slot slot, const Held& held, Kept& refusal, uint64_t& chain_faults) const DANNAN_REQUIRES(_mutex);
 
   boost::asio::any_io_executor _executor;
   std::atomic<bool> _ready;
