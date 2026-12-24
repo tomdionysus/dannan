@@ -170,8 +170,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        must fail; build/unprepare-break.log, ends "run rc=N"), then the branch's gate at 97f4392e
        (build/gate-unprepare.log, ends "gate rc=N"). Then: add the break's line to build/unprepare-red.txt; push
        the branch; the maintainer's yes; `bash ../land.sh fix/program-unprepare ../land-unprepare.txt unprepare`
-       (rec.py has the key). **Asked of the coordinating session:** whether the address sanitizer run is still
-       wanted (no Pi keeps a sanitized tree; recommended: the signal-7 crash is the proof). Check
+       (rec.py has the key). **The address sanitizer run is skipped (the coordinating session, 01:36Z):** the
+       failing assertion and the signal-7 death name the fault. Its two conditions: the test asserts on the
+       unprepared line and on a clean exit (it does), and when the mend lands the report says, by name, that the
+       hosted ASan job ran `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes` green. Check
        docs/upgrading.md's 0.16.0 list for a line on ProgramSpec's new field.
        The design of the test, read so as not to read again: the suite drives a probe binary
        (dannan/test/program_probe.cpp, built as dannan_program_probe; supervise_node_program_test.cpp's `Probe`
@@ -966,6 +968,10 @@ once they are on apt.
 
 ## Decisions
 
+- **The failed-start fault is proven without a sanitized build (the coordinating session, 2026-12-24).** Reason: the
+  forced test fails on its assertion every time and the probe died by signal 7 on a release build; a cold sanitized
+  build on a Pi with eight sessions queued would name nothing more. The hosted ASan job's green on the test, by
+  name, is reported when the mend lands.
 - **A committed transaction's evidence lists go in with the typed kind, as one change (2026-12-24).** Reason: it
   is the same growth of TxnOutcome, the commit round's lists are already at hand where the outcome is made, and a
   committed answer with empty lists contradicts Outcome's own contract. A guards-only transaction's lists are
