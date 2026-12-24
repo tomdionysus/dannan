@@ -40,7 +40,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-24 10:45Z (read this first; the long items below are the history).** Landed and recorded: the fuzz
+- **NOW, 2026-12-24 11:00Z (read this first; the long items below are the history).** Landed and recorded: the fuzz
   mend (ddd82752, record b80efb0c, gate 3078 of 3078) and the typed transaction kind with the decide's acceptors
   (7b9d70c9, record 1ab83ebc, gate 3120 of 3120 at 9583133e; reds on a Pi: 24 kind tests at 838e2aed, 11 of 12 list
   tests at 5b6458c8, the five greens being the no-kind and names-nobody cases). Hosted: run 51538837083 (fuzz) had one
@@ -49,17 +49,31 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   re-run started. Run 51566130618 on 1ab83ebc: followed (build/follow-run.sh, logs build/ci-fuzz-rerun.log and
   build/ci-txnkind.log). When both are green: tell Epona (fuzz, typed kind), Kvasir (typed kind and lists), the
   coordinating session (counts). Next, in order:
-  1. **The admin kit's asks, one branch feature/admin-kit-asks (build/kit/wt-kit), one gate** (the maintainer, 2026-12-24,
+  1. **The admin kit's asks, one branch feature/admin-kit-asks (build/kit/wt-kit, made at 4005e11d; Aonbharr, Anghammarad
+     and the coordinating session told), one gate** (the maintainer, 2026-12-24,
      all five in 0.16.0; Decisions): OpenAPI (optional JSON on RouteOptions, component schemas on ApiOptions, merged, not
      validated); Call::has_scope / demand_scope / demand_step_up; the error table with evidence on refuse(); HEAD beside
      GET on the kit's own routes only; 404 for the manifest with no module. Tests red first, code, docs; tell Aonbharr,
      Anghammarad, Tir Admin and the coordinating session on landing.
+     **State (12:20Z):** tests, code and docs (admin guide, CHANGELOG, upgrading.md) on the branch, local commits,
+     check clean. Reds seen on a Pi against frozen stubs (build/kit/wt-kitred): the 12 new tests red, the other 332
+     Admin* green (a GCC -Wdangling-reference in a test helper fixed first: it returns a copy). Next: the green Admin*
+     run, merge develop, one gate, land, push, follow CI; Anghammarad gets the exact signatures on the first push.
+     Tir Admin told of the 404 (by LDC's word) and that its CORS and no-cache are tested. Design taken:
+     Code::internal/no_majority/short_of_majority; `json::object evidence = {}` last on error_json, Call::refuse and
+     Api::refuse (`{}` still binds to headers); Code::own unchanged (500 still refused); Call gets `service` in its
+     constructor and the wall from arm(); has_scope/demand_scope/demand_step_up share the route check's code (free
+     functions in api.cpp); HEAD is RouteOptions::head (false by default, set by the kit on its own GET routes,
+     registered on the router in install(), not in added(), so counts, Allow-Methods and the document are unchanged);
+     the manifest is 404 `not_found` when CommonOptions::manifest is empty; OpenAPI: RouteOptions parameters (after
+     the kit's), request_body, responses (merged by status key, the kit's others kept), item_schema (allOf Page plus
+     items for a list route); ApiOptions::schemas merged, the kit's Error and Page kept on a clash.
   2. **The TLS groups list (Louhi's finding; the coordinating session: check and mend in 0.16.0, red first).** Found by
      reading: no non-test path joins a classical group with ":": the Suite's default is X25519MLKEM768 alone and a list
      is required (certificates.cpp:302); the docs, guide and LLMS have no classical list example. The one case is the
      test fixture tls_tuning.h:36 classical_tuning(), "X25519MLKEM768:X25519:P-256". Mend it to "/" with a test that the
      hybrid is chosen by a hybrid-capable client against it, red first; a line in the TLS guide on "/" for a mixed list.
-     Report the finding to the coordinating session (not yet sent).
+     The finding was reported to the coordinating session (2026-12-24).
   3. **The clang gate step** (adopted by the coordinating session as proposed): its own branch and gate, a kept tree at
      build/ci/clang in tools/ci.sh's gate, compile only. In 0.16.0 if ready before the tag; it never delays the tag.
   4. **Dagda's note:** a CHANGELOG line that the Codec's new `chain` member stops a two-member brace initialiser under
@@ -72,8 +86,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     `no_majority` 409, evidence fields on refuse()); HEAD beside GET on the kit's own routes (RFC 9110 9.1); 404 for
     the manifest when no module; Anghammarad's per-request checks inside a handler (Call::has_scope,
     demand_step_up, demand_scope, answering as the route-level checks do). Manannan's groups ask was withdrawn.
-  - **To tell the coordinating session:** where Aonbharr's lingering close goes (stream.cpp:414 shut_down() closes at
-    once after shutdown_send; confirmed by reading, no test; my recommendation 0.17.0) — not yet sent.
+  - **Aonbharr's lingering close** (stream.cpp:414 shut_down() closes at once after shutdown_send): placed in 0.17.0;
+    the coordinating session told (2026-12-24).
   - **For the maintainer after the tag** (build/handoff-notes.txt): the list already there.
 - **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
