@@ -666,69 +666,57 @@ json::object Api::openapi() const {
     json::object responses;
     if (options.list) {
       json::value page = json::object{{"$ref", "#/components/schemas/Page"}};
-      if (options.item_schema) page = json::object {
-          {
-            "allOf", json::array {
-              std::move(page), json::object {
-                {"type", "object"}, {
-                  "properties", json::object {
-                    {
-                      "items", json::object {
-                        {"type", "array"}, { "items", *options.item_schema }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-    };
-    responses["200"] = json::object{{"description", "a page"}, {"content", json::object{{"application/json", json::object{{"schema", std::move(page)}}}}}};
-  }
-  else if (options.stream) responses["200"] = json::object{
-      {"description", "the event stream"}, {"content", json::object{{"text/event-stream", json::object{{"schema", json::object{{"type", "string"}}}}}}}};
-  else responses["2XX"] = json::object{{"description", "the answer"}};
-  responses["default"] =
-      json::object{{"description", "an error in the contract's shape"},
-                   {"content", json::object{{"application/json", json::object{{"schema", json::object{{"$ref", "#/components/schemas/Error"}}}}}}}};
-  for (const auto& [status, response] : options.responses) responses[status] = response;
-  operation["responses"] = std::move(responses);
+      if (options.item_schema) {
+        json::object items{{"type", "array"}, {"items", *options.item_schema}};
+        json::object typed{{"type", "object"}, {"properties", json::object{{"items", std::move(items)}}}};
+        page = json::object{{"allOf", json::array{std::move(page), std::move(typed)}}};
+      }
+      responses["200"] = json::object{{"description", "a page"}, {"content", json::object{{"application/json", json::object{{"schema", std::move(page)}}}}}};
+    } else if (options.stream)
+      responses["200"] = json::object{{"description", "the event stream"},
+                                      {"content", json::object{{"text/event-stream", json::object{{"schema", json::object{{"type", "string"}}}}}}}};
+    else
+      responses["2XX"] = json::object{{"description", "the answer"}};
+    responses["default"] =
+        json::object{{"description", "an error in the contract's shape"},
+                     {"content", json::object{{"application/json", json::object{{"schema", json::object{{"$ref", "#/components/schemas/Error"}}}}}}}};
+    for (const auto& [status, response] : options.responses) responses[status] = response;
+    operation["responses"] = std::move(responses);
 
-  operation["x-tir-deadline-ms"] = static_cast<int64_t>(options.deadline.value_or(_options.deadline).count());
-  const auto route_bounds = bounds(options);
-  operation["x-tir-body-bytes"] = whole(route_bounds.body_bytes);
-  if (options.stream) {
-    operation["x-tir-event-bytes"] = whole(route_bounds.event_bytes);
-    operation["x-tir-queue-bytes"] = whole(route_bounds.queue_bytes);
-    if (_options.stream_total) operation["x-tir-total-ms"] = static_cast<int64_t>(_options.stream_total->count());
-  } else {
-    operation["x-tir-transfer-ms"] = static_cast<int64_t>(route_bounds.transfer.count());
-  }
-  if (!options.acr_values.empty() || options.max_age) {
-    json::object step_up;
-    if (!options.acr_values.empty()) {
-      json::array acr;
-      for (const auto& value : options.acr_values) acr.push_back(json::string(value));
-      step_up["acr_values"] = std::move(acr);
+    operation["x-tir-deadline-ms"] = static_cast<int64_t>(options.deadline.value_or(_options.deadline).count());
+    const auto route_bounds = bounds(options);
+    operation["x-tir-body-bytes"] = whole(route_bounds.body_bytes);
+    if (options.stream) {
+      operation["x-tir-event-bytes"] = whole(route_bounds.event_bytes);
+      operation["x-tir-queue-bytes"] = whole(route_bounds.queue_bytes);
+      if (_options.stream_total) operation["x-tir-total-ms"] = static_cast<int64_t>(_options.stream_total->count());
+    } else {
+      operation["x-tir-transfer-ms"] = static_cast<int64_t>(route_bounds.transfer.count());
     }
-    if (options.max_age) step_up["max_age_s"] = static_cast<int64_t>(options.max_age->count());
-    operation["x-tir-step-up"] = std::move(step_up);
-  }
-  if (options.stream) operation["x-tir-stream"] = true;
+    if (!options.acr_values.empty() || options.max_age) {
+      json::object step_up;
+      if (!options.acr_values.empty()) {
+        json::array acr;
+        for (const auto& value : options.acr_values) acr.push_back(json::string(value));
+        step_up["acr_values"] = std::move(acr);
+      }
+      if (options.max_age) step_up["max_age_s"] = static_cast<int64_t>(options.max_age->count());
+      operation["x-tir-step-up"] = std::move(step_up);
+    }
+    if (options.stream) operation["x-tir-stream"] = true;
 
-  auto& entry = paths[path];
-  if (!entry.is_object()) entry = json::object{};
-  entry.as_object()[lower(bhttp::to_string(added.method))] = std::move(operation);
-}
-auto parts = components();
-auto& schemas = parts["schemas"].as_object();
-for (const auto& [name, schema] : _options.schemas)
-  if (!schemas.contains(name)) schemas[name] = schema;
-return json::object{{"openapi", "3.1.0"},
-                    {"info", json::object{{"title", _options.service}, {"version", _options.version}}},
-                    {"paths", std::move(paths)},
-                    {"components", std::move(parts)}};
+    auto& entry = paths[path];
+    if (!entry.is_object()) entry = json::object{};
+    entry.as_object()[lower(bhttp::to_string(added.method))] = std::move(operation);
+  }
+  auto parts = components();
+  auto& schemas = parts["schemas"].as_object();
+  for (const auto& [name, schema] : _options.schemas)
+    if (!schemas.contains(name)) schemas[name] = schema;
+  return json::object{{"openapi", "3.1.0"},
+                      {"info", json::object{{"title", _options.service}, {"version", _options.version}}},
+                      {"paths", std::move(paths)},
+                      {"components", std::move(parts)}};
 }
 
 std::string Api::methods() const {
