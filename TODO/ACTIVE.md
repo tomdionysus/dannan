@@ -108,15 +108,37 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `dannan::agree::NameBefore` (agree/wire.h) from dannan/contract/ beside names.h, 0.16.0 or 0.17.0. The
        answer: 0.17.0; it is already in an installed header, so a hosted system can use it today by including
        dannan/agree/wire.h; moving it is a convenience and an API change nobody waits on.
-     - **Dagda's healed-node sim case (2026-12-23), answered from reading, not a run:** green on 0.15.0 and red on
-       5ad4c7ea: a node cut off for 5 s and healed has no active peer 10 s later, and is whole at 60 s. The
-       reading: since f68838c the sim transport closes a route silent for dead_after_ms (2000), so a heal is
-       crossed only by a membership pass's exchange call, and the pass begun in the split waits out
-       `exchange_budget` (30000 ms) first. Dagda was given a diagnostic to confirm; it has not come. **It must be
-       explained before the tag** (the coordinating session): if the diagnostic does not confirm, trace it.
-       Candidate: whether the real client fails the calls in flight on a session its health pass closes (the
-       sim's close_route only forgets the route). Dagda's repin branch builds against develop and its two
-       mended cases are green (its message, 2026-12-24); its whole suite has not run.
+     - **Dagda's healed-node sim case: explained (Dagda's diagnostic, 2026-12-24).** Green on 0.15.0 and red on
+       5ad4c7ea: a node cut off for 5 s and healed had no active peer 10 s later. The reading: since f68838c the sim
+       transport closes a route silent for dead_after_ms (2000), so a heal is crossed only by a membership pass's
+       exchange call, and the exchange under way when the cut fell waits out `exchange_budget` (30000 ms) first.
+       Dagda's run (its scratch prints, one sim case, 1 of 1 passed in 30996 ms of test clock, against 5ad4c7ea):
+       node 0 first listed a peer 25143 ms after the heal, both at 25151 ms; the split was at least 5000 ms old at
+       the heal, so about 30.1 s and one commit's time from the cut. Not measured: the cut's instant and the pass's
+       start, so the 30 s is by arithmetic. Dagda is told no second run is asked; **owed: the figures in the next
+       report to the coordinating session**, which may ask for the print. Nothing changes in Dannan for it in
+       0.16.0. After the tag: whether a cut exchange should be retried before its whole budget, and whether the
+       real client fails the calls in flight on a session its health pass closes (the sim's close_route only
+       forgets the route). Dagda's repin branch builds against develop; its whole suite has not run.
+     - **Epona's three on Registers::transact (relayed by the coordinating session, 2026-12-24; an answer of
+       0.16.0 or 0.17.0 with a reason is owed in the next report; red first for whatever goes in).** Read against
+       develop (registers.cpp `Together::told`, agreement.cpp the Txn's `refuse`, `part_done`, `compute`):
+       (a) a transaction not committed says which kind only in `why`: refused as made (start(), an unusable
+       answer, the record past one value's bound), aborted by another transaction or by a lost first lock (nothing
+       written, begin again), or not reached (too few acceptors, the deadline). Registers' Outcome drops
+       `refused_part` into the text too. A host mapping these to its own answers must parse text: **a real hole**.
+       (b) the new values together past one value's bound is one of those kinds (as made, never). So (a) and (b)
+       are one change: a typed mark on TxnOutcome carried into Outcome (an enum of the kinds, `why` kept for a
+       person), set at each place the Txn ends. It adds a field to two installed structs, which after the tag
+       would wait for 0.17.0. **Recommendation: 0.16.0**, after the Codec, on its own branch, its tests red first
+       (one per kind). **The maintainer's yes is owed first** (a consumer's ask changes Dannan only with it):
+       asked by question at the next point where no Pi job waits on this session.
+       (c) txn_sweep()'s pacing owned by Dannan as a node setting: **0.17.0** (this session's call, asked for by
+       the coordinating session). Reason: a sweep needs the space's serving and, for stepwise transactions, the
+       host's resolver, so the pacing belongs on the Registers facade with a time port, which is a new piece of
+       contract nobody is blocked on: a host calls txn_sweep() on its own timer today. For 0.16.0 the guide says
+       the duty in one place (each member, once after start and then at a period no longer than the
+       transactions' lifetime), so Epona and Kvasir do the same; check the guide says it, add it if not.
      - Kit candidates Mimir raised, **not placed** (ask before doing): a count of streams per subject and in
        all; a notice to a stream's handler that its client has gone while nothing is pending.
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
