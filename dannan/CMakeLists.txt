@@ -60,6 +60,7 @@ add_library(dannan SHARED
   placement/placement.cpp
   placement/roster.cpp
   placement/roster_keeper.cpp
+  placement/roster_driver.cpp
   placement/served_gate.cpp
   reach/connectivity.cpp
   reach/dial_back.cpp

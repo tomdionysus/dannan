@@ -410,6 +410,11 @@ struct DANNAN_API Diagnostics {
   };
   /// Every served space held back now: one not yet named and acknowledged, or one recovering after a restore.
   std::vector<HeldSpace> held_spaces;
+  /// Where this node's roster driver stands (0.16.0, placement/roster_driver.h): "idle", "found", "join", "place" or
+  /// "done"; empty on a node with none.
+  std::string roster_step;
+  /// Why its last try of that step was not done; empty while none failed.
+  std::string roster_why;
 };
 
 /// Who this node is: its id, its keys and custody, its counters, its certificates and scope.

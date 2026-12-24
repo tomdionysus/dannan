@@ -25,12 +25,15 @@
 #include <set>
 #include <thread>
 
+#include "dannan/agree/registers.h"
+#include "dannan/contract/time_source.h"
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/clock_ceiling.h"
 #include "dannan/identity/durable_file.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/identity/served_spaces.h"
 #include "dannan/placement/roster.h"
+#include "dannan/placement/roster_keeper.h"
 #include "dannan/storage/faulting_file_system.h"
 #include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/cluster_key.h"
@@ -3442,6 +3445,69 @@ TEST(Node, ARestoredStateDirectoryRecoversBeforeItsSpacesVote) {
     const auto record = identity::load_served_spaces(dir.path() / "n", fs);
     return record && record->names("test") && record->sequence == 2 && again.context().diagnostics().held_spaces.empty();
   }));
+  again.stop();
+}
+
+// The roster as agreed, read through a keeper of the test's own over `node`'s agreement; nothing read past the bound.
+placement::RosterOutcome roster_of(Node& node, Io& io) {
+  const contract::SteadyTimeSource steady;
+  agree::Registers registers(node.context().agreement(), placement::roster_space, &steady, agree::TxnClock{}, placement::roster_slot);
+  placement::RosterKeeper keeper(node.context().agreement(), registers, placement::roster_space, node.context().identity().id(), placement::Proposal{},
+                                 [] { return std::vector<placement::RosterKeeper::Candidate>{}; });
+  auto told = std::make_shared<std::promise<placement::RosterOutcome>>();
+  keeper.read(10s, io.context.get_executor(), [told](placement::RosterOutcome out) { told->set_value(std::move(out)); });
+  auto future = told->get_future();
+  if (future.wait_for(30s) != std::future_status::ready) return {};
+  return future.get();
+}
+
+// The roster driver on a node (0.16.0, the placement paper, sections 1 and 9): with A the genesis and B started later,
+// the roster is founded and B joins it, both nodes' drivers ending done; both read the one roster with both members,
+// and once done it is left as it is.
+TEST(Node, TheRosterIsFoundedAndJoinedByTheNodesThemselves) {
+  Pair pair({}, {}, true);
+  pair.b->start();
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  const auto both = [&](const placement::RosterOutcome& out) { return out.done && out.roster && out.roster->find(a) && out.roster->find(b); };
+  ASSERT_TRUE(eventually([&] { return pair.a->context().diagnostics().roster_step == "done" && pair.b->context().diagnostics().roster_step == "done"; }, 30s))
+      << pair.a->context().diagnostics().roster_step << " " << pair.a->context().diagnostics().roster_why << "; " << pair.b->context().diagnostics().roster_step
+      << " " << pair.b->context().diagnostics().roster_why;
+  EXPECT_TRUE(pair.a->context().diagnostics().roster_why.empty());
+  const auto on_a = roster_of(*pair.a, pair.io);
+  ASSERT_TRUE(both(on_a)) << on_a.why;
+  const auto on_b = roster_of(*pair.b, pair.io);
+  ASSERT_TRUE(both(on_b)) << on_b.why;
+  EXPECT_EQ(on_a.roster, on_b.roster);
+  EXPECT_EQ(roster_of(*pair.a, pair.io).roster, on_a.roster);
+}
+
+// A node restarted on its state finds each step already done: the roster stands at the version it had, itself a member.
+TEST(Node, ARestartedNodeKeepsTheRosterAsItWas) {
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  const auto self = cfg.agreement_genesis.front();
+  std::optional<placement::Roster> first;
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    EXPECT_EQ(node.context().diagnostics().roster_step, "idle");
+    node.start();
+    ASSERT_TRUE(eventually([&] { return node.context().diagnostics().roster_step == "done"; }, 30s)) << node.context().diagnostics().roster_why;
+    const auto read = roster_of(node, io);
+    ASSERT_TRUE(read.done && read.roster) << read.why;
+    ASSERT_TRUE(read.roster->find(self));
+    EXPECT_GE(read.roster->version, 1u);
+    first = read.roster;
+    node.stop();
+  }
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  ASSERT_TRUE(eventually([&] { return again.context().diagnostics().roster_step == "done"; }, 30s)) << again.context().diagnostics().roster_why;
+  const auto read = roster_of(again, io);
+  ASSERT_TRUE(read.done) << read.why;
+  EXPECT_EQ(read.roster, first);
   again.stop();
 }
 
