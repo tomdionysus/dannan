@@ -55,7 +55,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     decode bound, a paged move unplanned; max_slots 8192 fixed for life; 256 parts structural, format 2 in 0.17.0;
     no near-bound warning); Mimir's C (Registers::serving answers the genesis set for an unlearned slot,
     registers.cpp:117-131, never reading the slot advert the page reader already uses, agreement.cpp:3501: a few
-    lines, recommended 0.16.0 if the maintainer agrees), D (retire is local, context.h:229-246; an agreed retire is
+    lines, recommended 0.16.0 if the maintainer agrees; the coordinating session puts it to him as "into 0.16.0": until
+    he answers, its red test may be written on its own branch, fix/registers-moved-slot, and seen red, never merged), D (retire is local, context.h:229-246; an agreed retire is
     undesigned, with placement), E (shard = first 32 bits, placement.h:34; by_capacity with several copies moves
     boundaries; a weighted-rendezvous scheme beside it recommended). Nothing is built until the maintainer places it.
   - **0.17.0 exists** (Decisions, "2026-12-15, 0.17.0 opens", superseding "no 0.17.0" the same day): the coordinating
