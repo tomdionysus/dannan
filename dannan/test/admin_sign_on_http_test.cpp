@@ -129,7 +129,7 @@ struct Served {
   listen::StreamListener listener{io.context, plain(), &time};
   std::unique_ptr<http::Server> server;
 
-  explicit Served(Setup setup = {}) {
+  explicit Served(RouteBed setup = {}) {
     User ada;
     ada.username = "ada";
     ada.subject = "user-1";
@@ -894,7 +894,7 @@ TEST(AdminSignOnBeside, ASessionOfAUserWithoutTheScopeIs403) {
 
 // --- A listener without TLS ------------------------------------------------------
 
-Setup behind_a_proxy() {
+RouteBed behind_a_proxy() {
   RouteBed setup;
   setup.trusted_proxies = {listen::Prefix::parse("127.0.0.0/8")};
   return setup;
