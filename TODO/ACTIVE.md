@@ -55,7 +55,23 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.9.0 agreement test): the node serves `dannan.roster` on a FileStore at state_path/agreement/roster, advertises
   it, and a value agreed there reads back after a restart. The code is set aside at build/roster/node.cpp.1b (copy
   it over dannan/node.cpp after the red run): serve plus `_members.set_advert(roster_space, {})` after the founding,
-  node.cpp:~890. Waiting in the claim queue (task b0msyz8n3) for the red run, then green, then commit.
+  node.cpp:~890. Red run going on a claimed Pi (2 cores, build/roster-1b-red.log), then green, then commit.
+  1b and 1c also carry the served-spaces record (Hearth's question; agreed with the coordinating session and Dagda,
+  2026-12-24; Decisions, "The served-spaces record"): durable beside the node id, made empty before an id is drawn;
+  a new space is named (sequence raised, synced) and then acknowledged by compare_and_set of the agreed register
+  `served/<node id>` in the roster space before its first serve; a store votes empty only if the record does not
+  name its space and a strict read of the register is not higher than the local sequence (higher: a restore, every
+  space recovers, empty or not); a creation (Admission, founding) says "new" and skips the read, not the
+  acknowledgement; a lone node is excepted; the roster space bootstraps on founding plus the local record. Hosts
+  read `fresh` from it (Dagda changes only its guide). Tests, red first: the record not naming the space votes; no
+  record, no vote; a crash between record and first serve; a whole-directory restore does not vote empty; the read
+  past its deadline, no vote; a creation votes at once after its acknowledgement; no acknowledgement, no serve; a
+  restore before the acknowledgement (never served); a restore after it; a member retired between acknowledgement
+  and check; a restored node votes again by itself after recover(), and a crash midway leaves it refusing.
+  The way back: each space recovers from its peers; only when every space served has caught up does the node take
+  the agreed sequence into its local record and vote again; a space with no reachable majority stays refused and
+  is named in its status. Both limits (the roster space's bootstrap; a restore rolls back non-empty stores too, so
+  every space is refused) go in the guide.
   Decision (1b, reason): the roster store is ready_if_empty: every keep is synced before it is answered, so an
   empty store has answered nothing and its vote breaks no promise; a directory test was wrong, since an unstarted
   node already makes the directory.
@@ -1271,6 +1287,14 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The served-spaces record (2026-12-24, with the coordinating session and Dagda; Hearth's question).** An
+  agreement space first served on a running cluster finds no node with a freshly drawn id, so no replica could vote
+  and recover() never ended. Reasons for the shape: it is a fact about the state directory, so it lives beside
+  load_node_id, not in one store; a restored directory carries an older record that nothing local can tell, so the
+  counter that catches it is agreed state (`served/<node id>` in the roster space), raised before the first serve so
+  a later restore always meets it; adverts were not used because Membership::observe ignores copies of this node's
+  own record, peers forget a node absent past forget_after, and gossip proves no majority holds anything.
 
 - **Four more admin kit asks go in 0.16.0 (the maintainer, asked by question, 2026-12-24, each "Recommended"):**
   Anghammarad's per-request checks (Call::has_scope, demand_scope 403, demand_step_up 401 with the route's challenge);
