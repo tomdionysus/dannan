@@ -21,10 +21,12 @@
 #include <stdexcept>
 #include <type_traits>
 
+#include "dannan/agree/file_store.h"
 #include "dannan/agree/wire.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/identity/clock_ceiling.h"
 #include "dannan/identity/signing.h"
+#include "dannan/placement/roster.h"
 #include "dannan/reach/external_ip.h"
 
 namespace dannan {
@@ -887,6 +889,19 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   founding.log = status::ScopedLogger(_log, "found");
   founding.round = _config.agreement_tuning.first_round;
   _founding = std::make_unique<agree::Founding>(std::move(founding));
+  // The agreed roster (0.16.0, the placement paper, section 1): its space is served on every node, on
+  // disk, and advertised so the others take this node's votes and writes in it. Every keep is synced
+  // before it is answered, so a store that holds nothing has answered nothing and votes at once; one
+  // that holds state votes once it reads back whole.
+  {
+    agree::FileStoreOptions roster;
+    roster.directory = _config.state_path / "agreement" / "roster";
+    roster.ready_if_empty = true;
+    _agreement->serve(
+        placement::roster_space, placement::roster_space,
+        std::make_shared<agree::FileStore>(_io.get_executor(), _files, std::move(roster), status::ScopedLogger(_log, "roster"), placement::roster_space));
+    _members.set_advert(placement::roster_space, {});
+  }
   _agreement->set_notice_ceiling(_config.agreement_notice_ceiling);
   _agreement->set_notice_inline(_config.agreement_notice_inline);
   // Tombstones loaded with the roster fence telemetry before anything runs.
