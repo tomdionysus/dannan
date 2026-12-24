@@ -40,7 +40,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-24 10:45Z (read this first; the long items below are the history).** Landed and recorded: the fuzz
+- **NOW, 2026-12-24 11:00Z (read this first; the long items below are the history).** Landed and recorded: the fuzz
   mend (ddd82752, record b80efb0c, gate 3078 of 3078) and the typed transaction kind with the decide's acceptors
   (7b9d70c9, record 1ab83ebc, gate 3120 of 3120 at 9583133e; reds on a Pi: 24 kind tests at 838e2aed, 11 of 12 list
   tests at 5b6458c8, the five greens being the no-kind and names-nobody cases). Hosted: run 51538837083 (fuzz) had one
@@ -49,7 +49,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   re-run started. Run 51566130618 on 1ab83ebc: followed (build/follow-run.sh, logs build/ci-fuzz-rerun.log and
   build/ci-txnkind.log). When both are green: tell Epona (fuzz, typed kind), Kvasir (typed kind and lists), the
   coordinating session (counts). Next, in order:
-  1. **The admin kit's asks, one branch feature/admin-kit-asks (build/kit/wt-kit), one gate** (the maintainer, 2026-12-24,
+  1. **The admin kit's asks, one branch feature/admin-kit-asks (build/kit/wt-kit, made at 4005e11d; Aonbharr, Anghammarad
+     and the coordinating session told), one gate** (the maintainer, 2026-12-24,
      all five in 0.16.0; Decisions): OpenAPI (optional JSON on RouteOptions, component schemas on ApiOptions, merged, not
      validated); Call::has_scope / demand_scope / demand_step_up; the error table with evidence on refuse(); HEAD beside
      GET on the kit's own routes only; 404 for the manifest with no module. Tests red first, code, docs; tell Aonbharr,
@@ -59,7 +60,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      is required (certificates.cpp:302); the docs, guide and LLMS have no classical list example. The one case is the
      test fixture tls_tuning.h:36 classical_tuning(), "X25519MLKEM768:X25519:P-256". Mend it to "/" with a test that the
      hybrid is chosen by a hybrid-capable client against it, red first; a line in the TLS guide on "/" for a mixed list.
-     Report the finding to the coordinating session (not yet sent).
+     The finding was reported to the coordinating session (2026-12-24).
   3. **The clang gate step** (adopted by the coordinating session as proposed): its own branch and gate, a kept tree at
      build/ci/clang in tools/ci.sh's gate, compile only. In 0.16.0 if ready before the tag; it never delays the tag.
   4. **Dagda's note:** a CHANGELOG line that the Codec's new `chain` member stops a two-member brace initialiser under
@@ -72,8 +73,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     `no_majority` 409, evidence fields on refuse()); HEAD beside GET on the kit's own routes (RFC 9110 9.1); 404 for
     the manifest when no module; Anghammarad's per-request checks inside a handler (Call::has_scope,
     demand_step_up, demand_scope, answering as the route-level checks do). Manannan's groups ask was withdrawn.
-  - **To tell the coordinating session:** where Aonbharr's lingering close goes (stream.cpp:414 shut_down() closes at
-    once after shutdown_send; confirmed by reading, no test; my recommendation 0.17.0) — not yet sent.
+  - **Aonbharr's lingering close** (stream.cpp:414 shut_down() closes at once after shutdown_send): placed in 0.17.0;
+    the coordinating session told (2026-12-24).
   - **For the maintainer after the tag** (build/handoff-notes.txt): the list already there.
 - **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
