@@ -56,43 +56,21 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      the coordinating session). **Landed** (squash 43958c3e, record eb23c577; gate 2791 of 2791 at
      fbc8fa1a, build 0, docs 0; develop pushed to origin and forge; accepted by the coordinating session; Mimir, Dagda
      told). Hosted run 51458190621 on eb23c577 is followed (build/ci-ceil.log): report red at once.
-  3. **The gate of four landed, 2026-12-24** (one gate, Decisions): `scratch/gate-three` e1720487 gated once on a Pi,
-     an incremental build in the tree the red runs kept (accepted by the coordinating session), build 0, **2832 of
-     2832**, docs 0 (build/gate-three.log). Four squashes back to back, the last equal to the gated tree outside
-     TODO; the three before it were not separately gated: the timers with the relayed open c0d14c5c (record
-     e55a5291), the wire version tests b6998144 (1280d867), the sweep's mend 455e77b4 (e7aa258a), LLMS 175629e4
-     (2809fe0c). Reds, each seen once: the timers' runs11 to runs13; the wire tests' runs20, 4 of 6; the sweep's
-     r1 3 of 24, r2 1 of 24, r3 2 of 24, green 24 of 24; LLMS has no tests. The working record of the gate is in
-     COMPLETED.md. Pushed (origin and forge), develop b7c66b27; the coordinating session has the counts; Kvasir,
-     Dagda, Mimir and Lugh are told. **Owed:** hosted run 51475544365 on b7c66b27 followed to its end (the clean
-     build; background task, build/ci-four.log), then done reported to the coordinating session, or red at once.
-  3a. **The admin kit's `<service>:admin` scope rule: landed 2026-12-24**, one squash 57a7fb25 (record e4117020),
-     pushed. Gate once on a Pi at the merged tip b35e669a: build 0, **2835 of 2835**, docs 0
-     (build/gate-scope.log). The coordinating session, Tir Admin, Lugh and Mimir have the commit and counts.
-     **Owed:** hosted run 51477915492 on e4117020 followed to its end (background task, build/ci-scope.log),
-     reported green or red. **A test that step-up is still asked of a principal holding `<service>:admin` is
-     owed with the sign-on's tests** (promised to Lugh).
-  3b. **The Codec chain call** ("0.16.0, but design first"; Decisions): `feature/codec-chain` (build/codec/wt-codec,
-     off eb23c577, **local, not pushed, not yet compiled**): 50807c68 the tests with the member declared and unused,
-     73f9864f the code, 514681c0 the contract and docs, 1c5a2353 Dagda's sentence; ci.sh check 0. Eleven new
-     tests. **Red seen** (build/codec-red.log, build/codec-red.txt; `scratch/codec-red` 254b60a1, the tests commit
-     on the gated tree, filter `MemoryStore*`, once): **9 of 37 failed**, the nine that need the code; 28 passed.
-     develop merged again after the scope rule landed (5b716627, local; CHANGELOG both sides kept; ci.sh check
-     0). The eleventh test's red is running first (`scratch/codec-eleventh` in build/codec/wt-codecred, log
-     build/codec-eleventh.log, ends "run rc=N"). **Next:** its own gate once from build/codec/wt-codec (`TREE=wt-ceilred
-     LIMIT=6000 bash ../../gate-on.sh <ip> > ../../gate-codec.log`; its first compile and its green), then push
-     the branch, `bash
-     ../land.sh feature/codec-chain ../land-codec.txt codec` (rec.py has the key); tell Mimir and Dagda.
-     **Owed before its gate (the coordinating session, 2026-12-24, which accepted the 9 of 37):** the eleventh
-     test, `MemoryStoreTest.AChainWithNoApplyIsNeverAsked`, has no red, and each test is seen red once. A scratch
-     break off the branch's tip (in build/codec/wt-codecred): in memory_store.cpp `prepared()`, the condition
-     `at == state.base && _codec.apply` loses `&& _codec.apply`, the apply call inside guarded by
-     `if (_codec.apply)`, so a chain is asked where there is no apply. Run it once with the filter
-     `MemoryStore*` (progress-run.sh, REMOTE=wt-ceilred): that one test must fail and no other. Report it with
-     the Codec gate; add its line to build/codec-red.txt before rec.py reads it.
-     **The sign-on's branch is begun**: `feature/admin-password-sign-on` (build/signon/wt-signon, off develop
-     dbb67f0d, pushed) holds the note as TODO/2026-12-23-admin-password-sign-on.md (f8fe8230) and nothing else. The note is build/designs/codec-chain.md (draft 2 accepted, Dagda's and Mimir's answers in it). The
-     hold and what the 0.17.0 round's design owes are under Decisions.
+  3. **The gate of four landed, 2026-12-24** (the record is in COMPLETED.md): develop b7c66b27, gate **2832 of
+     2832**. **Owed:** hosted run 51475544365 on b7c66b27 followed to its end (background task, build/ci-four.log;
+     one job left at 01:30Z, release arm64), then done reported to the coordinating session, or red at once.
+  3a. **The admin kit's `<service>:admin` scope rule: landed 2026-12-24**, 57a7fb25 (record e4117020), gate **2835
+     of 2835**. Its hosted run 51477915492 was CANCELLED, not red: one pending run a branch, and the Codec's push
+     replaced it. **Owed:** its hosted proof is now run 51482700869 (3b). **A test that step-up is still asked of
+     a principal holding `<service>:admin` is owed with the sign-on's tests** (promised to Lugh).
+  3b. **The Codec chain call: landed 2026-12-24**, one squash f2bcce7c (record 9be573e7), pushed. Gate once on a
+     Pi at 5b716627, its first compile: build 0, **2846 of 2846**, docs 0 (build/gate-codec.log). Reds: 9 of 37 on
+     the tests commit; the eleventh test by a scratch break, 1 of 38, that test alone (build/codec-eleventh.log).
+     The coordinating session, Mimir and Dagda have the commit and counts. **Owed:** hosted run 51482700869 on
+     9be573e7 (the scope rule and the Codec together) followed to its end (background task, build/ci-codec.log),
+     then done reported for both, or red at once. The hold and what the 0.17.0 round's design owes are under
+     Decisions; the note is build/designs/codec-chain.md. Scratch to clear: build/codec/wt-codecred and
+     `scratch/codec-eleventh`, `scratch/codec-red`.
   3c. **The kit's password sign-on** (Decisions): design agreed (build/designs/admin-password-sign-on.md, draft 2
      with Tir Admin's rulings and the coordinating session's CORS conditions; it moves into TODO/ on its branch).
      Code may start now: its own branch off develop, every test red first on stepped time, compiled on a Pi before
@@ -183,11 +161,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        tests, `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes` and
        `NodeProgram.UnprepareIsNotCalledOnceTheHostHasRun`. **The mend 9477a5ce and its docs 92d579b2
        (settings.md, CHANGELOG, the helper's contract) are written too, local, not compiled; ci.sh check 0.**
-       Next, when the Pi tree is free after the Codec's gate: the red at f2fe1420 (a scratch worktree at that
-       commit): once on the plain build with the filter `NodeProgram*` (the first test fails; the second passes
-       and gets its red from a scratch break that calls unprepare always), and once in an asan build for the
-       sanitizer's report (step 2 below); then the branch's own gate, the maintainer's yes, one squash (rec.py
-       needs an `unprepare` key). Check docs/upgrading.md's 0.16.0 list for a line on ProgramSpec's new field.
+       **Red seen 2026-12-24 01:30Z** (build/unprepare-red.log; `scratch/unprepare-red` f197c62b in
+       build/prep/wt-unpred, the tests commit on develop 9be573e7; filter `NodeProgram*`, once): **1 of 17
+       failed**, the first test: no `probe.unprepared`, and the probe ended by signal 7 (exit 135) on a plain
+       release build, so the fault is real and not harmless. Told to the coordinating session and Hearth.
+       develop is merged in (97f4392e, local; CHANGELOG both kept; ci.sh check 0). **Running (one background
+       task):** the scratch break `scratch/unprepare-break` 610177cf (the guard never disarmed; the second test
+       must fail; build/unprepare-break.log, ends "run rc=N"), then the branch's gate at 97f4392e
+       (build/gate-unprepare.log, ends "gate rc=N"). Then: add the break's line to build/unprepare-red.txt; push
+       the branch; the maintainer's yes; `bash ../land.sh fix/program-unprepare ../land-unprepare.txt unprepare`
+       (rec.py has the key). **Asked of the coordinating session:** whether the address sanitizer run is still
+       wanted (no Pi keeps a sanitized tree; recommended: the signal-7 crash is the proof). Check
+       docs/upgrading.md's 0.16.0 list for a line on ProgramSpec's new field.
        The design of the test, read so as not to read again: the suite drives a probe binary
        (dannan/test/program_probe.cpp, built as dannan_program_probe; supervise_node_program_test.cpp's `Probe`
        and `line_with`), stderr to `probe.log` in the test's TempDir. (1) Red commit: `ProgramSpec::unprepare`
