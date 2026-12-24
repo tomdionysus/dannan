@@ -10,6 +10,7 @@
 #include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -21,6 +22,7 @@
 #include "dannan/agree/agreement.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/export.h"
+#include "dannan/status/log.h"
 
 // An acceptor store held in memory (TODO/2026-11-20-stack-plan.md, item 1), for a hosted
 // system's spaces before a durable store holds them (Dagda's), and for tests. It answers from
@@ -47,10 +49,15 @@ class DANNAN_API MemoryStore final : public AcceptorStore {
     // `value` with `delta` applied, or nothing if this delta cannot be applied to it (asked for
     // whole). Empty: every delta is asked for whole.
     std::function<std::optional<Bytes>(const Bytes& value, const Bytes& delta)> apply;
+    // The summary and length of apply(value, delta), for any value with this `summary` and `length`, worked
+    // out without the value; or nothing: it cannot tell without the value (0.16.0). Empty: never asked.
+    std::function<std::optional<std::pair<Bytes, uint64_t>>(const Bytes& summary, uint64_t length, const Bytes& delta)> chain;
   };
 
-  // `ready`: whether it may vote at once, true only when nothing was held before.
-  MemoryStore(boost::asio::any_io_executor executor, bool ready, Codec codec = {});
+  // `ready`: whether it may vote at once, true only when nothing was held before. `log` and `space`: where a
+  // fault of the codec's chain is said, and the name it is said under (0.16.0); with no logger it is only counted.
+  MemoryStore(boost::asio::any_io_executor executor, bool ready, Codec codec = {}, std::optional<status::ScopedLogger> log = std::nullopt,
+              std::string space = {});
 
   void load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) override;
   // The prefix's range of the names alone, no value but an intent copied (0.16.0).
@@ -71,6 +78,8 @@ class DANNAN_API MemoryStore final : public AcceptorStore {
   // Agreement::recover() caught every slot up: ready, as set_ready().
   void caught_up() override { set_ready(); }
 
+  // How many times the codec's chain was found wrong (0.16.0), for tests and Status.
+  uint64_t chain_faults() const;
   // What this acceptor holds for `name`, for tests and Status.
   std::optional<AcceptorState> state(Slot slot, const Name& name) const;
   // How many names it holds state for, every slot together.
@@ -100,7 +109,10 @@ class DANNAN_API MemoryStore final : public AcceptorStore {
   boost::asio::any_io_executor _executor;
   std::atomic<bool> _ready;
   const Codec _codec;
+  const std::optional<status::ScopedLogger> _log;
+  const std::string _space;
   mutable contract::Mutex _mutex;
+  uint64_t _chain_faults DANNAN_GUARDED_BY(_mutex) = 0;
   std::map<Slot, SlotHeld> _slots DANNAN_GUARDED_BY(_mutex);
   Ballot _floor DANNAN_GUARDED_BY(_mutex);
 };
