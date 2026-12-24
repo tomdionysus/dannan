@@ -102,7 +102,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      with Tir Admin's rulings and the coordinating session's CORS conditions; it moves into TODO/ on its branch).
      Code may start now: its own branch off develop, every test red first on stepped time, compiled on a Pi before
      any push, red counts to the coordinating session, its own gate. Docs: the admin guide, the changelog, the man
-     page for `dannan-admin user`.
+     page for `dannan-admin user`. **Begun, 2026-12-24:** branch `feature/admin-password-sign-on`
+     (build/signon/wt-signon), the note at TODO/2026-12-23-admin-password-sign-on.md (f8fe8230, pushed); no code
+     yet. Read for it, so as not to read again: tokens.h and tokens.cpp are the model (TokenStore, tokens_from,
+     make_token, the constant-time `same`, reload under a mutex, verify posting to the executor);
+     crypto::PasswordHash::verify(Secret, stored) answers a PasswordCheck (matches, differs, unreadable,
+     past_limits, failed; `stored` cost read); test/fixtures/crypto_fakes.h has SeededEntropy and
+     CountingPasswordHash; Api::open() gives a route with no credential (its Call's principal empty; step-up
+     ignored), and `Cache-Control: no-store` is added by the kit only under /api/v1/, /health and /ready, so the
+     sign-on adds it itself; Call::read_json already answers 413 past RouteOptions::body_bytes and 400 for any
+     Content-Type but application/json; http::Exchange has client(), scheme() and listener() (server.h, lines 94
+     to 135) for the address and the plain-listener WARN. The body is read by read_json into strings the kit
+     does not wipe: the note allows saying so in the guide as a finding. Still to read: admin_tokens_test.cpp and
+     admin_api_test.cpp for the fixture (stepped time, fake exchange), identity/password.h for reading a stored
+     form's cost, the dannan-admin tool for `token`, to copy for `user`.
   3d. **Open with other sessions:**
      - **Owed in the next report to the coordinating session (Epona's suggestion, relayed 2026-12-24):** offer
        `dannan::agree::NameBefore` (agree/wire.h) from dannan/contract/ beside names.h, 0.16.0 or 0.17.0. The
@@ -910,6 +923,19 @@ once they are on apt.
 
 ## Decisions
 
+- **txn_sweep()'s pacing stays the host's in 0.16.0; owned pacing on the Registers facade is 0.17.0 (this
+  session's call, asked for by the coordinating session, 2026-12-24).** Reason: a sweep needs the space's serving
+  and a host's resolver, so pacing is a new piece of contract with a time port, and no host is blocked: each calls
+  txn_sweep() on its own timer. The guide states the duty once for 0.16.0.
+- **A typed mark of why a transaction did not commit (Epona's a and b) is recommended for 0.16.0 and waits on the
+  maintainer's yes (2026-12-24).** Reason: a host can tell refused-as-made, aborted-begin-again and not-reached
+  only by parsing `why`, which is a hole in the contract; the field changes two installed structs, so after the
+  tag it would wait a minor; and a consumer's ask changes Dannan only with the maintainer's word.
+- **The healed-node case is taken as explained by Dagda's figures, with no second run asked (2026-12-24).**
+  Reason: 25143 ms after a heal at least 5000 ms into the split is the 30000 ms exchange budget to within one
+  commit and 143 ms; what was not printed is said in the report, and the coordinating session may ask for it.
+- **The step-up test for a principal holding `<service>:admin` goes with the sign-on's tests (2026-12-24).**
+  Reason: the scope rule's gate was already running on its tree when Lugh asked what it leans on.
 - **The plan is kept on develop again** (2026-12-24). While the timers branch was open the live ACTIVE.md rode on it
   and was restored onto develop at the landing. Reason: hosted CI ignores TODO/** (ci.yml, paths-ignore), so a plan
   edit pushed to develop starts no run, and one copy cannot drift from another. Edits are made in build/wt-develop.
