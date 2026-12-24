@@ -80,7 +80,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        port; accepted) is the seam the reds need. Reds, each bounded so none can hang a job: stop() before the
        first stage; stop() during the resolve; the bound passing during the resolve; the resolver never
        answering (timed out on time, stop() returns, a late answer touches nothing); the existing test's gate
-       made to wait for waits that exist. **Being written by a subagent of this session** on
+       made to wait for waits that exist. **The hosted coverage job on 15a271ee was red on the existing test
+       `ClientWaits.ADialTimesOutOnTheClientsTime` (2847 of 2848; :2527, "the step did not end the dial"),
+       accepted by the coordinating session as this fault, no rerun.** Two causes: (a) its gate is dial_hook,
+       before the bound is taken, so a step can land first (its comment is untrue); (b) fault (3). **The
+       coordinating session's conditions (about 02:20Z):** (a) and (b) each get their own bounded forced red,
+       seen red once on the old code and green on the mend, by name; the comment corrected in that commit; the
+       witness on the run that lifts the hold is coverage AND release (arm64) green on
+       ADialTimesOutOnTheClientsTime and StopEndsEveryWaitOnAClockThatNeverMoves, by name. Passed to the agent.
+       **Being written by a subagent of this session** on
        `fix/dial-abort-sticky` (build/stopfix/wt-stop), local commits, not compiled: read its diff, then the
        tests commit red on a Pi, then the mend, then the gate.
      - **(ii) tsan (x86-64), exit 66: one report in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`. MECHANISM
@@ -97,21 +105,21 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        **Its red (the coordinating session, about 02:05Z): none is written; the mend goes by construction.**
        No forced tsan test and no ignore-sync annotation; the hosted report is its red, and the witness is
        the hosted tsan job green on that test, REPORTED BY NAME. **Being written by a subagent of this session** on
-       `fix/observe-failure-as-value` (build/tsanfix/wt-tsan), local commits, not compiled.
+       `fix/observe-failure-as-value` (build/tsanfix/wt-tsan): **written and read** (6a7f106c, b293ae45, and
+       cc8860e9 dropping a catch the wait cannot reach), ci.sh check 0; message build/land-observe.txt. **Compiling
+       now** with the sign-on (below) in one claim: scratch tree build/pair/wt-pair (`scratch/tsan-signon`:
+       develop, this branch, the sign-on, and a scratch commit putting back the sign-on's stub), on a Pi in the
+       remote tree /root/dannan-wt-chain; result build/pair-red.log (filter Admin*:ReachPaths*:Session.*). Then
+       revert the scratch commit there and run again for the sign-on's greens.
      - **(iii) clang (x86-64), certain: dannan/net/session.cpp:398**, "declaration shadows a structured binding
        [-Werror,-Wshadow]" (Session::tell_rooms: the lambda's capture is named as the binding it moves from).
        gcc takes it, so no Pi gate sees it; the build stopped at 54 of 321, so more may lie behind. The mend:
        rename the binding; proof: a clang compile on a Pi (`CXX=clang++`, Release, warnings as errors) of every
        .cpp changed since the last green hosted run (eb23c577), which covers every changed header through its
        includers. Branch `fix/clang-shadow` (build/clangfix/wt-clang), 9f4b4830, local until it compiles.
-       **Running since 01:50Z (one background task):** that compile, 21 sources, no link, on a Pi (this session's one claim, 2 cores, until
-       02:28Z; RELEASE IT when the job ends): from build/,
-       `LIMIT=2200 bash clang-run.sh <ip> clang-changed clangfix/wt-clang <sources>` (scratch scripts
-       build/clang-run.sh and build/clang-remote.sh; the remote tree is /root/dannan-wt-clang, its build
-       build/ci/clang); the result is build/clang-changed.log, ending "clang-changed build N" and "run rc=N".
-       Build 0 with no error line proves the mend and that nothing lies behind it; any other error is mended
-       on the same branch and the compile run again. Then push the branch; it lands (one squash) with the other
-       two reds' mends or alone, as the coordinating session's hold allows.
+       **PROVEN, 02:17Z:** a clang 19 compile on a Pi of the 21 sources changed since eb23c577, 23 objects,
+       build 0, no warning (build/clang-changed.log). Branch pushed (origin and forge); lands as one squash with
+       the other two (message build/land-clangshadow.txt).
      - **The gate itself (the coordinating session, 01:51Z): the cause behind the clang red is the gate, not the
        line.** The Pi gate compiles with gcc only. **Owed to the coordinating session: a proposed mend to the
        gate** (a clang compile of the whole tree, no tests, as a step of the gate; the Pis have clang 19), with
@@ -148,10 +156,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      Code may start now: its own branch off develop, every test red first on stepped time, compiled on a Pi before
      any push, red counts to the coordinating session, its own gate. Docs: the admin guide, the changelog, the man
      page for `dannan-admin user`. **Begun, 2026-12-24:** branch `feature/admin-password-sign-on`
-     (build/signon/wt-signon), the note at TODO/2026-12-23-admin-password-sign-on.md (f8fe8230, pushed). **The
-     tests, the code and the docs are being written on the branch by a subagent of this session** (three local
-     commits in order: the tests on a stub, the code, the docs; nothing compiled, nothing pushed); when it
-     reports, read its diff, compile the stub commit on a Pi and see the tests red, then the code. rec.py needs
+     (build/signon/wt-signon), the note at TODO/2026-12-23-admin-password-sign-on.md (f8fe8230, pushed). **Written
+     and read, 02:16Z:** f5f8073c (the tests on a stub), e231ec5a (the code), 4feafbb6 (the docs), ef5bd6a6
+     (develop merged; CHANGELOG and upgrading kept both). Local, not pushed. **Compiling now** with the
+     observation mend in the scratch tree build/pair/wt-pair (Resume here 3 (ii)): the stub's reds, then the code's
+     greens; red counts to the coordinating session. The agent's least-sure compile points and its findings (a
+     window of hashing plus waiting guesses before a back-off; buffers the kit cannot wipe; no no-store on the
+     Api's own answers on /session; the preflight lists every verb) are in its report; the guide states them. rec.py needs
      a `signon` key. Read for it, so as not to read again: tokens.h and tokens.cpp are the model (TokenStore, tokens_from,
      make_token, the constant-time `same`, reload under a mutex, verify posting to the executor);
      crypto::PasswordHash::verify(Secret, stored) answers a PasswordCheck (matches, differs, unreadable,
