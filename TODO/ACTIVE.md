@@ -51,12 +51,25 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   value (dannan/placement/roster.h: Roster, RosterMember, MemberState, encode/decode, founded, joined, with_state,
   with_weight, with_domain) and test/placement_roster_test.cpp (17 tests), with a stub. Red on a Pi: 15 of 16 failed
   (the 16th, an encoding comparison, now asserts the founding first); real code 01db1963; green 69 of 69 (RosterTest,
-  FileStoreTest, MemoryStore). The crash test covers 82 cut points, torn and not (told). Next: 1b: the node serves `dannan.roster` on a
-  FileStore under state_path/agreement/roster (part 0 is landed; node.cpp:838 builds the Agreement) and advertises
-  `dannan.roster`; 1c: a component that founds the roster (compare-and-set on the empty register, once every active
-  member advertises it), joins newcomers by compare-and-set, and moves the roster's slot onto every active member
-  (full replication up to 64, then the 64 highest by weighted rendezvous); 1d: sim tests (founding race, two
-  writers, a join grows the set, a whole restart keeps the roster). Paper sections 1 and 9.
+  FileStoreTest, MemoryStore). The crash test covers 82 cut points, torn and not (told). 1b (in hand): red test d4ac0841, Node.ServesTheRosterSpaceOnDiskAndAdvertisesIt (node_test.cpp, before the
+  0.9.0 agreement test): the node serves `dannan.roster` on a FileStore at state_path/agreement/roster, advertises
+  it, and a value agreed there reads back after a restart. The code is set aside at build/roster/node.cpp.1b (copy
+  it over dannan/node.cpp after the red run): serve plus `_members.set_advert(roster_space, {})` after the founding,
+  node.cpp:~890. Waiting in the claim queue (task b0msyz8n3) for the red run, then green, then commit.
+  Decision (1b, reason): the roster store is ready_if_empty: every keep is synced before it is answered, so an
+  empty store has answered nothing and its vote breaks no promise; a directory test was wrong, since an unstarted
+  node already makes the directory.
+  1c design: placement::RosterKeeper over agree::Registers(roster_space); the roster register's name fixed (e.g.
+  "roster"). Each node's dannan.roster advert value carries its proposal (weight, weight source, domain) so the
+  founder can write every member's proposal. Founding: strict read absent and every active member advertises ->
+  compare_and_set(none, founded(...)). A node joins itself: compare_and_set(current, joined(self)). Slot move:
+  wanted = every non-retired member, retiring included (section 4a's `every` scheme), up to 64; past 64 a plain
+  weighted rendezvous until part 4's weighted_rendezvous replaces it; Agreement::transfer from the serving set
+  (Registers::serving) when it differs. The genesis set serves an unrecorded slot at version 0 (Agreement::Table).
+  Gap found in 1a: section 4 says the roster records each weight's source (operator, measured, fallback); add
+  RosterMember::weight_source and its encoding in 1c, with its tests. Domain from NodeRecord::failure_domain, else
+  the advertised host (4a). 1d: sim tests (founding race, two writers, a join grows the set, a whole restart keeps
+  the roster). Paper sections 1, 4, 4a and 9.
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
