@@ -110,6 +110,21 @@ member that made each, and the members passed over before it, each with why and 
 same (`unknown`). A step that this node makes itself is not in the list, nor are those that resolve the transaction after
 its answer.
 
+A transaction says who said what, as a single change does (0.16.0): dannan::agree::TxnOutcome::accepted, `refused` and
+`silent`, carried into the same three fields of dannan::agree::Outcome by the facade. They name the acceptors of the
+round that decided the transaction's record: those that took it, a majority of the record's set where it committed,
+those that refused it, and those that had not answered when it was decided. A round ends the moment a majority has
+taken it, so with nothing wrong a replica may still be told as `silent`. They are told when the transaction committed
+and when its commit is `unknown`, where they say who was asked for a commit that may have been taken; on every other
+ending they are empty. Where the record's set does not hold this node the round is the member's that made the step,
+and with no member answering the lists are empty too.
+
+A transaction of guards alone writes no record, and commits on its checks, one round in each guarded slot. Its lists
+are those rounds taken together: `accepted` is every node that took every check asked of it, `refused` every node that
+refused any, and `silent` the rest of those asked, each in order and no node twice. The lists then span the guarded
+slots' replica sets and are not one round's. Every check had a majority of its own set, yet with more than one
+guarded slot `accepted` may hold fewer than a majority of any: do not count it against one set.
+
 A facade needs a clock to transact: dannan::agree::TxnClock, made of the node's hybrid clock and a lifetime in
 its stamps. The new values together are bounded by one value's size, and a transaction by
 dannan::agree::max_txn_parts slots.
