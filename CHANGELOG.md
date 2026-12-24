@@ -12,6 +12,22 @@
   A sign-on over a listener without TLS is a WARN, or refused with `SignOnOptions::refuse_plain`. Every bound is a
   field of `admin::SignOnOptions`. `admin::FirstOf` puts several verifiers behind one, a session token going to its
   own verifier alone. A manifest may name the route with the optional `"password": "/session"`.
+- Fixed, the node program helper: a node that could not start after `ProgramSpec::prepare` had run (its port
+  taken, say) was destroyed with no step run, so what a binary had built in `prepare` on the node's Context
+  outlived it (found by reading, in Hearth). New: `ProgramSpec::unprepare`, called once before the node is
+  destroyed whenever `prepare` has returned and the hosted root is never called; a binary that makes its store in
+  `prepare` drops it there and in an `on_stop` step. `ProgramSpec` grows by the field.
+- New, agreement: the store codec's `chain` (`agree::MemoryStore::Codec`), the summary and length a delta leaves,
+  worked out without the value (Mimir's ask, with Dagda's; docs/guide/transactions.md, "A delta kept without the
+  value"). `AcceptorStore::keep()`'s contract now lets a store keep a delta beside its base on chain's answer and
+  make the value when it is first wanted. `MemoryStore` asks chain and still applies: a chain that answers
+  otherwise than apply is counted (`chain_faults()`) and said once at WARN, naming the space, which its
+  constructor now takes with a logger (both optional). A codec with `chain` and the default summary is refused at
+  construction. No durable store keeps on chain alone yet: the guide says what that would give up.
+- Changed, the admin kit (unreleased until now): a credential holding `<service>:admin` passes every route of that
+  service, whatever scope the route names (Tir Admin's contract, admin-api.md). Before, a route's scope was matched
+  exactly, so a person holding only admin was refused the read routes. No other scope includes another, and
+  `whoami` still answers the scopes as granted.
 - Fixed, relays: a DATA circuit opened before an end's DATA lane to the relay was up carried its bulk on CONTROL
   for as long as it lived, at the relay and at that end, in front of the pings on the CONTROL session (law 1). It
   now moves onto DATA, at each hop, once that lane is up; never back down. New: `reach::PathStats::end_circuits`,
