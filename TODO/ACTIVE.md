@@ -146,6 +146,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        maintainer.** His rule to this session is that a consumer's ask changes Dannan with his word, so the one
        question is still put to him, with Hearth's mend beside it, at a point where no Pi job waits behind it;
        the branch work goes on meanwhile and only the landing waits for the answer.
+       **Begun 2026-12-24 01:05Z:** branch `feature/txn-ended-kind` (build/txn/wt-txnkind, off develop ed1c1a4f),
+       being written by a background subagent as three local commits (the tests on the field declared and unset;
+       the code; the docs), not compiled, not pushed. Its report gives the table of endings to kinds, to be checked
+       against agreement.cpp before the red compile on a Pi. What `unknown` reads as is its to propose and this
+       session's to check: it must not read as "nothing written, begin again".
        (c) txn_sweep()'s pacing owned by Dannan as a node setting: **0.17.0** (this session's call, asked for by
        the coordinating session). Reason: a sweep needs the space's serving and, for stepwise transactions, the
        host's resolver, so the pacing belongs on the Registers facade with a time port, which is a new piece of
