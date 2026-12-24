@@ -156,7 +156,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   keeper needs the Agreement), the node builds the RosterKeeper and the gate, the roster store's ready_if_empty from
   !record.names(roster) with the roster named locally before its serve, Context::fresh(space), status naming
   refused spaces, start() after the founding; then node tests from the plan's list (red first).
-  (e) NEXT, 1d, the node drives the roster (designed 2026-12-24, reasons beside): placement::RosterDriver
+  (e) IN PROGRESS, 1d, the node drives the roster (designed 2026-12-24, reasons beside; on feature/agreed-roster the
+  header, a stub, the unit tests and Diagnostics::roster_step and roster_why written, the node tests next, then red): placement::RosterDriver
   (dannan/placement/roster_driver.h), ports as ServedGate's {executor, found, join, place, schedule, deadline, retry,
   log}, the node's ports forwarding to its RosterKeeper. start() runs found, then join, then place, each until done,
   a step not done tried again after `retry` on the schedule and the later ones waiting; once all three are done it
