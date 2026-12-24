@@ -179,6 +179,35 @@ bool kind_fits(json::kind wanted, const json::value& value) {
 
 bool no_store(std::string_view path) { return path.starts_with("/api/v1/") || path == "/health" || path == "/ready"; }
 
+// The route rule (admin-api.md, "Scopes"): a scope is held by that scope, and a scope of this service by its
+// admin scope too; no other scope includes another.
+bool holds(const std::vector<std::string>& scopes, const std::string& service, const std::string& wanted) {
+  const auto admin = service + ":admin";
+  const bool ours = wanted.starts_with(service + ":");
+  bool held = false;
+  for (const auto& scope : scopes) held = held || same(scope, wanted) || (ours && same(scope, admin));
+  return held;
+}
+
+// The WWW-Authenticate a sign-on short of `acr` or `max_age` is answered with; none when it meets both.
+std::optional<std::string> step_up_challenge(const Principal& principal, const std::vector<std::string>& acr, std::optional<std::chrono::seconds> max_age,
+                                             uint64_t now) {
+  const bool acr_short = !acr.empty() && (!principal.acr || std::find(acr.begin(), acr.end(), *principal.acr) == acr.end());
+  const bool age_short = max_age && (!principal.auth_time_unix_ms || *principal.auth_time_unix_ms > now ||
+                                     now - *principal.auth_time_unix_ms > static_cast<uint64_t>(max_age->count()) * 1000);
+  if (!acr_short && !age_short) return std::nullopt;
+  std::string challenge = "Bearer error=\"insufficient_user_authentication\"";
+  if (!acr.empty()) {
+    challenge += ", acr_values=\"";
+    for (size_t i = 0; i < acr.size(); ++i) challenge += (i ? " " : "") + acr[i];
+    challenge += "\"";
+  }
+  if (max_age) challenge += ", max_age=\"" + std::to_string(max_age->count()) + "\"";
+  return challenge;
+}
+
+constexpr const char* step_up_message = "this route needs a stronger or more recent sign-in";
+
 constexpr std::array<http::Status, 10> table_statuses = {
     http::Status::bad_request,       http::Status::unauthorized,        http::Status::forbidden,         http::Status::not_found,
     http::Status::conflict,          http::Status::precondition_failed, http::Status::payload_too_large, http::Status::precondition_required,
@@ -201,9 +230,9 @@ Code Code::rate_limited() { return {"rate_limited", http::Status::too_many_reque
 Code Code::busy() { return {"busy", http::Status::service_unavailable}; }
 Code Code::unavailable() { return {"unavailable", http::Status::service_unavailable}; }
 Code Code::timed_out() { return {"timed_out", http::Status::service_unavailable}; }
-Code Code::internal() { return {"stub", http::Status::bad_request}; }
-Code Code::no_majority() { return {"stub", http::Status::bad_request}; }
-Code Code::short_of_majority() { return {"stub", http::Status::bad_request}; }
+Code Code::internal() { return {"internal", http::Status::internal_server_error}; }
+Code Code::no_majority() { return {"no_majority", http::Status::conflict}; }
+Code Code::short_of_majority() { return {"short_of_majority", http::Status::service_unavailable}; }
 
 Code Code::own(std::string name, http::Status status) {
   const auto dot = name.find('.');
@@ -213,8 +242,10 @@ Code Code::own(std::string name, http::Status status) {
   return {std::move(name), status};
 }
 
-json::value error_json(const Code& code, const std::string& message, json::object) {
-  return json::object{{"error", json::object{{"code", code.name}, {"message", message}}}};
+json::value error_json(const Code& code, const std::string& message, json::object evidence) {
+  json::object error{{"code", code.name}, {"message", message}};
+  if (!evidence.empty()) error["evidence"] = std::move(evidence);
+  return json::object{{"error", std::move(error)}};
 }
 
 std::string etag_of(const crypto::Hash& hash, std::span<const uint8_t> bytes) {
@@ -267,6 +298,7 @@ void Call::arm(const contract::TimeSource& time, const contract::WallClock& wall
     contract::Lock lock(_mutex);
     _deadline = std::move(wait);
     _expiry = std::move(expiry);
+    _wall = &wall;
     _time = &time;
     _deadline_at = now + deadline;
     _latest = now + deadline + _bounds.transfer;
@@ -323,8 +355,8 @@ bool Call::respond_empty(http::Status status, http::Headers headers) {
   return true;
 }
 
-bool Call::refuse(const Code& code, const std::string& message, http::Headers headers, json::object) {
-  return respond(code.status, error_json(code, message), std::move(headers));
+bool Call::refuse(const Code& code, const std::string& message, http::Headers headers, json::object evidence) {
+  return respond(code.status, error_json(code, message, std::move(evidence)), std::move(headers));
 }
 
 bool Call::begin(http::Status status, http::Headers headers, std::function<void(bool ok)> ready) {
@@ -493,9 +525,28 @@ void Call::finish_json(const std::string& body, const std::vector<Field>& fields
   done(std::move(object));
 }
 
-bool Call::has_scope(const std::string&) const { return false; }
-bool Call::demand_scope(const std::string&) { return true; }
-bool Call::demand_step_up(const std::vector<std::string>&, std::optional<std::chrono::seconds>) { return true; }
+bool Call::has_scope(const std::string& scope) const { return holds(_principal.scopes, _service, scope); }
+
+bool Call::demand_scope(const std::string& scope) {
+  if (has_scope(scope)) return true;
+  refuse(Code::forbidden(), "the credential lacks the scope " + scope);
+  return false;
+}
+
+bool Call::demand_step_up(const std::vector<std::string>& acr_values, std::optional<std::chrono::seconds> max_age) {
+  const contract::WallClock* wall;
+  {
+    contract::Lock lock(_mutex);
+    wall = _wall;
+  }
+  // Unarmed, a call has no clock: only a test makes one, and then only a sign-on with no max_age is met.
+  const auto challenge = step_up_challenge(_principal, acr_values, max_age, wall ? wall->unix_ms() : 0);
+  if (!challenge) return true;
+  http::Headers headers;
+  headers.set(bhttp::field::www_authenticate, *challenge);
+  refuse(Code::step_up_required(), step_up_message, std::move(headers));
+  return false;
+}
 
 bool Call::if_match(const std::string& current) {
   const auto& head = _exchange->head();
@@ -526,6 +577,7 @@ Api::Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& tim
                                 std::to_string(_options.page_default));
   RouteOptions document;
   document.summary = "this document: the service's API, OpenAPI 3.1";
+  document.head = true;
   add(
       http::Verb::get, "/api/v1/openapi.json", _options.service + ":read", [this](std::shared_ptr<Call> call) { call->respond(http::Status::ok, openapi()); },
       std::move(document));
@@ -606,53 +658,77 @@ json::object Api::openapi() const {
     for (const auto& capture : captures)
       parameters.push_back(json::object{{"name", capture}, {"in", "path"}, {"required", true}, {"schema", json::object{{"type", "string"}}}});
     if (options.list) describe_list(*options.list, paging, parameters, operation);
+    for (const auto& parameter : options.parameters) parameters.push_back(parameter);
     if (!parameters.empty()) operation["parameters"] = std::move(parameters);
 
+    if (options.request_body) operation["requestBody"] = *options.request_body;
+
     json::object responses;
-    if (options.list)
-      responses["200"] =
-          json::object{{"description", "a page"},
-                       {"content", json::object{{"application/json", json::object{{"schema", json::object{{"$ref", "#/components/schemas/Page"}}}}}}}};
-    else if (options.stream)
-      responses["200"] = json::object{{"description", "the event stream"},
-                                      {"content", json::object{{"text/event-stream", json::object{{"schema", json::object{{"type", "string"}}}}}}}};
-    else
-      responses["2XX"] = json::object{{"description", "the answer"}};
-    responses["default"] =
-        json::object{{"description", "an error in the contract's shape"},
-                     {"content", json::object{{"application/json", json::object{{"schema", json::object{{"$ref", "#/components/schemas/Error"}}}}}}}};
-    operation["responses"] = std::move(responses);
-
-    operation["x-tir-deadline-ms"] = static_cast<int64_t>(options.deadline.value_or(_options.deadline).count());
-    const auto route_bounds = bounds(options);
-    operation["x-tir-body-bytes"] = whole(route_bounds.body_bytes);
-    if (options.stream) {
-      operation["x-tir-event-bytes"] = whole(route_bounds.event_bytes);
-      operation["x-tir-queue-bytes"] = whole(route_bounds.queue_bytes);
-      if (_options.stream_total) operation["x-tir-total-ms"] = static_cast<int64_t>(_options.stream_total->count());
-    } else {
-      operation["x-tir-transfer-ms"] = static_cast<int64_t>(route_bounds.transfer.count());
-    }
-    if (!options.acr_values.empty() || options.max_age) {
-      json::object step_up;
-      if (!options.acr_values.empty()) {
-        json::array acr;
-        for (const auto& value : options.acr_values) acr.push_back(json::string(value));
-        step_up["acr_values"] = std::move(acr);
-      }
-      if (options.max_age) step_up["max_age_s"] = static_cast<int64_t>(options.max_age->count());
-      operation["x-tir-step-up"] = std::move(step_up);
-    }
-    if (options.stream) operation["x-tir-stream"] = true;
-
-    auto& entry = paths[path];
-    if (!entry.is_object()) entry = json::object{};
-    entry.as_object()[lower(bhttp::to_string(added.method))] = std::move(operation);
+    if (options.list) {
+      json::value page = json::object{{"$ref", "#/components/schemas/Page"}};
+      if (options.item_schema) page = json::object {
+          {
+            "allOf", json::array {
+              std::move(page), json::object {
+                {"type", "object"}, {
+                  "properties", json::object {
+                    {
+                      "items", json::object {
+                        {"type", "array"}, { "items", *options.item_schema }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+    };
+    responses["200"] = json::object{{"description", "a page"}, {"content", json::object{{"application/json", json::object{{"schema", std::move(page)}}}}}};
   }
-  return json::object{{"openapi", "3.1.0"},
-                      {"info", json::object{{"title", _options.service}, {"version", _options.version}}},
-                      {"paths", std::move(paths)},
-                      {"components", components()}};
+  else if (options.stream) responses["200"] = json::object{
+      {"description", "the event stream"}, {"content", json::object{{"text/event-stream", json::object{{"schema", json::object{{"type", "string"}}}}}}}};
+  else responses["2XX"] = json::object{{"description", "the answer"}};
+  responses["default"] =
+      json::object{{"description", "an error in the contract's shape"},
+                   {"content", json::object{{"application/json", json::object{{"schema", json::object{{"$ref", "#/components/schemas/Error"}}}}}}}};
+  for (const auto& [status, response] : options.responses) responses[status] = response;
+  operation["responses"] = std::move(responses);
+
+  operation["x-tir-deadline-ms"] = static_cast<int64_t>(options.deadline.value_or(_options.deadline).count());
+  const auto route_bounds = bounds(options);
+  operation["x-tir-body-bytes"] = whole(route_bounds.body_bytes);
+  if (options.stream) {
+    operation["x-tir-event-bytes"] = whole(route_bounds.event_bytes);
+    operation["x-tir-queue-bytes"] = whole(route_bounds.queue_bytes);
+    if (_options.stream_total) operation["x-tir-total-ms"] = static_cast<int64_t>(_options.stream_total->count());
+  } else {
+    operation["x-tir-transfer-ms"] = static_cast<int64_t>(route_bounds.transfer.count());
+  }
+  if (!options.acr_values.empty() || options.max_age) {
+    json::object step_up;
+    if (!options.acr_values.empty()) {
+      json::array acr;
+      for (const auto& value : options.acr_values) acr.push_back(json::string(value));
+      step_up["acr_values"] = std::move(acr);
+    }
+    if (options.max_age) step_up["max_age_s"] = static_cast<int64_t>(options.max_age->count());
+    operation["x-tir-step-up"] = std::move(step_up);
+  }
+  if (options.stream) operation["x-tir-stream"] = true;
+
+  auto& entry = paths[path];
+  if (!entry.is_object()) entry = json::object{};
+  entry.as_object()[lower(bhttp::to_string(added.method))] = std::move(operation);
+}
+auto parts = components();
+auto& schemas = parts["schemas"].as_object();
+for (const auto& [name, schema] : _options.schemas)
+  if (!schemas.contains(name)) schemas[name] = schema;
+return json::object{{"openapi", "3.1.0"},
+                    {"info", json::object{{"title", _options.service}, {"version", _options.version}}},
+                    {"paths", std::move(paths)},
+                    {"components", std::move(parts)}};
 }
 
 std::string Api::methods() const {
@@ -672,6 +748,11 @@ void Api::install(http::Router& router) const {
   for (size_t i = 0; i < _routes.size(); ++i) {
     router.add(
         _routes[i].method, _routes[i].pattern, [this, i](std::shared_ptr<http::Exchange> exchange) { serve(i, std::move(exchange)); }, _routes[i].http_options);
+    // HEAD is GET's handler and checks; the core sends the head of the answer and no body (RFC 9110 9.3.2).
+    if (_routes[i].method == http::Verb::get && _routes[i].options.head)
+      router.add(
+          http::Verb::head, _routes[i].pattern, [this, i](std::shared_ptr<http::Exchange> exchange) { serve(i, std::move(exchange)); },
+          _routes[i].http_options);
     if (std::find(patterns.begin(), patterns.end(), _routes[i].pattern) == patterns.end()) patterns.push_back(_routes[i].pattern);
   }
   for (const auto& pattern : patterns) router.add(http::Verb::options, pattern, [this](std::shared_ptr<http::Exchange> exchange) { preflight(exchange); });
@@ -715,8 +796,9 @@ http::Headers Api::kit_headers(const http::Exchange& exchange) const {
   return out;
 }
 
-void Api::refuse(const std::shared_ptr<http::Exchange>& exchange, const Code& code, const std::string& message, http::Headers headers, json::object) const {
-  http::Response response{code.status, kit_headers(*exchange), body_of(error_json(code, message))};
+void Api::refuse(const std::shared_ptr<http::Exchange>& exchange, const Code& code, const std::string& message, http::Headers headers,
+                 json::object evidence) const {
+  http::Response response{code.status, kit_headers(*exchange), body_of(error_json(code, message, std::move(evidence)))};
   for (const auto& field : headers) response.headers.set(field.name_string(), field.value());
   response.headers.set(bhttp::field::content_type, "application/json");
   exchange->respond(std::move(response));
@@ -760,28 +842,11 @@ void Api::checked(size_t index, std::shared_ptr<http::Exchange> exchange, Verdic
   }
   const auto& principal = verdict.principal;
   if (!route.open) {
-    // The service's admin scope includes its every other scope, and no other scope includes another (admin-api.md, "Scopes").
-    const auto admin = _options.service + ":admin";
-    const bool ours = route.scope.starts_with(_options.service + ":");
-    bool scoped = false;
-    for (const auto& scope : principal.scopes) scoped = scoped || same(scope, route.scope) || (ours && same(scope, admin));
-    if (!scoped) return refuse(exchange, Code::forbidden(), "the credential lacks the scope " + route.scope);
-    const auto& acr = route.options.acr_values;
-    const bool acr_short = !acr.empty() && (!principal.acr || std::find(acr.begin(), acr.end(), *principal.acr) == acr.end());
-    const auto& max_age = route.options.max_age;
-    const bool age_short = max_age && (!principal.auth_time_unix_ms || *principal.auth_time_unix_ms > now ||
-                                       now - *principal.auth_time_unix_ms > static_cast<uint64_t>(max_age->count()) * 1000);
-    if (acr_short || age_short) {
-      std::string challenge = "Bearer error=\"insufficient_user_authentication\"";
-      if (!acr.empty()) {
-        challenge += ", acr_values=\"";
-        for (size_t i = 0; i < acr.size(); ++i) challenge += (i ? " " : "") + acr[i];
-        challenge += "\"";
-      }
-      if (max_age) challenge += ", max_age=\"" + std::to_string(max_age->count()) + "\"";
+    if (!holds(principal.scopes, _options.service, route.scope)) return refuse(exchange, Code::forbidden(), "the credential lacks the scope " + route.scope);
+    if (const auto challenge = step_up_challenge(principal, route.options.acr_values, route.options.max_age, now)) {
       http::Headers headers;
-      headers.set(bhttp::field::www_authenticate, challenge);
-      return refuse(exchange, Code::step_up_required(), "this route needs a stronger or more recent sign-in", std::move(headers));
+      headers.set(bhttp::field::www_authenticate, *challenge);
+      return refuse(exchange, Code::step_up_required(), step_up_message, std::move(headers));
     }
   }
   auto headers = kit_headers(*exchange);

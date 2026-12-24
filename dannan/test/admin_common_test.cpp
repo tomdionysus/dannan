@@ -428,6 +428,9 @@ TEST(AdminCommon, AnEmptyManifestIs404NoPluginHere) {
   EXPECT_EQ(answer.result(), http::Status::not_found);
   EXPECT_EQ(code_of(answer), "not_found");
   EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
+  EXPECT_EQ(answer[bhttp::field::vary], "Origin");
+  // Revalidated each time, as the 200 is, so a service that gains a plugin is not hidden by a stored 404.
+  EXPECT_EQ(answer[bhttp::field::cache_control], "no-cache");
   EXPECT_EQ(served.ask("HEAD", "/.well-known/tir-admin.json").result(), http::Status::not_found);
 }
 
