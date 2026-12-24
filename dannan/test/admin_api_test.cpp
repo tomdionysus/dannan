@@ -1759,7 +1759,8 @@ TEST(AdminApi, AServicesGetRouteAnswersHeadOnlyWhenItAsksAndAsGetIsChecked) {
 
 // --- A route's own OpenAPI (0.16.0) ------------------------------------------------------------------------
 
-const json::object& operation_of(const json::object& document, const std::string& path, const std::string& method) {
+// A copy: a reference into `document` reads as dangling to GCC, whose check sees the string arguments.
+json::object operation_of(const json::object& document, const std::string& path, const std::string& method) {
   return document.at("paths").as_object().at(path).as_object().at(method).as_object();
 }
 
@@ -1779,7 +1780,7 @@ TEST(AdminApi, TheDocumentCarriesARoutesOwnParametersBodyAndResponsesAsGiven) {
         described);
   });
   const auto document = served.api->openapi();
-  const auto& operation = operation_of(document, "/api/v1/things/{id}", "put");
+  const auto operation = operation_of(document, "/api/v1/things/{id}", "put");
   EXPECT_EQ(operation.at("parameters"), json::parse(R"([{"name":"id","in":"path","required":true,"schema":{"type":"string"}},
     {"name":"dry_run","in":"query","required":false,"schema":{"type":"boolean"}}])")
                                             .value());
