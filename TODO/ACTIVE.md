@@ -121,7 +121,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (c) IN HAND: placement::ServedGate (dannan/placement/served_gate.h), red tests and stub 17ba108e (pushed), 17 tests
   in test/placement_served_gate_test.cpp, every port a fake (record load and store, acknowledged, acknowledge,
   recover, schedule). Red seen on a claimed Pi: 16 failed, 1 passed (WithNoRecordNothingIsHeldBack, right on the
-  stub). (c) DONE: code a568d3dc, green 17 of 17 on a claimed Pi, pushed. Next: the wiring, node tests red first. Design, decided in the session (reasons beside): wrap(space, store) gives a
+  stub). (c) DONE: code a568d3dc, green 17 of 17 on a claimed Pi, pushed.
+  (d) IN HAND, the wiring (uncommitted in build/roster/wt-roster): red tests written, not yet built:
+  Agreement.ServesEachStoreThroughItsWrap (sim_agreement_test.cpp), Node.AServedSpaceIsNamedAndAcknowledgedBeforeItVotes,
+  Node.ARestoredStateDirectoryRecoversBeforeItsSpacesVote (node_test.cpp). Stubs in: Agreement::Wrap, the ctor's last
+  parameter, kept in Core but unused; Context::fresh (default false); Diagnostics::held_spaces. Then the code:
+  serve() wraps after its duplicate check (a duplicate must not replace the gate's entry for a store still voting),
+  so the check moves before the wrap; the node builds Registers(roster_space, roster_slot), a RosterKeeper with
+  Proposal{1, fallback, failure_domain else host} (placement.weight is part 4), publishes encode(proposal) as its
+  roster_space advert, builds the ServedGate (ports: load/store_served_spaces on state_path, keeper acknowledge and
+  acknowledged(self), Agreement::recover, _config.schedule, bootstrap roster_space) after the keeper, the Agreement's
+  wrap forwarding to it; fresh() and held_spaces from it; gate.start() at Node::start, after the founding when the
+  node founds. Decided: the roster keeper's found, join and place are not driven by the node in this step (1d).
+  Risk to watch: every existing node test that serves a store now waits on the gate (one record write and one
+  roster compare-and-set) before it votes; run the whole node suite once green. Design, decided in the session (reasons beside): wrap(space, store) gives a
   store whose ready() is the gate's and the inner one's, forwarding everything else; the bootstrap space (roster)
   is not wrapped. start() reads the agreed sequence once; every space, named or not, is held until it answers
   (a restored directory's non-empty stores would otherwise vote on rolled-back promises). Agreed <= local: named
