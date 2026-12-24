@@ -505,6 +505,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (2026-12-16), that Mimir 0.3.0 refuses them above 256 shards and that Dannan is asked to raise the count in a later release. Nothing in
   0.16.0. After it, ask the maintainer which release, and whether it is worth the advert and the proof at thousands of parts.
   Kvasir is told of 0.16.0 by the coordinating session, not from here.
+- **A hosted system's user API on dannan::admin::Api, Epona's question (2026-12-24), answered as a reading,
+  nothing proposed:** the kit was meant for the admin API only. Most of it is neutral (the Verifier port, a
+  scope a route, the error shape, CORS, deadlines, bounds, lists, streams); Common is a separate class a user
+  API need not make; the one real tie is the OpenAPI document the Api always adds under `<service>:read`,
+  with the /api/v1/ paths and the `<service>:<what>` scope form. A small form (one added ApiOptions field for
+  the document) or a large one (the neutral part under another name) would each be a consumer's ask, put to
+  the maintainer after the tag if the coordinating session or Epona wants it. The maintainer ruled the same
+  day that the shared sign-in pieces Epona asked for go in a small new library, not in Dannan.
+- **The unbounded dial gets no 0.15.x patch (the maintainer, by question through the coordinating session,
+  2026-12-24: "0.16.0 only (Recommended)").**
 - **Deep JSON values, Ilmarinen's ask (2026-12-24), not placed in a release; the coordinating session expects
   0.17.0:** copy, free and compare a `dannan::json::value` without recursing once a level. The value is
   Boost.JSON's own type, whose copy, destructor and operator== recurse, so a value nested deep enough ends the
@@ -1087,8 +1097,9 @@ once they are on apt.
   no behaviour was wrong, so only a tsan build could show a red, and only with an annotation that defeats the
   test's own gate; after the mend nothing is shared, so such a test would guard nothing. The hosted tsan job,
   green on `LevelZero.TheNextMoveUpWaitsForTheNodesTime` and reported by name, is the witness.
-- **Whether 0.15.x gets a patch for the unbounded dial is the maintainer's, asked by the coordinating session
-  (2026-12-24).** Until he answers it is mended in 0.16.0 only.
+- **The unbounded dial is mended in 0.16.0 only, with no 0.15.x patch (the maintainer, 2026-12-24, by question
+  through the coordinating session: "0.16.0 only (Recommended)").** Reason: the exposure is narrow (a name
+  resolved slower than connect_timeout, then a peer that accepts and stays silent).
 - **The three hosted reds on the gate of four come before the typed kind and the sign-on (this session, 2026-12-24).**
   Reason: they stand against code already on develop that every later landing builds on, one of them a stop()
   that may hang a real host; a tag cannot be asked for over a red run, and each further landing on top makes the
