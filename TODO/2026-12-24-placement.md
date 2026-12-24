@@ -250,8 +250,10 @@ What Macha does (macha src/cluster/placement.cpp:212-399, docs/cluster.md "Failu
 - **One level.** A node declares one free-text domain, `network.failure_domain` ("site-a"), meaning "what could
   fail together": a power supply, shelf, host or site. Macha has no nested levels (site, then rack), so Dannan has
   none either. Nested levels would be new function, for the maintainer to ask for (open point j).
-- **A node naming none is a domain alone** ("node:<id>"); one that names one is in "domain:<name>"
-  (placement.cpp:215-217).
+- **The name is opaque,** compared for equality and never parsed. Unset, Macha's bridge uses the node's
+  advertised host (macha src/cluster/dannan_bridge.cpp:26-28), so each host is its own domain. A record with an
+  empty name counts as a domain of that node alone ("node:<id>", placement.cpp:215-217).
+- **Spreading is a preference, never a refusal.** Copies are capped at the number of nodes.
 - **A domain's weight is the sum of its nodes' capacities** (placement.cpp:223).
 - **Copies go to distinct domains first.** For R copies, Macha picks min(R, domains) distinct domains, weighted by
   domain capacity, then one node within each, weighted by node capacity, keyed by key and domain
@@ -273,13 +275,24 @@ What weighted_rendezvous does, the same model with rendezvous at both steps, so 
 2. Score each domain `-W_d / ln(h(salt, key, "domain:" name))` and take the min(copies, domains) highest.
 3. In each chosen domain, take its highest-scoring member by the per-node score, with the domain name in the
    salt.
-4. With fewer domains than copies, fill the rest from the members not yet chosen, highest per-node score first.
-5. Order the members left over by the per-node score as fallbacks, as Macha does.
+4. **With fewer domains than copies, the extra copies are evened across domains** (Macha's fault 2, fixed here
+   because the scheme is new). Each round takes one more member from every domain that still has one, the
+   domains in step 2's order and the members by per-node score, until the copies are placed. So 4 copies over 2
+   domains fall 2 and 2, never 3 and 1.
+5. **Fallbacks prefer an unused domain** (Macha's fault 1). The members left over are ordered: first the best of
+   each domain holding no copy (domains in step 2's order), then the rest by per-node score. A copy that spills
+   from a full or absent owner therefore lands in a domain that has none, when one exists.
+6. **A shared domain is reported** (Macha's fault 3). The answer says when two copies share a domain, and status
+   and removable show every such set, so an operator sees it.
+
+by_capacity's answers stay unchanged; these three faults are fixed only in the new scheme, which costs no
+migration.
 
 copies = 1 also ranks domains first. For one copy the domain step changes nothing: the domain wins in proportion
 to its weight and the member within it in proportion to its own, so each member's share is its weight's.
 
-The domain is in the roster beside the weight. A joiner proposes its configured `cluster.domain`, and after
+The domain is in the roster beside the weight. A joiner proposes its configured `cluster.domain`, or its
+advertised host when that is unset, as Macha's bridge does, and after
 that it changes only by a committed write (`Context::set_domain`), as the weight does. So every node groups from
 the same input. Macha's `network.failure_domain` is passed as `cluster.domain` by its bridge, as today.
 
@@ -290,8 +303,11 @@ and again with 3 to 8 domains of unequal sizes, failing above 1.1 times the mini
 
 Tests (from Macha's model, not from the code):
 
-- with R = 3 and 4 domains of 1, 2, 3 and 5 nodes, every key of 10,000 lands in 3 distinct domains;
-- with R = 3 and 2 domains, every key has a copy in both, and its third copy is a distinct node;
+- one domain, R = 3: three distinct nodes, the answer reports the shared domain;
+- two domains, R = 3: a copy in both, the third a distinct node, the shared domain reported; R = 4: 2 and 2;
+- three domains, R = 3: every key of 10,000 in three distinct domains, none reported;
+- more domains than copies (4 domains of 1, 2, 3 and 5 nodes, R = 3): every key in 3 distinct domains;
+- a spill: an owner absent, with an unused domain present, sends the copy to the unused domain;
 - a node naming no domain is a domain of its own;
 - each domain's share of copies is within 2 percent of its weight's share, its weight capped at 1/R of the
   total, which is the most distinct-domain placement can give it;
