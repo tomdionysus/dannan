@@ -36,32 +36,263 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-**In progress, 2026-12-21 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
+**In progress, 2026-12-24 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
 - **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
-- **Next, in order:**
-  1. **64-bit message types and owners by name, wire 4 only: landed as 7aa5cdf5** (COMPLETED.md; gate 2772 passed, none failed). The API is sent to the coordinating session,
-     which relayed it with the answer to Dagda. Hosted run 50879466389 was red on four
-     WireVersions tests, which counted the warning a kernel without BBR gives; mended by 4c84b933
-     (gate 2772 passed). Left to do: the next hosted run's result, red or green, to the coordinating session.
-     - **Told to others 2026-12-21, by reading:** 0.14.x lists a dead node active after gossip as 0.15.0 does (mended by 47628860); at 0.14.1 majorities count only
-       the replica set given, and founding.cpp does not exist there.
-     - **Answered 2026-12-21:** nothing Dagda has released relies on a dead node being absent from `active()`, and it needs no 0.15.x patch; its unreleased repair hold reads
-       `partition()` and needs 47628860 in 0.16.0 (it is in develop; tell Dagda if that changes). Anghammarad uses neither a watcher nor `active()`. Mimir's answer is owed
-       when it resumes (the maintainer keeps the stopped sessions stopped).
-  2. **Next: small calls behind bulk on a relayed session:** `feature/relay-carrier` (build/wt-body, develop merged in). The first build, 2026-12-21, showed its test
-     asked for a state that cannot be (both ends' DATA lanes down as the circuit opens), so it failed with the mend and without. It now holds one end's lane at a
-     time. Next: red with only the mend taken out (build/red/wt-body), green on `LevelZero*`, gate, land (build/land-carrier.txt, rec.py key `carrier`).
-     - **Found on the way, not mended:** with both ends' DATA lanes to the relay down, a relayed DATA circuit never opens, though CONTROL is meant to carry it. The
-       relay may wait one connect timeout for each end's lane, and the far end one more; the opener allows three in all, so its deadline passes first. Older than the
-       mend. To tell the coordinating session, with a recommendation.
+- **Current order (2026-12-23 21:30Z; Decisions, "0.16.0's remaining order"):** JSON **landed** (59cca094, record
+  4e19f4c1; gate 2775 of 2775; hosted run 51416002208 green, 15 jobs). (B) the snapshot raise **landed** (91b7a856,
+  record 76453df0; gate 2779 of 2779 at ba1e1434; hosted run 51429279978 green, 15 jobs; Kvasir and the coordinating
+  session told). Then, in order:
+  1. (A) the stamped change **landed** (9cfb925a, record 5ad4c7ea; gate 2788 of 2788 at 7222473a; Kvasir told the
+     scope, the coordinating session the counts; hosted run 51438825633 green, 15 jobs, reported).
+  2. The custody clock ceiling mend, `fix/custody-ceiling` (build/ceil/wt-ceil, develop merged, fbc8fa1a, pushed,
+     ci.sh check 0): node.cpp NodeCeiling::load() takes the larger of the sealed counter and the plain file;
+     dannan-custody ceiling answers the larger; three new tests; clocks guide, man page and changelog. **Red seen**
+     (runs19, the mend out: 2 of 17 on the filter failed, the two that need the mend; build/ceil-red.txt; accepted by
+     the coordinating session). **Landed** (squash 43958c3e, record eb23c577; gate 2791 of 2791 at
+     fbc8fa1a, build 0, docs 0; develop pushed to origin and forge; accepted by the coordinating session; Mimir, Dagda
+     told). Hosted run 51458190621 on eb23c577 is followed (build/ci-ceil.log): report red at once.
+  3. **The gate of four landed, 2026-12-24** (one gate, Decisions): `scratch/gate-three` e1720487 gated once on a Pi,
+     an incremental build in the tree the red runs kept (accepted by the coordinating session), build 0, **2832 of
+     2832**, docs 0 (build/gate-three.log). Four squashes back to back, the last equal to the gated tree outside
+     TODO; the three before it were not separately gated: the timers with the relayed open c0d14c5c (record
+     e55a5291), the wire version tests b6998144 (1280d867), the sweep's mend 455e77b4 (e7aa258a), LLMS 175629e4
+     (2809fe0c). Reds, each seen once: the timers' runs11 to runs13; the wire tests' runs20, 4 of 6; the sweep's
+     r1 3 of 24, r2 1 of 24, r3 2 of 24, green 24 of 24; LLMS has no tests. The working record of the gate is in
+     COMPLETED.md. **Owed:** the hosted run on the final tip followed to its end (the clean build), then done
+     reported to the coordinating session; Kvasir, Dagda and Mimir told the commits.
+  3a. **The admin kit's `<service>:admin` scope rule** (`fix/admin-scope-includes`, build/admin/wt-admin, tests
+     c7a72d8f, the rule 4f092a99, pushed): reds seen and accepted (r1 1 of 112, r2 1 of 112, green 112 of 112;
+     build/admin-red.txt). **Next:** merge develop, its own gate once, land with build/land.sh and
+     build/land-scope.txt (rec.py needs a new key); tell the coordinating session and Lugh before it lands; the
+     commit to Tir Admin and the coordinating session.
+  3b. **The Codec chain call** ("0.16.0, but design first"; Decisions): `feature/codec-chain` (build/codec/wt-codec,
+     off eb23c577, **local, not pushed, not yet compiled**): 50807c68 the tests with the member declared and unused,
+     73f9864f the code, 514681c0 the contract and docs, 1c5a2353 Dagda's sentence; ci.sh check 0. Eleven new
+     tests, nine red at 50807c68 (all of the chain fixture's but ChainIsNotAskedWhereTheBaseIsNotHeld). The red
+     is running on a Pi (build/codec-red.log; `scratch/codec-red` 254b60a1, the tests commit on the gated tree,
+     filter `MemoryStore*`). **Next:** merge develop into the branch, its own gate once (its green and first
+     compile), push, the red counts to the coordinating session, one squash with a rec.py key; tell Mimir and
+     Dagda. The note is build/designs/codec-chain.md (draft 2 accepted, Dagda's and Mimir's answers in it). The
+     hold and what the 0.17.0 round's design owes are under Decisions.
+  3c. **The kit's password sign-on** (Decisions): design agreed (build/designs/admin-password-sign-on.md, draft 2
+     with Tir Admin's rulings and the coordinating session's CORS conditions; it moves into TODO/ on its branch).
+     Code may start now: its own branch off develop, every test red first on stepped time, compiled on a Pi before
+     any push, red counts to the coordinating session, its own gate. Docs: the admin guide, the changelog, the man
+     page for `dannan-admin user`.
+  3d. **Open with other sessions:**
+     - **Owed in the next report to the coordinating session (Epona's suggestion, relayed 2026-12-24):** offer
+       `dannan::agree::NameBefore` (agree/wire.h) from dannan/contract/ beside names.h, 0.16.0 or 0.17.0. The
+       answer: 0.17.0; it is already in an installed header, so a hosted system can use it today by including
+       dannan/agree/wire.h; moving it is a convenience and an API change nobody waits on.
+     - **Dagda's healed-node sim case (2026-12-23), answered from reading, not a run:** green on 0.15.0 and red on
+       5ad4c7ea: a node cut off for 5 s and healed has no active peer 10 s later, and is whole at 60 s. The
+       reading: since f68838c the sim transport closes a route silent for dead_after_ms (2000), so a heal is
+       crossed only by a membership pass's exchange call, and the pass begun in the split waits out
+       `exchange_budget` (30000 ms) first. Dagda was given a diagnostic to confirm; it has not come. **It must be
+       explained before the tag** (the coordinating session): if the diagnostic does not confirm, trace it.
+       Candidate: whether the real client fails the calls in flight on a session its health pass closes (the
+       sim's close_route only forgets the route). Dagda's repin branch builds against develop and its two
+       mended cases are green (its message, 2026-12-24); its whole suite has not run.
+     - Kit candidates Mimir raised, **not placed** (ask before doing): a count of streams per subject and in
+       all; a notice to a stream's handler that its client has gone while nothing is pending.
+  4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
+     matrix once; then the maintainer's yes.
+  Each landing goes to the coordinating session with its counts. Detail of each below.
+- **catch_up on a store that votes (Mimir's reading, 2026-12-23; confirmed by reading develop):** catch_up_on
+  (agreement.cpp) installs what the read committed by its own load and keep, outside the acceptor's queue, right for
+  a store that abstains while catching up. On a store that votes, an accept taken between that load and keep is
+  written over. The contract says "a store that restarted without its state" and not that it must not be voting.
+  Owed: a line in catch_up()'s contract saying so (a docs change, with LLMS's branch); whether Agreement should refuse
+  instead goes with the decided-mark answer. Mimir fills its view with Agreement::read instead, and asks two more for
+  that answer: (1) what a read of 256 names does when their values pass what a round carries; (2) whether an identity
+  change over a name absent at a majority leaves state for it at the acceptors.
+- **A sweep stalls at a slot when a replica is away (Kvasir's finding on develop 9cfb925a, 2026-12-23): confirmed,
+  in 0.16.0 (the maintainer, 2026-12-23, "Yes, in 0.16.0"), written, its red owed.** The fault: `Agreement::Sweeping`
+  (agreement.cpp) finished a slot's records, then forgot its cleared names with all that was left of the sweep's one
+  deadline; a forget needs every replica, so with one silent it waited the deadline out at the first such slot and
+  never loaded the later ones. No wrong answer. **The mend, on `fix/sweep-finishes-first` (8cb0e1a4, pushed; worktree
+  build/sweep/wt-sweep; ci.sh check 0):** twice through: every slot's records finished first, the names forgotten
+  afterwards, each forget given `min(left, AgreementTuning::resolve_wait)`; `Swept::left` also counts what a stopped
+  sweep had found and not dealt with (the names waiting, the records in hand), and a sweep stopped while forgetting
+  says so in `why`. Three tests in agree_transaction_sweep_test.cpp (`Sweep.AReplicaAwayLeavesTheForgettingAndNoLaterSlotsRecord`,
+  `Sweep.AForgetHasAStepsTimeAndNotAllTheSweepHasLeft`, `Sweep.WhatItHadFoundWhenItStoppedIsCountedAsLeft`). Docs done:
+  CHANGELOG, guide/transactions.md, agreement.h. Built on a Pi at d2cf0159 after the shadowed name was mended (Resume
+  here). **Landed with the gate of four** (455e77b4); Kvasir and the coordinating session are told the commit.
+  Seen and left alone: a record that cannot be finished (no majority for one of its slots) still takes all the sweep
+  has left at its slot, as before; bounding a finish the same way is a question for after 0.16.0.
+- **Mimir's Codec chain call: answered to the coordinating session (2026-12-23), the maintainer to be asked.** Read at
+  eb23c577: the Codec is `agree::MemoryStore::Codec` and Dagda's DurableStore takes that same type. No wire change;
+  existing codecs untouched; the layout grows by one std::function (an ABI change: a minor, never a patch). Small in
+  code (the member, about ten lines in MemoryStore::prepared(), tests red first, docs), no change to Agreement seen.
+  But AcceptorStore::keep()'s contract ("every delta is checked before any is applied") gains a sentence: a store may
+  keep on chain alone, which puts "the delta applies" on the hosted system's codec; a faulty codec then costs a
+  committed value nobody holds, bounded by DurableStore stopping its vote. Recommendation, agreed by the coordinating
+  session: 0.16.0, the narrow shape. **Asked and answered** (the maintainer: "0.16.0, but design first"); the work is 3b above.
+- **Admin kit, questions answered 2026-12-23 (askers and the coordinating session told):** Lir: hosted message types
+  are names registered with RouteTable::add, never numbers; the kit had no password sign-on, bearer credentials
+  through the Verifier port only (superseded the same day: Decisions, the kit's password sign-on). Mimir: a configured token stays refused on step-up routes. Lugh: it takes develop
+  eb23c577 for its Verifier adapter; **api.h's Verifier, Verdict and Principal are settled for 0.16.0, and a change to
+  that port before the tag goes to the coordinating session first** (it would cost five services). Tir Admin and the
+  coordinating session told where the kit stands (the maintainer: "Your Tir Admin plugin should be higher priority";
+  Dannan has no plugin, its part is the kit, on develop). Mimir's admin API and plugin ship in Mimir 0.3.0 (the
+  maintainer, 2026-12-23, relayed), so its kit questions are on 0.3.0's path. **Owed, once the gate of four runs:** review Mimir's
+  build/designs/admin-api.md draft 2 as the kit's owner, and its three questions (stream ceilings per subject and in
+  all in ApiOptions or each service's own; the two-certificate admin listener and its config names; what changed in
+  the kit since its pin that a host must adopt).
+- **Dagda asks `sched::ClassWaits` for one more count (2026-12-23; not for 0.16.0, not blocking; not yet checked
+  here):** the waits that ended unadmitted at their own deadline or no-progress window while they were holding back
+  the waiters behind them (queued with holding set, nothing ahead holding them back; not a stop or a cancel), with a
+  reader beside gave_up() and no_progress(). Operators read it to tell a large waiter that starved and gave way from
+  ordinary give-ups. With it Dagda deletes its second copy of the ordered wait (dagda/store/ordered_waits.h; one
+  copy, the stack's rule). Dagda offers the simpler definition too (any holding waiter that expired). **Owed, after
+  0.16.0's gate:** read ClassWaits::wait() and prove the count cannot be had from what it tells already; then the
+  maintainer places it (0.17.0 by my leaning: a new reader is an API addition). Dagda told it is recorded.
+  Dagda's report the same day: its feature/dannan-0160 compiles whole against develop 5ad4c7ea with no warning, from
+  upgrading.md alone; its suite was running.
+- **Dagda builds its 0.16.0 repin against develop in a private prefix** (asked 2026-12-23): no installed prefix of
+  develop exists on a Pi; told to build from 5ad4c7ea, and that the timers landing changes API and wire. **Owed:**
+  tell Dagda each landing's commit.
+- **Detail:**
+  1. **The wire version tests, the condition forced:** `fix/wire-tests-forced` (build/wt-sockets, d58b6528) asks for a congestion control no kernel has, so every
+     Linux machine gives the warning, and counts every warning but that one. Its run (`WireVersions.*:Journal.*`) passed, 31 tests (build/carrier-runs2.log). Next: gate, land.
+  2. **Timers on the port, with the relayed open (one landing):** `feature/timers-on-port` (build/timers/wt-timers, pushed),
+     holding `feature/relayed-open-deadline`, `feature/relay-carrier` and `feature/handshake-on-port`. Its working record,
+     every red and run to runs11, is in COMPLETED.md ("Timers on the port and the relayed open, working record").
+     - **Done:** every client, path maker and server timer on `contract::TimeWait` over the caller's `TimeSource`; stop()
+       ends every wait on a frozen clock (proven: `StopEndsAnAdoptWaitWithTheClientRunning`, red on its break, runs11); the
+       room and route signals; the IoC timer rule with its 19-file exception list for 0.17.0.
+     - **runs12 (mars, build/runs12.log):** the race tests 1d74b2b1 failed alike with and without the cure dad83189 —
+       not the race: in Boost 1.92's epoll reactor a connect's result is read when the descriptor's operation runs, so a
+       step taken before the io runs puts the wait's task first and the connect is aborted (the old, right path). The
+       cure's green: 209 passed of the wide filter, failing only those two and
+       `Health.ALivenessBudgetIsSpentInTheInjectedTime`, whose precondition waited for 20 clock reads only the old polling
+       probe made (now waits for the probe's bound to watch the clock, 213462fe). sigred (scratch 8f3cbe67): red on the
+       seven signal tests, the room-bound test passed.
+     - **The punch's closed-socket race, proven by B (82ff76e1):** `PunchOptions::connect_answered`, a tests-only hook run
+       on the open's strand as a connect answers, with the answer acted on after whatever the hook queued; the two race
+       tests step the clock inside it. Its first run did not build (the hook's field missing from two aggregate inits under
+       -Werror, mended 29ae7815). **runs13 (mars, build/runs13.log): proven.** The break 8bb9c188 (scratch: the waits close
+       the socket again) failed both race tests; the green 29ae7815 passed 212 of 212 on the wide filter, the Health
+       precondition mend included. Mars then went unreachable (memory, the coordinating session thinks): runs14 and
+       runs15 there were lost with the node, not results. Their orphaned builds held mars until killed at 15:39Z; the cause
+       (plain ssh, no hangup reaches the remote job) is mended in build/progress-run.sh and build/gate-on.sh: ssh -tt and
+       exec timeout over a copied remote script, proven on a Pi both ways. **Rerun on another Pi:** runs14 JSON red, 1 of 7
+       failed (`Json.ARefusingParseSaysWhereAnIntegerPast64BitsBegan`), green 7 of 7; runs15 snapshot raise green a3052454,
+       91 of 91 on the wide filter; its break a1b5d6e1 failed all 4 `SnapshotRaise.*` tests (build/runs15.log): proven.
+     - **Then:** the counts here and in COMPLETED.md; fast-forward
+       `feature/relayed-open-deadline`, merge develop, gate, land with build/land-relayed-open.txt and a rec.py key, follow
+       the hosted run; report to the coordinating session.
+     - **Then, also 0.16.0 (placed by the coordinating session, 2026-12-23), in order:** JSON integers past 64 bits
+       (landed, 59cca094); (B) the snapshot raise
+       and (A) the stamped change (below, "Asked of this session"), each on its own branch, red first; contended-round
+       fairness (under "The list kept since the 0.15.0 tag").
+- **Low priority, in the gaps (the maintainer, 2026-12-23, through the coordinating session):** "update common packages
+  and dependencies to their latest versions. There are a lot of exploits in the wild right now." Our own stack stays at
+  its pins; no build Pi's or live host's or the Mac's system packages. **Done for the actions:** checkout 4.4.0 to
+  7.0.1, upload-artifact 4.6.2 to 7.0.2, codecov 5.5.5 to 7.1.1, CodeQL 4.39.6 to 4.39.7, landed on develop as d796aaae
+  (the coordinating session approved it; hosted run 51359787737 to follow). GitHub's advisories list nothing against
+  any of them, before or after. sha1dc and Unicode CaseFolding 17.0.0 are vendored and have no advisories. OpenSSL,
+  yaml-cpp and GoogleTest are Debian trixie's, kept current by apt. **Boost 1.93.0 goes into dannan-boost with Dannan
+  0.16.0** (Decisions); before that, a published 1.92.0 advisory in Asio, Beast or JSON goes to the coordinating
+  session as a need of its own. The run for d796aaae passed, and the three superseded Dependabot pull requests (1 to 3)
+  are closed.
+- **Asked of this session, 2026-12-23 (the coordinating session):**
+  - **The clock ceiling lost on gaining custody (Mimir, 2026-12-23; confirmed by reading):** node.cpp NodeCeiling::load()
+    reads only the sealed counter when counters exist, never the plain file, so a state given custody after running
+    without it begins at the wall, and a stamp can repeat. Mend: load() takes the larger of the two, the first raise
+    seals it; red test first (custody given with the wall behind the file's ceiling). Recommended for 0.16.0, after (A);
+    **Placed in 0.16.0** (the maintainer, 2026-12-23, "Yes, in 0.16.0"), behind (A), before the timers, branch
+    `fix/custody-ceiling`. Mimir carries it until its pin has the mend.
+    Mimir's case for the tests: a state Mimir already carried (counter equal to the file) starts cleanly.
+  - **Epona's five (2026-12-23, relayed by the coordinating session; after the 0.16.0 gate; placement the
+    maintainer's):** Epona is a new hosted system on Dannan and Dagda (its design, section 15, in its own repository's
+    TODO). For each: does it exist, is it sound, which version. (1) transact() forwarded from a node outside every
+    part's replica set, one trade's names across several slots; (2) more than 256 names in one atomic change, or a
+    stated way to compose a larger one (see max_txn_parts, 0.17.0); (3) where a hosted system keeps Agreement's part
+    durably on each node (its reading: Dagda's DurableStore, 0.9.0; confirm or correct); (4) a streamed HTTP response
+    for server-sent events, plus check_openapi (0.17.0); (5) the IoC source check, now copied in four projects, once
+    in Dannan's test fixtures: propose a version. Answer from the code.
+  - **Mimir's durable-start question (2026-12-23, after the 0.16.0 gate):** can a store know a name's accepted value
+    was decided? AcceptorState has no decided mark, so a restarted DurableStore cannot tell a minority's accept from a
+    commit. Asked: (1) does anything already say it; (2) is catch_up without recovery_wait sound for a store that lost
+    nothing; (3) a durable decided mark (set by the commit notice or a prepare seeing a higher changed_at, given by
+    load()) in the batched round's design, and which version. Mimir takes the catch_up shape meanwhile.
+  - **Hearth's WebSocket need (2026-12-23, the maintainer's ruling to Hearth; after 0.16.0, placement the maintainer's):**
+    RFC 6455 on `http::Server`, the upgrade on an existing route after the router, Origin check and limits; text and
+    binary frames, fragmentation, ping/pong, close; a connection port with a fake. Bounds as settings: frame, message,
+    idle, upgrade to first message (the token comes first), connections per node. Second law: a bounded send queue,
+    past it a close with a status the host sees. Close one or all of a subject's, told when and why each ends. No
+    permessage-deflate; one subprotocol of the host's. The frame parser bounded and fuzzed. **Placed in 0.17.0** (the
+    maintainer, 2026-12-23, "Both in 0.17.0"); the design after 0.16.0. Open:
+    whether Lir has RFC 6455 framing (MQTT over WebSocket); if so it moves down into Dannan once and Lir links it (no
+    duplication). Ask Lir after 0.16.0, then answer the coordinating session with the design.
+  - **Hearth's question, after 0.16.0's open items (no work asked):** one agreement register's compare-and-set rounds
+    a second, and how many registers can be live at once, as of 0.16.0, with what limits each (the per-name round's
+    costs, acceptor queues per space, memory per live name), and whether 0.17.0's possible batched round changes it.
+    Answer to the coordinating session, from the code and a measurement, not guessed.
+  - Kvasir's stamps: answered directly. Commit stamps are Dannan's (txn_begin, lay with raise_stamp 0, commit with `after`),
+    a raise below the floor is a silent no-op, a plain change has no stamp. Open: a snapshot read raising the slot's floor
+    by an identity change with raise_stamp = S. **Placed in 0.16.0** (Decisions). **Begun:** `feature/snapshot-raise`
+    (build/snap/wt-snap, off develop 091f2b53, pushed), a3052454: four `SnapshotRaise.*` tests in agree_stepwise_test.cpp
+    (a laid-intent transaction, register transactions from every node, a lock on the fast path, a raise below the floor),
+    the guide, agreement.h's raise_stamp note and CHANGELOG. Read from the code: the acceptor raises the floor on a
+    prepare as well as an accept (caspaxos.cpp raise_floors), so they may pass on current code; then the guarantee only
+    lacked its words and tests, which the coordinating session is told. Break: a1b5d6e1 in build/snap/wt-snapred
+    (scratch, the caller's raise never sent). **build/runs15.sh** runs the green on the floor's neighbours, then the
+    break on `SnapshotRaise.*`. **Proven (runs15):** green 91 of 91, the break red on all four; the guarantee held on
+    current code and is now documented and tested. Develop merged (0a5f0096, pushed); next its gate and landing.
+  - **(A), Kvasir's stamped plain change:** reviewed and sized for the coordinating session (2026-12-23). The prepare-floor
+    form is unsound: the fast path has no prepare, and the floor is per slot while promises are per name. Proposed:
+    the accept carries the stamp, each acceptor refuses it at or below its slot floor (telling the floor) and raises the
+    floor in the same accept, and the proposer retries above it; change_deltas and repeatable refused with a stamp. Reds:
+    the fast path against a raise on another name, adoption of a stamped accept (the floor carried), a decider behind the
+    floor, retry, both refusals, each seen red once. About a day and a half. Kvasir accepted the conditions. **Placed
+    in 0.16.0** (Decisions), built right after (B) on its fixtures. **Begun:** `feature/stamped-change`
+    (build/stamp/wt-stamp, off a3052454, local). Plan: `Accept::stamp` (checked; on_accept refuses at floor >= stamp
+    and answers the floor with the refusal, else raises it); wire: the accept's trailing part after forget_floor gains a
+    form byte (prefix, stamp), and an accept answer may carry the floor with a refusal; the proposer starts at
+    max(now, floor told by the prepare + 1) and retries at max(now, floor refused + 1); a `change()` form whose Change is
+    handed the stamp, Outcome::stamp; refused with change_deltas and Changed::repeatable. **Adoption, by reading:** an
+    adopter of a stamped value accepted at a minority commits it at its own ballot, and the stamp is inside the value, so
+    a raise on another name of the slot that reached a majority in between is passed: red whatever the code, unless
+    Dannan keeps the stamp as metadata beside changed_at and an adopter restamps. A raise on the same name is ordered
+    by that name's Paxos, and Kvasir routes every raise and change of a range through its own name. Write the test
+    across names and on the same name, then take it to the coordinating session before mending (its condition).
+    **Progress (2026-12-23 15:10Z):** a1849d84 (local), the stub `change_stamped()` (the stamp the clock's, unchecked)
+    with six `StampedChange.*` tests, adoption across names and on the same name included; scratch tree
+    build/stamp/wt-stampred at it; build/runs16.sh runs it red, queued for a Pi (the lost one still unreachable,
+    noted on the board). **Adoption: option 1** (Decisions): a raise orders only changes of its own name.
+    **Built (local, wt-stamp):** 53badfc9, `Accept::stamp` checked in on_accept (refused at or below the floor with the
+    floor told, else raised to it), two acceptor tests, the wire (a form byte after forget_floor, bit 1 prefix, bit 2
+    stamp; an accept answer may tell the floor with a refusal, the old refusal test amended since that rule changed;
+    `AgreementWire.AStampedAcceptCarriesItsStampAfterTheFloors`); 96d1969b, the proposer replacing the stub (a stamped
+    Attempt constructor and fast form, stamp = max(clock, floor told + 1), the Run stamping again above a refused floor,
+    a found earlier accept committed with its own stamp, repeatable and deltas refused, every replica must serve the
+    floor). Scope (Decisions, option 1): the header docs of change_stamped and the raise say it; the cross-name test,
+    `AdoptedAfterARaiseOfAnotherNameIsNotOrderedByIt`, asserts the adopted change commits at 3,000,000 below another
+    name's raise; the same-name test asserts the raise holds the change; CHANGELOG and the transactions guide written.
+    **runs16 (stub a1849d84):** red, 3 of 10 failed (clock behind, fast path, repeatable), as expected. **runs17:** the
+    first build failed in one test only (a helper out of scope, a conversion); mended. **runs17b (4d2ef88d's parent):**
+    115 of 116 on the wide filter, the stamped tests green; the one, the floor-refusal wire test, was my amendment's slip
+    (a prepare's refusal copied after it was reset), mended in 4d2ef88d. **runs18 (build/runs18.log): proven.** Green 34 of 34 on
+    `StampedChange.*:AgreementStampFloor.*:AgreementWire.*`; scratch breaks in wt-stampred: `scratch/stamp-break-adopt`
+    (the base the lowest ballot) failed both adoption tests (condition 3); `-acceptor` (no stamp check) both acceptor
+    tests and the fast path; `-wire` (the stamp left off) the wire test and the five stamped tests riding on it.
+    Then merge develop, gate, land, tell Kvasir the scope.
+  - **max_txn_parts (256):** sized and recommended for 0.17.0: record format 2 behind an advert (0.15 and 0.16 decoders
+    refuse more than 256), up to max_slots parts, transact() carrying piece manifests (piece registers, 0.17.0), locks and
+    resolves batched, proved at thousands of parts across a transfer and a restart; two to three sessions. Consumers:
+    Kvasir across ranges, Mimir's flush and swap above 256 shards; both refuse past 256 meanwhile. **Placed in 0.17.0**
+    (Decisions).
   3. **LLMS.yaml rationalised:** `feature/llms-0.16` (build/wt-guards, 7523b836), pushed; its Agreement entry also changed with the prefix mend, now landed. Versions
      only at the version step.
-  4. **Develop's hosted CI is red** at 0a5a1fd8 (run 50879466389, tests only), mended by 4c84b933; its run is to be followed. Last green: 531341ca (run 50859076496, 2026-12-21, all 15 jobs).
+  4. **Develop's hosted CI was green** at 091f2b53 (run 50891208845, 2026-12-21, all 15 jobs). Develop is now d796aaae
+     (the actions update); its run 51359787737 passed and was told.
      - **After every push to develop:** follow the hosted run to its end and tell the coordinating session the result. A landing is not finished until its run is green.
   5. The sanitized packages, as they are. The full matrix (ASan, UBSan, TSan) once. Then the maintainer's own yes, asked by dialog, before any version step.
   6. **Landed for 0.16.0** (COMPLETED.md): progress frames, the standing 400, a message too large to send, the whole-bounds hook, the stamp and forget floors, guards
@@ -79,6 +310,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
+- **Dagda needs 47628860 in 0.16.0** (it is in develop): tell it if that changes. Mimir's answer on replica sets is owed when it resumes.
 - **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
 - **Mimir's part count** (over 256 parts in one transaction, for FLUSHALL, FLUSHDB and SWAPDB): the maintainer ruled, Mimir says
   (2026-12-16), that Mimir 0.3.0 refuses them above 256 shards and that Dannan is asked to raise the count in a later release. Nothing in
@@ -102,7 +334,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
   coordinating session). Mimir will say whether its batching needs the count of drops.
 - **Before the 0.16.0 tag** (the coordinating session, 2026-12-16): develop's hosted CI green; the full matrix (ASan, UBSan, TSan) once, as
-  it is a minor; LLMS.yaml brought up to date and rationalised; then **the maintainer's own fresh yes**, asked by us with a copy to the
+  it is a minor; LLMS.yaml brought up to date and rationalised; dannan-boost moved to Boost 1.93.0 (Decisions) and
+  the matrix run on it; then **the maintainer's own fresh yes**, asked by us with a copy to the
   coordinating session. No tag, version step, staging or announcement before it.
 - **Build cluster:** claim per step; queue with `claim-board wait`. The FIFO gate's tree and the progress tree each keep an
   incremental build (build dir build/ci/release). The maintainer switches the machines off at times (2026-12-16): a gate cut off is run again, not a fault.
@@ -127,9 +360,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   -config, -membership, -supervise, feature/buffer-pool, feature/zlib, pin-c536e4a, verify/0.11.0-batch), removed once their
   content is shown in develop; the forced tests and named orders; LLMS.yaml before any release.
 - **Waiting:**
-  - Tir Admin (paused), on its resume list by the coordinating session's ruling: `<service>:admin` implying the narrower
-    scopes (the kit keeps exact match meanwhile), and `internal` (500) for the contract's error table (the kit keeps
-    answering it). The vote stays "voting", state "departed", until Tir Admin rules.
+  - Tir Admin ruled both (2026-12-23, in its docs/admin-api.md working tree, uncommitted until its gate):
+    (1) **`<service>:admin` includes every other scope of that service**: a route needing `<service>:read` or any
+    `<service>:<area>.read` or `.write` takes a credential holding that scope or `<service>:admin`; no other scope
+    includes another; whoami still answers the scopes as granted. **This changes the kit before 0.16.0** (the exact
+    match at dannan/admin/api.cpp about line 756, the kit's own routes included): written on
+    `fix/admin-scope-includes` (Resume here, item 3), reds to run; tell the coordinating session and Lugh before
+    it lands (it is not the Verifier port, but it is dannan/admin). (2) `internal` (500) is in the error table; the kit keeps answering it. (3) A node's token stays
+    refused at a step-up route; which routes ask for step-up, and what, must be settable by the service's operator.
+    Read so far: step-up is per route in the service's own RouteOptions (acr_values, max_age), so a service feeds
+    it from its settings; the kit's own routes (Common, DannanRoutes) name neither acr_values nor max_age
+    (checked on eb23c577). Tir Admin answered so (2026-12-23), with rulings 1 and 2 acknowledged. The console sends plain bearer tokens, no DPoP: the Verifier port needs no request passed to it.
   - The maintainer: D12.
   - Mimir: its per-try deadline grows with the value's size (Mimir's own change).
   - No 0.16.0 tag, bump or staging without the coordinating session's fresh yes; a version only for new function or a need.
@@ -158,7 +399,39 @@ two moves out of one set that each hold one acceptor block each other.
 
 **The list kept since the 0.15.0 tag.** Most of it is 0.17.0's (Decisions, "0.17.0 opens"); D11 is withdrawn (64-bit types by name replace it) and the clock offset's age has landed.
 - To decide: a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read the steady clock; and
-  Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over.
+  Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over. **Mimir waits on it (2026-12-22):**
+  until it comes, Mimir keeps its own record of applied operations (interim forget_finished) and does not adopt the window, which
+  can answer unknown for a first try issued in a dropped span. Kept in 0.17.0; tell Mimir if it moves.
+- **A finished register change lives to its deadline (Mimir, 2026-12-22, report only, not yet proved here):** under
+  contention a `Registers::change` call that has answered keeps its fn and done until its deadline (Mimir's sim: 11,042
+  answered proposals alive after 2 s of 64 closed-loop writes of one key; none after 30 s idle; a sequential writer frees
+  each at once). Candidates Mimir names: `Run::arm_watch()`'s watchdog (captures `shared_from_this`, never cancelled) and
+  the `pause_on` timers in `Registers::Call`. The cure is a cancellable watch, or releasing fn and done on finish; prove
+  which holds it with a red first. Mimir no longer depends on it (it marks an id finished on a final outcome). Its second
+  observation, also unproved: in contended rounds one node won about 11,000 writes to the others' 21 each in 2 s; is
+  there any fairness? Both after 0.16.0 lands; Mimir was told. **Fairness, Mimir's follow-up (2026-12-22, read in
+  agreement.cpp and caspaxos.cpp, not proved here):** with 64 closed-loop writers of one key over 3 nodes for 10 s, 20,000
+  commit and exactly 42 are refused ("a higher ballot is promised"): every client of nodes 1 and 2, none of node 0's. The
+  mechanism it reads: each plain accept of node 0 carries `reserve = next_ballot(0)`, so the acceptor promises it; node 1's
+  refused prepare retries after 1 to 2^attempts ms at `counter+1`, by when node 0 has committed and reserved `counter+1`
+  itself, and at one counter the larger node id wins. Remedies it offers: a refused proposer jumps further than one
+  counter, or a reservation is not renewed (or yields) once the acceptor has refused another node's prepare since granting
+  it. Mimir disables `DISABLED_OneKeyTakesThousandsOfWritesASecondSimulated` until a Dannan release carries a fix and asks
+  which. **Placed in 0.16.0 (the coordinating session, 2026-12-23):** the maintainer's rule of 2026-12-13 puts planned
+  work in the next minor; it breaks "every command works whichever node a client talks to", and Mimir carries a disabled
+  test; it is not on the explicit 0.17.0 list. The held closures stay recorded, nobody waiting. Plan: its own branch
+  after the timers land; a sim red first (3 nodes, closed-loop writers of one key, every node's clients must commit);
+  remedy recommended: an acceptor that has refused another node's prepare since granting a reservation does not renew
+  it, so the refused proposer's retry at counter+1 is not pre-empted; the alternative, a refused proposer jumping
+  further, is kept if the red shows the first is not enough. Tell Mimir the release when it lands.
+- **JSON integers past 64 bits (Ilmarinen, through the coordinating session, 2026-12-23):** dannan/json holds an
+  integer as 64 bits, then as a double, so `ilm --jq` loses precision where gojq keeps it. Capability parity makes it
+  Dannan's. Nobody waits (the forge's API emits nothing past 64 bits). Placed in 0.16.0 by the same rule, then
+  **found material (2026-12-23):** the API is Boost.JSON's own `value`, which has no kind for an integer past 64 bits and
+  nowhere to keep a number's text; parity with gojq (exact big integers through arithmetic) means a value type of
+  Dannan's own. **Ruled (the maintainer, 2026-12-23, "Refuse now, exact in 0.17"):** in 0.16.0 `json::ParseOptions`
+  with `refuse_wide_integers` (default off) refuses such an integer and says at which byte it began; exact big integers,
+  with a value type of Dannan's own, in 0.17.0. Begun on `feature/json-refuse-wide`.
 - `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.** Two
   reports: each route under the prefix missing from `paths`, and each documented path and method
@@ -226,8 +499,6 @@ two moves out of one set that each hold one acceptor block each other.
 
 **Waiting on the maintainer**
 - **0.16.0's two agreement items** above, Aonbharr's Host and absolute-form work, and `sim::Disk`'s new mode: confirm.
-- **Dependabot:** Dannan's two pull requests (actions/checkout 4 to 7, codecov-action 5 to 7) are
-  held.
 - **The open defect:** a retiring session can close "peer closed" instead of "retired".
   - Once both ends have retired, our read can take the EOF before our write's completion settles
     us as retired.
@@ -598,6 +869,232 @@ once they are on apt.
 
 ## Decisions
 
+- **The plan is kept on develop again** (2026-12-24). While the timers branch was open the live ACTIVE.md rode on it
+  and was restored onto develop at the landing. Reason: hosted CI ignores TODO/** (ci.yml, paths-ignore), so a plan
+  edit pushed to develop starts no run, and one copy cannot drift from another. Edits are made in build/wt-develop.
+- **The Codec's red ran on the gated tree, and its gate is its green** (2026-12-24). The tests commit was put on
+  `scratch/gate-three` (equal to develop outside TODO) for the red, so the Pi's kept build is reused; the branch
+  is then merged with develop and gated once, which is also its first compile and its green, and only then pushed.
+  Reason: each item is gated once and nothing is run twice (the coordinating session's rule).
+- **The Codec chain call's shape for 0.16.0** (the coordinating session, 2026-12-23, having read the note's draft
+  1 whole): the narrow shape is accepted as Dannan's own change, since MemoryStore still applies at every keep and
+  so gains no way to lose anything. On a chain fault MemoryStore counts and goes on by apply, with one WARN naming
+  the space at the first fault (not per fault), so it is seen outside tests. A codec that sets chain and leaves
+  the default summary is refused at construction: it cannot be right, so that is an invariant and not a nanny.
+  The hardening (the accept carries the summary and length the delta leaves, checked by the acceptor at the keep)
+  is written into the 0.17.0 batched round's design. **The hold** (the maintainer's ruling of that night on a
+  store's loss, "accept the loss - no"): Dannan's contract may allow a store to keep without applying, but no
+  durable store ships keep-on-chain-alone on trust. **Reworded by the coordinating session on reading draft 2
+  (2026-12-23), which found a fourth cause** (no proposer applies its delta, so an acceptor's apply at the keep
+  is all that stops a delta the owner's maker got wrong): until the hold lifts every durable store applies at
+  every keep; the 0.17.0 check alone does not lift it; it lifts only when the fourth cause is also closed, by a
+  rule in the 0.17.0 design that a delta has been applied by someone before a quorum can commit it, or by the
+  owner's two-part written argument (its summary names one value; its delta maker cannot make a delta its apply
+  refuses) read by the coordinating session and put to the maintainer. The coordinating session tells Dagda and
+  Mimir; it does not hold 0.16.0.
+  **For the 0.17.0 batched round's design, owed there** (build/designs/codec-chain.md, its last section): the
+  accept carries, per name with a delta, the summary and length the delta leaves (`Deltas::summaries` already
+  asks a value-less change for the summary; the length is new) and an acceptor checks its chain answer against
+  them at the keep, need_whole on a difference; and the rule that closes the fourth cause, one of: the proposer
+  applies where it holds the value, or a store option that applies at the keep unless told a peer of the quorum
+  has. A wrong chain answer alone is not state lost (the value voted for is whole): the store answers
+  summary(value) from the making and counts the fault.
+
+- **The Codec chain call: "0.16.0, but design first"** (the maintainer, 2026-12-23, by interactive question, both
+  costs put to him): it goes into 0.16.0 only after a written design note answering its two open questions (what a
+  store that has not applied answers to prepare and adoption; need_whole when chain refuses) has been read by the
+  coordinating session. Then its own landing with its own red and gate. The coordinating session, Dagda and Mimir
+  are told.
+- **The sign-on's settled points** (2026-12-23). The coordinating session: the shape accepted; WARN per sign-on on
+  a plain listener and allow, `refuse_plain` to refuse, loopback excepted; sessions in one node's memory for
+  0.16.0, its cost in the guide, a cluster-checkable session later when a service asks (it tells the maintainer);
+  the per-user ceiling 30 s; lifetime, idle and max_age counted on the time source, the wall only for figures
+  shown; the token's fixed prefix and FirstOf routing by prefix; a cost floor WARN; the stored forms as secrets;
+  a configured user's back-off never evicted. Tir Admin, as the contract's owner: `POST` and `DELETE /session`
+  outside `/api/v1/`; the manifest's optional `"password": "/session"`; `urn:dannan:acr:password`; CORS on the
+  route as on the API, and the body only as `application/json`. Where the two differed (CORS on the route), the
+  contract's owner rules, as the coordinating session said it would.
+- **The scope rule lands on its own after the gate of four** (the coordinating session, 2026-12-23).
+- **CORS on `/session`, as held by the coordinating session** (2026-12-23, no objection to the contract owner's
+  ruling): only the configured allowed origins, never a wildcard and never Allow-Credentials; with no origins
+  configured the route answers no cross-origin page at all (both tested); `application/json` only, else 400,
+  tested with the form types a page can send without a preflight; the token stays in page memory in the console
+  too. The guide says what it costs: a script on an allowed origin can put guesses to the route, bounded by the
+  same back-off.
+- **The gate of four builds in the tree the red runs kept** (2026-12-24, this session's, accepted by the
+  coordinating session): an incremental build of the same configuration, not a clean one, because the cluster had
+  fourteen sessions queued and a clean -j2 build costs about 40 minutes more; the clean build of the final tip is
+  hosted CI's, and done is not reported before it ends.
+- **MemoryStore is handed its logger and its space's name by its constructor** (2026-12-24, this session's, in the
+  Codec note): it had neither, and the coordinating session's WARN names the space. Two trailing defaulted
+  arguments; with no logger a chain fault is counted and not said. A codec with chain and no apply is not refused
+  (nothing is wrong with it for this store: every delta is asked whole and chain is never asked); only chain with
+  the default summary is, since that can never be right.
+- **No push of code before its first compile on a Pi** (2026-12-23, this session's own means, answering the
+  coordinating session): the sweep's mend reached the forge without ever compiling, because `tools/ci.sh check`
+  does not compile and nothing is built on the Mac. A branch's code is committed locally, compiled on a Pi, and
+  only then pushed.
+- **The kit's password sign-on is 0.16.0's** (the maintainer, 2026-12-23, his choice in the coordinating session's
+  interactive round, relayed: "Dannan kit, 0.16.0"): the one password sign-on for services' standalone admin pages is
+  built in Dannan's admin kit, as an adapter of the Verifier port plus its sign-on route; Lir, Louhi, Mimir and
+  Kvasir write none of their own (it answers his 2026-11-20 order to them for "both a username/password and Lugh").
+  The design is Dannan's. The coordinating session's asks, its own words and not the maintainer's: no RSA, a password
+  never logged or echoed, bounded readers, back-off per address and per user, what a signed-on session counts as for
+  step-up said plainly, red first; the design note goes to it before any code, with its place in 0.16.0's order
+  against the gate of four. Reason for the place: one implementation in the lowest project all four reach.
+- **`<service>:admin` includes that service's other scopes, in the kit** (Tir Admin's ruling, 2026-12-23): the rule
+  holds only for a route whose scope is this service's own (`<service>:` prefix); a route naming another service's
+  scope is matched exactly. Reason: the contract says "of that service", and admin here must not open what another
+  service's scope guards.
+- **0.16.0's remaining order** (the coordinating session, 2026-12-23): JSON, (B), (A) on (B), then the timers with the
+  relayed open, the wire version tests, LLMS and contended-round fairness, then Boost 1.93.0 with its matrix, the
+  sanitized packages and the full matrix once; each gated once, no reruns; tell the coordinating session when all of it
+  is on develop and green. Reason: planned work goes in the next minor, not a later one (the maintainer's rule). The
+  fairness remedy is not designed until the coordinating session brings Mimir's write-path profile, which may land in
+  the per-name round. Heads-up (2026-12-23): Mimir's gate is a standard Redis server's write rate; its trace of the
+  per-name round counts about 10 thread hops and 12 to 14 whole-value copies a write, and it expects to ask, with a
+  measurement and through the coordinating session, for a batched or log-shaped change in 0.17.0. The fairness remedy
+  must not stand in that change's way.
+  Mimir's profile (2026-12-23; mimir build/gate-results/2026-12-23-prof1/SUMMARY.md): a lone node, MemoryStore, no
+  network or disk, 130 to 267 us of CPU a write against Valkey 8's 14 us; 25 to 43% of samples in malloc, free and
+  memcpy; Dannan's agreement code 12% (MemoryStore load, keep and prepared; Attempt and Accept teardown; keep_last; Run
+  construction): a strand, timer and Attempt per write, and whole-value copies. The batched or log-shaped round's
+  design (after 0.16.0; its placement is the maintainer's, with the design in hand) carries a per-write CPU budget
+  measured the same way.
+  **Mimir's addition for the 0.17.0 design (2026-12-23, agreed with Dagda; nothing before 0.16.0's gate):** one more
+  optional call in the store's Codec beside apply and summary: `chain(summary, length, delta) -> (summary, length)`,
+  or nothing. Contract: when it answers, the delta applies to any value with that summary and length, and the answer
+  is exactly summary() and the length of apply()'s result; nothing: the store reads the base and applies, as now. Why:
+  DurableStore's keep of a delta reads the base whole, applies and hashes the whole result for every value over
+  4 KiB, so an accept costs the value and not the delta. With it a store keeps the delta and the new summary and
+  length with no read of the base; a delta that does not apply would then be found only at the next read, after the
+  keep was answered durable, so the contract must be certain (Mimir holds it by a property test and a fuzz target on
+  the delta's decoder). **Owed in the design:** whether prepare answers and adoption (accepted ballot, base ballot,
+  delta, the summary the delta leaves) hold for a store that has not applied the delta; whether need_whole stays the
+  store's answer when chain refuses and the base is not held. Dagda builds its half once the Codec has the call;
+  Mimir passes the answer on.
+  **Mimir's review request (2026-12-23, after 0.16.0):** sections 6 and 4.2 of mimir
+  build/designs/write-path-rethink.md (at Mimir's efd28c4f): (a) a batched round, many names to one set in one message
+  each way, one acceptor pass; (b) an accept carrying an operation against a base ballot, applied by the hosted system's
+  function, the whole value only for catch-up; (c) no per-change strand, timer or heap Attempt, no encode, decode or
+  hash for the local acceptor; (d) the batched call per peer per tick for merge runs, with the hybrid stamp; (e)
+  AppliedWindow with its drop count. **Reviewed 2026-12-23** (the maintainer's "Dannan reviews now", through Mimir and
+  the coordinating session), sent to both: the shape sound; (b) is mostly change_deltas() already (the operation is
+  the delta, applied by the owner's AcceptorStore keep()); missing: catch-up within the same round, delta changes
+  outside "done means done", no stamp, guards or transaction with deltas. The hole raised: an acceptor holds what it
+  accepted, not what was chosen, so a keyspace that is both the AcceptorStore and read locally can show a write that
+  never commits. (a) not atomic, a same-key chain on the fast path, per-set majorities; (c) Dannan's part of the CPU
+  budget to be named, an optional summary kept to catch a divergent apply; (d) a largest value per merge run, Dannan
+  moving no large data; (e) 0.17.0's. **(a) to (d) placed in 0.17.0** (the maintainer, 2026-12-23, "Both in 0.17.0"),
+  the design after 0.16.0.
+  **Mimir's revision 3** answers it (reads return committed state; the accepted delta kept unapplied beside the key; the
+  delta is the command's effects; a chained summary; batches transport only; new (f), several names of one slot all or
+  none; needed: done-means-done for deltas, guards with deltas). Answered provisionally: the adopter wants accepted
+  ballot, base, delta and its summary from each prepare answer, the whole fetched from a holder; the chained summary is
+  acceptable; intents as deltas through txn_begin is the path; (f) needs its own proof. Asked of the maintainer through
+  the coordinating session: Mimir's 64 MiB inline value against Dannan moving no large data (recommended about 1 MiB,
+  larger in Dagda by reference). Mimir's side, given to the coordinating session: a low limit ships with large values
+  in Dagda in the same Mimir release; rounds and merge runs carry small effects, so only the whole-value fetch (catch-up,
+  need_whole) needs the by-reference path. For the design: a low limit on a round's payload costs Mimir little.
+- **(A)'s guarantee is scoped to the stamped change's own name** (the coordinating session, 2026-12-23, option 1): a
+  raise orders only changes of its own name. Reason: Kvasir, the only consumer, routes every raise and change of a range
+  through the range's name; a slot-wide raise reads the whole slot and needs its own design, recorded as a 0.17.0
+  question for when a consumer needs cross-name ordering. Conditions: the cross-name test asserts the scope; the header
+  docs say it in one sentence; the same-name red comes from a break. Dannan tells Kvasir when it lands.
+- **Planned work goes in the next minor** (the coordinating session, 2026-12-23, applying the maintainer's rule of
+  2026-12-13): contended-round fairness and JSON integers past 64 bits are 0.16.0's, not 0.17.0's. Reason: only the
+  maintainer's explicit 0.17.0 list goes later; fairness breaks "every command works whichever node a client talks to".
+  If either would hold 0.16.0 materially, say so with the reason first.
+- **The punch's race is cured by cancelling, not closing** (the coordinating session, 2026-12-23, Option A): only the
+  connect's handler closes the socket; a connect that won the race with its bound is a connection; `local_endpoint` with an
+  error_code. Reason: a close on the strand ahead of a queued success leaves the handler a dead socket, and the throw ends
+  the process.
+- **A snapshot read raises its slot's stamp floor, a guarantee of 0.16.0** (the coordinating session, 2026-12-23): after an
+  identity change with raise_stamp = S, every later commit in the slot stamps above S, fast path and a decider whose clock
+  is behind S included; the guide says so, with the rule that a raise below the floor is a silent no-op. Red test first;
+  a red beyond the missing guarantee goes to the coordinating session before any mend. Tell Kvasir when it lands. Reason:
+  Kvasir's cross-range snapshots ship on 0.16.0, and without it a later commit decided on a slow clock lands at or below S.
+- **A stamped plain change, checked in the accept, is 0.16.0's** (the coordinating session, 2026-12-23): the stamp travels
+  in the accept; an acceptor refuses when its slot floor is at or above it, telling the floor; the same accept raises the
+  floor; the retry goes to max(floor told + 1, HLC now). Stamped change_deltas and Changed::repeatable are refused. If
+  the adoption test shows the floor raise is not carried when another proposer adopts the value, back to the
+  coordinating session before mending. Tell Kvasir when it lands. Reason: Kvasir's cross-range commits ship on 0.16.0 at
+  one round per commit, and a floor taken from the prepare alone misses the fast path and raises through other names.
+- **Boost 1.93.0 goes into dannan-boost with Dannan 0.16.0** (the coordinating session, 2026-12-23): Reason: the
+  next-minor rule, and 0.16.0 is already a one-way move every consumer rebuilds for, so it costs them nothing more. A
+  published 1.92.0 advisory in what the stack uses (Asio, Beast, JSON) before then is a need of its own, told at once.
+- **Hearth's WebSocket and Mimir's batched round ((a) to (d)) are 0.17.0's** (the maintainer, 2026-12-23, "Both in
+  0.17.0", relayed by the coordinating session), beside check_openapi and AppliedWindow; their designs after 0.16.0.
+  Reason: planned work goes in the next minor; neither is needed for 0.16.0. Still asked: the 1 MiB inline limit, and
+  the custody clock ceiling mend in 0.16.0.
+- **One gate for the timers, the wire version tests and LLMS** (the coordinating session's ruling, 2026-12-23, resting
+  on the maintainer's "test once"; not the maintainer's own word). Reason: three cold gates for one large change, one
+  test file and one docs change waste about four hours of cluster time. Conditions: (1) each branch's own new tests
+  seen red already, said per branch in the report; (2) the three squashes land back to back and are pushed together,
+  the last shown equal to the gated tree outside TODO; (3) if the combined gate fails, nothing is mended in the
+  combined tree: one at a time, the smallest first, to find which; (4) done is reported only with the hosted run on
+  the final tip. The record says the two intermediate commits were not separately gated.
+- **The sweep's mend is in 0.16.0, and may join the one gate as a fourth landing** (the maintainer placed it,
+  2026-12-23, asked by question: "Yes, in 0.16.0"; the gate is the coordinating session's ruling, its own). Why
+  0.16.0: finishing a dead owner's records is what a sweep is for, and it fails at it for every later slot exactly
+  while a replica is away. Why the one gate: the same conditions hold for four as for three (its red seen first,
+  the squashes back to back, the last shown equal to the gated tree outside TODO, a failed combined gate falls back
+  to one at a time, the hosted run with it), and a fourth cold build is saved.
+- **Waiting sessions build against develop before the tag** (the coordinating session, on the maintainer's yes,
+  2026-12-23): each builds against Dannan's develop in a private prefix, so integration reports come before the tag;
+  a fault found that way comes here and to the coordinating session at once. Reason: faults found before the tag cost
+  no patch release.
+- **The custody clock ceiling mend is 0.16.0's** (the maintainer, 2026-12-23, "Yes, in 0.16.0", relayed by the
+  coordinating session): behind (A) and before the timers, red test first. Reason: a stamp could repeat on every Mimir
+  node given custody.
+- **The inline value limit is about 1 MiB a round or merge run** (the maintainer, 2026-12-23), larger values in Dagda
+  by reference, shipping in Mimir 0.3.0. **Multi-key** accepted as Mimir stated it (about three round trips across
+  slots, two for a guarded EXEC); the one-slot multi-name accept ((f)) is added to 0.17.0, with its own proof.
+- **max_txn_parts past 256 is 0.17.0's** (the coordinating session, 2026-12-23): with piece registers, record format 2
+  behind an advert, batched locks and resolves, proved at thousands of parts across a transfer and a restart. Reason: it
+  depends on piece registers and would hold 0.16.0; the maintainer had already ruled "a later release" (2026-12-16).
+- **The punch race's proof is a tests-only hook (B)** (the coordinating session, 2026-12-23): `PunchOptions::connect_answered`
+  runs on the open's strand as a connect answers, and the answer is acted on after what it queued. Reason: the seamless
+  proof (A') hung on the reactor's order, which a later Boost could change and turn the test green on the old code; the
+  hook forces the order every time and fits the ports rule. (A test-driven io alone failed: runs12.)
+- **JSON integers past 64 bits are refused on request now, exact in 0.17.0** (the maintainer, 2026-12-23, "Refuse now,
+  exact in 0.17"): an opt-in parse option, default off, says where; Dannan's own value type with big integers waits.
+  Reason: Boost.JSON's `value` has no kind for them, and a value type of our own is not a patch-sized change.
+- **Stop is proven at the path maker, not the node** (2026-12-22): Node::stop's `cancel_outbound_calls` stops the client,
+  which cancels the adopt's handshake before `Paths::stop()`, so a node-level test passes with the path maker's stop broken.
+  Paths is handed its client and never stops it, so its own stop must end its waits; the test keeps the client running.
+
+- **A full queue and a missing route are waited on by signal, not polled** (the coordinating session's ruling,
+  2026-12-22): a session room signal and a client route-arrived signal, new API in 0.16.0. Reason: the 5 ms retries have
+  no bound in time, so a TimeWait would only make a slower poll; the signal is the root fix. Each wait still ends at its
+  bound, with no lost wake-up and stop() proven on a still clock.
+
+- **The IoC check's timer rule lands with a named exception list that can only shrink** (the maintainer, 2026-12-22,
+  relayed: "Rule + exceptions"). Reason: moving about twenty more components would hold 0.16.0 for days; the rule still
+  refuses any new real wait, and the listed ones move in 0.17.0.
+
+- **Every client and path-maker timer moves in 0.16.0, the heartbeat and the ping probe included** (the coordinating
+  session, 2026-12-22, relaying the maintainer's ruling: "Move in 0.16.0" covers every client timer). Reason: one clock for
+  every wait, so a stepped clock drives all of them and stop() ends them on any clock. The server's timers and an IoC timer
+  rule were put to the maintainer, who answered "Both in 0.16.0" (2026-12-22): every timer behind the port, and the
+  IoC check enforces it.
+
+- **A wait that something else can end is ended by `TimeWait::expire()`** (2026-12-22): where the client cancelled a timer so that
+  its handler, `reverse_expired`, ran once for every end, it now expires the wait's TimeWait, which posts the same task once at once
+  and lets the polling timer go. Reason: a cancel on a watched clock that never moves would leave the end unrun and stop() waiting;
+  expire() keeps the strand order and the once-only end on any clock without a second path for "settled" and "timed out".
+
+- **A level 0 path's wait and its adopted handshake are bounded on the client's time** (2026-12-21, asked for by the coordinating
+  session under the maintainer's IoC rule, which puts every timer behind the port): the path maker counts the same deadline on
+  `ClientOptions::time`, so one deadline runs on one clock, and a stepped clock ends them. This narrows the decision of 2026-12-10
+  for these two waits only; a dial, the reverse waits, the observation and a punch stay on real timers until the maintainer answers.
+
+- **2026-12-21, the relay waits for neither end's DATA lane as a circuit opens.** Each end waits for its own, inside the open's deadline; the far end's handshake is
+  timed from the offer, so a wait at the relay after it spent the handshake's time. A lane that comes later is taken when it is up. Agreed by the coordinating session.
+- **2026-12-21, a test of a wait on injected time steps the clock by hand, past each wait as the wait tells of itself (`lane_wait_hook`).** The coordinating session:
+  time is injected and stepped, never slept or left to run, nor run at the real clock's rate.
+- **2026-12-21, a relayed open has one deadline, the caller's, handed down to every wait inside it.** Waits with limits of their own add up past the opener's, so the
+  fallback to CONTROL came too late to be used. In 0.16.0, because it is the relay carrier's own path (the coordinating session agreed).
 - **2026-12-21, a peer that shares no wire version is proven from the hello's leading fields alone, and `admit` is not asked of it.** A later wire may lay the
   rest of the hello out otherwise, and decoding it first would hide the mismatch. Lost: nothing a member of the cluster may not know, the range itself.
 - **2026-12-21, a message of more than one fragment that tells no total is refused.** Wire 4 always tells it, so the untold join, its strand turns and its
@@ -1661,7 +2158,9 @@ once they are on apt.
   needs fails the test** (settled 2026-12-10). A list that can only be too long hides debt; this one
   says what is true. `ThreadCpuReporter` is given its `TimeSource` and its CPU reading, with no
   defaults, for the same reason as the rest: a hidden clock is a clock the root cannot replace.
-- **The reach paths' bounds are on the node's clock; their waits on real sockets are not** (settled
+- **Superseded 2026-12-21 by the maintainer ("Move in 0.16.0"): every timer in the client and the path maker is on the
+  port, the dial, the reverse waits, the observation and the punch included; stop() cancels them on any clock.** Was:
+  **The reach paths' bounds are on the node's clock; their waits on real sockets are not** (settled
   2026-12-10, under the maintainer's IoC rule). On it: the finish bounds at the relay and the far
   end, the move-up interval, and the wait for a DATA lane. On real timers, as the client's dials
   are: the observation's timeout, a punch's attempts, pauses and window, and a full queue's

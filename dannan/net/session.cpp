@@ -365,7 +365,7 @@ Admission Session::call(MessageType type, Bytes&& payload, sched::FrameType fram
   return out;
 }
 
-void Session::notify(Message message, sched::FrameType frame, asio::any_io_executor executor, std::function<void(bool)> sent) {
+void Session::notify(Message message, sched::FrameType frame, asio::any_io_executor executor, std::function<void(bool)> sent, std::function<void(bool)> room) {
   {
     contract::Lock lock(_mutex);
     // Nothing follows this end's retire notice: a far end holding both notices closes without waiting, and a write
@@ -378,9 +378,24 @@ void Session::notify(Message message, sched::FrameType frame, asio::any_io_execu
     }
     OutboundQueue::Sent told;
     if (sent) told = [executor, sent](bool ok) { asio::post(executor, [sent, ok] { sent(ok); }); };
-    (void)_queue.push(0, frame, std::move(message), false, std::move(told));
+    try {
+      (void)_queue.push(0, frame, std::move(message), false, std::move(told));
+    } catch (const OutboundRefused& refused) {
+      // Under the lock that refused: the next write's telling cannot come between.
+      if (room && !refused.too_large) _rooms.emplace_back(std::move(executor), std::move(room));
+      throw;
+    }
   }
   kick_writer();
+}
+
+void Session::tell_rooms(bool there) {
+  std::vector<std::pair<asio::any_io_executor, std::function<void(bool)>>> rooms;
+  {
+    contract::Lock lock(_mutex);
+    rooms.swap(_rooms);
+  }
+  for (auto& [executor, room] : rooms) asio::post(executor, [room = std::move(room), there] { room(there); });
 }
 
 bool Session::try_notify(Message message, sched::FrameType frame) {
@@ -486,6 +501,7 @@ void Session::write_next() {
                         // After the progress, released: one who sees the count rise may rely
                         // on the write's progress already being recorded.
                         if (self->_options.traffic) self->_options.traffic->note(true, frame, bytes);
+                        self->tell_rooms(true);
                         self->settle();
                       };
                       if (self->_options.on_written)
@@ -525,6 +541,7 @@ bool Session::mark_closed(const std::string& why) {
   }
   if (tick) tick->cancel();
   if (linger) linger->cancel();
+  tell_rooms(false);
   for (auto& [_, call] : pending)
     asio::post(call.executor, [done = std::move(call.done), why] { done(CallOutcome{std::nullopt, "peer channel closed: " + why, {}}); });
   return true;
