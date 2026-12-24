@@ -49,8 +49,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (2) Part 0, agree::FileStore: landed d8cd16e4, gate 3150 of 3150, docs 0 (COMPLETED.md). Follow its hosted CI.
   (3) Part 1, the agreed roster, feature/agreed-roster (build/roster/wt-roster). Step 1a red commit fc120193: the
   value (dannan/placement/roster.h: Roster, RosterMember, MemberState, encode/decode, founded, joined, with_state,
-  with_weight, with_domain) and test/placement_roster_test.cpp (17 tests), with a stub. The real roster.cpp waits at
-  build/roster/roster.cpp.real. Next: red run, real code, green. Then 1b: the node serves `dannan.roster` on a
+  with_weight, with_domain) and test/placement_roster_test.cpp (17 tests), with a stub. Red on a Pi: 15 of 16 failed
+  (the 16th, an encoding comparison, now asserts the founding first); real code 01db1963; green 69 of 69 (RosterTest,
+  FileStoreTest, MemoryStore). The crash test covers 82 cut points, torn and not (told). Next: 1b: the node serves `dannan.roster` on a
   FileStore under state_path/agreement/roster (part 0 is landed; node.cpp:838 builds the Agreement) and advertises
   `dannan.roster`; 1c: a component that founds the roster (compare-and-set on the empty register, once every active
   member advertises it), joins newcomers by compare-and-set, and moves the roster's slot onto every active member
