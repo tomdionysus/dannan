@@ -158,7 +158,9 @@ void Server::accept() {
     if (_stopped) return;
     ++_operations;
   }
-  _acceptor.async_accept(_io, [this](const boost::system::error_code& error, asio::ip::tcp::socket tcp) {
+  _acceptor.async_accept(_io, [this](boost::system::error_code error, asio::ip::tcp::socket tcp) {
+    // A failure the options' fault answers is the accept's own: the socket closes as it goes out of scope.
+    if (!error && _options.accept_fault) error = _options.accept_fault();
     // One connection's trouble is that connection's: whatever happens, the
     // listener goes on and this operation ends.
     try {
