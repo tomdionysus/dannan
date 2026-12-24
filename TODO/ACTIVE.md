@@ -133,6 +133,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        changed up to eb23c577); test::SteppedTime, test::SteppedWall and the sim world are what it uses; no fake
        of Agreement is installed or planned, so its port fakes are its own, checked against the real Agreement
        in the sim world.
+     - **Owed in the next report to the coordinating session (Epona's suggestion, relayed 2026-12-24):** offer
+       `dannan::agree::NameBefore` (agree/wire.h; it works round GCC 14's release-build -Wstringop-overread on
+       comparing two byte vectors) from dannan/contract/ beside names.h, and say 0.16.0 or 0.17.0. My answer,
+       to send with the gate's report: 0.17.0. It is already in an installed header, so a hosted system can use
+       it today by including dannan/agree/wire.h; moving it is a convenience and an API change nobody waits on.
      - **Dagda's report (2026-12-23), answered from reading, not a run:** one sim case of its own, green on
        0.15.0 and red on 5ad4c7ea: a node cut off for 5 s and healed has no active peer 10 s later, and is whole
        at 60 s. The reading: since f68838c the sim transport closes a route silent for dead_after_ms (2000), so a
