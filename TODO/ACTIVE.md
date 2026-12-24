@@ -66,27 +66,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      COMPLETED.md. Pushed (origin and forge), develop b7c66b27; the coordinating session has the counts; Kvasir,
      Dagda, Mimir and Lugh are told. **Owed:** hosted run 51475544365 on b7c66b27 followed to its end (the clean
      build; background task, build/ci-four.log), then done reported to the coordinating session, or red at once.
-  3a. **The admin kit's `<service>:admin` scope rule** (`fix/admin-scope-includes`, build/admin/wt-admin, tests
-     c7a72d8f, the rule 4f092a99, pushed): reds seen and accepted (r1 1 of 112, r2 1 of 112, green 112 of 112;
-     build/admin-red.txt). develop merged (b35e669a, local; CHANGELOG both sides kept; ci.sh check 0). **Its gate is
-     running** since 2026-12-24 00:50Z (from build/admin/wt-admin, `TREE=wt-ceilred LIMIT=6000 bash
-     ../../gate-on.sh <ip>`, log build/gate-scope.log, which ends "gate rc=N"; the claim "main" on a Pi until
-     01:40Z, to release or move when it ends). On green: push the branch, then from build/wt-develop
-     `bash ../land.sh fix/admin-scope-includes ../land-scope.txt scope` (rec.py has the key; it reads
-     build/scope-red.txt and build/gate-scope.log), push develop, follow hosted CI, the commit and counts to the
-     coordinating session, Tir Admin, Lugh and Mimir. Lugh is told and its adapter is not crossed; it leans on
-     step-up still being asked of a principal holding `<service>:admin` (true in the code): **a test of that
-     pairing is owed with the sign-on's step-up tests**, seen red by a scratch break.
+  3a. **The admin kit's `<service>:admin` scope rule: landed 2026-12-24**, one squash 57a7fb25 (record e4117020),
+     pushed. Gate once on a Pi at the merged tip b35e669a: build 0, **2835 of 2835**, docs 0
+     (build/gate-scope.log). The coordinating session, Tir Admin, Lugh and Mimir have the commit and counts.
+     **Owed:** hosted run 51477915492 on e4117020 followed to its end (background task, build/ci-scope.log),
+     reported green or red. **A test that step-up is still asked of a principal holding `<service>:admin` is
+     owed with the sign-on's tests** (promised to Lugh).
   3b. **The Codec chain call** ("0.16.0, but design first"; Decisions): `feature/codec-chain` (build/codec/wt-codec,
      off eb23c577, **local, not pushed, not yet compiled**): 50807c68 the tests with the member declared and unused,
      73f9864f the code, 514681c0 the contract and docs, 1c5a2353 Dagda's sentence; ci.sh check 0. Eleven new
      tests. **Red seen** (build/codec-red.log, build/codec-red.txt; `scratch/codec-red` 254b60a1, the tests commit
      on the gated tree, filter `MemoryStore*`, once): **9 of 37 failed**, the nine that need the code; 28 passed.
-     develop merged (f83ad189, local; CHANGELOG and upgrading.md both sides kept; ci.sh check 0). **Next, after
-     the scope rule's gate frees the cores:** its own gate once from build/codec/wt-codec (`TREE=wt-ceilred
+     develop merged again after the scope rule landed (5b716627, local; CHANGELOG both sides kept; ci.sh check
+     0). The eleventh test's red is running first (`scratch/codec-eleventh` in build/codec/wt-codecred, log
+     build/codec-eleventh.log, ends "run rc=N"). **Next:** its own gate once from build/codec/wt-codec (`TREE=wt-ceilred
      LIMIT=6000 bash ../../gate-on.sh <ip> > ../../gate-codec.log`; its first compile and its green), then push
-     the branch, the red counts to the coordinating session (not yet sent), merge develop again if the scope
-     rule landed meanwhile (docs only would differ: say so, or gate after the scope rule lands), `bash
+     the branch, `bash
      ../land.sh feature/codec-chain ../land-codec.txt codec` (rec.py has the key); tell Mimir and Dagda.
      **Owed before its gate (the coordinating session, 2026-12-24, which accepted the 9 of 37):** the eleventh
      test, `MemoryStoreTest.AChainWithNoApplyIsNeverAsked`, has no red, and each test is seen red once. A scratch
@@ -103,8 +98,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      Code may start now: its own branch off develop, every test red first on stepped time, compiled on a Pi before
      any push, red counts to the coordinating session, its own gate. Docs: the admin guide, the changelog, the man
      page for `dannan-admin user`. **Begun, 2026-12-24:** branch `feature/admin-password-sign-on`
-     (build/signon/wt-signon), the note at TODO/2026-12-23-admin-password-sign-on.md (f8fe8230, pushed); no code
-     yet. Read for it, so as not to read again: tokens.h and tokens.cpp are the model (TokenStore, tokens_from,
+     (build/signon/wt-signon), the note at TODO/2026-12-23-admin-password-sign-on.md (f8fe8230, pushed). **The
+     tests, the code and the docs are being written on the branch by a subagent of this session** (three local
+     commits in order: the tests on a stub, the code, the docs; nothing compiled, nothing pushed); when it
+     reports, read its diff, compile the stub commit on a Pi and see the tests red, then the code. rec.py needs
+     a `signon` key. Read for it, so as not to read again: tokens.h and tokens.cpp are the model (TokenStore, tokens_from,
      make_token, the constant-time `same`, reload under a mutex, verify posting to the executor);
      crypto::PasswordHash::verify(Secret, stored) answers a PasswordCheck (matches, differs, unreadable,
      past_limits, failed; `stored` cost read); test/fixtures/crypto_fakes.h has SeededEntropy and
@@ -144,8 +142,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        are one change: a typed mark on TxnOutcome carried into Outcome (an enum of the kinds, `why` kept for a
        person), set at each place the Txn ends. It adds a field to two installed structs, which after the tag
        would wait for 0.17.0. **Recommendation: 0.16.0**, after the Codec, on its own branch, its tests red first
-       (one per kind). **The maintainer's yes is owed first** (a consumer's ask changes Dannan only with it):
-       asked by question at the next point where no Pi job waits on this session.
+       (one per kind). **Placed in 0.16.0 by the coordinating session (2026-12-24), which tells the
+       maintainer.** His rule to this session is that a consumer's ask changes Dannan with his word, so the one
+       question is still put to him, with Hearth's mend beside it, at a point where no Pi job waits behind it;
+       the branch work goes on meanwhile and only the landing waits for the answer.
        (c) txn_sweep()'s pacing owned by Dannan as a node setting: **0.17.0** (this session's call, asked for by
        the coordinating session). Reason: a sweep needs the space's serving and, for stepwise transactions, the
        host's resolver, so the pacing belongs on the Registers facade with a time port, which is a new piece of
@@ -162,7 +162,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        destructor touches the Context), red once under the address sanitizer, then the mend, on its own branch
        with its own gate. The shape leaned to: one step on ProgramSpec, called once when prepare has returned and
        `host` is never called, before the Node is destroyed. Hearth and the coordinating session get the result.
-     - **Reported to the coordinating session 2026-12-24 00:58Z:** Dagda's figures, the answers to Epona's three
+     - **Reported to the coordinating session 2026-12-24 00:56Z, and accepted:** Dagda's figures, the answers to Epona's three
        ((a) and (b) 0.16.0 with the maintainer's yes, (c) 0.17.0; the guide's transactions page already states
        the sweep duty, nothing added), NameBefore.
      - Kit candidates Mimir raised, **not placed** (ask before doing): a count of streams per subject and in
@@ -936,6 +936,10 @@ once they are on apt.
 
 ## Decisions
 
+- **The typed kind and the failed-start mend are built on their branches now and the maintainer is still asked
+  before either lands (2026-12-24).** Reason: the coordinating session placed both in 0.16.0 and said no ask is
+  needed, but the maintainer's rule to this session (2026-11-30) names him for a change a consumer asked for; a
+  branch costs nothing to hold, a landing is the change.
 - **The prepare-then-failed-start lifetime gap in run_node_program is mended in 0.16.0 (the coordinating
   session's ruling, 2026-12-24).** Reason: whoever makes a thing destroys it in reverse order, and the kit gives
   a host no step to do so when start fails after prepare; every host that makes its store in prepare has the
