@@ -907,6 +907,16 @@ class DANNAN_API Agreement {
   /// be told afterwards whether it was taken: the record is laid once, and never again without the floor a
   /// reader may have left in it (txn_state()).
   ///
+  /// `TxnOutcome::ended` says by type how one that neither committed nor was declined ended (0.16.0); `why` says it
+  /// for a person and is never to be parsed. `TxnEnded::refused`: as made it can never commit (how it is formed, an
+  /// `fn` that throws or answers what cannot be used, new values past one value's bound, a slot whose stamp floor is
+  /// the largest stamp): beginning it again unchanged ends the same way. `TxnEnded::aborted`: contention, with nothing
+  /// of it written (aborted by another, a lock taken back, a first lock lost, a guard that had changed or is held):
+  /// begin it again, as a new one. `TxnEnded::unreached`: the cluster, or this node, could not carry it through in the
+  /// time given (a part not locked, a name another held until the deadline, a guard that could not be checked, a
+  /// replica that does not publish what a guard needs, a clock that gave no stamp): nothing of it stands, and the same
+  /// transaction may succeed later. `TxnEnded::unknown`: with `unknown`, as below, and never read as nothing written.
+  ///
   /// `TxnOutcome::unknown`: the record could not be read after a commit of it was tried. The record
   /// says which way it went until it is cleared, and nothing does after. A caller that may try again
   /// keeps a mark of its own in what it writes, and has `fn` decline on seeing it. Each step is a change,
@@ -992,6 +1002,8 @@ class DANNAN_API Agreement {
     /// answer, as transact() does (`TxnOutcome::values` and `result` are empty); then `resolver` for each of
     /// `slots`, with the outcome as it went. Every intent must have been laid before this is called, and
     /// every slot that has one named in `slots`: the record names them, for another node to finish it by.
+    /// `TxnOutcome::ended` says how one that did not commit ended, as transact() says: aborted by another, the
+    /// commit's outcome unknown, or not reached, where this node's agreement had ended or its clock gave no stamp.
     ///
     /// A committed record is cleared once every slot is resolved, and stays otherwise. An aborted one is cleared
     /// whatever became of its slots. A slot that has not answered within AgreementTuning::resolve_wait is told

@@ -4247,10 +4247,11 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     resolved = nullptr;
   }
 
-  // Refused before anything is written.
-  void refuse(std::optional<size_t> part, std::string why) {
+  // Refused before anything is written: for how it was made, unless `how` says otherwise.
+  void refuse(std::optional<size_t> part, std::string why, TxnEnded how = TxnEnded::refused) {
     out.refused_part = part;
     out.why = std::move(why);
+    out.ended = how;
     tell(out);
     tell_resolved({});
   }
@@ -4280,8 +4281,10 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     for (size_t i = 0; i < parts.size(); ++i) {
       if (parts[i].guards.empty()) continue;
       const auto set = "a replica of part " + std::to_string(i) + "'s set does not publish that ";
-      if (!core->guards_served(space, ReplicaSet::of(parts[i].replicas, parts[i].version))) return refuse(i, set + "it checks guards: nothing was sent");
-      if (!core->stamps_served(space, parts[i].replicas)) return refuse(i, set + "its store keeps the stamp floor: nothing was sent");
+      // The cluster's to mend, not the transaction's: it is as good as it was once every replica publishes them.
+      if (!core->guards_served(space, ReplicaSet::of(parts[i].replicas, parts[i].version)))
+        return refuse(i, set + "it checks guards: nothing was sent", TxnEnded::unreached);
+      if (!core->stamps_served(space, parts[i].replicas)) return refuse(i, set + "its store keeps the stamp floor: nothing was sent", TxnEnded::unreached);
     }
     // Guards alone write nothing, so there is no record of them.
     if (!writes()) return compute();
@@ -4311,13 +4314,16 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
 
   void locked(size_t i, const std::optional<Intent>& theirs, Outcome result) {
     if (result.declined && theirs) return meet(i, *theirs);
-    if (result.declined) return part_done(i, "'s record was aborted by another before it was locked");
+    if (result.declined) return part_done(i, "'s record was aborted by another before it was locked", TxnEnded::aborted);
     // The change's outcome may be unknown, the transaction's is not: without a record laid there is no commit.
     if (!result.committed && i == 0 && result.unknown)
       return part_done(
-          i, " was not locked, and nothing of this transaction is written: its record is laid once, and an earlier try may have laid it (" + result.why + ")");
+          i, " was not locked, and nothing of this transaction is written: its record is laid once, and an earlier try may have laid it (" + result.why + ")",
+          TxnEnded::aborted);
+    // Whatever kept the lock from being laid, a step says it in words alone: told as not reached.
     if (!result.committed)
-      return part_done(i, (looks[i] ? " holds a name another transaction had locked, and" : "") + std::string(" was not locked: ") + result.why);
+      return part_done(i, (looks[i] ? " holds a name another transaction had locked, and" : "") + std::string(" was not locked: ") + result.why,
+                       TxnEnded::unreached);
     floor = std::max(floor, result.stamp_floor.value_or(0));
     std::string why;
     for (size_t n = 0; n < parts[i].names.size(); ++n) {
@@ -4326,14 +4332,15 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       if (!held) why = " was locked and taken back by another";
       current[i].push_back(held ? std::move(held->kept) : std::nullopt);
     }
-    part_done(i, std::move(why));
+    const auto how = why.empty() ? TxnEnded::none : TxnEnded::aborted;
+    part_done(i, std::move(why), how);
   }
 
   // Another transaction has a name of this part. What can be finished of it is, whatever its expiry
   // when this one is the older; then the lock is tried again. The younger only waits, so no two wait
   // for each other.
   void meet(size_t i, const Intent& theirs) {
-    if (failing || left().count() == 0) return part_done(i, " holds a name another transaction has locked");
+    if (failing || left().count() == 0) return part_done(i, " holds a name another transaction has locked", TxnEnded::unreached);
     std::optional<uint64_t> judged_at;
     if (theirs.id < id) try {
         judged_at = options.now();
@@ -4343,25 +4350,29 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       }
     Agreement::finish_on(core, space, theirs, parts[i], options.serving, judged_at, true, left(), steps,
                          [self = shared_from_this(), i](std::optional<TxnState> state, const TxnRecord&, Outcome read) {
-                           if (!state) return self->part_done(i, " holds a name another transaction has locked, whose record could not be read: " + read.why);
+                           if (!state)
+                             return self->part_done(i, " holds a name another transaction has locked, whose record could not be read: " + read.why,
+                                                    TxnEnded::unreached);
                            self->look_again(i);
                          });
   }
 
   void look_again(size_t i) {
     Agreement::pause_on(core, looks[i]++, left(), steps, [self = shared_from_this(), i] {
-      if (self->failing || self->left().count() == 0) return self->part_done(i, " holds a name another transaction has locked");
+      if (self->failing || self->left().count() == 0) return self->part_done(i, " holds a name another transaction has locked", TxnEnded::unreached);
       self->lock(i);
     });
   }
 
-  // A part locked, or why it is not: told once for each part tried.
-  void part_done(size_t i, std::string why) {
+  // A part locked, or why it is not, and how that ends the transaction: told once for each part tried. The first
+  // part that failed is the one told.
+  void part_done(size_t i, std::string why, TxnEnded how) {
     ++answered;
     if (!why.empty() && !failing) {
       failing = true;
       out.refused_part = i;
       out.why = "part " + std::to_string(i) + why;
+      out.ended = how;
     }
     if (i == 0) {
       // Without its record no other part is tried.
@@ -4381,10 +4392,13 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     try {
       made = fn(current);
     } catch (const std::exception& error) {
+      // The same function over the same values fails again: refused as made.
       out.why = std::string("the transaction's function failed: ") + error.what();
+      out.ended = TxnEnded::refused;
       return give_up();
     } catch (...) {
       out.why = "the transaction's function failed";
+      out.ended = TxnEnded::refused;
       return give_up();
     }
     if (made.decline) {
@@ -4392,7 +4406,10 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       out.why = "declined";
       return give_up();
     }
-    if (out.why = unusable(made); !out.why.empty()) return give_up();
+    if (out.why = unusable(made); !out.why.empty()) {
+      out.ended = TxnEnded::refused;
+      return give_up();
+    }
     decision = std::make_shared<TxnRecord>();
     decision->state = TxnState::committed;
     decision->expiry_stamp = id.stamp() + options.lifetime;
@@ -4406,12 +4423,13 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     // Every new value is in the one record.
     if (const auto size = record_size(*decision); size > max_value) {
       out.why = "the transaction's new values make a record of " + std::to_string(size) + " bytes: one value is at most " + std::to_string(max_value);
+      out.ended = TxnEnded::refused;
       return give_up();
     }
     out.values = std::move(made.values);
     out.result = std::move(made.result);
     if (floor == std::numeric_limits<uint64_t>::max()) {
-      return refuse_commit("a slot's stamp floor is the largest stamp, and none is above it");
+      return refuse_commit("a slot's stamp floor is the largest stamp, and none is above it", TxnEnded::refused);
     }
     after = std::max(made.after, floor);
     decide();
@@ -4441,8 +4459,9 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     resolve(TxnState::aborted, {});
   }
 
-  void refuse_commit(std::string why) {
+  void refuse_commit(std::string why, TxnEnded how) {
     out.why = std::move(why);
+    out.ended = how;
     out.values.clear();
     out.result.clear();
     give_up();
@@ -4457,7 +4476,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       stamp = options.now();
     } catch (const std::exception& error) {
       // The hybrid clock issues none while the node's clock is out of bounds.
-      return refuse_commit(std::string("there is no stamp to commit at: ") + error.what());
+      return refuse_commit(std::string("there is no stamp to commit at: ") + error.what(), TxnEnded::unreached);
     }
     if (checks_first()) return check(std::max(stamp, after + 1));
     auto commit = step_of(TxnStep::Kind::commit, {record});
@@ -4545,9 +4564,10 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     }
     if (held) {
       out.guard_held = true;
-      return refuse_commit(refused(*held));
+      return refuse_commit(refused(*held), TxnEnded::aborted);
     }
-    if (unheard) return refuse_commit(refused(*unheard));
+    // Not known to hold, nor to have failed.
+    if (unheard) return refuse_commit(refused(*unheard), TxnEnded::unreached);
     // A floor above the stamp may be an earlier writer's of a guard's name, which this is to commit above.
     if (told > round.stamp) return check_again(told);
     std::vector<Guarded::Holder> holders;
@@ -4592,7 +4612,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
             if (--*pending != 0) return;
             if (*live) {
               self->out.guard_held = true;
-              return self->refuse_commit("the commit was refused: a guard's name is held by a live transaction's intent");
+              return self->refuse_commit("the commit was refused: a guard's name is held by a live transaction's intent", TxnEnded::aborted);
             }
             // It committed, or nobody can say: its intent is finished, and the guards are judged by what is left.
             if (*over) return self->decide();
@@ -4603,7 +4623,8 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
 
   // The checks at a stamp above `told`, a floor that the last one was not above.
   void check_again(uint64_t told) {
-    if (told == std::numeric_limits<uint64_t>::max()) return refuse_commit("a slot's stamp floor is the largest stamp, and none is above it");
+    if (told == std::numeric_limits<uint64_t>::max())
+      return refuse_commit("a slot's stamp floor is the largest stamp, and none is above it", TxnEnded::refused);
     after = std::max(after, told);
     decide();
   }
@@ -4639,7 +4660,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       std::move(result.guard_values.begin(), result.guard_values.end(), std::back_inserter(out.guard_values));
       out.guard_changed_at.insert(out.guard_changed_at.end(), result.guard_changed_at.begin(), result.guard_changed_at.end());
     }
-    refuse_commit(std::move(out.why));
+    refuse_commit(std::move(out.why), TxnEnded::aborted);
   }
 
   // The record committed at the stamp the checks were made at, and no other. A reader may have raised the
@@ -4700,7 +4721,8 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       out.guard_held = result.guard_held;
       out.guard_values = std::move(result.guard_values);
       out.guard_changed_at = std::move(result.guard_changed_at);
-      return refuse_commit("the commit was refused: " + result.why);
+      // A guard that had changed or is held is contention; the gate is a replica that does not check guards.
+      return refuse_commit("the commit was refused: " + result.why, out.guard_failed || out.guard_held ? TxnEnded::aborted : TxnEnded::unreached);
     }
     auto [state, held] = standing(result);
     if (state == TxnState::committed) {
@@ -4713,11 +4735,13 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     out.result.clear();
     if (state && (state != TxnState::gone || !proposed)) {
       out.why = "aborted by another before it was decided";
+      out.ended = TxnEnded::aborted;
       return give_up();
     }
     // Not decided as far as this node knows; or the commit may have been taken, and the transaction
     // finished and cleared by another before this node heard.
     out.unknown = true;
+    out.ended = TxnEnded::unknown;
     out.why = state ? "the record was cleared by another after this node tried to commit it" : "the record was not decided: " + result.why;
     tell(out);
     settle();
@@ -5443,6 +5467,7 @@ void Agreement::Transaction::commit(std::vector<Slot> slots, uint64_t after, Res
     TxnOutcome out;
     out.id = _state->id;
     out.why = agreement_ended;
+    out.ended = TxnEnded::unreached;
     return asio::post(executor, [done = std::move(done), resolved = std::move(resolved), out = std::move(out)] {
       if (done) done(out);
       if (resolved) resolved(agreement_ended);

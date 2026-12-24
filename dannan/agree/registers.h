@@ -227,7 +227,11 @@ class DANNAN_API Registers {
   /// Changes `names` together, all or none (Agreement::transact), whatever their slots. `fn` is run once,
   /// over every name's current value in the order given, and answers the new values in that order, or
   /// declines. `Outcome::values` are the new values, or where it declined what it was given.
-  /// `Outcome::unknown`: as Agreement::transact() says.
+  /// `Outcome::unknown`: as Agreement::transact() says. `Outcome::ended` says by type how one that neither committed
+  /// nor was declined ended (0.16.0), as Agreement::transact() says its kinds, so `why` is never parsed: refused as
+  /// made (no name and no guard, a name twice, a name that cannot be placed, an `fn` that throws or answers the wrong
+  /// count), aborted with nothing written, not reached (this node's agreement has ended, its clock gave no stamp, or
+  /// this facade was destroyed before `fn` ran), or unknown.
   ///
   /// `fn` is run at most once, and never after `done` is posted or this facade is destroyed (0.16.0), so
   /// it may hold what the facade's owner owns. One whose facade is destroyed first is not run: the

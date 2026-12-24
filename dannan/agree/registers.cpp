@@ -455,16 +455,18 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
       if (resolved) resolved({});
     });
   }
-  void refuse(std::string why) {
+  // Before a transaction was begun: for how it was made, or because this node could not begin it.
+  void refuse(std::string why, TxnEnded how) {
     Outcome out;
     out.why = std::move(why);
+    out.ended = how;
     refuse(std::move(out));
   }
 
   void start(std::vector<Name> names, std::vector<Guard> guards) {
-    if (!core) return refuse("this node's agreement has ended");
-    if (names.empty() && guards.empty()) return refuse("a transaction of no name and no guard");
-    if (std::set<Name, NameBefore>(names.begin(), names.end()).size() != names.size()) return refuse("a transaction names a register twice");
+    if (!core) return refuse("this node's agreement has ended", TxnEnded::unreached);
+    if (names.empty() && guards.empty()) return refuse("a transaction of no name and no guard", TxnEnded::refused);
+    if (std::set<Name, NameBefore>(names.begin(), names.end()).size() != names.size()) return refuse("a transaction names a register twice", TxnEnded::refused);
     std::map<Slot, size_t> at;
     const auto part_of = [&](Slot slot) {
       const auto [found, added] = at.emplace(slot, parts.size());
@@ -473,7 +475,7 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     };
     for (auto& name : names) {
       auto placed = shared->place(name);
-      if (auto* why = std::get_if<std::string>(&placed)) return refuse(std::move(*why));
+      if (auto* why = std::get_if<std::string>(&placed)) return refuse(std::move(*why), TxnEnded::refused);
       const auto i = part_of(std::get<Slot>(placed));
       places.emplace_back(i, parts[i].names.size());
       parts[i].names.push_back(std::move(name));
@@ -514,7 +516,7 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
           core, shared->space, parts, std::move(options), [self = shared_from_this()](const auto& current) { return self->make(current); }, shared->left(until),
           executor, [self = shared_from_this()](TxnOutcome out) { self->told(std::move(out)); }, resolved);
     } catch (const std::exception& error) {
-      refuse(std::string("there is no stamp to begin at: ") + error.what());
+      refuse(std::string("there is no stamp to begin at: ") + error.what(), TxnEnded::unreached);
     }
   }
 
@@ -555,6 +557,8 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     out.guard_failed = txn.guard_failed;
     out.guard_held = txn.guard_held;
     out.forwarded = std::move(txn.forwarded);
+    // The function never ran, so the transaction is as good as it was: it is this node that could not make it.
+    out.ended = facade_ended ? TxnEnded::unreached : txn.ended;
     // Told part by part; given back in the caller's order.
     if (!txn.guard_values.empty()) {
       std::vector<size_t> begins;
