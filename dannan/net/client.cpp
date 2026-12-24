@@ -16,7 +16,6 @@
 #include <boost/asio/dispatch.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/post.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <cmath>
 
@@ -176,11 +175,6 @@ std::string liveness_reason(const std::string& last_error) {
   return last_error.empty() ? std::string("health could not be established before dead_after") : "health unavailable until dead_after: " + last_error;
 }
 
-// What a timer should sleep for to look again at `at`, in `time`'s time.
-std::chrono::milliseconds sleep_towards(const contract::TimeSource& time, contract::TimePoint at) {
-  return time.wake_within(std::max(std::chrono::ceil<std::chrono::milliseconds>(at - time.now()), std::chrono::milliseconds(0)));
-}
-
 // How good a session's path is: direct (or reverse dialled) over punched
 // over relayed.
 int path_rank(Purpose purpose) {
@@ -214,12 +208,13 @@ struct Client::Dialling {
   asio::ip::tcp::resolver resolver;
   asio::ip::tcp::socket tcp;
   std::optional<Session::Socket> socket;
-  asio::steady_timer timer;
+  // The bound of a dial or of an adopted path, on the client's time (0.16.0).
+  std::shared_ptr<contract::TimeWait> bound;
   // On the strand.
   bool timed_out = false;
   bool finished = false;
 
-  explicit Dialling(asio::io_context& io) : strand(asio::make_strand(io.get_executor())), resolver(strand), tcp(strand), timer(strand) {}
+  explicit Dialling(asio::io_context& io) : strand(asio::make_strand(io.get_executor())), resolver(strand), tcp(strand) {}
 
   // On the strand.
   void abort() {
@@ -230,6 +225,21 @@ struct Client::Dialling {
       socket->shutdown(Session::Socket::shutdown_both, ignored);
       socket->close(ignored);
     }
+  }
+};
+
+// A wait for a reverse dial, the peer's session or a path, bounded on the client's time (0.16.0):
+// `at` is taken when the wait is made. Its end, reverse_expired, runs once: at `at`, or sooner by
+// expire() from whatever settles it or from stop(), on any clock, one that never moves included.
+struct Client::Pending {
+  explicit Pending(contract::TimePoint end) : at(end) {}
+  const contract::TimePoint at;
+  // On the health strand.
+  std::shared_ptr<contract::TimeWait> bound;
+  // On the health strand: armed or not, the strand has run the arming already when this is
+  // posted after it, as every caller's post is.
+  void expire() {
+    if (bound) bound->expire();
   }
 };
 
@@ -246,12 +256,7 @@ ClientOptions checked(ClientOptions options) {
 }  // namespace
 
 Client::Client(asio::io_context& io, ClientOptions options)
-    : _io(io),
-      _options(checked(std::move(options))),
-      _log(_options.log, "net"),
-      _self(_options.local().id),
-      _health_strand(asio::make_strand(io)),
-      _heartbeat(_health_strand) {
+    : _io(io), _options(checked(std::move(options))), _log(_options.log, "net"), _self(_options.local().id), _health_strand(asio::make_strand(io)) {
   if (!_options.traffic) _options.traffic = std::make_shared<TransportTraffic>();
 }
 
@@ -436,7 +441,7 @@ void Client::call(Target target, Call call) {
   const auto backoff_key = address_of(target.endpoint) + "/" + lane_name(lane);
   std::shared_ptr<Session> route;
   std::shared_ptr<Session> ask_over;
-  std::shared_ptr<asio::steady_timer> timer;
+  std::shared_ptr<Pending> timer;
   bool path = false;
   std::string key;
   std::string refused;
@@ -466,7 +471,7 @@ void Client::call(Target target, Call call) {
         auto [wait, fresh] = _reverse.try_emplace(wanted);
         wait->second.calls.push_back(std::move(call));
         if (fresh) {
-          timer = std::make_shared<asio::steady_timer>(_health_strand);
+          timer = std::make_shared<Pending>(_options.time->now() + (path ? _options.path_timeout : _options.connect_timeout));
           wait->second.timer = timer;
           wait->second.backoff_key = backoff_key;
           wait->second.path = path;
@@ -512,7 +517,7 @@ void Client::call(Target target, Call call) {
 void Client::await_peers_session(Target target, Lane lane, Call call) {
   const RouteKey wanted{*target.id, lane};
   std::shared_ptr<Session> route;
-  std::shared_ptr<asio::steady_timer> timer;
+  std::shared_ptr<Pending> timer;
   {
     contract::Lock lock(_mutex);
     if (_stopped) return fail(call, "client stopped");
@@ -521,7 +526,7 @@ void Client::await_peers_session(Target target, Lane lane, Call call) {
       auto [wait, fresh] = _reverse.try_emplace(wanted);
       wait->second.calls.push_back(std::move(call));
       if (fresh) {
-        timer = std::make_shared<asio::steady_timer>(_health_strand);
+        timer = std::make_shared<Pending>(_options.time->now() + _options.connect_timeout);
         wait->second.timer = timer;
         wait->second.peers_session = true;
         ++_operations;
@@ -529,23 +534,10 @@ void Client::await_peers_session(Target target, Lane lane, Call call) {
     }
   }
   if (route) return place(route, std::move(call), target);
-  if (!timer) return;
-  asio::post(_health_strand, [this, wanted, timer] {
-    bool stopped;
-    {
-      contract::Lock lock(_mutex);
-      stopped = _stopped;
-      if (!stopped) _reverse_timers.insert(timer);
-    }
-    if (stopped) return end_operation();
-    timer->expires_after(_options.connect_timeout);
-    timer->async_wait([this, wanted, timer](const boost::system::error_code&) { reverse_expired(wanted, timer); });
-  });
+  if (timer) arm_wait(wanted, timer);
 }
 
-void Client::ask_for_lane(const RouteKey& key, const std::shared_ptr<Session>& control, const std::shared_ptr<asio::steady_timer>& timer) {
-  // Armed before the request goes, so the route arriving can always cancel
-  // it: the strand runs the two in order.
+void Client::arm_wait(const RouteKey& key, const std::shared_ptr<Pending>& timer) {
   asio::post(_health_strand, [this, key, timer] {
     bool stopped;
     {
@@ -554,9 +546,14 @@ void Client::ask_for_lane(const RouteKey& key, const std::shared_ptr<Session>& c
       if (!stopped) _reverse_timers.insert(timer);
     }
     if (stopped) return end_operation();
-    timer->expires_after(_options.connect_timeout);
-    timer->async_wait([this, key, timer](const boost::system::error_code&) { reverse_expired(key, timer); });
+    timer->bound = contract::TimeWait::start(_health_strand, *_options.time, timer->at, [this, key, timer] { reverse_expired(key, timer); });
   });
+}
+
+void Client::ask_for_lane(const RouteKey& key, const std::shared_ptr<Session>& control, const std::shared_ptr<Pending>& timer) {
+  // Armed before the request goes, so the route arriving can always end
+  // it: the strand runs the two in order.
+  arm_wait(key, timer);
   Writer writer;
   writer.u8(static_cast<uint8_t>(key.second));
   const Message request{message::dial_request, writer.take(), {}};
@@ -582,13 +579,13 @@ void Client::ask_for_lane(const RouteKey& key, const std::shared_ptr<Session>& c
       _reverse.erase(found);
     }
   }
-  asio::post(_health_strand, [timer] { timer->cancel(); });
+  asio::post(_health_strand, [timer] { timer->expire(); });
   if (calls.empty()) return;
   observe_dial(backoff_key, false);
   for (auto& call : calls) fail(call, "peer " + to_string(key.first) + " accepts no inbound connections and the dial request was not queued");
 }
 
-void Client::reverse_expired(const RouteKey& key, const std::shared_ptr<asio::steady_timer>& timer) {
+void Client::reverse_expired(const RouteKey& key, const std::shared_ptr<Pending>& timer) {
   std::vector<Call> calls;
   std::string backoff_key;
   bool path = false;
@@ -619,24 +616,15 @@ void Client::reverse_expired(const RouteKey& key, const std::shared_ptr<asio::st
   end_operation();
 }
 
-void Client::ask_for_path(const RouteKey& key, const std::shared_ptr<asio::steady_timer>& timer) {
-  asio::post(_health_strand, [this, key, timer] {
-    bool stopped;
-    {
-      contract::Lock lock(_mutex);
-      stopped = _stopped;
-      if (!stopped) _reverse_timers.insert(timer);
-    }
-    if (stopped) return end_operation();
-    timer->expires_after(_options.path_timeout);
-    timer->async_wait([this, key, timer](const boost::system::error_code&) { reverse_expired(key, timer); });
-  });
-  _options.make_path(key.first, key.second, [this, key, timer](std::string why) {
+void Client::ask_for_path(const RouteKey& key, const std::shared_ptr<Pending>& timer) {
+  // On the client's time, as the maker's `within` is: one deadline, one clock (0.16.0).
+  arm_wait(key, timer);
+  _options.make_path(key.first, key.second, _options.path_timeout, [this, key, timer](std::string why) {
     abandon_wait(key, timer, "no path to peer " + to_string(key.first) + " for the " + lane_name(key.second) + " lane: " + why);
   });
 }
 
-void Client::abandon_wait(const RouteKey& key, const std::shared_ptr<asio::steady_timer>& timer, const std::string& why) {
+void Client::abandon_wait(const RouteKey& key, const std::shared_ptr<Pending>& timer, const std::string& why) {
   std::vector<Call> calls;
   std::string backoff_key;
   {
@@ -647,7 +635,7 @@ void Client::abandon_wait(const RouteKey& key, const std::shared_ptr<asio::stead
       _reverse.erase(found);
     }
   }
-  asio::post(_health_strand, [timer] { timer->cancel(); });
+  asio::post(_health_strand, [timer] { timer->expire(); });
   if (calls.empty()) return;
   observe_dial(backoff_key, false);
   for (auto& call : calls) fail(call, why);
@@ -972,6 +960,8 @@ class EndsOperation {
 
 void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<Session>, std::string)> finished) {
   auto attempt = std::make_shared<Dialling>(_io);
+  // On the client's time (0.16.0); taken before anything, so a step after the call always counts.
+  const auto at = _options.time->now() + _options.connect_timeout;
   bool stopped = false;
   {
     contract::Lock lock(_mutex);
@@ -1000,7 +990,8 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
     if (attempt->finished) return;
     attempt->finished = true;
     const EndsOperation held([this] { end_operation(); });
-    attempt->timer.cancel();
+    if (attempt->bound) attempt->bound->cancel();
+    attempt->bound.reset();
     {
       contract::Lock lock(_mutex);
       _dialling.erase(attempt);
@@ -1011,10 +1002,9 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
     attempt->abort();
     complete(nullptr, "dial to " + address + " failed: " + (attempt->timed_out ? std::string("timed out") : stage + error));
   };
-  asio::dispatch(attempt->strand, [this, attempt, target, lane, complete, failed, address] {
-    attempt->timer.expires_after(_options.connect_timeout);
-    attempt->timer.async_wait([attempt](const boost::system::error_code& error) {
-      if (error || attempt->finished) return;
+  asio::dispatch(attempt->strand, [this, attempt, target, lane, complete, failed, address, at] {
+    attempt->bound = contract::TimeWait::start(attempt->strand, *_options.time, at, [attempt] {
+      if (attempt->finished) return;
       attempt->timed_out = true;
       attempt->abort();
     });
@@ -1077,7 +1067,8 @@ void Client::dialled(const std::string& key, const Target& target, Lane lane, st
   std::vector<Call> waiting;
   Retire retire;
   std::shared_ptr<Session> route;
-  std::shared_ptr<asio::steady_timer> settled_wait;
+  std::shared_ptr<Pending> settled_wait;
+  std::vector<RouteWait> arrived;
   bool stopped = false;
   {
     // One section from reading _stopped to taking the slot: a stop() between the two
@@ -1113,6 +1104,7 @@ void Client::dialled(const std::string& key, const Target& target, Lane lane, st
         hold_locked(session);
       }
       reconcile_locked(route_key, retire);
+      arrived = take_route_waits_locked(route_key);
       route = route_locked(route_key.first, lane);
       // Calls waiting for a route to this peer have one now.
       if (const auto found = _reverse.find(route_key); route && found != _reverse.end() && found->second.peers_session) {
@@ -1122,7 +1114,8 @@ void Client::dialled(const std::string& key, const Target& target, Lane lane, st
       }
     }
   }
-  if (settled_wait) asio::post(_health_strand, [settled_wait] { settled_wait->cancel(); });
+  if (settled_wait) asio::post(_health_strand, [settled_wait] { settled_wait->expire(); });
+  tell_route_waits(std::move(arrived), true);
   if (session && stopped) {
     session->close("client stopped");
     why = "client stopped";
@@ -1150,8 +1143,9 @@ void Client::admit(const std::shared_ptr<Session>& session) {
   const RouteKey key{peer.id, session->lane()};
   Retire retire;
   std::vector<Call> waiting;
-  std::shared_ptr<asio::steady_timer> timer;
+  std::shared_ptr<Pending> timer;
   std::shared_ptr<Session> route;
+  std::vector<RouteWait> arrived;
   // Declared before the lock, so it ends the operation after the lock is let go.
   EndsOperation held;
   {
@@ -1180,6 +1174,7 @@ void Client::admit(const std::shared_ptr<Session>& session) {
       hold_locked(session);
     }
     reconcile_locked(key, retire);
+    arrived = take_route_waits_locked(key);
     // A reverse dial some calls were waiting for.
     if (const auto found = _reverse.find(key); found != _reverse.end()) {
       route = route_locked(key.first, key.second);
@@ -1191,9 +1186,10 @@ void Client::admit(const std::shared_ptr<Session>& session) {
     }
   }
   retire_sessions(retire);
+  tell_route_waits(std::move(arrived), true);
   if (timer) {
     _log.debug("dial request answered peer=" + to_string(key.first).substr(0, 12) + " lane=" + lane_name(key.second));
-    asio::post(_health_strand, [timer] { timer->cancel(); });
+    asio::post(_health_strand, [timer] { timer->expire(); });
   }
   for (auto& call : waiting) place(route, std::move(call), Target{key.first, {peer.host, peer.port}});
 }
@@ -1330,7 +1326,8 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
     if (attempt->finished) return;
     attempt->finished = true;
     const EndsOperation held([this] { end_operation(); });
-    attempt->timer.cancel();
+    if (attempt->bound) attempt->bound->cancel();
+    attempt->bound.reset();
     {
       contract::Lock lock(_mutex);
       _dialling.erase(attempt);
@@ -1338,7 +1335,10 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
     }
     if (done) asio::post(_io, [done, why = std::move(why)] { done(why); });
   };
-  asio::dispatch(attempt->strand, [this, attempt, finish, descriptor, family, peer, lane, role, purpose, token] {
+  // On the client's time, as the path that brought the stream was bounded (0.16.0); taken now, so
+  // a step after this call always counts.
+  const auto at = _options.time->now() + _options.connect_timeout;
+  asio::dispatch(attempt->strand, [this, attempt, finish, descriptor, family, peer, lane, role, purpose, token, at] {
     boost::system::error_code error;
     attempt->socket.emplace(attempt->strand);
     attempt->socket->assign(Session::Socket::protocol_type(family, SOCK_STREAM), descriptor, error);
@@ -1347,9 +1347,8 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
       attempt->socket.reset();
       return finish("adopt: " + error.message());
     }
-    attempt->timer.expires_after(_options.connect_timeout);
-    attempt->timer.async_wait([attempt](const boost::system::error_code& timer_error) {
-      if (timer_error || attempt->finished) return;
+    attempt->bound = contract::TimeWait::start(attempt->strand, *_options.time, at, [attempt] {
+      if (attempt->finished) return;
       attempt->timed_out = true;
       attempt->abort();
     });
@@ -1391,8 +1390,9 @@ void Client::install_dialled(const std::shared_ptr<Session>& session) {
   const RouteKey key{peer.id, session->lane()};
   Retire retire;
   std::vector<Call> waiting;
-  std::shared_ptr<asio::steady_timer> timer;
+  std::shared_ptr<Pending> timer;
   std::shared_ptr<Session> route;
+  std::vector<RouteWait> arrived;
   {
     contract::Lock lock(_mutex);
     if (_stopped) {
@@ -1414,6 +1414,7 @@ void Client::install_dialled(const std::shared_ptr<Session>& session) {
         hold_locked(session);
       }
       reconcile_locked(key, retire);
+      arrived = take_route_waits_locked(key);
       if (const auto found = _reverse.find(key); found != _reverse.end()) {
         route = route_locked(key.first, key.second);
         if (route) {
@@ -1425,8 +1426,9 @@ void Client::install_dialled(const std::shared_ptr<Session>& session) {
     }
   }
   retire_sessions(retire);
+  tell_route_waits(std::move(arrived), true);
   if (_options.established) _options.established(session->established());
-  if (timer) asio::post(_health_strand, [timer] { timer->cancel(); });
+  if (timer) asio::post(_health_strand, [timer] { timer->expire(); });
   for (auto& call : waiting) place(route, std::move(call), Target{key.first, {peer.host, peer.port}});
 }
 
@@ -1480,7 +1482,7 @@ void Client::note_path_progress(const identity::NodeId& peer, Lane lane) {
 }
 
 Client::Paced Client::send_paced(const identity::NodeId& peer, Lane lane, Message message, sched::FrameType frame, asio::any_io_executor executor,
-                                 std::function<void(bool)> sent) {
+                                 std::function<void(bool)> sent, std::function<void(bool)> room) {
   std::shared_ptr<Session> route;
   {
     contract::Lock lock(_mutex);
@@ -1489,11 +1491,59 @@ Client::Paced Client::send_paced(const identity::NodeId& peer, Lane lane, Messag
   }
   if (!route) return Paced::gone;
   try {
-    route->notify(std::move(message), frame, std::move(executor), std::move(sent));
+    route->notify(std::move(message), frame, std::move(executor), std::move(sent), std::move(room));
     return Paced::taken;
   } catch (const OutboundRefused&) {
     return Paced::full;
   }
+}
+
+uint64_t Client::when_route(const identity::NodeId& peer, Lane lane, asio::any_io_executor executor, std::function<void(bool)> told) {
+  bool there = false;
+  {
+    contract::Lock lock(_mutex);
+    if (!_stopped) {
+      there = route_locked(peer, lane) != nullptr;
+      if (!there) {
+        const auto id = _next_route_wait++;
+        _route_waits.emplace(id, RouteWait{{peer, lane}, std::move(executor), std::move(told)});
+        return id;
+      }
+    }
+  }
+  asio::post(executor, [told = std::move(told), there] { told(there); });
+  return 0;
+}
+
+void Client::drop_route_wait(uint64_t id) {
+  contract::Lock lock(_mutex);
+  _route_waits.erase(id);
+}
+
+std::vector<Client::RouteWait> Client::take_route_waits_locked(const RouteKey& key) {
+  std::vector<RouteWait> out;
+  if (!route_locked(key.first, key.second)) return out;
+  for (auto found = _route_waits.begin(); found != _route_waits.end();) {
+    if (found->second.key == key) {
+      out.push_back(std::move(found->second));
+      found = _route_waits.erase(found);
+    } else {
+      ++found;
+    }
+  }
+  return out;
+}
+
+// One after another, each on its own executor, in the order they were registered.
+void Client::tell_route_waits(std::vector<RouteWait> waits, bool there) {
+  if (waits.empty()) return;
+  auto executor = waits.front().executor;
+  asio::post(executor, [waits = std::move(waits), there]() mutable {
+    auto told = std::move(waits.front().told);
+    waits.erase(waits.begin());
+    told(there);
+    tell_route_waits(std::move(waits), there);
+  });
 }
 
 void Client::probe(const Endpoint& endpoint, const identity::NodeId& expected, asio::any_io_executor executor, std::function<void(std::string)> done) {
@@ -1619,7 +1669,8 @@ struct Client::Probe {
   membership::NodeRecord peer;
   Lane lane;
   contract::TimePoint deadline;
-  asio::steady_timer timer;
+  // The wait for this ping's bound, or for the retry's pause.
+  std::shared_ptr<contract::TimeWait> wait;
   contract::TimePoint sent{};
   contract::TimePoint give_up_at{};
   uint64_t awaiting = 0;  // the ping this attempt waits on; 0 once answered
@@ -1628,8 +1679,7 @@ struct Client::Probe {
   std::string last_error;
   // Held by every probe of a pass, so the pass is over when the last has gone.
   std::shared_ptr<void> pass;
-  Probe(asio::strand<asio::io_context::executor_type>& strand, const std::shared_ptr<Session>& on, Lane via, contract::TimePoint until)
-      : session(on), peer(on->peer()), lane(via), deadline(until), timer(strand) {}
+  Probe(const std::shared_ptr<Session>& on, Lane via, contract::TimePoint until) : session(on), peer(on->peer()), lane(via), deadline(until) {}
 };
 
 void Client::start() {
@@ -1648,14 +1698,14 @@ void Client::arm_heartbeat() {
 }
 
 void Client::await_heartbeat() {
-  _heartbeat.expires_after(sleep_towards(*liveness_time(), _next_heartbeat));
-  _heartbeat.async_wait([this](const boost::system::error_code& error) {
+  // stop() expires it: the task then sees the client stopped.
+  _heartbeat = contract::TimeWait::start(_health_strand, *liveness_time(), _next_heartbeat, [this] {
     bool stopped;
     {
       contract::Lock lock(_mutex);
       stopped = _stopped;
     }
-    if (error || stopped) return end_operation();
+    if (stopped) return end_operation();
     if (liveness_time()->now() < _next_heartbeat) return await_heartbeat();
     open_lanes();
     health_pass();
@@ -1681,7 +1731,7 @@ void Client::health_pass() {
       for (const auto& [key, session] : *routes) {
         if (seen.contains(key) || !session->usable()) continue;
         seen.insert(key);
-        probes.push_back(std::make_shared<Probe>(_health_strand, session, key.second, deadline));
+        probes.push_back(std::make_shared<Probe>(session, key.second, deadline));
         ++_operations;
       }
     }
@@ -1748,11 +1798,17 @@ void Client::redial(const std::shared_ptr<Probe>& probe) {
 }
 
 void Client::await_ping(const std::shared_ptr<Probe>& probe) {
-  probe->timer.expires_after(sleep_towards(*liveness_time(), probe->give_up_at));
   // Answered, the operation may have ended and this client gone: only the
   // probe is touched until `awaiting` says otherwise.
-  probe->timer.async_wait([this, probe, id = probe->awaiting](const boost::system::error_code& error) {
-    if (error || probe->awaiting != id) return;
+  probe->wait = contract::TimeWait::start(_health_strand, *liveness_time(), probe->give_up_at, [this, probe, id = probe->awaiting] {
+    if (probe->awaiting != id) return;
+    bool stopped;
+    {
+      contract::Lock lock(_mutex);
+      stopped = _stopped;
+    }
+    // Expired by stop(), whose close answers the ping.
+    if (stopped) return;
     if (liveness_time()->now() < probe->give_up_at) return await_ping(probe);
     const auto live = probe->session.lock();
     // Its circuit moved since the ping went: the ping is behind those bytes,
@@ -1777,11 +1833,17 @@ void Client::await_ping(const std::shared_ptr<Probe>& probe) {
     probe->stalled = true;
     if (live) live->cancel(id);
   });
+  hold_probe_wait(probe->wait);
+}
+
+void Client::hold_probe_wait(const std::shared_ptr<contract::TimeWait>& wait) {
+  std::erase_if(_probe_waits, [](const std::weak_ptr<contract::TimeWait>& held) { return held.expired(); });
+  _probe_waits.push_back(wait);
 }
 
 void Client::answered(const std::shared_ptr<Probe>& probe, CallOutcome outcome) {
   probe->awaiting = 0;
-  probe->timer.cancel();
+  if (probe->wait) probe->wait->cancel();
   const auto session = probe->session.lock();
   // An answer is proof of life however late it comes.
   if (outcome.reply && outcome.reply->type == message::ok) {
@@ -1832,16 +1894,23 @@ void Client::retry(const std::shared_ptr<Probe>& probe) {
 }
 
 void Client::await_retry(const std::shared_ptr<Probe>& probe, contract::TimePoint resume_at) {
-  probe->timer.expires_after(sleep_towards(*liveness_time(), resume_at));
-  probe->timer.async_wait([this, probe, resume_at](const boost::system::error_code& error) {
-    bool stopped;
+  bool stopped;
+  {
+    contract::Lock lock(_mutex);
+    stopped = _stopped;
+  }
+  // Stopped already, stop()'s expiry may have gone by: the attempt ends the probe.
+  if (stopped) return attempt(probe);
+  probe->wait = contract::TimeWait::start(_health_strand, *liveness_time(), resume_at, [this, probe, resume_at] {
+    bool stopping;
     {
       contract::Lock lock(_mutex);
-      stopped = _stopped;
+      stopping = _stopped;
     }
-    if (!error && !stopped && liveness_time()->now() < resume_at) return await_retry(probe, resume_at);
+    if (!stopping && liveness_time()->now() < resume_at) return await_retry(probe, resume_at);
     attempt(probe);
   });
+  hold_probe_wait(probe->wait);
 }
 
 void Client::stop() {
@@ -1849,8 +1918,9 @@ void Client::stop() {
   std::vector<std::shared_ptr<Dialling>> dialling;
   std::map<std::string, std::vector<Call>> waiting;
   std::map<RouteKey, ReverseWait> reverse;
-  std::vector<std::shared_ptr<asio::steady_timer>> timers;
+  std::vector<std::shared_ptr<Pending>> timers;
   std::map<uint64_t, std::shared_ptr<Stalled>> held_calls;
+  std::vector<RouteWait> route_waits;
   bool again;
   {
     contract::Lock lock(_mutex);
@@ -1865,9 +1935,11 @@ void Client::stop() {
     _stopped = true;
     reverse.swap(_reverse);
     held_calls.swap(_stalled);
+    for (auto& [_, wait] : _route_waits) route_waits.push_back(std::move(wait));
+    _route_waits.clear();
     timers.assign(_reverse_timers.begin(), _reverse_timers.end());
-    // The heartbeat's cancel below touches this object: counted, so stop()
-    // waits for it.
+    // The health loop's expiries below touch this object: counted, so stop()
+    // waits for them.
     ++_operations;
     for (auto* table : {&_outbound, &_inbound}) {
       for (auto& [_, session] : *table) routes.push_back(session);
@@ -1881,10 +1953,16 @@ void Client::stop() {
     dialling.assign(_dialling.begin(), _dialling.end());
     waiting.swap(_dials);
   }
+  // Each wait's task, run now, sees the client stopped: the heartbeat ends, a retry ends its probe,
+  // and a ping's bound leaves its probe to the close below, which answers it.
   asio::post(_health_strand, [this] {
-    _heartbeat.cancel();
+    if (_heartbeat) _heartbeat->expire();
+    for (const auto& held : _probe_waits)
+      if (const auto wait = held.lock()) wait->expire();
+    _probe_waits.clear();
     end_operation();
   });
+  tell_route_waits(std::move(route_waits), false);
   // Stopping twice, as a destructor after stop() does, says so once.
   if (!again) _log.debug("shutdown: RpcClient::stop begin");
   for (auto& session : routes) {
@@ -1904,7 +1982,7 @@ void Client::stop() {
     for (auto& call : wait.calls) fail(call, "client stopped");
   for (auto& [_, held] : held_calls)
     if (auto call = held->take()) fail(*call, "client stopped");
-  for (auto& timer : timers) asio::post(_health_strand, [timer] { timer->cancel(); });
+  for (auto& timer : timers) asio::post(_health_strand, [timer] { timer->expire(); });
   {
     contract::Lock lock(_mutex);
     _idle.wait(lock.native(), [&]() DANNAN_REQUIRES(_mutex) { return _operations == 0; });

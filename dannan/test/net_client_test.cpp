@@ -103,6 +103,8 @@ struct Node {
   Io& io;
   test::Gate gate;
   std::atomic<int> hang_pings{0};
+  // The first `refuse_pings` pings are answered with something other than ok.
+  std::atomic<int> refuse_pings{0};
   std::atomic<int> heard{0};
   std::atomic<bool> ignore_dial_requests{false};
   std::atomic<bool> throw_on_news{false};
@@ -177,6 +179,7 @@ struct Node {
           if (request.type == sluggish) std::this_thread::sleep_for(300ms);
           if (request.type == news) ++heard;
           if (request.type == message::ping && hang_pings.fetch_sub(1) > 0) gate.enter_and_wait();
+          if (request.type == message::ping && refuse_pings.fetch_sub(1) > 0) return Handled::processed({news, {}, {}});
           return Handled::processed({message::ok, request.payload, {}});
         },
         [this](const std::shared_ptr<Session>& session) {
@@ -218,8 +221,8 @@ CallOutcome call(Node& from, const membership::NodeRecord& to, MessageType type 
   return future.get();
 }
 
-bool eventually(const std::function<bool()>& condition) {
-  for (int spin = 0; spin < 1000; ++spin) {
+bool eventually(const std::function<bool()>& condition, std::chrono::milliseconds bound = 5s) {
+  for (int spin = 0; spin < bound / 5ms; ++spin) {
     if (condition()) return true;
     std::this_thread::sleep_for(5ms);
   }
@@ -702,9 +705,9 @@ TEST(Health, ALivenessBudgetIsSpentInTheInjectedTime) {
   b.hang_pings = 1000;
   time.advance(1h);
   ASSERT_TRUE(b.gate.wait_for_entries(1));
-  // Time standing still spends none of the budget, however often it is read.
-  const auto reads = time.reads();
-  ASSERT_TRUE(eventually([&] { return time.reads() > reads + 20; }));
+  // Time standing still spends none of the budget: the probe's bound watches the clock (0.16.0; it
+  // read the clock in a loop before), and only a step moves it.
+  ASSERT_TRUE(time.await_watchers(1, 10s));
   EXPECT_TRUE(a.client->has_route(b.self.id, Lane::control));
   EXPECT_TRUE(eventually([&] {
     time.advance(5min);
@@ -2413,6 +2416,354 @@ TEST(Health, AGapAfterAPathMovedHasTheWholeBudget) {
     settle();
   }
   EXPECT_GE(log->count(status::LogLevel::debug, " liveness failure: "), 1u);
+}
+
+// A level 0 path's two waits are on the client's time (0.16.0): the timer port's rule, and one
+// deadline on one clock, since the path maker is told its share on that time. Each bound is ten
+// minutes, which no real timer reaches while the test runs: only the step ends them.
+TEST(LevelZeroWaits, AnAdoptedPathsHandshakeTimesOutOnTheClientsTime) {
+  Io io;
+  test::SteppedTime time;
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  Node a(io, tuning);
+  // A stream whose other end never says a word.
+  asio::ip::tcp::acceptor listener(io.context, {asio::ip::make_address("127.0.0.1"), 0});
+  asio::ip::tcp::socket silent(io.context);
+  silent.connect(listener.local_endpoint());
+  asio::ip::tcp::socket adopted = listener.accept();
+  const int family = adopted.local_endpoint().protocol().family();
+  auto done = std::make_shared<std::promise<std::string>>();
+  auto told = done->get_future();
+  a.client->adopt(adopted.release(), family, identity::NodeId::random(), Lane::control, Role::acceptor, Purpose::relayed, PathToken{},
+                  [done](std::string why) { done->set_value(std::move(why)); });
+  time.advance(10min);
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the handshake";
+  EXPECT_EQ(told.get(), "handshake timed out");
+  EXPECT_EQ(a.client->stats().paths_adopted, 0u);
+}
+
+TEST(LevelZeroWaits, ACallsWaitForAPathEndsOnTheClientsTime) {
+  Io io;
+  test::SteppedTime time;
+  std::atomic<int> asked{0};
+  std::atomic<int64_t> within{0};
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.path_timeout = 10min;
+  // A maker that never answers.
+  tuning.make_path = [&](const identity::NodeId&, Lane, std::chrono::milliseconds bound, std::function<void(std::string)>) {
+    within = bound.count();
+    ++asked;
+  };
+  Node a(io, tuning);
+  membership::NodeRecord far;
+  far.id = identity::NodeId::random();
+  far.host = "127.0.0.1";
+  far.port = 1;
+  far.capabilities = membership::capabilities_default & ~membership::capability_inbound;
+  a.client->note_peer(far);
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  auto told = done->get_future();
+  a.client->call(far, message::members, {}, FrameType::control, io.context.get_executor(),
+                 [done](CallOutcome outcome) { done->set_value(std::move(outcome)); });
+  ASSERT_TRUE(eventually([&] { return asked == 1; }));
+  EXPECT_EQ(within, std::chrono::milliseconds(10min).count());
+  time.advance(10min);
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the wait";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("no path to peer"), std::string::npos) << outcome.failure;
+  EXPECT_NE(outcome.failure.find("within 600000 ms"), std::string::npos) << outcome.failure;
+}
+
+// Every other wait of the client is on its time too (the maintainer, 2026-12-21: "Move in 0.16.0"),
+// each seen red on a bound of ten minutes that only the step ends.
+std::future<CallOutcome> begin_call(Node& from, const membership::NodeRecord& to, MessageType type = message::members, FrameType frame = FrameType::control) {
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  auto told = done->get_future();
+  from.client->call(to, type, Bytes(10, 1), frame, from.io.context.get_executor(), [done](CallOutcome outcome) { done->set_value(std::move(outcome)); });
+  return told;
+}
+
+// A listener nobody accepts from: a connect completes in its backlog and the handshake is never answered.
+struct Silent {
+  explicit Silent(Io& io) : listener(io.context, {asio::ip::make_address("127.0.0.1"), 0}) {}
+  membership::NodeRecord record() const {
+    membership::NodeRecord record;
+    record.id = identity::NodeId::random();
+    record.host = "127.0.0.1";
+    record.port = listener.local_endpoint().port();
+    return record;
+  }
+  asio::ip::tcp::acceptor listener;
+};
+
+TEST(ClientWaits, ADialTimesOutOnTheClientsTime) {
+  Io io;
+  test::SteppedTime time;
+  std::atomic<int> dialling{0};
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  // Told once the dial's bound is taken.
+  tuning.dial_hook = [&](const Endpoint&, Lane) {
+    ++dialling;
+    return std::string();
+  };
+  Node a(io, tuning);
+  Silent silent(io);
+  auto told = begin_call(a, silent.record());
+  ASSERT_TRUE(eventually([&] { return dialling == 1; }));
+  time.advance(10min);
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the dial";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("timed out"), std::string::npos) << outcome.failure;
+}
+
+TEST(ClientWaits, AReverseDialsWaitEndsOnTheClientsTime) {
+  Io io;
+  test::SteppedTime time;
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  tuning.heartbeat = 1h;
+  tuning.dead_after = 3h;
+  Node site(io, {}, incapable), hub(io, tuning);
+  site.ignore_dial_requests = true;
+  ASSERT_TRUE(call(site, hub.self).reply);
+  ASSERT_TRUE(eventually([&] { return hub.client->has_route(site.self.id, Lane::control); }));
+  auto told = begin_call(hub, site.self, put_object, FrameType::foreground);
+  // Counted where the wait's bound is taken.
+  ASSERT_TRUE(eventually([&] { return hub.client->stats().dial_requests_sent == 1; }));
+  time.advance(10min);
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the wait";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("did not arrive within 600000 ms"), std::string::npos) << outcome.failure;
+}
+
+TEST(ClientWaits, AWaitForThePeersSessionEndsOnTheClientsTime) {
+  Io io;
+  test::SteppedTime time;
+  std::atomic<bool> retire{false};
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  tuning.heartbeat = 1h;
+  tuning.dead_after = 3h;
+  tuning.place_hook = [&](Session& session) {
+    if (retire.exchange(false)) session.retire();
+  };
+  Node a(io, tuning), b(io);
+  a.adopt_inbound = false;
+  b.adopt_inbound = false;
+  retire = true;
+  auto told = begin_call(a, b.self);
+  // Nothing tells when the wait begins after the refusal: each step after it ends it, and none before.
+  ASSERT_TRUE(eventually([&] { return !retire.load(); }));
+  for (int i = 0; i < 50 && told.wait_for(200ms) != std::future_status::ready; ++i) time.advance(10min);
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the wait";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("did not arrive within 600000 ms"), std::string::npos) << outcome.failure;
+}
+
+// stop() ends every wait whichever clock it is on: here one that never moves, with a dial, a reverse
+// dial's wait and a path's wait all under way.
+TEST(ClientWaits, StopEndsEveryWaitOnAClockThatNeverMoves) {
+  Io io;
+  test::SteppedTime time;
+  std::atomic<int> dialling{0};
+  std::atomic<int> asked{0};
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  tuning.path_timeout = 10min;
+  tuning.heartbeat = 1h;
+  tuning.dead_after = 3h;
+  tuning.dial_hook = [&](const Endpoint&, Lane) {
+    ++dialling;
+    return std::string();
+  };
+  tuning.make_path = [&](const identity::NodeId&, Lane, std::chrono::milliseconds, std::function<void(std::string)>) { ++asked; };
+  Node site(io, {}, incapable), hub(io, tuning);
+  site.ignore_dial_requests = true;
+  ASSERT_TRUE(call(site, hub.self).reply);
+  ASSERT_TRUE(eventually([&] { return hub.client->has_route(site.self.id, Lane::control); }));
+  Silent silent(io);
+  auto dial = begin_call(hub, silent.record());
+  auto reverse = begin_call(hub, site.self, put_object, FrameType::foreground);
+  membership::NodeRecord far;
+  far.id = identity::NodeId::random();
+  far.host = "127.0.0.1";
+  far.port = 1;
+  far.capabilities = membership::capabilities_default & ~membership::capability_inbound;
+  hub.client->note_peer(far);
+  auto path = begin_call(hub, far);
+  ASSERT_TRUE(eventually([&] { return dialling == 1 && asked == 1 && hub.client->stats().dial_requests_sent == 1; }));
+  auto stopped = std::async(std::launch::async, [&] { hub.client->stop(); });
+  ASSERT_EQ(stopped.wait_for(10s), std::future_status::ready) << "stop() waited on a clock that never moves";
+  for (auto* told : {&dial, &reverse, &path}) {
+    ASSERT_EQ(told->wait_for(10s), std::future_status::ready);
+    const auto outcome = told->get();
+    EXPECT_FALSE(outcome.reply);
+    EXPECT_EQ(outcome.failure, "client stopped");
+  }
+}
+
+// The health loop's waits are on the client's time too (the maintainer, 2026-12-22, relayed: the
+// heartbeat and the probe in 0.16.0). The clock here is looked at by a polling waiter once an hour of
+// real time, so only a wait that the step itself wakes ends while the test runs.
+constexpr auto never_polled = std::chrono::milliseconds(1h);
+
+TEST(HealthWaits, TheHeartbeatComesOnTheStep) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.heartbeat = 10min;
+  tuning.dead_after = 3h;
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  EXPECT_EQ(a.client->stats().pings, 0u);
+  time.advance(10min);
+  EXPECT_TRUE(eventually([&] { return a.client->stats().pings >= 1; })) << "the step did not bring the heartbeat";
+}
+
+TEST(HealthWaits, APingsBoundEndsOnTheStep) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.heartbeat = 10min;
+  tuning.dead_after = 30min;
+  tuning.ping_attempts = 3;
+  tuning.ping_retry_pause = 0ms;
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  b.hang_pings = 1;
+  time.advance(10min);
+  ASSERT_TRUE(b.gate.wait_for_entries(1)) << "the step did not bring the heartbeat";
+  // The attempt's ten minutes pass: it is abandoned and, with no pause, tried again.
+  time.advance(10min);
+  EXPECT_TRUE(eventually([&] { return a.client->stats().pings >= 2; })) << "the step did not end the ping's bound";
+}
+
+TEST(HealthWaits, ARetrysPauseEndsOnTheStep) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.heartbeat = 10min;
+  tuning.dead_after = 3h;
+  tuning.ping_retry_pause = 10min;
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  b.refuse_pings = 1;
+  time.advance(10min);
+  ASSERT_TRUE(eventually([&] { return a.client->stats().pings >= 1; })) << "the step did not bring the heartbeat";
+  // Nothing tells when the refusal's pause begins: each step after it ends it, none before.
+  for (int i = 0; i < 10 && a.client->stats().pings < 2; ++i) {
+    time.advance(10min);
+    eventually([&] { return a.client->stats().pings >= 2; }, 200ms);
+  }
+  EXPECT_GE(a.client->stats().pings, 2u) << "no step ended the retry's pause";
+}
+
+// stop() ends the health loop's waits on a clock that never moves once the probe is out: the
+// refused ping's retry waits out a pause no real timer reaches in the test.
+TEST(HealthWaits, StopEndsAProbeOnAClockThatNeverMoves) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.heartbeat = 10min;
+  tuning.dead_after = 3h;
+  tuning.ping_retry_pause = 2min;
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  b.hang_pings = 1;
+  time.advance(10min);
+  ASSERT_TRUE(b.gate.wait_for_entries(1)) << "the step did not bring the heartbeat";
+  auto stopped = std::async(std::launch::async, [&] { a.client->stop(); });
+  EXPECT_EQ(stopped.wait_for(10s), std::future_status::ready) << "stop() waited on a clock that never moves";
+}
+
+// A wait for a route (0.16.0, the route signal), told on the io's executor; shared, so a telling
+// that comes after the test gave up reaches nothing of the test's frame.
+struct RouteTold {
+  std::shared_ptr<std::promise<bool>> promise = std::make_shared<std::promise<bool>>();
+  std::future<bool> future = promise->get_future();
+  std::function<void(bool)> told() {
+    return [promise = promise](bool there) { promise->set_value(there); };
+  }
+};
+
+ClientOptions on_still_time(test::SteppedTime& time) {
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.heartbeat = 1h;
+  tuning.dead_after = 3h;
+  return tuning;
+}
+
+// The route's coming tells its waiter, with no step of any clock: here the DATA lane a call dials.
+TEST(RouteSignal, ARouteThatComesTellsItsWaiter) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  Node a(io, on_still_time(time)), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  ASSERT_FALSE(a.client->has_route(b.self.id, Lane::data));
+  RouteTold wait;
+  EXPECT_NE(a.client->when_route(b.self.id, Lane::data, io.context.get_executor(), wait.told()), 0u) << "told at once of a route not there";
+  ASSERT_TRUE(call(a, b.self, put_object, FrameType::foreground, Bytes(10, 1)).reply);
+  ASSERT_EQ(wait.future.wait_for(10s), std::future_status::ready) << "the route came and its waiter was not told";
+  EXPECT_TRUE(wait.future.get());
+}
+
+// A route already there is told at once, posted, and nothing is left waiting.
+TEST(RouteSignal, ARouteAlreadyThereIsToldAtOnce) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  Node a(io, on_still_time(time)), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  RouteTold wait;
+  EXPECT_EQ(a.client->when_route(b.self.id, Lane::control, io.context.get_executor(), wait.told()), 0u);
+  ASSERT_EQ(wait.future.wait_for(10s), std::future_status::ready) << "a route already there was not told";
+  EXPECT_TRUE(wait.future.get());
+}
+
+// stop() tells a wait no route came, on a clock that never moves.
+TEST(RouteSignal, StopTellsAWaiterNoRouteCame) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  Node a(io, on_still_time(time)), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  RouteTold wait;
+  (void)a.client->when_route(b.self.id, Lane::data, io.context.get_executor(), wait.told());
+  a.client->stop();
+  ASSERT_EQ(wait.future.wait_for(10s), std::future_status::ready) << "stop() did not tell the route's waiter";
+  EXPECT_FALSE(wait.future.get());
+}
+
+// A wait let go is never told: neither the route's coming nor stop() reaches it.
+TEST(RouteSignal, AWaitLetGoIsNeverTold) {
+  Io io;
+  test::SteppedTime time(never_polled);
+  Node a(io, on_still_time(time)), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  RouteTold dropped, kept;
+  a.client->drop_route_wait(a.client->when_route(b.self.id, Lane::data, io.context.get_executor(), dropped.told()));
+  (void)a.client->when_route(b.self.id, Lane::data, io.context.get_executor(), kept.told());
+  ASSERT_TRUE(call(a, b.self, put_object, FrameType::foreground, Bytes(10, 1)).reply);
+  ASSERT_EQ(kept.future.wait_for(10s), std::future_status::ready) << "the route came and the kept waiter was not told";
+  a.client->stop();
+  // The waits of one route are told together, in the order registered, by one post: the kept one heard, so the
+  // one let go would have been heard first.
+  EXPECT_NE(dropped.future.wait_for(0s), std::future_status::ready) << "a wait let go was told";
 }
 
 }  // namespace
