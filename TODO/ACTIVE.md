@@ -154,8 +154,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     the manifest when no module; Anghammarad's per-request checks inside a handler (Call::has_scope,
     demand_step_up, demand_scope, answering as the route-level checks do). Manannan's groups ask was withdrawn.
   - **Aonbharr's lingering close** (stream.cpp:414 shut_down() closes at once after shutdown_send): placed in 0.17.0;
-    the coordinating session told (2026-12-24). Aonbharr is capturing the bytes behind HAProxy (401 or 502 by a race
-    with the reset); 0.16.0 behaves as 0.15.0 here.
+    the coordinating session told (2026-12-24). Aonbharr's capture (2026-12-24, plain HTTP/1.1 on loopback, 0.15.0):
+    a close with the body unread sends FIN, then RST 39 microseconds later; with the body read, FIN alone. HAProxy
+    still delivered the 401 in every order forced; the 502 (HTTP/2 from curl with Expect: 100-continue) was not
+    made again, so it is seen once and unexplained, not evidence for the design. The reset itself is proved. Its
+    log: aonbharr build/scratch/trial-out/force-reset.log. 0.16.0 behaves as 0.15.0 here.
+  - **One gathered write per HTTP answer** (Aonbharr's observation, 2026-12-24, not a request): a 401 leaves as nine
+    sends and nine packets, one per piece of the head and body. A gathered write would save eight. Seen on plain
+    HTTP only. For 0.17.0, beside the lingering close; to be measured first.
   - **Shared access tokens and signing keys** (Hearth's ask; placed in 0.17.0 by the coordinating session, 2026-12-24;
     Lugh and Anghammarad each have their own, Hearth would be the third, so it lives once, here). Pure code, time passed
     in: (1) make and check an at+jwt (EdDSA, ES256; kid names the key's period; alg checked against the key; a bounded
