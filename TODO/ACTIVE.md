@@ -166,18 +166,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   server's write completion that stamps progress (http/server.cpp:404); if the clock wins, the idle wait aborts one bound
   after the write began. A test race, outside placement. Proposed fix on its own fix/ branch, red by holding the
   server's completion back.
-  (f) IN PROGRESS, ruled by the coordinating session 2026-12-24 (a gate with a known race proves nothing if it passes
-  and costs a gate if it fails), on fix/admin-stream-progress (build/wt-adminfix, uncommitted; AdminApi.* running once on a Pi).
-  Mechanism, revised: one send of the pending write_some hands the client more than it takes once the window opens
-  (the receive buffer autotunes as the client reads), so the take ends before that write's completion runs
-  progress(); the second move queues the idle wait ahead of the completion and it aborts. Holding every server thread
-  during the take cannot work (the take needs the server writing). Proof: new AClientsTakeIsNotTheWritesProgress holds
-  the threads once the write waits, moves, takes 4 KiB already sent, moves, releases: told 0 every time, the meaning
-  pinned. Fix: the idle test checks the first move fires no wait (watchers unchanged), then awaits reads() past the
-  count after the move, the progress stamp being the server's only clock reading there. Accepted by the coordinating
-  session. Then land, merge develop into feature/agreed-roster.
-  (g) Then part 1's gate: merge develop's tip into feature/agreed-roster, gate on a claimed Pi, land as one squash with
-  a rec.py entry, report the counts, follow hosted CI.
+  (f) DONE 2026-12-24: landed 79a043bd (record 3d695a2d), AdminApi.* 63 of 63 once on a Pi. The product counts progress at
+  the write's completion; the test read the client's take as progress. AClientsTakeIsNotTheWritesProgress pins it.
+  (g) IN PROGRESS: develop merged into feature/agreed-roster (beb16f89); part 1's gate running once on a claimed Pi
+  (build/gate-part1.log). Then land as one squash with a rec.py entry, report the counts, follow hosted CI.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
@@ -194,13 +186,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   the trade in the docs; (c) forced cases: a forged far-future record clamped and replaced at the owner's next direct
   contact, a persisted near-u64 stamp loads clamped (clears stuck stamps at upgrade), the handshake-versus-newer-gossip
   order pinned with its bound in the test. The changelog names the finding and its effect plainly.
-  (g3) Kvasir's finding, read sent to the coordinating session 2026-12-24, awaiting its ruling (no code before):
+  (g3) RULED by the coordinating session 2026-12-24, in 0.16.0 after (g2), before part 6, red first. Kvasir's finding:
   Run::arm_watch's closure (agreement.cpp:1727) captures the run's strand by value, so a schedule that keeps closures
-  past the io context (a stepped clock made before it, Kvasir's own schedule) destroys a strand after its io_context:
-  the teardown crash. A finished run itself is let go (let_watch_go); only the closure, an empty Watch and the strand
-  copy live to the deadline. Proposed: the closure holds only the Watch; Agreement::Schedule returns a cancel function
-  (empty: cannot cancel), cancelled at a run's finish and every wait at stop(); retries and sweeps likewise; node
-  after() returns TimeWait's cancel. API change, no wire change, 0.16.0 unreleased. Suggested after (g2), before part 6.
+  past the io context destroys a strand after its io_context (the teardown crash). Mend: the closure holds only the
+  Watch and takes the strand from the run when it fires; Agreement::Schedule and NodeConfig::schedule return a cancel
+  function, always (no empty "cannot cancel": 0.16.0 breaks the API anyway and an optional path would go untested);
+  a run cancels its wait at finish, stop() cancels every wait, retries and sweeps likewise; Node::after returns
+  TimeWait's cancel. TimeWait::cancel() must also mean "never runs": today fire() posts the task and a cancel before
+  it runs is too late; the posted task checks the cancel under the same guard. Forced reds: no pending entry after an
+  early finish; a clock destroyed after the io context clean under ASan, TimeWait's own executor and strand included;
+  stop() cancels a retry; fire then cancel before the executor runs, the task never runs. Consumers told by the
+  coordinating session: Kvasir (its schedule, LedgerCommits::send), Dagda (sim_nodes.h:341). WorkerPoolConfig::schedule
+  (Aonbharr's tests pass one): same rule; show from the code that the pool drains what it booked at stop and holds no
+  io object, or give it the cancel shape with a teardown red. The changelog names the API change.
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
