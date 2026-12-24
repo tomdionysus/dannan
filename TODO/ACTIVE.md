@@ -122,8 +122,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   in test/placement_served_gate_test.cpp, every port a fake (record load and store, acknowledged, acknowledge,
   recover, schedule). Red seen on a claimed Pi: 16 failed, 1 passed (WithNoRecordNothingIsHeldBack, right on the
   stub). (c) DONE: code a568d3dc, green 17 of 17 on a claimed Pi, pushed.
-  (d) IN HAND, the wiring: red tests and stubs committed b392d0fb (pushed); the red run on a claimed Pi in flight
-  (log build/wiring-red.log); the green code drafted as build/roster/wiring-green.py, applied after the red run:
+  (d) DONE, the wiring: red tests b392d0fb, red seen on a claimed Pi (3 of 3 failed); code aed2bbe6, green 20 of 20
+  (ServedGate.*, the three wiring tests), and the whole dannan_tests once 3214 of 3214, pushed. On the way the whole
+  suite segfaulted in LevelZero.ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp at its end: a contract::TimeWait
+  on a stepped source made its strand at construction, and a wait still watching when the node's io_context was gone
+  (the gate's roster read, 10 s deadline, in flight at stop) destroyed that strand after it; and SteppedTime's
+  implicit destructor let a held wait unwatch into the map it was destroying. Fixed b448f94d: the strand is made only
+  when the wait polls, the fixture lets its watchers go outside its lock; red seen (death test, signal 11), green 11
+  of 11. The step as written:
   Agreement.ServesEachStoreThroughItsWrap (sim_agreement_test.cpp), Node.AServedSpaceIsNamedAndAcknowledgedBeforeItVotes,
   Node.ARestoredStateDirectoryRecoversBeforeItsSpacesVote (node_test.cpp). Stubs in: Agreement::Wrap, the ctor's last
   parameter, kept in Core but unused; Context::fresh (default false); Diagnostics::held_spaces. Then the code:
