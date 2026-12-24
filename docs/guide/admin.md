@@ -54,8 +54,8 @@ OpenAPI 3.1 document made from the routes as added, so it cannot drift from them
 
 A route added with `stream` answers `text/event-stream`. Once begun it has no deadline: it lasts
 until the service ends it, the client goes, the credential expires (the Verdict's `expires`), or
-`admin.stream_total` passes when it is set (none by default), and the client then reconnects. A
-write that the client does not take is bounded by `admin.stream_idle`; a stream with nothing to say
+`admin.stream_total_ms` passes when it is set (none by default, or 0), and the client then reconnects. A
+write that the client does not take is bounded by `admin.stream_idle_ms` (60000); a stream with nothing to say
 is not, and sends nothing to keep itself open. The idle bound runs from the write's last progress,
 so it bounds a client that takes nothing, not one that takes slowly.
 
@@ -69,12 +69,12 @@ slow client holds of a service is so bounded, whatever the service writes.
 
 ## Bounds
 
-Every other route has two bounds. The deadline (`admin.deadline`, 30 s, or the route's) bounds the
+Every other route has two bounds. The deadline (`admin.deadline_ms`, 30000, or the route's) bounds the
 handler: unanswered past it, 503 `timed_out`. It does not run while `read_json` reads the body: a
 client sending slowly is the client's time, not the handler's. Once the body is in, the deadline
 runs what was left of it, but never past the deadline and the transfer from the call's start.
 
-The transfer (`admin.transfer`, 30 s, or the route's `transfer`) bounds the client's side. The whole
+The transfer (`admin.transfer_ms`, 30000, or the route's `transfer`) bounds the client's side. The whole
 exchange, its body read, its handler and its answer written, ends at the deadline, the transfer and
 one second of margin. A body still coming then is answered 408 and counted as `bodies_timed_out`; an
 answer still being written is cut, the connection closed, and counted as `answers_cut`. The floor is
