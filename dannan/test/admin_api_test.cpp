@@ -22,6 +22,8 @@
 #include <boost/beast/http.hpp>
 #include <chrono>
 #include <future>
+#include <latch>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -816,6 +818,46 @@ TEST(AdminApi, AWriteRightAfterBeginWaitsForTheHead) {
 // More than a loopback connection's buffers hold, so the write cannot finish while the client reads nothing.
 const size_t past_the_buffers = 64 * 1024 * 1024;
 
+// Holds every thread of an Io until release() or its end: nothing of the server runs meanwhile. A handler queued
+// before the hold has run once the hold begins.
+class HeldThreads {
+ public:
+  explicit HeldThreads(Io& io) : _state(std::make_shared<State>(io.threads.size())) {
+    for (size_t i = 0; i < io.threads.size(); ++i)
+      asio::post(io.context, [state = _state] {
+        state->parked.count_down();
+        state->gone.wait();
+      });
+    _state->parked.wait();
+  }
+  ~HeldThreads() { release(); }
+  void release() {
+    if (!_released.exchange(true)) _state->go.set_value();
+  }
+
+ private:
+  struct State {
+    explicit State(size_t threads) : parked(static_cast<std::ptrdiff_t>(threads)) {}
+    std::latch parked;
+    std::promise<void> go;
+    std::shared_future<void> gone = go.get_future().share();
+  };
+  const std::shared_ptr<State> _state;
+  std::atomic<bool> _released{false};
+};
+
+// Holds the threads of a server whose write waits on its client: a hold is taken again until one passes with no
+// reading of the clock, so no write's completion was queued behind the one before.
+std::unique_ptr<HeldThreads> hold_when_waiting(Io& io, const test::SteppedTime& time) {
+  auto hold = std::make_unique<HeldThreads>(io);
+  for (;;) {
+    const auto reads = time.reads();
+    hold->release();
+    hold = std::make_unique<HeldThreads>(io);
+    if (time.reads() == reads) return hold;
+  }
+}
+
 // A stream route whose largest event is such a write.
 RouteOptions large_stream_route() {
   auto options = stream_route();
@@ -900,15 +942,64 @@ TEST(AdminApi, AStreamsIdleRunsFromItsWritesLastProgress) {
   auto call = held.get_future().get();
   ASSERT_EQ(issued.get_future().wait_for(10s), std::future_status::ready);
   ASSERT_TRUE(served.time.await_watchers(before + 1, 10s));
+  // No wait is due at the move, so none fires (a fired wait leaves the watchers), and nothing is posted that reads the
+  // clock: the waits' own readings are taken on this thread, within the move, and every arming of a wait follows a
+  // progress. The server's next reading is a write's progress.
+  const auto waiting = served.time.watchers();
   served.time.advance(30s);
-  // Half the write, more than the buffers hold: the server wrote some of it at this time.
+  ASSERT_EQ(served.time.watchers(), waiting);
+  const auto moved = served.time.reads();
+  // Half the write, more than the buffers held before the move: the server writes again at this time. The take
+  // may end before that write's completion stamps its progress (AClientsTakeIsNotTheWritesProgress), so the test
+  // waits for the stamp.
   ASSERT_TRUE(client.take(past_the_buffers / 2));
+  ASSERT_TRUE(served.time.await_reads(moved + 1, 10s));
   const auto rearmed = served.time.watched() + 1;
   served.time.advance(30s);
   // A bound after the write began: the wait finds the progress and watches again, telling nothing.
   ASSERT_TRUE(served.time.await_watched_or(rearmed, [&] { return told.load() >= 0; }, 10s));
   EXPECT_EQ(told.load(), -1);
   move_until_told(served.time, told);
+  EXPECT_EQ(told.load(), 0);
+}
+
+// What a client takes is not the write's progress; the server's write completion is. Bytes a client takes after the
+// clock moved, handed to the kernel before it, leave the bound running from the last completion while no completion
+// has run since (run 3220 of 3221: the idle test above read its take as progress, and the move outran the stamp).
+TEST(AdminApi, AClientsTakeIsNotTheWritesProgress) {
+  std::promise<std::shared_ptr<Call>> held;
+  std::promise<void> issued;
+  std::atomic<int> told{-1};
+  size_t before = 0;
+  const test::SteppedTime* served_time = nullptr;
+  Served served([&](Api& api) {
+    api.add(http::Verb::get, "/api/v1/events", "lir:read",
+            streamer(held,
+                     [&](const std::shared_ptr<Call>& call) {
+                       before = served_time->watchers();
+                       call->write(std::string(past_the_buffers, 'x'), [&](bool ok) {
+                         told = ok ? 1 : 0;
+                         served_time->nudge();
+                       });
+                       issued.set_value();
+                     }),
+            large_stream_route());
+  });
+  served_time = &served.time;
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/events", bearer("reader")));
+  auto call = held.get_future().get();
+  ASSERT_EQ(issued.get_future().wait_for(10s), std::future_status::ready);
+  ASSERT_TRUE(served.time.await_watchers(before + 1, 10s));
+  {
+    auto still = hold_when_waiting(served.io, served.time);
+    served.time.advance(30s);
+    // Sent before the hold: the write's first send was made on the thread that armed its bound.
+    ASSERT_TRUE(client.take(4096));
+    served.time.advance(30s);
+    // The bound's wait is queued now, ahead of any completion the released threads find.
+  }
+  ASSERT_TRUE(served.time.await_watched_or(std::numeric_limits<uint64_t>::max(), [&] { return told.load() >= 0; }, 10s));
   EXPECT_EQ(told.load(), 0);
 }
 
