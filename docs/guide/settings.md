@@ -43,6 +43,13 @@ then cannot start (its port is taken, say), the hosted root is never called, so 
 `ProgramSpec::unprepare` is the step for that: it is called once, before the node is destroyed, whenever `prepare`
 has returned and the hosted root is never called. **A binary that makes its store in `prepare` drops it in both.**
 
+A binary whose stores must know they are new (a store that founds once and refuses to found again) sets
+`ProgramSpec::custody_created`. `--init-custody` calls it once, with the node id, when it has made the node's key
+custody; it is never called on `--show-identity` or a start. By the first start the id exists already, so a start
+cannot tell a new node from one restarted: the hook is where the binary opens its stores fresh. If it throws, the
+program exits 1. The custody stays made: a credential's root has already been printed, and running `--init-custody`
+again refuses, so the binary founds its stores some other way.
+
 Why one helper: every binary in the stack had written the same main, each slightly differently.
 Now a binary's main is the helper and its own root, and an operator runs every binary the same way.
 

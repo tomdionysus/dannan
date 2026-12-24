@@ -36,30 +36,33 @@ Bytes MemoryStore::summary_of(const Bytes& value) const {
   return Bytes(digest.bytes.begin(), digest.bytes.end());
 }
 
-void MemoryStore::load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) {
+Held MemoryStore::held_now(Slot slot, std::span<const Name> names, bool every) const {
   Held out;
-  {
-    contract::Lock lock(_mutex);
-    out.floor = _floor;
-    const auto found = _slots.find(slot);
-    if (found != _slots.end()) out.slot = found->second.record;
-    for (const auto& name : names) {
-      out.names.push_back(name);
-      AcceptorState state;
-      if (found != _slots.end()) {
-        const auto held = found->second.names.find(key_of(name));
-        if (held != found->second.names.end()) state = held->second;
-      }
-      out.states.push_back(std::move(state));
+  contract::Lock lock(_mutex);
+  out.floor = _floor;
+  const auto found = _slots.find(slot);
+  if (found != _slots.end()) out.slot = found->second.record;
+  for (const auto& name : names) {
+    out.names.push_back(name);
+    AcceptorState state;
+    if (found != _slots.end()) {
+      const auto held = found->second.names.find(key_of(name));
+      if (held != found->second.names.end()) state = held->second;
     }
-    if (every && found != _slots.end())
-      for (const auto& [key, state] : found->second.names) {
-        const Name name(key.begin(), key.end());
-        if (std::find(names.begin(), names.end(), name) != names.end()) continue;
-        out.names.push_back(name);
-        out.states.push_back(state);
-      }
+    out.states.push_back(std::move(state));
   }
+  if (every && found != _slots.end())
+    for (const auto& [key, state] : found->second.names) {
+      const Name name(key.begin(), key.end());
+      if (std::find(names.begin(), names.end(), name) != names.end()) continue;
+      out.names.push_back(name);
+      out.states.push_back(state);
+    }
+  return out;
+}
+
+void MemoryStore::load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) {
+  Held out = held_now(slot, names, every);
   if (!values)
     for (auto& state : out.states) state.value.reset();
   boost::asio::post(_executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
@@ -193,6 +196,11 @@ std::optional<std::vector<AcceptorState>> MemoryStore::prepared(Slot slot, const
 }
 
 void MemoryStore::keep(Slot slot, const Held& held, std::function<void(Kept)> done) {
+  auto out = keep_now(slot, held);
+  boost::asio::post(_executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
+}
+
+MemoryStore::Kept MemoryStore::keep_now(Slot slot, const Held& held) {
   Kept out;
   bool first_fault = false;
   {
@@ -221,7 +229,32 @@ void MemoryStore::keep(Slot slot, const Held& held, std::function<void(Kept)> do
   if (first_fault && _log)
     _log->warn("space '" + _space + "': the codec's chain answered other than its apply (another summary or length, or a delta apply refuses); " +
                "kept by apply, counted in chain_faults(), not said again");
-  boost::asio::post(_executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
+  return out;
+}
+
+void MemoryStore::restore(Slot slot, const Held& held) {
+  contract::Lock lock(_mutex);
+  _floor = held.floor;
+  auto& at = _slots[slot];
+  at.record = held.slot;
+  for (size_t i = 0; i < held.names.size() && i < held.states.size(); ++i) {
+    const auto key = key_of(held.names[i]);
+    if (held.states[i] == AcceptorState{})
+      at.names.erase(key);
+    else
+      at.names[key] = held.states[i];
+  }
+}
+
+std::vector<std::pair<Slot, Held>> MemoryStore::image() const {
+  std::vector<Slot> slots;
+  {
+    contract::Lock lock(_mutex);
+    for (const auto& [slot, held] : _slots) slots.push_back(slot);
+  }
+  std::vector<std::pair<Slot, Held>> out;
+  for (const auto slot : slots) out.emplace_back(slot, held_now(slot, {}, true));
+  return out;
 }
 
 void MemoryStore::records(std::function<void(std::vector<std::pair<Slot, SlotState>>)> done) {

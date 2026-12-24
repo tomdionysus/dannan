@@ -24,6 +24,7 @@
 #include "dannan/crypto/relaxation.h"
 #include "dannan/crypto/suite.h"
 #include "dannan/export.h"
+#include "dannan/identity/node_id.h"
 #include "dannan/json/json.h"
 #include "dannan/listen/certificates.h"
 #include "dannan/node.h"
@@ -81,6 +82,11 @@ struct DANNAN_API ProgramSpec {
   int drain_timeout_exit = 0;
   /// A second signal's stop.
   int hard_stop_exit = 1;
+  /// Called once when `--init-custody` has made the node's key custody (0.16.0, Manannan's ask), with the node id
+  /// it now has, after a credential's root is printed and before the program exits: where a host founds its stores
+  /// (fresh=true), since by the first start the id already exists. Never called otherwise (`--show-identity`,
+  /// a start). An exception it throws refuses: exit 1, the custody and its printed root kept.
+  std::function<void(const config::Settings&, const NodeConfig&, const identity::NodeId&)> custody_created;
 };
 
 /// What the hosted root is given once its node has started. Every member is thread-safe.

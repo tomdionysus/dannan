@@ -88,6 +88,16 @@ class DANNAN_API MemoryStore final : public AcceptorStore {
   // Agreement::recover() caught every slot up: ready, as set_ready().
   void caught_up() override { set_ready(); }
 
+  // keep(), answered at once rather than posted (0.16.0, for a durable store over this one).
+  Kept keep_now(Slot slot, const Held& held);
+  // load() with values, answered at once rather than posted (0.16.0).
+  Held held_now(Slot slot, std::span<const Name> names, bool every) const;
+  // Puts back what `held` says, as a durable store reads it from disk (0.16.0): the slot's record, the space's floor, and each
+  // name's state as given, a default state erasing it. No codec is asked: every state is whole.
+  void restore(Slot slot, const Held& held);
+  // Every slot held, each as held_now() of every name gives it (0.16.0).
+  std::vector<std::pair<Slot, Held>> image() const;
+
   // How many times the codec's chain was found wrong (0.16.0), for tests and Status.
   uint64_t chain_faults() const;
   // What this acceptor holds for `name`, for tests and Status.

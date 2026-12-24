@@ -68,6 +68,7 @@ add_library(dannan SHARED
   agree/founding.cpp
   agree/caspaxos.cpp
   agree/memory_store.cpp
+  agree/file_store.cpp
   agree/prefix.cpp
   agree/operations.cpp
   agree/admission.cpp
