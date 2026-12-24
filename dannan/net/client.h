@@ -10,7 +10,9 @@
 #include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/strand.hpp>
+#include <boost/system/error_code.hpp>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -142,7 +144,9 @@ struct DANNAN_API ClientOptions {
   // path progress. None: `time`. A test that steps `time` far ahead keeps its links on another.
   const contract::TimeSource* liveness_time = nullptr;
   InboundHandlers inbound;
-  // Bounds a dial (resolve, connect, handshake), and a call's wait for one.
+  // Bounds a dial (resolve, connect, handshake), and a call's wait for one. The dial ends at the
+  // bound whatever stage it is in (0.16.0): it does not wait for the stage under way, so a name
+  // the system's resolver is slow to give holds a call no longer than this.
   std::chrono::milliseconds connect_timeout{5000};
   // After a failed dial to an address, the client's own lane upkeep waits before dialling it
   // again: `dial_backoff` at first, doubling to `dial_backoff_max`; zero: no wait (0.13.0, the
@@ -194,6 +198,16 @@ struct DANNAN_API ClientOptions {
   // Tests only: consulted before every dial; a non-empty answer is the
   // reason the dial fails, as if the network refused it.
   std::function<std::string(const Endpoint&, Lane)> dial_hook;
+  // The name resolver a dial asks (0.16.0): a port, since a name is resolved outside the process, so
+  // a test holds a name's answer for as long as it likes and gives it when it chooses. Unset: Asio's
+  // resolver, as before. Called on the dial's strand, once for each dial that reaches its resolve,
+  // with the peer's host, its port as text, that strand, and `resolved`. Whoever answers runs
+  // `resolved` exactly once, posted to `strand` and never inline from another executor, with the
+  // error, or with none and the endpoints to connect to in order. Must not wait: it keeps `resolved`
+  // and returns. The dial does not wait for the answer past its bound or past stop(): an answer
+  // that comes after the dial has ended is dropped, and may come after the client is gone.
+  using Resolved = std::function<void(const boost::system::error_code& error, std::vector<boost::asio::ip::tcp::endpoint> endpoints)>;
+  std::function<void(const std::string& host, const std::string& service, boost::asio::any_io_executor strand, Resolved resolved)> resolve;
   // Tests only (the owners' seam, P6): consulted as each call is made, with the
   // peer's id when it is known (a call by address to a peer met before has it),
   // the address and the type; see CallFault. Must not call into the client.
@@ -280,7 +294,9 @@ class DANNAN_API Client {
   // timeout, the other end must be `peer`, and the session becomes an
   // ordinary route, placing the calls that waited for one. The timeout
   // counts on `time`, as the path's own bounds do (0.16.0). `done`, if
-  // given, is posted with why not, empty on success.
+  // given, is posted with why not, empty on success: "handshake timed out"
+  // at the timeout and "client stopped" at stop(), each as it happens and
+  // not when the handshake's pending read or write is told.
   void adopt(int descriptor, int family, const identity::NodeId& peer, Lane lane, Role role, Purpose purpose, PathToken token,
              std::function<void(std::string)> done = {});
   // Why the route to `peer` on `lane` was opened (ordinary, punched or
@@ -370,8 +386,12 @@ class DANNAN_API Client {
   const std::shared_ptr<TransportTraffic>& traffic() const noexcept { return _options.traffic; }
 
   // Fails every pending call at once, closes every route, and admits
-  // nothing more. Waits for the dials in flight to end. Must not run on the
-  // io context's only thread.
+  // nothing more. Ends each dial and adoption in flight, whatever stage it
+  // is in, and waits for that ending: a turn of the dial's strand, never the
+  // system's resolver or a peer (0.16.0). A resolver call already inside the
+  // operating system finishes when it will, and what it answers touches
+  // nothing of the client, which may be destroyed once this returns. Must
+  // not run on the io context's only thread.
   void stop();
 
   // Tests only: ends the stall on the calls a fault holds to `peer` (every
