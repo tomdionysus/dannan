@@ -63,21 +63,31 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      e55a5291), the wire version tests b6998144 (1280d867), the sweep's mend 455e77b4 (e7aa258a), LLMS 175629e4
      (2809fe0c). Reds, each seen once: the timers' runs11 to runs13; the wire tests' runs20, 4 of 6; the sweep's
      r1 3 of 24, r2 1 of 24, r3 2 of 24, green 24 of 24; LLMS has no tests. The working record of the gate is in
-     COMPLETED.md. **Owed:** the hosted run on the final tip followed to its end (the clean build), then done
-     reported to the coordinating session; Kvasir, Dagda and Mimir told the commits.
+     COMPLETED.md. Pushed (origin and forge), develop b7c66b27; the coordinating session has the counts; Kvasir,
+     Dagda, Mimir and Lugh are told. **Owed:** hosted run 51475544365 on b7c66b27 followed to its end (the clean
+     build; background task, build/ci-four.log), then done reported to the coordinating session, or red at once.
   3a. **The admin kit's `<service>:admin` scope rule** (`fix/admin-scope-includes`, build/admin/wt-admin, tests
      c7a72d8f, the rule 4f092a99, pushed): reds seen and accepted (r1 1 of 112, r2 1 of 112, green 112 of 112;
-     build/admin-red.txt). **Next:** merge develop, its own gate once, land with build/land.sh and
-     build/land-scope.txt (rec.py needs a new key); tell the coordinating session and Lugh before it lands; the
-     commit to Tir Admin and the coordinating session.
+     build/admin-red.txt). develop merged (b35e669a, local; CHANGELOG both sides kept; ci.sh check 0). **Its gate is
+     running** since 2026-12-24 00:50Z (from build/admin/wt-admin, `TREE=wt-ceilred LIMIT=6000 bash
+     ../../gate-on.sh <ip>`, log build/gate-scope.log, which ends "gate rc=N"; the claim "main" on a Pi until
+     01:40Z, to release or move when it ends). On green: push the branch, then from build/wt-develop
+     `bash ../land.sh fix/admin-scope-includes ../land-scope.txt scope` (rec.py has the key; it reads
+     build/scope-red.txt and build/gate-scope.log), push develop, follow hosted CI, the commit and counts to the
+     coordinating session, Tir Admin, Lugh and Mimir. Lugh is told and its adapter is not crossed; it leans on
+     step-up still being asked of a principal holding `<service>:admin` (true in the code): **a test of that
+     pairing is owed with the sign-on's step-up tests**, seen red by a scratch break.
   3b. **The Codec chain call** ("0.16.0, but design first"; Decisions): `feature/codec-chain` (build/codec/wt-codec,
      off eb23c577, **local, not pushed, not yet compiled**): 50807c68 the tests with the member declared and unused,
      73f9864f the code, 514681c0 the contract and docs, 1c5a2353 Dagda's sentence; ci.sh check 0. Eleven new
-     tests, nine red at 50807c68 (all of the chain fixture's but ChainIsNotAskedWhereTheBaseIsNotHeld). The red
-     is running on a Pi (build/codec-red.log; `scratch/codec-red` 254b60a1, the tests commit on the gated tree,
-     filter `MemoryStore*`). **Next:** merge develop into the branch, its own gate once (its green and first
-     compile), push, the red counts to the coordinating session, one squash with a rec.py key; tell Mimir and
-     Dagda. The note is build/designs/codec-chain.md (draft 2 accepted, Dagda's and Mimir's answers in it). The
+     tests. **Red seen** (build/codec-red.log, build/codec-red.txt; `scratch/codec-red` 254b60a1, the tests commit
+     on the gated tree, filter `MemoryStore*`, once): **9 of 37 failed**, the nine that need the code; 28 passed.
+     develop merged (f83ad189, local; CHANGELOG and upgrading.md both sides kept; ci.sh check 0). **Next, after
+     the scope rule's gate frees the cores:** its own gate once from build/codec/wt-codec (`TREE=wt-ceilred
+     LIMIT=6000 bash ../../gate-on.sh <ip> > ../../gate-codec.log`; its first compile and its green), then push
+     the branch, the red counts to the coordinating session (not yet sent), merge develop again if the scope
+     rule landed meanwhile (docs only would differ: say so, or gate after the scope rule lands), `bash
+     ../land.sh feature/codec-chain ../land-codec.txt codec` (rec.py has the key); tell Mimir and Dagda. The note is build/designs/codec-chain.md (draft 2 accepted, Dagda's and Mimir's answers in it). The
      hold and what the 0.17.0 round's design owes are under Decisions.
   3c. **The kit's password sign-on** (Decisions): design agreed (build/designs/admin-password-sign-on.md, draft 2
      with Tir Admin's rulings and the coordinating session's CORS conditions; it moves into TODO/ on its branch).
