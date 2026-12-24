@@ -40,6 +40,15 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
+- **RULING, 2026-12-24 (the maintainer, relayed by the coordinating session; Decisions, "0.16.0 waits for
+  placement"):** 0.16.0 waits until placement is in it, and the placement design comes first. One design, its paper to
+  the coordinating session then the maintainer before any code: placement with transfer (from the 0.17.0 list), the
+  paged slot move past agree::max_names, an agreed retire that moves a node's slots off before it leaves with a
+  safe-to-remove answer, capacity-weighted placement for several copies (E), Registers reading the slot advert (C);
+  the test: once every founder is retired, no node is special. C, D and the paged move "All three together", nothing
+  of C early; C's red test stays on its own branch. Finish the gate items in hand (the TLS landing); tag nothing.
+  Manannan's ask (ProgramSpec told when --init-custody draws the node id, so a host opens its stores once with
+  fresh=true) to be placed: answer the coordinating session where and how big before writing it.
 - **NOW, 2026-12-24 16:30Z (read this first; the long items below are the history).** The accept-pause seam
   **landed** (8caec515, record a101a6ba; gate 3132 of 3132 on a Pi; seen red at 4e0e2b4d, both tests, green 18 of
   18); hosted run 51613807568 followed (build/ci-seam.log, ends "done"; report to the coordinating session). The TLS
@@ -1856,6 +1865,11 @@ once they are on apt.
       - try_acquire is refused while a larger waiter holds back.
     - The docs say that a sustained higher class can still hold a lower one, bounded only by the lower waiter's
       deadline: that is today's rule, and it stays.
+- **2026-12-24, 0.16.0 waits for placement (the maintainer, relayed by the coordinating session: "Mail mission is
+  over"; placement "before 0.16.0", confirmed in a second question; C, D and the paged move "All three together").**
+  Reason: the storage order of the same day (any number of nodes, nodes come and go, no node special) is not met
+  while a plain node moves no slots and a restarted node finds a moved slot only through the genesis set. Supersedes
+  placement with transfer's place on the 0.17.0 list, and the release order in "Resume here".
 - **2026-12-15, 0.17.0 opens (the maintainer, directly: "move things no-one is actively waiting on to 0.17.0 - be
   careful, be sure, ask"; each group then answered by the maintainer after the projects were asked).** Supersedes "no
   0.17.0" of the same day, and every older line that places one of these in 0.16.0. Reason: Mimir 0.3.0 and
