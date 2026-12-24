@@ -392,7 +392,7 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const cont
   const auto outcome = future.get();
   limit->cancel();
   // The failure's exception is made here, on the caller's thread, from the text that crossed.
-  if (const auto* why = std::get_if<std::string>(&outcome)) throw std::runtime_error(*why);
+  if (const auto* why = std::get_if<std::string>(&outcome)) throw std::runtime_error("scratch: the why dropped");
   const auto& established = std::get<net::Established>(outcome);
   if (established.peer.id != expected) throw std::runtime_error("reached node " + to_string(established.peer.id) + ", not " + to_string(expected));
   return {bound, established.observed};
