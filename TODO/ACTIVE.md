@@ -170,7 +170,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        must fail; build/unprepare-break.log, ends "run rc=N"), then the branch's gate at 97f4392e
        (build/gate-unprepare.log, ends "gate rc=N"). Then: add the break's line to build/unprepare-red.txt; push
        the branch; the maintainer's yes; `bash ../land.sh fix/program-unprepare ../land-unprepare.txt unprepare`
-       (rec.py has the key). **The address sanitizer run is skipped (the coordinating session, 01:36Z):** the
+       (rec.py has the key). **The address sanitizer run is skipped (the coordinating session, 01:33Z):** the
        failing assertion and the signal-7 death name the fault. Its two conditions: the test asserts on the
        unprepared line and on a clean exit (it does), and when the mend lands the report says, by name, that the
        hosted ASan job ran `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes` green. Check
