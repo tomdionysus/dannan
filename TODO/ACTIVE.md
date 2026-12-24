@@ -101,8 +101,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        (net_client_test.cpp:1740): the test raced its own cancel against a loopback dial; red by a scratch break making
        that order certain (build/cancel-break.log), mended in the test (88ff9e00), filter 56 of 56.** **THE THREE
        LANDED, 2026-12-24: squash e9ba7d47, record db24d6a1, from fix/hosted-reds; gate 2858 of 2858 on a Pi, build 0,
-       docs 0. The hosted run on it is followed for the hold's witnesses, by name; nothing is done until it is green.** Hosted
-       run 51509941577 on 9c4b5beb. **Owed before the tag (told to Lir, 2026-12-24):** docs/guide/admin.md names the timing
+       docs 0. HOSTED RUN 51509941577 on 9c4b5beb ENDED GREEN, 15 jobs (build/ci-reds.log); the witnesses by name, all OK, 2858 passed
+       in each: tsan on TheNextMoveUpWaitsForTheNodesTime; coverage and release (arm64) on ADialTimesOutOnTheClientsTime and
+       StopEndsEveryWaitOnAClockThatNeverMoves; asan (both) on the failed-start test. Sent to the coordinating session; THE HOLD IS
+       LIFTED, and the gate of four, the scope rule, the Codec and the failed-start mend are done.** **Mended on the sign-on branch (b8679f16), lands with it (told to Lir, 2026-12-24):** docs/guide/admin.md named the timing
        keys without units; they are admin.deadline_ms, admin.transfer_ms, admin.stream_idle_ms (60000) and
        admin.stream_total_ms (unset or 0, none), as the kit note and docs/config.md name keys. Lir's ask for a shared
        admin settings reader goes to the maintainer after the tag (build/handoff-notes.txt).
@@ -183,8 +185,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      per-name back-off, which AUsernameIsCountedWhateverTheAddress and TrackedOfZeroStillCountsAConfiguredUser pin,
      both red on the stub); test-only mend 7b73c938. AdminApi.AnAdminScopeDoesNotStandInForStepUp (Lugh's) seen red
      once by a scratch break (an admin scope skipping step-up), THE ONLY TEST THAT CAUGHT IT: say so in the handoff
-     (build/pair-owed.log). **Whole filter green once, no break: 387 of 387 (build/pair-green2.log); accepted.** Next:
-     its gate and landing after the hold lifts (rec.py `signon` key). Handoff points: build/handoff-notes.txt. The agent's least-sure compile points and its findings (a
+     (build/pair-owed.log). **Whole filter green once, no break: 387 of 387 (build/pair-green2.log); accepted.** Develop merged again (24e5e08f, keep both), the guide's key names (b8679f16), ci.sh check 0. **Its gate is running on a Pi
+     (build/gate-signon.log); then land (rec.py `signon` key written, message build/land-signon.txt).** Handoff points: build/handoff-notes.txt. The agent's least-sure compile points and its findings (a
      window of hashing plus waiting guesses before a back-off; buffers the kit cannot wipe; no no-store on the
      Api's own answers on /session; the preflight lists every verb) are in its report; the guide states them. rec.py needs
      a `signon` key. Read for it, so as not to read again: tokens.h and tokens.cpp are the model (TokenStore, tokens_from,
