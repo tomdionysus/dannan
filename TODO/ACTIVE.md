@@ -122,7 +122,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   in test/placement_served_gate_test.cpp, every port a fake (record load and store, acknowledged, acknowledge,
   recover, schedule). Red seen on a claimed Pi: 16 failed, 1 passed (WithNoRecordNothingIsHeldBack, right on the
   stub). (c) DONE: code a568d3dc, green 17 of 17 on a claimed Pi, pushed.
-  (d) IN HAND, the wiring (uncommitted in build/roster/wt-roster): red tests written, not yet built:
+  (d) IN HAND, the wiring: red tests and stubs committed b392d0fb (pushed); the red run on a claimed Pi in flight
+  (log build/wiring-red.log); the green code drafted as build/roster/wiring-green.py, applied after the red run:
   Agreement.ServesEachStoreThroughItsWrap (sim_agreement_test.cpp), Node.AServedSpaceIsNamedAndAcknowledgedBeforeItVotes,
   Node.ARestoredStateDirectoryRecoversBeforeItsSpacesVote (node_test.cpp). Stubs in: Agreement::Wrap, the ctor's last
   parameter, kept in Core but unused; Context::fresh (default false); Diagnostics::held_spaces. Then the code:
