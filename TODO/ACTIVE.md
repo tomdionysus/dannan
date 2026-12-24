@@ -70,8 +70,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      **hosted run 51484642262 on 15a271ee holds the scope rule, the Codec and the failed-start mend**: follow it
      to its end (background task, build/ci-unprepare.log, ends "ci rc=N" and a conclusion line), then report
      done for all three to the coordinating session, or red at once, naming the ASan jobs' result on
-     `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes`. A further push of code to develop
-     while it is pending cancels it again: the next landing's run then carries the proof. The hold and what the 0.17.0 round's design owes are under
+     `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes`. **HOLD (the coordinating session, 2026-12-24 01:50Z): push no more code to develop until 51484642262
+     ends.** Branches, reds and gates on the Pi go on; a push touching only TODO/ or a root .md starts no run
+     and cancels none (the workflow's paths-ignore; docs/*.md is NOT ignored). A typed kind or sign-on that
+     is gated before the run ends is squashed locally and pushed after it. The hold and what the 0.17.0 round's design owes are under
      Decisions; the note is build/designs/codec-chain.md. Scratch to clear: build/codec/wt-codecred and
      `scratch/codec-eleventh`, `scratch/codec-red`.
   3c. **The kit's password sign-on** (Decisions): design agreed (build/designs/admin-password-sign-on.md, draft 2
@@ -984,6 +986,11 @@ once they are on apt.
 
 ## Decisions
 
+- **No code is pushed to develop while hosted run 51484642262 is pending (the coordinating session, 2026-12-24).**
+  Reason: GitHub keeps one pending run a branch, so each push of code cancels the one before; three landings (the
+  scope rule, the Codec, the failed-start mend) already stand on that one run, and a red would be bisected among
+  three. A fourth is not added. When it ends green all three are reported done by name, with the ASan job's line
+  for the failed-start test.
 - **The maintainer's answers, by question, 2026-12-24 01:41Z:** the failed-start mend: "0.16.0 (Recommended)"; the
   typed kind with the committed transaction's evidence lists: "0.16.0, both (Recommended)". Reason: both grow
   installed structs, which after the tag would wait for 0.17.0; the first is a real crash, the second closes a
