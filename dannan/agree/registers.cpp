@@ -557,6 +557,10 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     out.guard_failed = txn.guard_failed;
     out.guard_held = txn.guard_held;
     out.forwarded = std::move(txn.forwarded);
+    // Who said what: the round that decided its record, or its checks' where it is of guards alone.
+    out.accepted = std::move(txn.accepted);
+    out.refused = std::move(txn.refused);
+    out.silent = std::move(txn.silent);
     // The function never ran, so the transaction is as good as it was: it is this node that could not make it.
     out.ended = facade_ended ? TxnEnded::unreached : txn.ended;
     // Told part by part; given back in the caller's order.

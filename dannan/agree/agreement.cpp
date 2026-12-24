@@ -4130,6 +4130,11 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   // Holders met in the checks that had committed or gone, and those aborted for this transaction.
   std::set<TxnId> ended;
   std::vector<Guarded::Holder> aborted;
+  // Guards alone: who said what in the round of checks that passed, every guarded slot's taken together. Told
+  // only if the transaction commits on them (TxnOutcome::accepted).
+  std::vector<identity::NodeId> checks_accepted;
+  std::vector<identity::NodeId> checks_refused;
+  std::vector<identity::NodeId> checks_silent;
 
   // What a change or a read of one record found: where it stands and the record, or no state and
   // the outcome's reason.
@@ -4570,16 +4575,46 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     if (unheard) return refuse_commit(refused(*unheard), TxnEnded::unreached);
     // A floor above the stamp may be an earlier writer's of a guard's name, which this is to commit above.
     if (told > round.stamp) return check_again(told);
+    if (!writes()) name_checks(round);
     std::vector<Guarded::Holder> holders;
     for (const auto& part : round.holders) holders.insert(holders.end(), part.begin(), part.end());
     if (holders.empty()) return passed(round.stamp);
     abort_holders(std::move(holders), round.stamp);
   }
 
+  // The checks of `round`, every one passed, as one answer: a node took them if it took every check asked of it,
+  // refused if it refused any, and was silent otherwise. Each list in order, and no node twice.
+  void name_checks(const Checks& round) {
+    std::set<identity::NodeId> asked, refusing, quiet;
+    for (size_t i = 0; i < parts.size(); ++i) {
+      if (parts[i].guards.empty()) continue;
+      const auto& result = round.told[i];
+      asked.insert(result.accepted.begin(), result.accepted.end());
+      refusing.insert(result.refused.begin(), result.refused.end());
+      quiet.insert(result.silent.begin(), result.silent.end());
+    }
+    asked.insert(refusing.begin(), refusing.end());
+    asked.insert(quiet.begin(), quiet.end());
+    checks_accepted.clear();
+    checks_refused.clear();
+    checks_silent.clear();
+    for (const auto& node : asked) {
+      if (refusing.contains(node))
+        checks_refused.push_back(node);
+      else if (quiet.contains(node))
+        checks_silent.push_back(node);
+      else
+        checks_accepted.push_back(node);
+    }
+  }
+
   void passed(uint64_t stamp) {
     if (writes()) return commit_at(stamp);
     out.committed = true;
     out.commit_stamp = stamp;
+    out.accepted = std::move(checks_accepted);
+    out.refused = std::move(checks_refused);
+    out.silent = std::move(checks_silent);
     tell(out);
     tell_resolved({});
   }
@@ -4728,6 +4763,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     if (state == TxnState::committed) {
       out.committed = true;
       out.commit_stamp = held.commit_stamp;
+      name_round(result);
       tell(out);
       return resolve(*state, held);
     }
@@ -4743,8 +4779,16 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     out.unknown = true;
     out.ended = TxnEnded::unknown;
     out.why = state ? "the record was cleared by another after this node tried to commit it" : "the record was not decided: " + result.why;
+    name_round(result);
     tell(out);
     settle();
+  }
+
+  // Who said what in the record's round, for the two endings it decided or may have: committed, and unknown.
+  void name_round(Outcome& result) {
+    out.accepted = std::move(result.accepted);
+    out.refused = std::move(result.refused);
+    out.silent = std::move(result.silent);
   }
 
   // After an answer of unknown: the record as it stands, or aborted if it is still pending; and then
