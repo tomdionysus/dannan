@@ -17,7 +17,10 @@ Before a handler runs, the kit:
 - resolves the bearer credential through the Verifier: none, or one that names nobody, is 401
   `unauthorized` with `WWW-Authenticate: Bearer realm="<service>"`; a verifier that could not
   answer is 503 `unavailable`, never 401;
-- checks the route's scope (403 `forbidden`) and its step-up (401 `step_up_required`, RFC 9470);
+- checks the route's scope (403 `forbidden`) and its step-up (401 `step_up_required`, RFC 9470).
+  `<service>:admin` includes every other scope of that service, the kit's own routes included; no
+  other scope includes another (`<service>:write` does not include `<service>:read`), and `whoami`
+  answers the scopes as granted;
 - runs the route's deadline: unanswered past it, 503 `timed_out`.
 
 Every answer, errors and streams included, carries `Vary: Origin` and the CORS fields for an

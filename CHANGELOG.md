@@ -1,5 +1,9 @@
 # Unreleased
 
+- Changed, the admin kit (unreleased until now): a credential holding `<service>:admin` passes every route of that
+  service, whatever scope the route names (Tir Admin's contract, admin-api.md). Before, a route's scope was matched
+  exactly, so a person holding only admin was refused the read routes. No other scope includes another, and
+  `whoami` still answers the scopes as granted.
 - Fixed, relays: a DATA circuit opened before an end's DATA lane to the relay was up carried its bulk on CONTROL
   for as long as it lived, at the relay and at that end, in front of the pings on the CONTROL session (law 1). It
   now moves onto DATA, at each hop, once that lane is up; never back down. New: `reach::PathStats::end_circuits`,

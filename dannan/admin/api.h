@@ -323,7 +323,8 @@ using Handler = std::function<void(std::shared_ptr<Call>)>;
 /// For each request, before its handler: a preflight (OPTIONS) is answered without a credential; no
 /// credential or one that does not resolve is 401 `unauthorized` with `WWW-Authenticate: Bearer
 /// realm="<service>"`; a failed verifier is 503 `unavailable`; a credential without the route's scope is
-/// 403 `forbidden`; one whose acr is not listed, or whose auth_time is past max_age or absent where max_age
+/// 403 `forbidden`, where holding `<service>:admin` is holding every other scope of this service and no
+/// other scope includes another; one whose acr is not listed, or whose auth_time is past max_age or absent where max_age
 /// is set, is 401 `step_up_required` with RFC 9470's challenge. A path no route matches is 404 `not_found`.
 /// The deadline then runs: past it, unanswered, 503 `timed_out`.
 ///
@@ -344,7 +345,8 @@ class DANNAN_API Api {
   Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& time, const contract::WallClock& wall, boost::asio::any_io_executor executor,
       status::ScopedLogger logger);
 
-  /// A route, needing `scope` (the full name, `<service>:read`).
+  /// A route, needing `scope` (the full name, `<service>:read`): a credential holds it by that scope, or, for a
+  /// scope of this service, by `<service>:admin`.
   /// @throws std::invalid_argument for an empty scope, or as http::Router::add for the pattern.
   void add(http::Verb method, std::string pattern, std::string scope, Handler handler, RouteOptions options = {});
   /// A route needing no credential (the manifest, the module, health): CORS, Vary, no-store and the
