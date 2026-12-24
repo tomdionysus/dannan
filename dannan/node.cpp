@@ -609,6 +609,11 @@ Diagnostics Node::diagnostics() const {
   out.hlc = _hlc->stats();
   if (_gate)
     for (auto& held : _gate->refused()) out.held_spaces.push_back(Diagnostics::HeldSpace{std::move(held.space), std::move(held.why)});
+  if (_roster_driver) {
+    auto standing = _roster_driver->standing();
+    out.roster_step = std::move(standing.step);
+    out.roster_why = std::move(standing.why);
+  }
   return out;
 }
 
@@ -958,6 +963,23 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     gate.log = status::ScopedLogger(_log, "served");
     _gate = std::make_unique<placement::ServedGate>(std::move(gate));
   }
+  // The node founds the roster where none is, joins it, and moves the roster space onto its set (part 1).
+  {
+    placement::RosterDriverPorts driver;
+    driver.executor = _io.get_executor();
+    driver.found = [this](std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(placement::RosterOutcome)> done) {
+      _roster_keeper->found(deadline, std::move(executor), std::move(done));
+    };
+    driver.join = [this](std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(placement::RosterOutcome)> done) {
+      _roster_keeper->join(deadline, std::move(executor), std::move(done));
+    };
+    driver.place = [this](std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(placement::RosterOutcome)> done) {
+      _roster_keeper->place(deadline, std::move(executor), std::move(done));
+    };
+    driver.schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { after(wait, std::move(task)); };
+    driver.log = status::ScopedLogger(_log, "roster");
+    _roster_driver = std::make_unique<placement::RosterDriver>(std::move(driver));
+  }
   _agreement->set_notice_ceiling(_config.agreement_notice_ceiling);
   _agreement->set_notice_inline(_config.agreement_notice_inline);
   // Tombstones loaded with the roster fence telemetry before anything runs.
@@ -1187,6 +1209,8 @@ void Node::start() {
   _founding->start();
   // The agreed sequence is read once the roster space answers: before the founding, each read fails and is tried again.
   _gate->start();
+  // Founded, joined and placed in turn, each tried again until it holds; on a restart each is found done.
+  _roster_driver->start();
 }
 
 void Node::cancel_outbound_calls() {

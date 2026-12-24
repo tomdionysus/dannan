@@ -34,6 +34,7 @@
 #include "dannan/net/client.h"
 #include "dannan/net/server.h"
 #include "dannan/net/transport.h"
+#include "dannan/placement/roster_driver.h"
 #include "dannan/placement/roster_keeper.h"
 #include "dannan/placement/served_gate.h"
 #include "dannan/ports.h"
@@ -739,6 +740,8 @@ class DANNAN_API Node final : public Context {
   // The served-spaces gate, after the keeper it acknowledges through, so it goes first; every space the agreement serves
   // but the roster's goes through it.
   std::unique_ptr<placement::ServedGate> _gate;
+  // Founds, joins and places the roster (part 1), after the keeper it calls, so it goes first.
+  std::unique_ptr<placement::RosterDriver> _roster_driver;
 
   struct Watcher {
     boost::asio::any_io_executor executor;
