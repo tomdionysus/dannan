@@ -178,9 +178,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   session. Then land, merge develop into feature/agreed-roster.
   (g) Then part 1's gate: merge develop's tip into feature/agreed-roster, gate on a claimed Pi, land as one squash with
   a rec.py entry, report the counts, follow hosted CI.
+  (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
+  node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
+  records are trusted to every key holder.
   (5) 0.17.0 candidate, a consumer's ask (AthenaSIP, 2026-12-24, not blocking): dannan::config reads toggles only in
   lower case; YAML 1.2's core schema also takes True/TRUE/False/FALSE. Put to the maintainer at 0.17.0 planning;
   AthenaSIP keeps a migration-note line meanwhile.
+  (g2) RULED by the coordinating session 2026-12-24, after part 1's gate and before part 6, each piece red first on
+  Fakes: Dagda's finding, gossiped NodeRecords carry no signature and Membership::observe keeps the highest stamp, so a
+  member (or a node whose clock once ran ahead) can pin another's record (address, adverts, failure domain) with a far
+  future stamp until the owner's wall passes it, persisted too. Certificate mode pins ids at the handshake (a wrong
+  address isolates, never impersonates); key mode trusts every key holder anyway. Step 1, in 0.16.0: (a) the owner's
+  direct record (handshake, or a push whose id is the sender's) wins whatever the stamps; (b) a gossiped stamp is
+  clamped to the injected wall plus a named, bounded tolerance, on observe and on loading the persisted roster, with
+  the trade in the docs; (c) forced cases: a forged far-future record clamped and replaced at the owner's next direct
+  contact, a persisted near-u64 stamp loads clamped (clears stuck stamps at upgrade), the handshake-versus-newer-gossip
+  order pinned with its bound in the test. The changelog names the finding and its effect plainly.
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
