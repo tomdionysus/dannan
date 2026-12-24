@@ -4,6 +4,208 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Timers on the port, with the relayed open, in 0.16.0 (2026-12-23)
+
+One squash onto develop, c0d14c5c, from feature/timers-on-port, which held feature/relayed-open-deadline, feature/relay-carrier and
+feature/handshake-on-port. Its working record, every red and run, is the next entry.
+
+- The relayed open: a DATA circuit begun on CONTROL moves its bulk onto DATA at each hop once the lane is up, never back; the open has one deadline, the
+  caller's, carried in `relay_open` and `relay_offer` as what is left (wire 4); the relay waits for neither end's lane.
+- Every client, path maker and server timer waits on `contract::TimeWait` over the caller's `TimeSource`; `stop()` ends every wait at once
+  (`TimeWait::expire()`), on a frozen clock as well (`StopEndsAnAdoptWaitWithTheClientRunning`, red on its break, runs11).
+- A session's room and a client's route are told (`Session::notify` and `Client::send_paced`'s `room`, `Client::when_route`) rather than retried every
+  5 ms of real time. Red: with the signals out, the seven signal tests failed (runs12).
+- The punch's closed-socket race: a timeout or window that ended as a connect answered closed the socket under the answer, which threw and ended the
+  process. They now cancel, and a connect that met the far end is taken. Proven through `PunchOptions::connect_answered` (tests only): the break failed
+  both race tests; green 212 of 212 on the wide filter (runs13).
+- The IoC check refuses a timer named outside the adapters; 19 files are excepted by name, to move in 0.17.0.
+- Gate on a build machine, at e1720487, the one tree of four landings: build 0, dannan_tests 2832 passed, none failed, docs 0. ci.sh check 0.
+
+Docs: CHANGELOG, upgrading.md, the headers' contracts.
+
+One gate for four landings (the coordinating session's ruling, 2026-12-23): this, the wire version tests forced, the sweep's mend and LLMS were
+gated once, as one tree, and landed back to back; this commit and the next two were not separately gated. The last of the four equals the gated
+tree outside TODO.
+
+## Timers on the port and the relayed open, working record to 2026-12-23 (landed, the entry above)
+
+Moved from ACTIVE.md's "Resume here" when it was cut to the current state; the landing's own entry follows it.
+
+  2. **A relayed circuit's opening, two mends that land together:** `feature/relayed-open-deadline` (build/dl/wt-body), which holds `feature/relay-carrier`.
+     - The relay carrier: a circuit begun on CONTROL moves its bulk onto DATA once the lane is up. Red seen 2026-12-21, for that reason.
+     - One deadline for the whole open, the caller's: the client tells the path maker its `path_timeout`; `relay_open` and `relay_offer` carry what is left
+       (wire 4, `within_ms`); an end's wait for its own lane takes at most half of what is left; punches leave half for the relays.
+     - The relay waits for neither end's lane: with only the far end's lane down, the far end's handshake timed out while the relay waited (seen 2026-12-21).
+     - The deadline's test steps its clock by hand, past each wait as `lane_wait_hook` tells of it, for the far end's lane down and for both down.
+     - **The handshake and the path wait on the client's time** (asked for by the coordinating session, accepted 2026-12-21): branch
+       `feature/handshake-on-port` (build/timer/wt-timer, bcad8c82, pushed), on top of this one. `Client::adopt`'s handshake bound and
+       `ask_for_path`'s `path_timeout` were bare `asio::steady_timer`s; both are now `contract::TimeWait`s on `ClientOptions::time`, taken
+       when the call is made. Tests `LevelZeroWaits.*` (net_client_test.cpp, end of file), ten-minute bounds ended only by the step. The
+       relay carrier's test now steps its clock too (`SteppedLaneWaits`). The handshake timeout the carrier's test met in real time cannot be
+       forced by stepping on today's code: with one deadline the relay's old wait was at most the handshake's bound, a tie at best, so the
+       client tests are the timer's red.
+     - **Runs** (a cluster machine, one chain, build/runs3.sh into build/runs3.log): the carrier's red (build/red/wt-body), the
+       handshake timer's red (build/timerred/wt-timerred), the client timers' red (build/timersred/wt-timersred: the tests with
+       `expire()` only) and one green on `feature/timers-on-port`, which holds all three branches. The relayed open's deadline red is
+       seen: both `LevelZero` circuit tests failed without it (build/deadline-runs2.log). The first chain hung eight hours on a
+       silent ssh and was stopped 2026-12-22. Expected: carred red on the carriers, timerred red on both `LevelZeroWaits`, timersred
+       red on the three `ClientWaits` bounds, the green all pass.
+     - **Every other real timer goes behind the port in 0.16.0** (the maintainer, 2026-12-21, relayed: "Move in 0.16.0"), on
+       `feature/timers-on-port` (build/timers/wt-timers). Each red first with a long bound only a step ends; stop() ends every wait
+       on any clock, a test with a clock that never moves. Accepted: the carrier's old timeout is not reproduced by stepping.
+       - **Done (06e9ab6b, pushed):** `TimeWait::expire()` ends a wait now, its task posted once, the polling timer let go. The
+         client's waits for a reverse dial, the peer's session and a path are a `Client::Pending` (its `at` taken when the wait is
+         made, its bound a TimeWait armed on the health strand by `arm_wait`); every settle site and stop() call `expire()`, so
+         `reverse_expired` runs once. The dial's bound is `Dialling::bound` on the client's time, `at` taken before `dial_hook`.
+         Tests `TimeWait.AnExpiredWait*`, `ClientWaits.*`.
+       - Also done: the CHANGELOG (Unreleased), and hlc.h's receiver list corrected (a541bc3a): the agreement carries no hybrid
+         stamp and admits none (Mimir asked, 2026-12-22; answered).
+       - **The path maker, written (2026-12-22, pushed):** commit A 9ee94ea8 (`observe_from` and `simultaneous_open` take the
+         caller's `TimeSource` and a last `BoundTold`; tests `ReachPathsWaits.*`: an observation of a silent acceptor and an
+         open to a closed port, each ended by a 10-minute step and by `expire()` on a clock that never moves, and
+         `StopEndsAnObservationOnAClockThatNeverMoves` through `Paths::observe()`), commit B 56f9a970 plus e26a511c (the
+         observation's bound a TimeWait, its real `future.wait_for` guard gone; the open's window, attempt bound and pauses
+         TimeWaits, the window's end closing a connect under way or cutting a pause short; `Paths::keep_bound()` holds every
+         bound told, `stop()` expires them). Not compiled yet. The attempt timeout has no deterministic loopback test (a SYN
+         is refused, never dropped). A punch's stop() is the same `keep_bound()`, tested through the observation only.
+       - **Next:** the red on A (a worktree at 9ee94ea8, filter `ReachPathsWaits.*`; expected: all five fail), once runs3 is
+         done; runs3's green rsyncs this worktree when it reaches it, so it builds B and runs `ReachPaths*` too. Then the IoC
+         check over net/, and tell the coordinating session what else waits on a real clock: `asio::steady_timer` in the
+         heartbeat, ping, retry, server.cpp:61, the pump's `later` and `shortly`, `await_data_lane`'s 5 ms poll, and
+         `Paths::adopt_and_wait`'s real `future.wait_for` guard (kept: it lets a worker go at stop() while the client's
+         handshake bound is on a clock that may not move).
+       - **Also in 0.16.0 (the coordinating session, 2026-12-22, relaying the maintainer's "Move in 0.16.0" as covering
+         every client timer; not reopened):** each red first on a still clock, stop() proven: the client's `_heartbeat`
+         (client.h:499) and `Probe::timer` (client.cpp:1626); the pump's `later` (paths.cpp:856); `Paths::shortly`
+         (paths.cpp:1247); `await_data_lane`'s 5 ms poll (paths.cpp:1280) replaced by a TimeWait for the bound woken by the
+         lane's own signal, not a shorter sleep; `adopt_and_wait`'s `future.wait_for` guard (paths.cpp:1042) removed, with a
+         frozen-clock test that stop() releases the worker (any case only the guard ends goes to the coordinating session
+         before it is kept). The server's `_accept_pause` and `Handshaking::timer`, and a timer rule in ioc_check_test.cpp,
+         wait on the maintainer's answer, relayed.
+         **Answered 2026-12-22, "Both in 0.16.0":** the server's `_accept_pause` and `Handshaking::timer` move onto the port, each
+         red first on a still clock with stop() proven; ioc_check_test.cpp gains a timer rule (steady_timer, system_timer,
+         deadline_timer, sleep_for/sleep_until, a future's or condition's wait_for/wait_until outside the adapters and the
+         root), seen red against today's tree, then green. Order: the client, then these. Outside net/ and reach/ the rule
+         also meets node.cpp, listen/, supervise/, agree/, status/ and sched/ (about 30 files): what they get is asked of the
+         coordinating session.
+         **Answered 2026-12-22, "Rule + exceptions":** sites outside the client, the path maker and the server go on a named
+         exception list (file, reason, real wait or not); what is not a real wait is fixed in the rule's matching, not
+         listed; a test fails on an entry that no longer matches, so the list only shrinks; the real waits listed move in
+         0.17.0 (design and CHANGELOG).
+         **Done, pushed, not yet built (2026-12-22):** the server's red af90e73a (`ServerWaits.*`, net_server_test.cpp end:
+         a handshake's bound and the accept pause, ten minutes on a SteppedTime, each ended by its step, and stop() ending
+         each on a clock that never moves; `ServerOptions::accept_pause`, 100 ms, added so a test can set it) and green
+         5e298725 (`Handshaking::bound` and `_accept_pause` are TimeWaits on `ServerOptions::time`; stop() `expire()`s the
+         pause, whose task ends the operation it holds). The rule's red bc74ba54 ("real timer": adapters and root only)
+         and green 767e8e6b (19 files listed `later`, "moves onto its owner's TimeSource in 0.17.0"; the include lines,
+         `Node::sleep_until` and `wait_for_change` are not matched).
+       - **Health loop moved (39af0d02; reds 5284d200, `HealthWaits.*`, on a SteppedTime polled hourly):** the heartbeat,
+         each ping's bound and each retry's pause are TimeWaits on `liveness_time()`; stop() expires them. Not yet built.
+       - **The path maker's polls, approved 2026-12-22 (the coordinating session's ruling):** the pump's `later` (paths.cpp
+         ~855) and `Paths::shortly` (~1246) retry, every 5 ms of real time, a send the session refused as full
+         (`Client::Paced::full`); `await_data_lane` (~1270) polls `has_route` every 5 ms. Mend, new API in 0.16.0: a session
+         "room" signal (posted to the caller's executor when the outbound queue takes again, surfaced through `send_paced`)
+         and a client route-arrived signal. Conditions: no lost wake-up (the waiter registers before it re-checks; that
+         interleaving forced once with a seam, red first, no reruns); each wait keeps a bound, a TimeWait at the caller's
+         deadline (await_data_lane: its bound, woken early by the route); stop() ends every room and route waiter on a
+         clock that never moves; reds: a full queue that drains wakes the sender with no step, a route that arrives wakes
+         await_data_lane with no step, the bound ends each on a step. Then `adopt_and_wait`'s guard goes, its frozen-clock
+         stop test proving nothing else needed it. Both signals documented in the API docs and the CHANGELOG.
+         **State (2026-12-22):** the red is 22ad2714 (pushed: the API stubbed, `SessionRoom.*` and `RouteSignal.*`).
+         The session's and the client's green are written, uncommitted in build/timers/wt-timers (`Session::tell_rooms`;
+         `Client::take_route_waits_locked` at the three installs, `tell_route_waits` posting them in order, stop() telling
+         false): keep them out of the next commit. The path maker's side is committed as work in progress over the stubs
+         (paths.cpp/.h, not compiled yet): `Paths::Waiter` and `make_waiter()`, ended by stop() inline; `await_data_lane`
+         on when_route plus a TimeWait at `enough` (hook before registration); `adopt_and_wait` without `until` or guard;
+         the pump's `room()`/`await_room()` with a `RoomWait` per direction and a bound at `finish_wait` ending the circuit
+         (`later` gone); `send_until_taken(..., until)` with room and a bound; the relay's `advance` on room, a leg that
+         takes nothing within `finish_wait` `lost()` (`shortly` gone). **Committed and pushed:** the path maker's tests,
+         red over the stubs, 06a7ae6d (`ReachPathsWaits.ALaneWaitEndsOnTheStepOfItsBound`,
+         `StopEndsALaneWaitOnAClockThatNeverMoves` on `LaneWaitRig`; `LevelZero.ALaneThatComesUpWakesItsWaitWithNoStep`,
+         `StopEndsAnOpenersHandshakeWaitOnAClockThatNeverMoves`, `AnEndWhoseSessionNeverDrainsEndsItsCircuitOnTheFinishBound`,
+         the last through a new tests-only `PathsConfig::full_hook` / `NodeConfig::relay_full_hook`); the client and session
+         green 4af745c5 (with the health green's `-Wshadow` mend). The two stop/bound tests pass on any code with a stop or
+         bound, so their red is a deliberate break, local scratch commits never pushed (build/mut/wt-mut): 0b4f9074 (stop()
+         ends no waiter), e7a01e50 (no bound on a wait for room). CHANGELOG entry written (Unreleased, "New, API: a
+         session's room and a client's route are told"); the header docs were written with the stubs. **Next:** read
+         build/runs6.log (below), then
+         report to the coordinating session (section "Tell" below). **The design:**
+         - `Session::notify(..., sent, room)`: a refusal for a full queue (not `too_large`) registers `room` in
+           `_rooms` (session.h, guarded by `_mutex`) under the lock that refused, so there is no window to miss;
+           the write completion's `rest` (after `_queue.written()`) posts every room `true`; `mark_closed` posts
+           them `false`. Red stub: `(void)room;` (in place now).
+         - `Client::send_paced(..., sent, room = {})` passes it through. `Client::when_route(peer, lane, executor,
+           told) -> uint64_t` (0 when told at once): looked at and registered under `_mutex`; told `true` at
+           the three route installs (connect ~1089, `admit` ~1156, `install_dialled` ~1395, after
+           `reconcile_locked`, posted outside the lock), `false` at stop(). `drop_route_wait(id)` lets a
+           caller whose bound passed go, so waits do not pile up.
+         - Paths: one `Waiter` (mutex, `condition_variable_any`, done, why), held in a list stop() ends. No
+           `wait_for` and no sleep. `await_data_lane`: hook (the seam, before the registration), `when_route`,
+           a TimeWait at `enough` via `keep_bound()`, then the waiter's plain wait; drop the route wait after.
+           `adopt_and_wait`: the adopt verdict or stop() ends the waiter; the guard goes. The pump's `carry`
+           and `pay` and `send_until_taken` pass a `room` posted to their strand or `_io`, with a bound by
+           `once_at(now + finish_wait)` and a generation, so a session that never drains ends the circuit
+           (today's code has no bound there: that test is the real red).
+         - Tests: `SessionRoom.*` (net_session_test.cpp: `max_messages = 1`, `dialler_written` holding
+           `news_for_test` writes; drained tells true with no clock; close tells false), `RouteSignal.*`
+           (net_client_test.cpp, end: arrives, already there, stop tells false, dropped never told), and the
+           path maker's in reach_paths_test.cpp. Polling today passes the "wakes with no step" tests; their
+           red is the stubs, and the IoC timer rule refuses the sleep_for. Tell the coordinating session that.
+       - **Runs, 2026-12-22:** runs3 hung on a silent ssh and was stopped at 17:42Z; only carred ran (red, as expected:
+         `ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp`). Now build/runs5.sh into build/runs5.log, one detached
+         worktree (build/chain/wt-chain) checked out per step, ssh keepalives added: the green at c8a640e9 (wide filter plus
+         `HealthWaits.*:ReachPaths*`), then the reds healthred 5284d200 (`HealthWaits.*`), pmred 9ee94ea8
+         (`ReachPathsWaits.*`), timersred d3841341, timerred 2ad669a4. B and 39af0d02 are compiled first there. **The green
+         did not build:** 39af0d02's `await_retry` shadows `stopped` in its TimeWait's task (-Werror=shadow, client.cpp); mended
+         in wt-timers (`stopping`), so the green is rerun at the branch tip after the signals land. **runs5 ended 2026-12-22:**
+         timersred red on the three `ClientWaits` bounds, timerred red on both `LevelZeroWaits`, as expected; healthred and
+         pmred did not build (a dangling else in reach_paths_test.cpp, mended at the tip in 8f66c36d).
+       - **runs6 (started 2026-12-22, build/runs6.sh into build/runs6.log):** the green at 8f66c36d (wide filter, with
+         `IocCheck.*:ServerWaits.*:Server.*`), then each red as a local scratch commit (never pushed) carrying the later build
+         mends, mapped in runs6.sh's head: sigred, srvred, iocred, healthred, pmred, mutstop, mutroom. Expected: green all pass;
+         sigred fails `SessionRoom`/`RouteSignal` and `ALaneThatComesUp...`; srvred the four `ServerWaits`; iocred
+         `NothingOutsideTheRootAndTheAdapters`; healthred the four `HealthWaits`; pmred the five `ReachPathsWaits`; each break red.
+         **runs6 ended 2026-12-22:** healthred red on all four `HealthWaits`, pmred red on all five `ReachPathsWaits`, as
+         expected; every tree with the pump's room wait failed to build on g++ (`RoomWait` named in a declaration before the
+         struct), mended in f131c196.
+       - **runs7 (f131c196):** srvred red on all four `ServerWaits`, iocred red on `NothingOutsideTheRootAndTheAdapters`, as
+         expected. The room-bound test failed in the green ("no chunk of the circuit was sent"): its full hook went to
+         `!config.relay` nodes, and every node has `relay` on by default, so no node had it; mended in d7a9639e (every node).
+         **mutstop passed:** with Paths::stop's waiter end removed, the opener's test still ends, in 86 ms.
+       - **runs8 (d7a9639e):** mutroom now red at the bound (lines 1273, 1274), as it should be; mutstop passed again; the green
+         **segfaults** after the LevelZero suite passes, in `ReachPathsWaits.AnObservationEndsOnTheStep` (runs7 crashed in
+         `ManyTransfersAtOnce...` instead: order-dependent, unexplained); sigred timed out (124) after its expected red.
+       - **runs9 (running, build/runs9.sh into runs9.log):** a probe scratch 7de9b2e9 (stop break plus stderr lines in
+         adopt_and_wait and Paths::stop) to see what ends the opener's wait without the waiter end; `ReachPathsWaits.*` alone
+         at d7a9639e; the green under gdb for a backtrace (runs9-gdb.log). **Found (runs9):** (a) the segfault is the
+         four `ReachPathsWaits` tests' `told` promise, declared before `Io io`: the TimeWait it keeps outlived the io and its
+         strand died after the strand service (also alone, `ReachPathsWaits.*` crashed); mended in 06ea2d7e. (b) The probe:
+         the opener's adopt is told "handshake read: Operation canceled" before Paths::stop runs, because Node::stop's
+         `cancel_outbound_calls` stops the client first (traced: `NetTransport::stop_calling` is `Client::stop`,
+         which takes `_dialling`, the adopts' handshakes included, and cancels them). So the node test proves the ruling at the node, but never reaches
+         Paths::stop's own waiter end. **Next:** a Paths-level red, `ReachPathsWaits.StopEndsAnAdoptWaitWithTheClientRunning`
+         (own client with a control route to a hub Node of the cluster key, the relay's `Caller` faked to answer
+         relay_open with a circuit, the full hook on so the opener's hello never leaves, the client left running, then
+         `paths.stop()`), then the green rerun (06ea2d7e plus that test) and sigred. **Written (55baef44):** a
+         `BarePeer` hub with a real route, the Caller faked, `full_hook` refusing the hello (the room bound is a
+         `once_at`, cancelled at stop, so nothing but the waiter end lets the worker go; a red stops the client to end).
+         Its break is scratch c39fd269 (`(void)waiter;` at stop). **runs10:** the break aborted in the new test
+         ("FrameOpener: a route table is required"; the client now has `with_dannan_types()`). The green 55baef44
+         passed 39, then aborted in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`: `simultaneous_open`'s
+         `connected()` called `local_endpoint()` on a socket closed under it (EBADF, uncaught). **Found:** an
+         attempt's bound, or the window's end, closes `tcp` on the strand when the connect has succeeded but its
+         handler has not yet run; a step posts that close from the stepping thread, so a stepped clock makes the
+         order likely. **Recommended fix, reported to the coordinating session first:** the bound and the
+         window `cancel()` the connect instead of closing it, so only the handler closes the socket, and the
+         handler takes a success at its bound as a connection. The deterministic red needs a single-threaded io driven
+         by the test; the coordinating session is asked whether a seam is wanted instead.
+         **runs11 (build/runs11.log):** the break (scratch 232f66d7 on 3391870d) red on exactly
+         `StopEndsAnAdoptWaitWithTheClientRunning` ("stop() did not let the worker in the handshake's wait go",
+         30 s, then the client's stop ended it), 7 others passed; the green 3391870d `ReachPathsWaits.*` 8 of 8.
+         The stop condition is proven. **Waiting on the coordinating session:** the punch race's proof (A, a
+         test-driven io, recommended; B, a seam). Then: the fix and its red, the wide green, sigred, mutroom.
+
+
 ## The hybrid clock starts from the larger ceiling when custody was given later (Mimir's), in 0.16.0 (2026-12-23)
 
 One squash onto develop, 43958c3e, from fix/custody-ceiling (placed in 0.16.0 by the maintainer, "Yes, in 0.16.0").
