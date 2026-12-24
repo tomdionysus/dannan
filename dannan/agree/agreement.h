@@ -126,6 +126,15 @@ class DANNAN_API AcceptorStore {
   /// - A state with a `delta` has it applied, in place, to the value held at exactly its `base`, and
   ///   the result summarised. Every delta is checked before any is applied; one the store cannot
   ///   apply answers `need_whole`, and nothing of `held` is kept.
+  /// - A store may keep a delta without applying it (0.16.0) where its codec's chain (MemoryStore::Codec::chain)
+  ///   answers the summary and length the delta leaves: it keeps those, and the delta beside its base. It then owes
+  ///   the value at the first load() or value() that wants it, the same bytes, summary and total as a store that
+  ///   applied at the keep, and across a restart at any point between: the base, each delta and their order are
+  ///   durable before `done`. A delta that does not apply when the value is made is state lost after it was answered
+  ///   kept: the store gives no value it could not make, stops being ready() before it answers anything further, and
+  ///   is caught up. A made value whose summary or length is not the chained one is not state lost: the store stays
+  ///   ready and answers the summary of the value it made from then on. No durable store keeps this way on trust
+  ///   yet (docs/guide/transactions.md, "A delta kept without the value"); MemoryStore applies at every keep.
   ///
   /// "Kept" means it survives a crash at any point after `done`.
   virtual void keep(Slot slot, const Held& held, std::function<void(Kept)> done) = 0;

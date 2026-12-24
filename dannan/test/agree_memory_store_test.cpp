@@ -647,6 +647,24 @@ TEST_F(MemoryStoreChainTest, AChainFaultWithNoLoggerIsOnlyCounted) {
   EXPECT_EQ(quiet.state(1, name("k"))->value, bytes("v1+a"));
 }
 
+// With no apply every delta is asked for whole, as before, and this store has nothing to check a chain against.
+TEST_F(MemoryStoreTest, AChainWithNoApplyIsNeverAsked) {
+  size_t asked = 0;
+  MemoryStore::Codec codec;
+  codec.summary = sum_of;
+  codec.chain = [&asked](const Bytes& summary, uint64_t length, const Bytes&) -> std::optional<std::pair<Bytes, uint64_t>> {
+    ++asked;
+    return std::pair{summary, length};
+  };
+  MemoryStore store(io.get_executor(), true, codec);
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), whole(5, "v1")}})).kept);
+  const auto kept = keep(store, 1, held_of({{name("k"), delta(6, 5, "+a")}}));
+  EXPECT_FALSE(kept.kept);
+  EXPECT_EQ(kept.need_whole, std::vector<size_t>{0});
+  EXPECT_EQ(asked, 0u);
+  EXPECT_EQ(store.chain_faults(), 0u);
+}
+
 // The default summary is a digest of the whole value, which no chain can advance: a replica that took the
 // value whole and one that took it by deltas would never agree. It cannot be right, so it is refused.
 TEST_F(MemoryStoreTest, AChainWithTheDefaultSummaryIsRefusedAtConstruction) {

@@ -26,6 +26,12 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- `agree::MemoryStore::Codec` gains a third, optional call, `chain` (docs/guide/transactions.md, "A delta kept
+  without the value"), and `MemoryStore`'s constructor two trailing arguments with defaults, a
+  `status::ScopedLogger` and the space's name. Code that names the Codec's members or passes the first three
+  constructor arguments compiles unchanged; a store of your own that takes the Codec refuses one with `chain` and
+  no `summary` when it is made, as `MemoryStore` does. A codec that sets no `chain` behaves as before.
+
 - The HTTP server answers 400 to an HTTP/1.1 request without Host, and to any with several Host lines or an
   invalid one (RFC 9112 3.2). A client that sends none (a hand-written probe or health check, say) must send one;
   an empty `Host:` is valid. A target in absolute form is now served, its authority taken as the host.

@@ -36,8 +36,10 @@
 // Values are the hosted system's bytes. The codec says how they are summarised (SHA-256 by
 // default) and how a delta is applied to the value at its base; with no apply, every delta is
 // asked for whole. keep() is all or nothing: every delta and summary is checked before anything
-// changes. Every completion is posted to the executor the store was made with, never called
-// inline. Thread-safe.
+// changes. A codec's chain (0.16.0) is asked at each delta this store applies and checked against
+// what apply made: this store holds its values, so apply decides what is kept, and a chain that
+// answered otherwise is counted (chain_faults()) and said once, at WARN, naming the space. Every completion is posted to the executor the store was made with,
+// never called inline. Thread-safe.
 namespace dannan::agree {
 
 class DANNAN_API MemoryStore final : public AcceptorStore {
@@ -51,6 +53,13 @@ class DANNAN_API MemoryStore final : public AcceptorStore {
     std::function<std::optional<Bytes>(const Bytes& value, const Bytes& delta)> apply;
     // The summary and length of apply(value, delta), for any value with this `summary` and `length`, worked
     // out without the value; or nothing: it cannot tell without the value (0.16.0). Empty: never asked.
+    // Nothing never means that the delta does not apply. Asked only for a delta whose base is held, never for
+    // a whole value; a name never held is asked as the empty summary and length 0. It is what lets a store
+    // keep a delta without reading the value (AcceptorStore::keep()), so it must refuse every delta apply
+    // would, and it needs a `summary` that is a function of the value alone and that a delta advances: with
+    // the default summary a store refuses the codec at construction (std::invalid_argument). Where the hosted
+    // system also changes values outside agreement, that summary is the only check that a delta's base is the
+    // value held, and its strength is the codec owner's to argue.
     std::function<std::optional<std::pair<Bytes, uint64_t>>(const Bytes& summary, uint64_t length, const Bytes& delta)> chain;
   };
 
