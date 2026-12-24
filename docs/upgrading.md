@@ -26,6 +26,10 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- `net::ClientOptions` gains `resolve`, the name resolver a dial asks, and the alias `Resolved` for its completion;
+  unset, a dial asks Asio's resolver as before, so nothing need change. A dial, or an adoption, that
+  `net::Client::stop()` ends now says "client stopped" and not the error of what the stop closed, and `stop()` and
+  `connect_timeout` no longer wait for the system's resolver.
 - `supervise::ProgramSpec` gains `unprepare`, a function called once before the node is destroyed whenever
   `prepare` has returned and the hosted root is never called (the node could not start). A binary that builds on
   the node's Context in `prepare` sets it and drops what it built there; one that sets nothing behaves as before.
