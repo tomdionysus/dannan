@@ -101,7 +101,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        (net_client_test.cpp:1740): the test raced its own cancel against a loopback dial; red by a scratch break making
        that order certain (build/cancel-break.log), mended in the test (88ff9e00), filter 56 of 56.** **THE THREE
        LANDED, 2026-12-24: squash e9ba7d47, record db24d6a1, from fix/hosted-reds; gate 2858 of 2858 on a Pi, build 0,
-       docs 0. The hosted run on it is followed for the hold's witnesses, by name; nothing is done until it is green.**
+       docs 0. The hosted run on it is followed for the hold's witnesses, by name; nothing is done until it is green.** Hosted
+       run 51509941577 on 9c4b5beb. **Owed before the tag (told to Lir, 2026-12-24):** docs/guide/admin.md names the timing
+       keys without units; they are admin.deadline_ms, admin.transfer_ms, admin.stream_idle_ms (60000) and
+       admin.stream_total_ms (unset or 0, none), as the kit note and docs/config.md name keys. Lir's ask for a shared
+       admin settings reader goes to the maintainer after the tag (build/handoff-notes.txt).
      - **(ii) tsan (x86-64), exit 66: one report in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`. MECHANISM
        (sent to the coordinating session about 01:58Z; its answer on the red is awaited):** a reporting
        artefact by reading, not a race. The only set_exception in production is reach::observe_from's
