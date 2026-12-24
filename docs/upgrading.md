@@ -26,6 +26,9 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- `supervise::ProgramSpec` gains `unprepare`, a function called once before the node is destroyed whenever
+  `prepare` has returned and the hosted root is never called (the node could not start). A binary that builds on
+  the node's Context in `prepare` sets it and drops what it built there; one that sets nothing behaves as before.
 - `agree::MemoryStore::Codec` gains a third, optional call, `chain` (docs/guide/transactions.md, "A delta kept
   without the value"), and `MemoryStore`'s constructor two trailing arguments with defaults, a
   `status::ScopedLogger` and the space's name. Code that names the Codec's members or passes the first three
