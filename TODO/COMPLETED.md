@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## agree::FileStore, a durable acceptor store (placement, part 0), in 0.16.0 (2026-12-24)
+
+One squash onto develop, d8cd16e4, from feature/file-store (TODO/2026-12-24-placement.md, part 0; the maintainer's "Go, part 0 first").
+
+- `agree::FileStore`: an acceptor store over the file system port. A log synced before every keep is answered, a snapshot past `snapshot_after`,
+  read back at start so a restarted node votes at once. A cut last record is dropped; a corrupt one with more after it, or a corrupt snapshot,
+  leaves it not ready until caught up; a failed write or sync stops it voting. `MemoryStore` gains `keep_now`, `held_now`, `restore` and `image`.
+- Red on a build machine, on a stub: 7 tests failed, then a segfault where two tests indexed an empty log; those were guarded (faf48d00) so a stub
+  fails them cleanly. Green 53 of 53 on FileStoreTest.* and MemoryStore*.
+- Gate on a build machine, at b365a5f5, an incremental build in the kept tree: build 0, dannan_tests 3150 passed, none failed, docs 0. b365a5f5 is what landed, outside TODO.
+
+Docs: CHANGELOG, guide/founding.md, the header's contract.
+
 ## custody_created, a host told when a node's key custody is made (Manannan's ask, Dagda's backing), in 0.16.0 (2026-12-24)
 
 One squash onto develop, 098c2934, from feature/custody-created (the maintainer, via the coordinating session: "Into 0.16.0").
