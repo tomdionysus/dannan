@@ -1,5 +1,12 @@
 # Unreleased
 
+- New, agreement: the store codec's `chain` (`agree::MemoryStore::Codec`), the summary and length a delta leaves,
+  worked out without the value (Mimir's ask, with Dagda's; docs/guide/transactions.md, "A delta kept without the
+  value"). `AcceptorStore::keep()`'s contract now lets a store keep a delta beside its base on chain's answer and
+  make the value when it is first wanted. `MemoryStore` asks chain and still applies: a chain that answers
+  otherwise than apply is counted (`chain_faults()`) and said once at WARN, naming the space, which its
+  constructor now takes with a logger (both optional). A codec with `chain` and the default summary is refused at
+  construction. No durable store keeps on chain alone yet: the guide says what that would give up.
 - New, JSON: `json::ParseOptions` and a `json::parse` overload taking it. With `refuse_wide_integers` (off by default) a
   parse refuses an integer outside int64 and uint64, which Boost.JSON otherwise makes a double and so loses digits, and
   `why` says at which byte it began (Ilmarinen's `--jq`, which must not differ from gojq silently). Exact integers of any
