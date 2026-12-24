@@ -387,16 +387,10 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const cont
     });
   });
   // Answered by the handshake, a failure or the bound, whichever is first: the bound always ends.
-  const auto outcome = [&] {
-    try {
-      auto out = future.get();
-      limit->cancel();
-      return out;
-    } catch (...) {
-      limit->cancel();
-      throw;
-    }
-  }();
+  // The wait cannot throw: this frame holds the state, so the promise is never broken, and it is only ever
+  // given a value.
+  const auto outcome = future.get();
+  limit->cancel();
   // The failure's exception is made here, on the caller's thread, from the text that crossed.
   if (const auto* why = std::get_if<std::string>(&outcome)) throw std::runtime_error(*why);
   const auto& established = std::get<net::Established>(outcome);
