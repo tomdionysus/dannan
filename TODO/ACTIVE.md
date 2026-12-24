@@ -79,9 +79,27 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        gcc takes it, so no Pi gate sees it; the build stopped at 54 of 321, so more may lie behind. The mend:
        rename the binding; proof: a clang compile on a Pi (`CXX=clang++`, Release, warnings as errors) of every
        .cpp changed since the last green hosted run (eb23c577), which covers every changed header through its
-       includers. Branch `fix/clang-shadow` (build/clangfix/wt-clang), local until it compiles.
-     - **A finding about the gate itself:** the Pi gate is gcc only; a clang compile is not in it. To weigh for
-       the plan after these three (a clang syntax pass of changed files before a landing is cheap).
+       includers. Branch `fix/clang-shadow` (build/clangfix/wt-clang), 9f4b4830, local until it compiles.
+       **Running since 01:50Z (one background task):** that compile, 21 sources, no link, on a Pi (this session's one claim, 2 cores, until
+       02:28Z; RELEASE IT when the job ends): from build/,
+       `LIMIT=2200 bash clang-run.sh <ip> clang-changed clangfix/wt-clang <sources>` (scratch scripts
+       build/clang-run.sh and build/clang-remote.sh; the remote tree is /root/dannan-wt-clang, its build
+       build/ci/clang); the result is build/clang-changed.log, ending "clang-changed build N" and "run rc=N".
+       Build 0 with no error line proves the mend and that nothing lies behind it; any other error is mended
+       on the same branch and the compile run again. Then push the branch; it lands (one squash) with the other
+       two reds' mends or alone, as the coordinating session's hold allows.
+     - **The gate itself (the coordinating session, 01:51Z): the cause behind the clang red is the gate, not the
+       line.** The Pi gate compiles with gcc only. **Owed to the coordinating session: a proposed mend to the
+       gate** (a clang compile of the whole tree, no tests, as a step of the gate; the Pis have clang 19), with
+       its cost in core-minutes measured once; it places it. The 21-source compile now running gives a first
+       figure; the whole-tree figure is measured once in the same remote clang tree after it.
+     - **The coordinating session's rulings on the three, 01:51Z:** the order is accepted (hang, tsan, clang); no
+       reruns; each mechanism to it before its mend. **The hold is widened: no code to develop until all three
+       are mended and a hosted run ends green**; 51484642262 runs on. The hang: "a wait begun after stop() swept
+       the waits" is the leading reading until refuted; if it is the test, show the order that proves it. The
+       tsan report: the ordering inside libstdc++ must be proven, not suppressed; even if proven, the mend is to
+       stop two threads sharing one exception's text (copy what() on the thread that owns it), NOT a
+       suppression. The four landings are recorded as landed and NOT done; no waiter is told anything.
   3a. **The admin kit's `<service>:admin` scope rule: landed 2026-12-24**, 57a7fb25 (record e4117020), gate **2835
      of 2835**. Its hosted run 51477915492 was CANCELLED, not red: one pending run a branch, and the Codec's push
      replaced it. **Owed:** its hosted proof is now run 51484642262 (3b). **A test that step-up is still asked of
@@ -1016,6 +1034,11 @@ once they are on apt.
   scope rule, the Codec, the failed-start mend) already stand on that one run, and a red would be bisected among
   three. A fourth is not added. When it ends green all three are reported done by name, with the ASan job's line
   for the failed-start test.
+- **The three hosted reds on the gate of four come before the typed kind and the sign-on (this session, 2026-12-24).**
+  Reason: they stand against code already on develop that every later landing builds on, one of them a stop()
+  that may hang a real host; a tag cannot be asked for over a red run, and each further landing on top makes the
+  fault harder to place. Each is handled as a finding: mechanism to the coordinating session, a red seen every
+  time, then the mend; no reruns of the hosted run to see whether it passes.
 - **The maintainer's answers, by question, 2026-12-24 01:41Z:** the failed-start mend: "0.16.0 (Recommended)"; the
   typed kind with the committed transaction's evidence lists: "0.16.0, both (Recommended)". Reason: both grow
   installed structs, which after the tag would wait for 0.17.0; the first is a real crash, the second closes a
