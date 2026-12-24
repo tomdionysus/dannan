@@ -135,7 +135,9 @@ TEST(ServedSpaces, ACrashAtEveryStepOfAFirstStartLeavesNoIdWithoutItsRecord) {
     } catch (const std::exception&) {
     }
     disk.crash(true);
-    if (load_node_id("/state", disk)) EXPECT_EQ(load_served_spaces("/state", disk), ServedSpaces{}) << "cut " << cut;
+    if (load_node_id("/state", disk)) {
+      EXPECT_EQ(load_served_spaces("/state", disk), ServedSpaces{}) << "cut " << cut;
+    }
     load_or_create_node_id("/state", disk, entropy);
     EXPECT_EQ(load_served_spaces("/state", disk), ServedSpaces{}) << "cut " << cut;
   }
