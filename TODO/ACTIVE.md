@@ -49,7 +49,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   held code, header, guide, upgrading and CHANGELOG in build/custody/wt-custody). Red seen, then commit, green,
   gate, land, tell Manannan and the coordinating session.
   (2) Hosted CI on develop c2bcf3c2 (the TLS fix 174d814b, gate 3133 passed), followed in build/ci-51626088402.log.
-  (3) Part 0, agree::FileStore, on feature/file-store (not yet branched). Design: it owns a MemoryStore and answers
+  (3) Part 0, agree::FileStore, on feature/file-store (worktree build/fstore/wt-fstore). Red commit 25f2d457 is
+  pushed: the tests (test/agree_file_store_test.cpp, 15 of them on the simulated disk) with a stub store. The real
+  file_store.cpp waits at build/fstore/file_store.cpp.real, with MemoryStore's keep_now, held_now, restore and image
+  already in the red commit. Next: the red run on the Pi claim after custody's, then the real code, the guide
+  (docs/guide/transactions.md) and CHANGELOG, then gate and land. Design: it owns a MemoryStore and answers
   every load from it. keep() keeps in memory, loads the names' resulting states whole, and appends them as one
   record (u32 length, SHA-256, payload: seq, slot, Held) to `log`, synced before `done`. A failed append or sync
   makes it not ready and answers not kept. Replay goes through a new synchronous MemoryStore::restore(slot, Held),
