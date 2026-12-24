@@ -4,6 +4,29 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A sweep finishes every slot's records before it forgets any name (Kvasir's finding), in 0.16.0 (2026-12-23)
+
+One squash onto develop, 455e77b4, from fix/sweep-finishes-first (placed in 0.16.0 by the maintainer, asked by question: "Yes, in 0.16.0").
+
+- The fault: `Agreement::Sweeping` went slot by slot, finishing a slot's records and then forgetting its cleared names with all that was left of the
+  sweep's one deadline. A forget needs every replica, so with one away it waited the deadline out at the first slot that had a cleared name, and
+  the slots after it were never loaded: a dead owner's records there were finished by no sweep while the replica was away. No answer was wrong.
+- The mend: twice through. Every slot's records are finished first (a majority's work); the names found cleared are forgotten afterwards, each
+  forget waiting `AgreementTuning::resolve_wait` at most and never past the deadline. `Swept::left` also counts what a stopped sweep had found
+  and not dealt with, and a sweep stopped while forgetting says so in `why`.
+- Tests: `Sweep.AReplicaAwayLeavesTheForgettingAndNoLaterSlotsRecord`, `Sweep.AForgetHasAStepsTimeAndNotAllTheSweepHasLeft`,
+  `Sweep.WhatItHadFoundWhenItStoppedIsCountedAsLeft`, in the simulator on stepped time.
+- Red: on the filter `Sweep.*:ClearedRecords.*:RecordsLeft.*` (24 tests; runs21 and runs23, on a build machine), three scratch breaks: with the mend out,
+  3 of 24 failed, the three new tests; with a forget given all the sweep has left, 1 of 24, `Sweep.AForgetHasAStepsTimeAndNotAllTheSweepHasLeft`;
+  with what a stopped sweep had found not counted, 2 of 24, `Sweep.AReplicaAwayLeavesTheForgettingAndNoLaterSlotsRecord` and
+  `Sweep.WhatItHadFoundWhenItStoppedIsCountedAsLeft`. The branch itself, 24 of 24. A finding on the way: the mend as first pushed did not compile
+  (its new count `waiting` was shadowed by two older locals, refused by -Werror=shadow; the first break compiled only because it has the count out);
+  the two locals were renamed, no behaviour in it, and the second and third breaks and the green ran once on the mended tip. The first break's red
+  stands from before the rename.
+- Gate: the one gate of the four landings, at e1720487: build 0, dannan_tests 2832 passed, none failed, docs 0. ci.sh check 0. Not separately gated.
+
+Docs: CHANGELOG, guide/transactions.md, the header's contract.
+
 ## The wire version tests' condition forced on every machine, in 0.16.0 (2026-12-23)
 
 One squash onto develop, b6998144, from fix/wire-tests-forced. Tests only.
