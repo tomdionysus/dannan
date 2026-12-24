@@ -140,7 +140,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     the manifest when no module; Anghammarad's per-request checks inside a handler (Call::has_scope,
     demand_step_up, demand_scope, answering as the route-level checks do). Manannan's groups ask was withdrawn.
   - **Aonbharr's lingering close** (stream.cpp:414 shut_down() closes at once after shutdown_send): placed in 0.17.0;
-    the coordinating session told (2026-12-24).
+    the coordinating session told (2026-12-24). Aonbharr is capturing the bytes behind HAProxy (401 or 502 by a race
+    with the reset); 0.16.0 behaves as 0.15.0 here.
+  - **Shared access tokens and signing keys** (Hearth's ask; placed in 0.17.0 by the coordinating session, 2026-12-24;
+    Lugh and Anghammarad each have their own, Hearth would be the third, so it lives once, here). Pure code, time passed
+    in: (1) make and check an at+jwt (EdDSA, ES256; kid names the key's period; alg checked against the key; a bounded
+    parser refusing what it does not understand, with a fuzz target); (2) the key ring's rule (which key signs, which
+    are accepted, when the next is due; published before it signs, kept until its last token expires); (3) a
+    versioned stored form of one key in secure memory, storage the host's. The algorithm behind a port (P0; ML-DSA
+    when JOSE settles it; never RSA). The design paper starts from a comparison of Lugh's lugh/tokens/signing_keys.h
+    and lugh/client/jose.h with Anghammarad's auth/access_token.cpp; paper to the coordinating session after placement.
   - **For the maintainer after the tag** (build/handoff-notes.txt): the list already there.
 - **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
