@@ -1,5 +1,10 @@
 # Unreleased
 
+- Fixed, the fuzz build: `DANNAN_BUILD_FUZZING` under a compiler with libFuzzer instrumented the fuzz binaries alone,
+  so the parsers they call carried neither libFuzzer's coverage nor ASan and UBSan: the fuzzer steered by the few lines
+  of each target, and a bad read inside a parser went unseen (found by reading, in Epona). Every Dannan target is now
+  built with `-fsanitize=fuzzer-no-link,address,undefined` there, and the fuzz binaries link libFuzzer's main;
+  `DANNAN_SANITIZE=thread` beside it is refused. The `Fuzz.*` smoke test was never affected. docs/building.md.
 - Fixed, the node program helper: a node that could not start after `ProgramSpec::prepare` had run (its port
   taken, say) was destroyed with no step run, so what a binary had built in `prepare` on the node's Context
   outlived it (found by reading, in Hearth). New: `ProgramSpec::unprepare`, called once before the node is

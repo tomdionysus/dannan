@@ -20,7 +20,7 @@ cmake --build build -j8
 |---|---|---|
 | `DANNAN_BUILD_TESTING` | OFF | Builds `dannan_tests` (GoogleTest). |
 | `DANNAN_BUILD_TOOLS` | ON | Builds the tools: `dannan-node`, `dannan-ca`, `dannan-custody`, `dannan-bench`, `dannan-import-macha`, `dannan-version`. Off for a project that fetches Dannan for the library alone. |
-| `DANNAN_BUILD_FUZZING` | OFF | Builds each fuzz target as its own binary. |
+| `DANNAN_BUILD_FUZZING` | OFF | Builds each fuzz target as its own binary: under a compiler with libFuzzer, with every Dannan target instrumented. See below. |
 | `DANNAN_WARNINGS_AS_ERRORS` | OFF | Treats warnings as errors. |
 | `DANNAN_SANITIZE` | empty | `address` (ASan with UBSan) or `thread` (TSan): instruments every target Dannan builds. See below. |
 
@@ -64,6 +64,26 @@ nm -D --undefined-only build/dannan/libdannan.so.0.15.0 | grep -c __asan_    # o
 
 `tools/ci.sh asan` and `tools/ci.sh tsan` build through `DANNAN_SANITIZE` and make
 this check before they run the suite.
+
+## Fuzzing: `DANNAN_BUILD_FUZZING`
+
+Under a compiler with libFuzzer (clang), the option builds every Dannan target, the
+library included, with
+`-fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined`,
+and each `dannan_fuzz_<target>` links libFuzzer's main with `-fsanitize=fuzzer`. The
+fuzzer steers by the parsers' own branches, not only the few lines of each target, and
+a bad read inside a parser stops the run with ASan's report. Until 0.16.0 only the fuzz
+binaries were instrumented. `DANNAN_SANITIZE=thread` cannot join it and is refused;
+`address` is already part of it.
+
+Under a compiler without libFuzzer (GCC), each target builds as a replay driver over
+files, and the build is instrumented only as `DANNAN_SANITIZE` says.
+
+```
+cmake -S . -B build/fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DDANNAN_BUILD_FUZZING=ON
+cmake --build build/fuzz --target dannan_fuzz_records
+build/fuzz/dannan_fuzz_records -runs=100000 corpus/
+```
 
 Every TSan run, Dannan's or a dependant's, passes the stack's one list of suppressions
 (`dannan/test/tsan-suppressions.txt`: Asio's internals, which any TSan build on Asio can
