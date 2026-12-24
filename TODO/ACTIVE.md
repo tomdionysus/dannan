@@ -40,14 +40,25 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-24 17:00Z.** In hand: (1) the TLS gate on a Pi (build/gate-tls.log, a full build; then land
-  `land.sh fix/tls-groups-list ../tls-msg.txt tls`, push, follow CI, tell Louhi and the coordinating session);
-  (2) custody_created (feature/custody-created, red tests f1ba2a6d pushed; the code, header, guide, upgrading and
-  CHANGELOG written in build/custody/wt-custody, uncommitted until the red run on the Pi claim after the TLS gate;
-  then green, gate, land, tell Manannan and the coordinating session); (3) the placement paper,
-  TODO/2026-12-24-placement.md, with the coordinating session's seven changes and five mends, Dagda's L2 asks and
-  Mimir's three corrections folded in (1d13d091); the coordinating session brings it to the maintainer with
-  his answers on d and h. Part 0, a durable agree::FileStore, is new and first: a plain Node has only MemoryStore. C's red test (fix/registers-moved-slot) is not yet written. Tag nothing.
+- **NOW, 2026-12-24 18:00Z.** The maintainer's go on placement code ("Go, part 0 first", through the coordinating
+  session): build in the paper's order 0, 1, 6, 3, 2, 4, 5, 7, each part its own feature branch, red first, gate on
+  a claimed Pi, squash onto develop, counts to the coordinating session per part. No nested domain levels. Nothing
+  tagged: 0.16.0 waits for all eight parts, custody_created and his fresh yes.
+  In hand:
+  (1) custody_created: red run on a Pi (build/custody-red.log, worktree build/custody/wt-red at f1ba2a6d; the
+  held code, header, guide, upgrading and CHANGELOG in build/custody/wt-custody). Red seen, then commit, green,
+  gate, land, tell Manannan and the coordinating session.
+  (2) Hosted CI on develop c2bcf3c2 (the TLS fix 174d814b, gate 3133 passed), followed in build/ci-51626088402.log.
+  (3) Part 0, agree::FileStore, on feature/file-store (not yet branched). Design: it owns a MemoryStore and answers
+  every load from it. keep() keeps in memory, loads the names' resulting states whole, and appends them as one
+  record (u32 length, SHA-256, payload: seq, slot, Held) to `log`, synced before `done`. A failed append or sync
+  makes it not ready and answers not kept. Replay goes through a new synchronous MemoryStore::restore(slot, Held),
+  which needs no codec. A snapshot from a new MemoryStore::image() is written to snapshot.tmp, synced, renamed and
+  the directory synced, then the log is truncated; records at or below the snapshot's seq are skipped. A torn last
+  record is cut; a bad record with bytes after it, or a bad snapshot, means lost state: not ready until
+  caught_up(). It is ready when intact, or when empty and the caller says it may vote empty. A lock file
+  refuses a second opener, and keeps_stamp_floor() is true. Tests use a fake disk with durable and unsynced bytes
+  and a crash at every write (see test/fixtures/sim/disk.h first).
 - **RULING, 2026-12-24 (the maintainer, relayed by the coordinating session; Decisions, "0.16.0 waits for
   placement"):** 0.16.0 waits until placement is in it, and the placement design comes first. One design, its paper to
   the coordinating session then the maintainer before any code: placement with transfer (from the 0.17.0 list), the
