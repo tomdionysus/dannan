@@ -124,7 +124,8 @@ struct DANNAN_API HlcStats {
 /// (named HlcClock because contract::Clock is the steady clock).
 ///
 /// The rule a receiver follows: admit() every peer's stamp before applying what it carries (Dagda
-/// once per commit, on the commit's highest stamp; an agreement acceptor; Lir). A stamp past
+/// once per commit, on the commit's highest stamp; Lir). The agreement carries no hybrid stamp and
+/// admits none: a proposer reads its times only while out_of_bounds() is false (AppliedWindow). A stamp past
 /// max_ahead is refused, so a node with a runaway clock cannot drag the cluster's stamps forward.
 ///
 /// The issuer keeps the same bound (0.15.0): a stamp never goes back, so a node whose wall was far

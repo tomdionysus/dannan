@@ -10,7 +10,6 @@
 #include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/io_context.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <chrono>
 #include <condition_variable>
@@ -25,6 +24,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/contract/time_wait.h"
 #include "dannan/export.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/membership/identity_reset.h"
@@ -205,8 +205,10 @@ struct DANNAN_API ClientOptions {
   // asked to dial back (it takes no inbound connection, and neither does
   // this node, or it has no session here to ask over). The maker hands the
   // path to adopt() when it has one, or calls `failed` with why not; the
-  // calls wait for it within path_timeout. Null: such calls fail at once.
-  std::function<void(const identity::NodeId& peer, Lane lane, std::function<void(std::string)> failed)> make_path;
+  // calls wait for it within path_timeout, which the maker is told as `within`; both count on
+  // `time` (0.16.0). Null: such
+  // calls fail at once.
+  std::function<void(const identity::NodeId& peer, Lane lane, std::chrono::milliseconds within, std::function<void(std::string)> failed)> make_path;
   std::chrono::milliseconds path_timeout{15000};
 };
 
@@ -276,7 +278,8 @@ class DANNAN_API Client {
   // relayed), given as its descriptor, which the client owns from here. The
   // handshake runs as `role` with `purpose` and `token` within the connect
   // timeout, the other end must be `peer`, and the session becomes an
-  // ordinary route, placing the calls that waited for one. `done`, if
+  // ordinary route, placing the calls that waited for one. The timeout
+  // counts on `time`, as the path's own bounds do (0.16.0). `done`, if
   // given, is posted with why not, empty on success.
   void adopt(int descriptor, int family, const identity::NodeId& peer, Lane lane, Role role, Purpose purpose, PathToken token,
              std::function<void(std::string)> done = {});
@@ -292,9 +295,20 @@ class DANNAN_API Client {
   // The same for a sender that paces itself and must lose nothing. Says
   // whether the session took it, its queue is full for now, or there is no
   // route; when taken, `sent` is told on `executor` whether it was written.
+  // With `room`, a full queue tells it on `executor` when it takes again, or
+  // that the session closed (Session::notify, 0.16.0): a sender waits on
+  // that, under a bound of its own, rather than trying again on a timer.
   enum class Paced { taken, full, gone };
   Paced send_paced(const identity::NodeId& peer, Lane lane, Message message, sched::FrameType frame, boost::asio::any_io_executor executor,
-                   std::function<void(bool)> sent);
+                   std::function<void(bool)> sent, std::function<void(bool)> room = {});
+  // A wait for a usable route to `peer` on `lane` (0.16.0). `told` is posted
+  // to `executor` once: true when the route is there, at once if it is there
+  // now, false when the client stops. The look and the registration are made
+  // under one lock, so a route that comes between a caller's own look and
+  // this call is not missed. No bound of its own: a caller whose bound passes
+  // lets go with drop_route_wait() and the id returned (0 when told at once).
+  uint64_t when_route(const identity::NodeId& peer, Lane lane, boost::asio::any_io_executor executor, std::function<void(bool)> told);
+  void drop_route_wait(uint64_t id);
 
   // Starts the health pings.
   void start();
@@ -387,12 +401,13 @@ class DANNAN_API Client {
     Endpoint endpoint;
   };
   struct Dialling;
+  struct Pending;
   struct Probe;
   // Calls waiting for an inbound-incapable peer to dial a lane back, or
   // for a level 0 path to it.
   struct ReverseWait {
     std::vector<Call> calls;
-    std::shared_ptr<boost::asio::steady_timer> timer;
+    std::shared_ptr<Pending> timer;
     std::string backoff_key;
     bool path = false;
     // Waiting for the peer's own session, after a dial of this end's was retired.
@@ -448,6 +463,8 @@ class DANNAN_API Client {
   void arm_heartbeat();
   void await_heartbeat();
   void health_pass();
+  // Keeps a probe's wait for stop() to expire, letting go of those over. On the health strand.
+  void hold_probe_wait(const std::shared_ptr<contract::TimeWait>& wait);
   void attempt(const std::shared_ptr<Probe>& probe);
   void redial(const std::shared_ptr<Probe>& probe);
   void answered(const std::shared_ptr<Probe>& probe, CallOutcome outcome);
@@ -467,12 +484,14 @@ class DANNAN_API Client {
   // Asks an incapable peer for `key`'s lane over `control`, and arms the
   // wait for its reverse dial.
   void await_peers_session(Target target, Lane lane, Call call);
-  void ask_for_lane(const RouteKey& key, const std::shared_ptr<Session>& control, const std::shared_ptr<boost::asio::steady_timer>& timer);
-  void reverse_expired(const RouteKey& key, const std::shared_ptr<boost::asio::steady_timer>& timer);
+  void ask_for_lane(const RouteKey& key, const std::shared_ptr<Session>& control, const std::shared_ptr<Pending>& timer);
+  void reverse_expired(const RouteKey& key, const std::shared_ptr<Pending>& timer);
+  // Arms `timer`'s bound on the health strand, unless the client has stopped.
+  void arm_wait(const RouteKey& key, const std::shared_ptr<Pending>& timer);
   // Asks the path maker for `key`, the wait already armed.
-  void ask_for_path(const RouteKey& key, const std::shared_ptr<boost::asio::steady_timer>& timer);
+  void ask_for_path(const RouteKey& key, const std::shared_ptr<Pending>& timer);
   // Fails the calls waiting on `key` under `timer`, with `why`.
-  void abandon_wait(const RouteKey& key, const std::shared_ptr<boost::asio::steady_timer>& timer, const std::string& why);
+  void abandon_wait(const RouteKey& key, const std::shared_ptr<Pending>& timer, const std::string& why);
   // How a session reaches the node's workers, and its options.
   SessionHandlers handlers_for(const membership::NodeRecord& peer) const;
   SessionOptions session_options() const;
@@ -490,7 +509,10 @@ class DANNAN_API Client {
   boost::asio::strand<boost::asio::io_context::executor_type> _health_strand;
   // The health pass running; on the health strand.
   std::weak_ptr<void> _health_pass;
-  boost::asio::steady_timer _heartbeat;
+  // The wait for the next heartbeat, and each probe's wait for its ping's bound or its retry's
+  // pause, on liveness_time(); stop() expires them. On the health strand.
+  std::shared_ptr<contract::TimeWait> _heartbeat;
+  std::vector<std::weak_ptr<contract::TimeWait>> _probe_waits;
   contract::TimePoint _next_heartbeat{};  // on the health strand
 
   mutable contract::Mutex _mutex;
@@ -512,6 +534,17 @@ class DANNAN_API Client {
   // that ended (its watch, a cancel) stays listed until released or stopped.
   std::map<uint64_t, std::shared_ptr<Stalled>> _stalled DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_stalled DANNAN_GUARDED_BY(_mutex) = 1;
+  // when_route()'s waits not yet told, by id (0.16.0).
+  struct RouteWait {
+    RouteKey key;
+    boost::asio::any_io_executor executor;
+    std::function<void(bool)> told;
+  };
+  std::map<uint64_t, RouteWait> _route_waits DANNAN_GUARDED_BY(_mutex);
+  uint64_t _next_route_wait DANNAN_GUARDED_BY(_mutex) = 1;
+  // The waits for `key`'s route, taken off the list if a usable route is there now.
+  std::vector<RouteWait> take_route_waits_locked(const RouteKey& key) DANNAN_REQUIRES(_mutex);
+  static void tell_route_waits(std::vector<RouteWait> waits, bool there);
   std::map<Endpoint, identity::NodeId> _endpoint_ids DANNAN_GUARDED_BY(_mutex);
   std::set<std::shared_ptr<Dialling>> _dialling DANNAN_GUARDED_BY(_mutex);
   std::map<std::string, Backoff> _backoff DANNAN_GUARDED_BY(_mutex);
@@ -523,7 +556,7 @@ class DANNAN_API Client {
   std::map<RouteKey, membership::NodeRecord> _requested DANNAN_GUARDED_BY(_mutex);
   std::function<std::vector<membership::NodeRecord>()> _maintained DANNAN_GUARDED_BY(_mutex);
   std::map<RouteKey, ReverseWait> _reverse DANNAN_GUARDED_BY(_mutex);
-  std::set<std::shared_ptr<boost::asio::steady_timer>> _reverse_timers DANNAN_GUARDED_BY(_mutex);
+  std::set<std::shared_ptr<Pending>> _reverse_timers DANNAN_GUARDED_BY(_mutex);
   ClientStats _stats DANNAN_GUARDED_BY(_mutex);
   size_t _operations DANNAN_GUARDED_BY(_mutex) = 0;
   bool _stopped DANNAN_GUARDED_BY(_mutex) = false;

@@ -229,6 +229,11 @@ struct DANNAN_API NodeConfig {
   std::optional<std::chrono::milliseconds> relay_finish_wait;
   /// Tests only: the chunks a relay drops (reach::PathsConfig).
   std::function<bool(uint64_t sequence, bool forwarding, bool toward_b)> relay_drop_hook;
+  /// Tests only: an end's chunks refused as full, as by a session that never drains
+  /// (reach::PathsConfig's full_hook).
+  std::function<bool(uint64_t circuit)> relay_full_hook;
+  /// Tests only: reach::PathsConfig's lane_wait_hook.
+  std::function<void(const identity::NodeId& peer, std::chrono::milliseconds bound)> lane_wait_hook;
   /// Tests only: reach::PathsConfig's punch_target_hook.
   std::function<net::Endpoint(uint16_t local_port, const net::Endpoint& target)> punch_target_hook;
   /// The least time between two dial-back probes.

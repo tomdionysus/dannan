@@ -26,11 +26,13 @@
 #include <fstream>
 #include <future>
 #include <thread>
+#include <vector>
 
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/net/server.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/recording_sink.h"
+#include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace {
@@ -538,6 +540,164 @@ TEST(Server, AThrowInAdmittingClosesThatConnectionAndTheListenerGoesOn) {
   EXPECT_TRUE(call(io, *dialled.session, message::ping).reply);
   dialled.session->close("done");
   server.stop();
+}
+
+// The server's waits on its own time (0.16.0): a handshake's bound and the pause after a failed
+// accept are waits on ServerOptions::time, ten minutes long, which only a step of that time
+// ends, and stop() ends on a clock that never moves.
+
+// A TCP connection to the server that says nothing.
+int connect_silent(uint16_t port) {
+  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  address.sin_port = htons(port);
+  if (fd >= 0 && ::connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
+    ::close(fd);
+    return -1;
+  }
+  return fd;
+}
+
+// Every descriptor below the limit taken, so the server's next accept has none, until release().
+class Exhausted {
+ public:
+  explicit Exhausted(int from) {
+    ::getrlimit(RLIMIT_NOFILE, &_before);
+    rlimit tight = _before;
+    const int top = ::dup(from);
+    _held.push_back(top);
+    tight.rlim_cur = static_cast<rlim_t>(top) + 1;
+    ::setrlimit(RLIMIT_NOFILE, &tight);
+    for (int fd = ::dup(from); fd >= 0; fd = ::dup(from)) _held.push_back(fd);
+  }
+  ~Exhausted() { release(); }
+  void release() {
+    for (const int fd : _held) ::close(fd);
+    _held.clear();
+    ::setrlimit(RLIMIT_NOFILE, &_before);
+  }
+
+ private:
+  rlimit _before{};
+  std::vector<int> _held;
+};
+
+// Whether `fd` is closed by its peer within `within` of real time.
+bool closed_within(int fd, std::chrono::milliseconds within) {
+  pollfd poll_fd{fd, POLLIN, 0};
+  if (::poll(&poll_fd, 1, static_cast<int>(within.count())) <= 0) return false;
+  uint8_t byte;
+  return ::recv(fd, &byte, 1, 0) <= 0;
+}
+
+TEST(ServerWaits, AHandshakesBoundEndsOnTheStepOfItsTime) {
+  Io io;
+  test::SteppedTime time;
+  const auto key = key_from(io, "cluster");
+  auto opts = options(key);
+  opts.time = &time;
+  opts.handshake_timeout = 10min;
+  Server server(io.context, "127.0.0.1", 0, opts, members_reply());
+  server.start();
+  const auto watched = time.watched();
+  const int fd = connect_silent(server.bound_port());
+  ASSERT_GE(fd, 0);
+  // The bound is taken and watched before the step, so the step is past it.
+  ASSERT_TRUE(time.await_watched(watched + 1, 30s)) << "the handshake's bound is not a wait on the server's time";
+  EXPECT_FALSE(closed_within(fd, 0ms)) << "closed before its bound";
+  time.advance(10min);
+  EXPECT_TRUE(closed_within(fd, 30s)) << "the step of the bound did not end the handshake";
+  ::close(fd);
+  server.stop();
+}
+
+TEST(ServerWaits, StopEndsAHandshakeOnAClockThatNeverMoves) {
+  Io io;
+  test::SteppedTime time;
+  const auto key = key_from(io, "cluster");
+  auto opts = options(key);
+  opts.time = &time;
+  opts.handshake_timeout = 10min;
+  Server server(io.context, "127.0.0.1", 0, opts, members_reply());
+  server.start();
+  const auto watched = time.watched();
+  const int fd = connect_silent(server.bound_port());
+  ASSERT_GE(fd, 0);
+  ASSERT_TRUE(time.await_watched(watched + 1, 30s)) << "the handshake's bound is not a wait on the server's time";
+  auto stopping = std::async(std::launch::async, [&] { server.stop(); });
+  const auto stopped = stopping.wait_for(30s);
+  EXPECT_EQ(stopped, std::future_status::ready) << "stop() waited on the handshake's bound";
+  // The clock moves only when stop() could not end the wait alone, so the test still ends.
+  if (stopped != std::future_status::ready) time.advance(1h);
+  stopping.wait();
+  EXPECT_TRUE(closed_within(fd, 30s));
+  EXPECT_EQ(time.watchers(), 0u) << "a handshake's wait was left watching the clock";
+  ::close(fd);
+}
+
+TEST(ServerWaits, AnAcceptPauseEndsOnTheStepOfItsTime) {
+  Io io;
+  test::SteppedTime time;
+  const auto key = key_from(io, "cluster");
+  auto opts = options(key);
+  opts.time = &time;
+  opts.accept_pause = 10min;
+  Server server(io.context, "127.0.0.1", 0, opts, members_reply());
+  server.start();
+  const int waiting = ::socket(AF_INET, SOCK_STREAM, 0);
+  ASSERT_GE(waiting, 0);
+  const auto watched = time.watched();
+  Exhausted exhausted(waiting);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  address.sin_port = htons(server.bound_port());
+  ASSERT_EQ(::connect(waiting, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+  const bool paused = time.await_watched(watched + 1, 30s);
+  exhausted.release();
+  ASSERT_TRUE(paused) << "the pause after a failed accept is not a wait on the server's time";
+  EXPECT_EQ(server.pre_auth(), 0u) << "accepted again before the pause's bound";
+  time.advance(10min);
+  // The connection that waited is taken first, and then this one.
+  auto dialled = dial(io, server.bound_port(), key);
+  ASSERT_TRUE(dialled.session) << dialled.refused;
+  EXPECT_TRUE(call(io, *dialled.session, message::ping).reply);
+  dialled.session->close("done");
+  ::close(waiting);
+  server.stop();
+}
+
+TEST(ServerWaits, StopEndsAnAcceptPauseOnAClockThatNeverMoves) {
+  Io io;
+  test::SteppedTime time;
+  const auto key = key_from(io, "cluster");
+  auto opts = options(key);
+  opts.time = &time;
+  opts.accept_pause = 10min;
+  Server server(io.context, "127.0.0.1", 0, opts, members_reply());
+  server.start();
+  const int waiting = ::socket(AF_INET, SOCK_STREAM, 0);
+  ASSERT_GE(waiting, 0);
+  const auto watched = time.watched();
+  Exhausted exhausted(waiting);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  address.sin_port = htons(server.bound_port());
+  ASSERT_EQ(::connect(waiting, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+  const bool paused = time.await_watched(watched + 1, 30s);
+  exhausted.release();
+  ASSERT_TRUE(paused) << "the pause after a failed accept is not a wait on the server's time";
+  auto stopping = std::async(std::launch::async, [&] { server.stop(); });
+  const auto stopped = stopping.wait_for(30s);
+  EXPECT_EQ(stopped, std::future_status::ready) << "stop() waited on the accept's pause";
+  // The clock moves only when stop() could not end the wait alone, so the test still ends.
+  if (stopped != std::future_status::ready) time.advance(1h);
+  stopping.wait();
+  EXPECT_EQ(time.watchers(), 0u) << "the pause was left watching the clock";
+  ::close(waiting);
 }
 
 }  // namespace

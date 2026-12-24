@@ -31,7 +31,22 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   `status::ScopedLogger` and the space's name. Code that names the Codec's members or passes the first three
   constructor arguments compiles unchanged; a store of your own that takes the Codec refuses one with `chain` and
   no `summary` when it is made, as `MemoryStore` does. A codec that sets no `chain` behaves as before.
-
+- `reach::PathStats` gains `end_circuits` (`reach::CircuitEndStats`: circuit, relay, far end, lane, carrier). A
+  relayed circuit's carriers can now change during its life, from CONTROL up to DATA.
+- `reach::observe_from` and `reach::simultaneous_open` take the caller's `contract::TimeSource` after the
+  io_context, and a last `BoundTold`: a program that calls either directly passes its time source. Their timeouts,
+  windows and pauses count on that time, and `reach::Paths::stop()` ends every one under way. A node built through
+  `Node` needs no change.
+- No wait in the client, the path maker or the server is on a real timer: each counts on its owner's `TimeSource`
+  (`ClientOptions::time`, `ServerOptions::time`). A test that steps its clock by hand must step it past these
+  waits; none passes on its own. `net::ServerOptions::accept_pause` (100 ms, as before) is the listener's pause
+  after a failed accept.
+- `net::Session::notify` and `net::Client::send_paced` take an optional last `room`, told once when a full queue
+  has room again or the session closes; `net::Client::when_route` tells when a route is there. A sender that
+  retried on a real timer after a full queue can wait on these instead. Calls written before still compile.
+- A relayed open has one deadline, the caller's `path_timeout`: `relay_open` and `relay_offer` carry what is left
+  of it. An open that once outlived the caller's deadline, each hop waiting a connect timeout of its own, now ends
+  within it.
 - The HTTP server answers 400 to an HTTP/1.1 request without Host, and to any with several Host lines or an
   invalid one (RFC 9112 3.2). A client that sends none (a hand-written probe or health check, say) must send one;
   an empty `Host:` is valid. A target in absolute form is now served, its authority taken as the host.
