@@ -83,7 +83,7 @@ struct DANNAN_API ProgramSpec {
   /// A second signal's stop.
   int hard_stop_exit = 1;
   /// Called once when `--init-custody` has made the node's key custody (0.16.0, Manannan's ask), with the node id
-  /// it now has, after the root is printed and before the program exits: where a host founds its stores
+  /// it now has, after a credential's root is printed and before the program exits: where a host founds its stores
   /// (fresh=true), since by the first start the id already exists. Never called otherwise (`--show-identity`,
   /// a start). An exception it throws refuses: exit 1, the custody and its printed root kept.
   std::function<void(const config::Settings&, const NodeConfig&, const identity::NodeId&)> custody_created;
