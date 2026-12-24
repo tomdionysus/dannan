@@ -165,8 +165,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        build/prep/wt-unpred, the tests commit on develop 9be573e7; filter `NodeProgram*`, once): **1 of 17
        failed**, the first test: no `probe.unprepared`, and the probe ended by signal 7 (exit 135) on a plain
        release build, so the fault is real and not harmless. Told to the coordinating session and Hearth.
-       develop is merged in (97f4392e, local; CHANGELOG both kept; ci.sh check 0). **Running (one background
-       task):** the scratch break `scratch/unprepare-break` 610177cf (the guard never disarmed; the second test
+       develop is merged in (97f4392e, local; CHANGELOG both kept; ci.sh check 0). **LANDED 2026-12-24 01:42Z: one squash 972710f2 (record 8238ba49)**, on the maintainer's yes; gate once
+       on a Pi at 97f4392e: build 0, **2848 of 2848**, docs 0 (build/gate-unprepare.log); the scratch break red
+       1 of 17, the second test alone; upgrading.md's line added after, docs only. **Owed:** the hosted run on
+       its tip followed to its end, and the report to the coordinating session and Hearth naming the hosted ASan
+       job's green on the first test. Scratch to clear: build/prep/wt-unpred, `scratch/unprepare-red`,
+       `scratch/unprepare-break`, build/prep/wt-unprepare. What follows is the working record. **Ran (one
+       background task):** the scratch break `scratch/unprepare-break` 610177cf (the guard never disarmed; the second test
        must fail; build/unprepare-break.log, ends "run rc=N"), then the branch's gate at 97f4392e
        (build/gate-unprepare.log, ends "gate rc=N"). Then: add the break's line to build/unprepare-red.txt; push
        the branch; the maintainer's yes; `bash ../land.sh fix/program-unprepare ../land-unprepare.txt unprepare`
@@ -968,6 +973,10 @@ once they are on apt.
 
 ## Decisions
 
+- **The maintainer's answers, by question, 2026-12-24 01:41Z:** the failed-start mend: "0.16.0 (Recommended)"; the
+  typed kind with the committed transaction's evidence lists: "0.16.0, both (Recommended)". Reason: both grow
+  installed structs, which after the tag would wait for 0.17.0; the first is a real crash, the second closes a
+  contradiction with Outcome's own contract. The typed kind lands after its own gate.
 - **The failed-start fault is proven without a sanitized build (the coordinating session, 2026-12-24).** Reason: the
   forced test fails on its assertion every time and the probe died by signal 7 on a release build; a cold sanitized
   build on a Pi with eight sessions queued would name nothing more. The hosted ASan job's green on the test, by
