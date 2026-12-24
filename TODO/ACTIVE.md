@@ -111,8 +111,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        No forced tsan test and no ignore-sync annotation; the hosted report is its red, and the witness is
        the hosted tsan job green on that test, REPORTED BY NAME. **Being written by a subagent of this session** on
        `fix/observe-failure-as-value` (build/tsanfix/wt-tsan): **written and read** (6a7f106c, b293ae45, and
-       cc8860e9 dropping a catch the wait cannot reach), ci.sh check 0; message build/land-observe.txt. **Compiling
-       now** with the sign-on (below) in one claim: scratch tree build/pair/wt-pair (`scratch/tsan-signon`:
+       cc8860e9 dropping a catch the wait cannot reach), ci.sh check 0; message build/land-observe.txt. **Compiled on a
+       Pi, 2026-12-24 (build/pair-red3.log): every ReachPaths* and Session.* test green, the new
+       ReachPathsWaits.AnObservationSaysWhyItsHandshakeFailed among them. Owed (the coordinating session): that test
+       seen red once on the old paths.cpp.** Built with the sign-on (below) in one claim: scratch tree build/pair/wt-pair (`scratch/tsan-signon`:
        develop, this branch, the sign-on, and a scratch commit putting back the sign-on's stub), on a Pi in the
        remote tree /root/dannan-wt-chain; result build/pair-red.log (filter Admin*:ReachPaths*:Session.*). Then
        revert the scratch commit there and run again for the sign-on's greens.
@@ -163,9 +165,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      page for `dannan-admin user`. **Begun, 2026-12-24:** branch `feature/admin-password-sign-on`
      (build/signon/wt-signon), the note at TODO/2026-12-23-admin-password-sign-on.md (f8fe8230, pushed). **Written
      and read, 02:16Z:** f5f8073c (the tests on a stub), e231ec5a (the code), 4feafbb6 (the docs), ef5bd6a6
-     (develop merged; CHANGELOG and upgrading kept both). Local, not pushed. **Compiling now** with the
-     observation mend in the scratch tree build/pair/wt-pair (Resume here 3 (ii)): the stub's reds, then the code's
-     greens; red counts to the coordinating session. The agent's least-sure compile points and its findings (a
+     (develop merged; CHANGELOG and upgrading kept both), d75bfac9 and 26be1c38 (a test helper named Setup collided
+     with GoogleTest's Test::Setup, renamed RouteBed). Local, not pushed. **Reds seen on a Pi (build/pair-red3.log):
+     387 ran, 217 red across the twelve sign-on suites, 170 green; accepted by the coordinating session.** Owed: (1)
+     AdminApi.AnAdminScopeDoesNotStandInForStepUp (Lugh's test) passes on the stub because it tests the Api; it is
+     forced red once by breaking the Api's step-up check in a scratch copy, the break not kept; (2) the greens with
+     the real code (building now in build/pair/wt-pair, build/pair-green.log); then the gate, once, inside the squash. The agent's least-sure compile points and its findings (a
      window of hashing plus waiting guesses before a back-off; buffers the kit cannot wipe; no no-store on the
      Api's own answers on /session; the preflight lists every verb) are in its report; the guide states them. rec.py needs
      a `signon` key. Read for it, so as not to read again: tokens.h and tokens.cpp are the model (TokenStore, tokens_from,
