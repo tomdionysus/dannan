@@ -73,14 +73,15 @@ library included, with
 and each `dannan_fuzz_<target>` links libFuzzer's main with `-fsanitize=fuzzer`. The
 fuzzer steers by the parsers' own branches, not only the few lines of each target, and
 a bad read inside a parser stops the run with ASan's report. Until 0.16.0 only the fuzz
-binaries were instrumented. `DANNAN_SANITIZE=thread` cannot join it and is refused;
+binaries were instrumented. Name clang as the C compiler too: under GCC as C the C targets
+(the vendored SHA-1) build uninstrumented, and CMake says so. `DANNAN_SANITIZE=thread` cannot join it and is refused;
 `address` is already part of it.
 
 Under a compiler without libFuzzer (GCC), each target builds as a replay driver over
 files, and the build is instrumented only as `DANNAN_SANITIZE` says.
 
 ```
-cmake -S . -B build/fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DDANNAN_BUILD_FUZZING=ON
+cmake -S . -B build/fuzz -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DDANNAN_BUILD_FUZZING=ON
 cmake --build build/fuzz --target dannan_fuzz_records
 build/fuzz/dannan_fuzz_records -runs=100000 corpus/
 ```
