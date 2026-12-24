@@ -106,7 +106,7 @@ struct Served {
   listen::StreamListener listener{io, plain(), &time};
   std::unique_ptr<http::Server> server;
 
-  explicit Served(std::string module_prefix = "/admin/") {
+  explicit Served(std::string module_prefix = "/admin/", json::object manifest = json::object{{"id", "lir"}, {"module", "/admin/plugin.js"}}) {
     verifier.known["reader"] = resolved({"lir:read"});
     verifier.known["nameless"] = resolved({"lir:read", "lir:admin"}, std::nullopt);
     verifier.known["stranger"] = resolved({"mimir:read"});
@@ -127,7 +127,7 @@ struct Served {
     common_options.cluster_id = "lir";
     common_options.node_id = "node-1";
     common_options.version = "1.0.0";
-    common_options.manifest = json::object{{"id", "lir"}, {"module", "/admin/plugin.js"}};
+    common_options.manifest = std::move(manifest);
     common_options.module_prefix = module_prefix;
     common = std::make_unique<Common>(
         common_options, *api, time,
@@ -402,6 +402,36 @@ TEST(AdminCommon, AModulePrefixMustBeAPathWithAModuleToServe) {
   EXPECT_THROW(make("/admin", &site), std::invalid_argument);
   EXPECT_NO_THROW(make("/", &site));
   EXPECT_NO_THROW(make("", nullptr));
+}
+
+// --- HEAD on the kit's own routes (0.16.0; RFC 9110 9.1), and no plugin ----------------------------------------
+
+TEST(AdminCommon, TheKitsOwnGetRoutesAnswerHeadAsGetWithNoBody) {
+  Served served;
+  const std::string reader = "Authorization: Bearer reader\r\n";
+  for (const std::string path :
+       {"/health", "/ready", "/.well-known/tir-admin.json", "/api/v1/whoami", "/api/v1/cluster", "/api/v1/node", "/api/v1/openapi.json"}) {
+    const auto got = served.ask("GET", path, reader);
+    const auto head = served.ask("HEAD", path, reader);
+    EXPECT_EQ(head.result(), got.result()) << path;
+    EXPECT_EQ(head[bhttp::field::content_length], std::to_string(got.body().size())) << path;
+    EXPECT_EQ(head[bhttp::field::content_type], got[bhttp::field::content_type]) << path;
+    EXPECT_TRUE(head.body().empty()) << path;
+  }
+  // HEAD is checked as GET is.
+  EXPECT_EQ(served.ask("HEAD", "/api/v1/whoami").result(), http::Status::unauthorized);
+}
+
+TEST(AdminCommon, AnEmptyManifestIs404NoPluginHere) {
+  Served served("", json::object{});
+  const auto answer = served.ask("GET", "/.well-known/tir-admin.json", "Origin: https://console.example\r\n");
+  EXPECT_EQ(answer.result(), http::Status::not_found);
+  EXPECT_EQ(code_of(answer), "not_found");
+  EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
+  EXPECT_EQ(answer[bhttp::field::vary], "Origin");
+  // Revalidated each time, as the 200 is, so a service that gains a plugin is not hidden by a stored 404.
+  EXPECT_EQ(answer[bhttp::field::cache_control], "no-cache");
+  EXPECT_EQ(served.ask("HEAD", "/.well-known/tir-admin.json").result(), http::Status::not_found);
 }
 
 }  // namespace
