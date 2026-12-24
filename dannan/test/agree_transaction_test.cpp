@@ -1777,5 +1777,306 @@ TEST(Transact, RefusesWhatItCannotLock) {
       std::invalid_argument);
 }
 
+// How a transaction that did not commit ended, by type (TxnOutcome::ended, 0.16.0): what a hosted system maps to its
+// own answers without reading `why`. Each ending is forced as the test above that it is taken from forces it.
+
+// Committed or declined, there is no kind to tell.
+TEST(TransactEnded, ACommittedOneAndADeclinedOneSayNoKind) {
+  Txn t(61);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  const auto [out, resolved] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, [](const auto& current) {
+    TxnChanged made;
+    made.values = {{current[1][0]}, {current[0][0]}};
+    made.result = bytes("swapped");
+    return made;
+  });
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::none);
+
+  Txn d(63);
+  ASSERT_TRUE(d.set(0, 0, bytes("a"), bytes("1")).committed);
+  const auto [declined, settled] = d.run({d.part(0, {bytes("a")}), d.part(2, {bytes("c")})}, [](const auto&) {
+    TxnChanged made;
+    made.decline = true;
+    return made;
+  });
+  ASSERT_TRUE(declined.declined);
+  EXPECT_FALSE(declined.committed);
+  EXPECT_EQ(declined.ended, TxnEnded::none);
+}
+
+// Refused at start for how it was formed: begun again unchanged it is refused again.
+TEST(TransactEnded, OneRefusedForHowItWasFormedSaysRefused) {
+  Txn t(64, 5);
+  auto run_refused = [&](std::vector<TxnPart> parts) {
+    const auto [out, resolved] = t.run(std::move(parts), [](const auto& current) {
+      TxnChanged made;
+      for (const auto& part : current) made.values.emplace_back(part.size());
+      return made;
+    });
+    EXPECT_FALSE(out.committed);
+    EXPECT_FALSE(out.unknown);
+    EXPECT_TRUE(out.refused_part);
+    EXPECT_EQ(out.ended, TxnEnded::refused) << out.why;
+    return out.why;
+  };
+  EXPECT_NE(run_refused({t.part(0, {record_name(TxnId::of(1, node(1), node(1)))})}).find("reserved"), std::string::npos);
+  EXPECT_NE(run_refused({t.part(0, {bytes("a")}), t.part(0, {bytes("b")})}).find("one slot"), std::string::npos);
+  EXPECT_NE(run_refused({TxnPart{0, {}, 0, {bytes("a")}}}).find("has no node in it"), std::string::npos);
+}
+
+// Its function threw, or answered what cannot be written: the same function over the same values does so again.
+TEST(TransactEnded, AFunctionThatCannotBeUsedSaysRefused) {
+  const auto forged = encode_intent(Intent{TxnId::of(5, node(9), node(9)), 3, bytes("forged")});
+  const std::vector<std::pair<std::function<TxnChanged()>, std::string>> cases{
+      {[]() -> TxnChanged { throw std::runtime_error("no such row"); }, "no such row"},
+      {[] { return TxnChanged{{{bytes("3")}}, {}, false}; }, "parts"},
+      {[] { return TxnChanged{{{bytes("3")}, {}}, {}, false}; }, "names"},
+      {[&] { return TxnChanged{{{bytes("3")}, {forged}}, {}, false}; }, "intent"},
+  };
+  for (const auto& [fn, says] : cases) {
+    SCOPED_TRACE(says);
+    Txn t(69);
+    ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+    const auto [out, resolved] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, [&fn](const auto&) { return fn(); });
+    EXPECT_FALSE(out.committed);
+    EXPECT_FALSE(out.unknown);
+    EXPECT_NE(out.why.find(says), std::string::npos) << out.why;
+    EXPECT_EQ(out.ended, TxnEnded::refused);
+  }
+}
+
+// The record of its new values together is past one value's bound.
+TEST(TransactEnded, NewValuesPastOneValuesBoundSayRefused) {
+  Txn t(73);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  const auto [out, resolved] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, [](const auto&) {
+    TxnChanged made;
+    for (int part = 0; part < 2; ++part) {
+      made.values.emplace_back();
+      made.values.back().emplace_back(Bytes(max_value / 2, 0));
+    }
+    return made;
+  });
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_NE(out.why.find(std::to_string(max_value)), std::string::npos) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::refused);
+}
+
+// Another aborted it and cleared its record before its decision reached anybody: nothing of it is written, and
+// begun again it may commit.
+TEST(TransactEnded, OneAbortedByAnotherSaysAborted) {
+  Txn t(66);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  std::optional<TxnOutcome> out;
+  std::optional<std::string> resolved;
+  bool computed = false;
+  t.cluster.agreement(0).transact(
+      Cluster::space, {t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, {[&] { return ++t.clock; }, 60'000},
+      [&](const auto&) {
+        for (const size_t to : {1, 2}) t.cluster.block(0, to);
+        computed = true;
+        return TxnChanged{{{bytes("3")}, {bytes("4")}}, {}, false};
+      },
+      10000ms, t.world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+  t.world.run_until([&] { return computed; }, 4'000'000);
+  ASSERT_TRUE(computed);
+  auto record = record_in(t.cluster, 1, 0);
+  if (record.empty()) record = record_in(t.cluster, 2, 0);
+  ASSERT_FALSE(record.empty());
+  ASSERT_TRUE(t.set(1, 0, record, std::nullopt).committed);
+  ASSERT_FALSE(out) << "decided before its record was cleared";
+  t.cluster.unblock_all();
+  t.world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out && resolved);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->unknown) << out->why;
+  EXPECT_NE(out->why.find("aborted by another"), std::string::npos) << out->why;
+  EXPECT_EQ(out->ended, TxnEnded::aborted);
+}
+
+// A lock of its own that another took back and wrote over.
+TEST(TransactEnded, ALockTakenBackByAnotherSaysAborted) {
+  Txn t(80);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  std::optional<TxnOutcome> out;
+  std::optional<std::string> resolved;
+  bool computed = false;
+  t.cluster.agreement(0).transact(
+      Cluster::space, {t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, {[&] { return ++t.clock; }, 60'000},
+      [&](const auto&) {
+        computed = true;
+        return TxnChanged{{{bytes("3")}, {bytes("4")}}, {}, false};
+      },
+      10000ms, t.world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+  const auto locked = [&](size_t at) {
+    const auto held = t.cluster.store(at).state(1, bytes("b"));
+    return held && held->value && decode_intent(*held->value).has_value();
+  };
+  t.world.run_until([&] { return locked(0); }, 4'000'000);
+  for (const size_t from : {1, 2}) t.cluster.block(from, 0);
+  t.world.run_until([&] { return locked(1) && locked(2); }, 4'000'000);
+  ASSERT_TRUE(locked(1) && locked(2));
+  ASSERT_FALSE(computed) << "the lock was heard before its answers were lost";
+  ASSERT_TRUE(t.set(1, 1, bytes("b"), bytes("9")).committed);
+  t.cluster.unblock_all();
+  t.world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out && resolved);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->unknown);
+  EXPECT_NE(out->why.find("taken back"), std::string::npos) << out->why;
+  EXPECT_EQ(out->ended, TxnEnded::aborted);
+}
+
+// Its first lock was lost, and its record is laid once: nothing of it is written, and the caller begins again.
+TEST(TransactEnded, AFirstLockThatWasLostSaysAborted) {
+  FirstLockUnheard order(137);
+  order.finish_and_forget();
+  ASSERT_FALSE(order.tried_again());
+  ASSERT_NO_FATAL_FAILURE(order.ends_aborted());
+  EXPECT_EQ(order.out->refused_part, 0u) << order.out->why;
+  EXPECT_EQ(order.out->ended, TxnEnded::aborted) << order.out->why;
+}
+
+// An older live transaction holds a name for as long as this one may wait: nothing is wrong with this one, and it was
+// not carried through in the time given.
+TEST(TransactEnded, ANameAnotherHoldsUntilTheDeadlineSaysUnreached) {
+  Txn t(62);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  const auto other = encode_intent(Intent{TxnId::of(5, node(9), node(9)), 3, bytes("2")});
+  TxnRecord live;
+  live.expiry_stamp = 2'000'000;
+  ASSERT_TRUE(t.set(0, 3, record_name(TxnId::of(5, node(9), node(9))), encode_record(live)).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), other).committed);
+  const auto [out, resolved] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, [](const auto& current) {
+    TxnChanged made;
+    made.values = {{current[1][0]}, {current[0][0]}};
+    return made;
+  });
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_EQ(out.refused_part, 1u);
+  EXPECT_NE(out.why.find("another transaction"), std::string::npos) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::unreached);
+}
+
+// Every lock is laid, and from then on the owner reaches no other acceptor: its commit is not known to have been
+// taken or not. That is never "nothing written, begin again": the kind says the outcome is unknown.
+TEST(TransactEnded, ACommitThatReachesNoMajoritySaysUnknown) {
+  Txn t(66);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  std::optional<TxnOutcome> out;
+  t.cluster.agreement(0).transact(
+      Cluster::space, {t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, {[&] { return ++t.clock; }, 60'000},
+      [&](const auto&) {
+        for (const size_t to : {1, 2}) t.cluster.block(0, to);
+        return TxnChanged{{{bytes("3")}, {bytes("4")}}, {}, false};
+      },
+      10000ms, t.world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [](std::string) {});
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  EXPECT_TRUE(out->unknown) << out->why;
+  EXPECT_EQ(out->ended, TxnEnded::unknown);
+}
+
+// Who said what in the round that decided a transaction's record (TxnOutcome::accepted, refused and silent, 0.16.0):
+// evidence, as a change's outcome carries, and never a bare "committed".
+
+// The three lists as one, in order: equal to a set's nodes in order, each node is in exactly one of them.
+std::vector<identity::NodeId> all_said(const TxnOutcome& out) {
+  auto all = out.accepted;
+  all.insert(all.end(), out.refused.begin(), out.refused.end());
+  all.insert(all.end(), out.silent.begin(), out.silent.end());
+  std::sort(all.begin(), all.end());
+  return all;
+}
+
+std::vector<identity::NodeId> in_order(std::vector<identity::NodeId> nodes) {
+  std::sort(nodes.begin(), nodes.end());
+  return nodes;
+}
+
+bool among(const std::vector<identity::NodeId>& nodes, const identity::NodeId& node) { return std::find(nodes.begin(), nodes.end(), node) != nodes.end(); }
+
+TEST(TransactEvidence, ACommittedOneNamesAMajorityThatTookItAndEveryReplicaOnce) {
+  Txn t(61);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  const auto [out, resolved] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, [](const auto& current) {
+    TxnChanged made;
+    made.values = {{current[1][0]}, {current[0][0]}};
+    return made;
+  });
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_GE(out.accepted.size(), t.cluster.genesis().majority());
+  EXPECT_EQ(all_said(out), in_order(t.cluster.genesis().nodes));
+}
+
+// Cut off once every lock is laid: the commit is taken by the other two, and the one that never heard of it is told
+// as silent, not left out.
+TEST(TransactEvidence, AnAcceptorCutOffBeforeTheCommitIsToldAsSilent) {
+  Txn t(61);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  std::optional<TxnOutcome> out;
+  t.cluster.agreement(0).transact(
+      Cluster::space, {t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, {[&] { return ++t.clock; }, 60'000},
+      [&](const auto&) {
+        t.cluster.block(0, 2);
+        t.cluster.block(2, 0);
+        return TxnChanged{{{bytes("3")}, {bytes("4")}}, {}, false};
+      },
+      10000ms, t.world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [](std::string) {});
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  ASSERT_TRUE(out->committed) << out->why;
+  EXPECT_TRUE(among(out->silent, t.cluster.id(2)));
+  EXPECT_EQ(in_order(out->accepted), in_order(t.cluster.ids({0, 1})));
+  EXPECT_TRUE(out->refused.empty());
+  EXPECT_EQ(all_said(*out), in_order(t.cluster.genesis().nodes));
+}
+
+// A commit that reached no other acceptor: whom it was asked of is told with the unknown, and neither of those it
+// never reached is told as having taken it.
+TEST(TransactEvidence, AnUnknownCommitNamesThoseItNeverReached) {
+  Txn t(66);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  std::optional<TxnOutcome> out;
+  t.cluster.agreement(0).transact(
+      Cluster::space, {t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, {[&] { return ++t.clock; }, 60'000},
+      [&](const auto&) {
+        for (const size_t to : {1, 2}) t.cluster.block(0, to);
+        return TxnChanged{{{bytes("3")}, {bytes("4")}}, {}, false};
+      },
+      10000ms, t.world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [](std::string) {});
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  ASSERT_TRUE(out->unknown) << out->why;
+  for (const size_t unreached : {1, 2}) {
+    EXPECT_TRUE(among(out->silent, t.cluster.id(unreached))) << unreached;
+    EXPECT_FALSE(among(out->accepted, t.cluster.id(unreached))) << unreached;
+  }
+}
+
+// One that did not commit and is not unknown names nobody: there was no round of its commit.
+TEST(TransactEvidence, OneThatWasDeclinedOrAbortedNamesNobody) {
+  Txn d(63);
+  ASSERT_TRUE(d.set(0, 0, bytes("a"), bytes("1")).committed);
+  const auto [declined, settled] = d.run({d.part(0, {bytes("a")}), d.part(2, {bytes("c")})}, [](const auto&) {
+    TxnChanged made;
+    made.decline = true;
+    return made;
+  });
+  ASSERT_TRUE(declined.declined);
+  EXPECT_TRUE(all_said(declined).empty());
+}
+
 }  // namespace
 }  // namespace dannan::agree

@@ -1,5 +1,19 @@
 # Unreleased
 
+- Added, transactions (docs/guide/transactions.md): how one that did not commit ended, by type. `agree::TxnEnded`
+  (`none`, `refused`, `aborted`, `unreached`, `unknown`) in the new field `ended` of `agree::TxnOutcome`, carried into
+  `agree::Outcome::ended` by `Registers::transact`. `refused`: as made it can never commit, so beginning it again
+  unchanged is pointless. `aborted`: contention, nothing written, begin again. `unreached`: the cluster or this node
+  could not carry it through in time, and nothing is known to be wrong with it. `unknown`: set with `unknown`, never
+  to be read as nothing written. A hosted system maps the kind to its own answers and no longer parses `why`, which
+  is unchanged. Local to the node that began the transaction: nothing of it is sent, and no wire changes. Both
+  structs grow by the field, at their end. And who said what: `agree::TxnOutcome` gains `accepted`, `refused` and
+  `silent`, the acceptors of the round that decided the transaction's record, told when it committed and when its
+  commit is `unknown`, and empty on every other ending; `Transaction::commit` answers them too. `Registers::transact`
+  carries them into `agree::Outcome`'s own three lists, which a committed transaction answered empty before. A
+  transaction of guards alone has no record: its lists are its checks' taken together (accepted every check asked of
+  it, refused any, silent otherwise), so they span the guarded slots' replica sets and are not one round's.
+  `TxnOutcome` grows by these three as well, after `ended`.
 - Fixed, the fuzz build: `DANNAN_BUILD_FUZZING` under a compiler with libFuzzer instrumented the fuzz binaries alone,
   so the parsers they call carried neither libFuzzer's coverage nor ASan and UBSan: the fuzzer steered by the few lines
   of each target, and a bad read inside a parser went unseen (found by reading, in Epona). Every Dannan target is now
