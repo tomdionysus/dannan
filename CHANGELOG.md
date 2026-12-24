@@ -397,6 +397,10 @@
   `refuse` turns away those clients only, and the rest are served. A reload reads, checks and swaps both pairs together,
   or keeps everything. A node program sets them as `<name>.tls.classical_certificate` and `<name>.tls.classical_key`,
   refused one without the other or without `<name>.tls.certificate`.
+- Docs: a groups list relaxed to a classical group keeps the hybrid in a tuple of its own,
+  `X25519MLKEM768/X25519:P-256`. In one `:` tuple OpenSSL 3.5 takes whichever group the caller sent a key share for,
+  so a caller able to do the hybrid could get X25519. Dannan's own lists are the hybrid alone; the test fixture's mixed
+  list was the one such list, and it is mended (`crypto::TlsAlgorithms::groups`, docs/guide/nodes.md).
 - Changed, HTTP server: a request head may be 64 KiB with 256 fields by default (`ServerOptions::header_bytes` and
   `header_count`), where it was 16 KiB and 100. nginx and Cloudflare take 32 KiB and AWS's load balancers 64 KiB, so a
   head they pass is no longer refused with 431 behind them. A server that wants the old bounds sets them.
