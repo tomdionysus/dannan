@@ -15,10 +15,6 @@
 #include "dannan/identity/crypto.h"
 #include "dannan/net/codec.h"
 
-// The red step's stub leaves the codec unused.
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wunused-const-variable"
-
 namespace dannan::agree {
 namespace {
 
@@ -183,9 +179,121 @@ FileStore::~FileStore() {
 }
 
 bool FileStore::read_back() {
-  // The red step's stub: nothing is read.
-  _journal = _files.open(_options.directory / "log", storage::OpenMode::creating()).or_throw();
-  return _options.ready_if_empty;
+  bool intact = true;
+  bool empty = true;
+  uint64_t snapshot_sequence = 0;
+  const auto directory = _options.directory;
+  // A snapshot left half written by a crash was never renamed into place.
+  if (const auto removed = _files.remove(directory / "snapshot.tmp"); !removed && removed.error().kind != storage::ErrorClass::absent) removed.or_throw();
+
+  auto snapshot = storage::read_whole(_files, directory / "snapshot");
+  if (!snapshot && snapshot.error().kind != storage::ErrorClass::absent) (void)std::move(snapshot).or_throw();
+  if (snapshot) {
+    empty = false;
+    const auto& bytes = snapshot.value();
+    bool good = bytes.size() >= snapshot_magic.size() + 1 + 32;
+    if (good) {
+      const auto body = std::span<const uint8_t>(bytes).first(bytes.size() - 32);
+      good = std::equal(snapshot_magic.begin(), snapshot_magic.end(), bytes.begin()) && digest_of(body) == [&] {
+        std::array<uint8_t, 32> tail{};
+        std::copy(bytes.end() - 32, bytes.end(), tail.begin());
+        return tail;
+      }();
+      if (good) try {
+          Reader in(body.subspan(snapshot_magic.size()));
+          if (in.u8() != snapshot_version) throw net::DecodeError("a snapshot of another version");
+          snapshot_sequence = in.u64();
+          const auto slots = in.u32();
+          std::vector<std::pair<Slot, Held>> read;
+          for (uint32_t i = 0; i < slots; ++i) {
+            const auto slot = in.u32();
+            read.emplace_back(slot, get_held(in));
+          }
+          in.finish();
+          for (const auto& [slot, held] : read) _memory.restore(slot, held);
+        } catch (const net::DecodeError&) {
+          good = false;
+        }
+    }
+    if (!good) {
+      intact = false;
+      snapshot_sequence = 0;
+      if (_log)
+        _log->error("space '" + _space + "': its snapshot at " + (directory / "snapshot").string() + " does not read back; it votes only once caught up");
+    }
+  }
+
+  _journal = _files.open(directory / "log", storage::OpenMode::creating()).or_throw();
+  _files.sync_directory(directory).or_throw();
+  const auto size = _journal->size().or_throw();
+  Bytes bytes(size);
+  if (size > 0) {
+    const auto read = _journal->read_at(0, bytes).or_throw();
+    bytes.resize(read);
+  }
+  if (!bytes.empty()) empty = false;
+  _sequence = snapshot_sequence;
+  size_t at = 0;
+  std::optional<size_t> cut;
+  while (at < bytes.size()) {
+    const auto left = bytes.size() - at;
+    if (left < record_head) {
+      cut = at;
+      break;
+    }
+    const auto length = u32_at(bytes, at);
+    if (length != ~u32_at(bytes, at + 4) || length > max_record) {
+      intact = false;
+      if (_log)
+        _log->error("space '" + _space + "': a record of its log has a corrupt length at byte " + std::to_string(at) + "; it votes only once caught up");
+      break;
+    }
+    if (left - record_head < length) {
+      cut = at;
+      break;
+    }
+    const auto payload = std::span<const uint8_t>(bytes).subspan(at + record_head, length);
+    const bool last = at + record_head + length == bytes.size();
+    std::array<uint8_t, 32> digest{};
+    std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at + 8), 32, digest.begin());
+    if (digest_of(payload) != digest) {
+      if (last) {
+        cut = at;
+        break;
+      }
+      intact = false;
+      if (_log) _log->error("space '" + _space + "': a record of its log does not read back at byte " + std::to_string(at) + "; it votes only once caught up");
+      break;
+    }
+    try {
+      Reader in(payload);
+      const auto sequence = in.u64();
+      const auto slot = in.u32();
+      auto held = get_held(in);
+      in.finish();
+      // One written before the snapshot that holds it, left by a crash before the log was emptied.
+      if (sequence > snapshot_sequence) {
+        _memory.restore(slot, held);
+        _sequence = std::max(_sequence, sequence);
+      }
+    } catch (const net::DecodeError&) {
+      intact = false;
+      if (_log) _log->error("space '" + _space + "': a record of its log does not decode at byte " + std::to_string(at) + "; it votes only once caught up");
+      break;
+    }
+    at += record_head + length;
+  }
+  _journal_bytes = bytes.size();
+  if (cut) {
+    // A record cut short by a crash during its append was never answered: dropped.
+    if (_log)
+      _log->warn("space '" + _space + "': its log's last record was cut short at byte " + std::to_string(*cut) + " (a crash while it was written); dropped");
+    _journal->truncate(*cut).or_throw();
+    _journal->sync().or_throw();
+    _journal_bytes = *cut;
+  }
+  if (empty) return _options.ready_if_empty;
+  return intact;
 }
 
 void FileStore::lose(const std::string& why) {
@@ -193,9 +301,62 @@ void FileStore::lose(const std::string& why) {
   if (_log) _log->error("space '" + _space + "': " + why + "; what its disk holds is unknown, so it votes no more until it is opened again");
 }
 
-bool FileStore::append(Slot, const Held&) { return true; }
+bool FileStore::append(Slot slot, const Held& after) {
+  Writer payload;
+  payload.u64(_sequence + 1);
+  payload.u32(slot);
+  put(payload, after);
+  const auto& body = payload.data();
+  Writer record;
+  const auto length = static_cast<uint32_t>(body.size());
+  record.u32(length);
+  record.u32(~length);
+  record.fixed(digest_of(body));
+  record.raw(body);
+  if (const auto wrote = _journal->append(record.data()); !wrote) {
+    lose(storage::describe(wrote.error()));
+    return false;
+  }
+  if (const auto synced = _journal->sync(); !synced) {
+    lose(storage::describe(synced.error()));
+    return false;
+  }
+  ++_sequence;
+  _journal_bytes += record.data().size();
+  return true;
+}
 
-bool FileStore::snapshot() { return true; }
+bool FileStore::snapshot() {
+  Writer out;
+  out.raw(snapshot_magic);
+  out.u8(snapshot_version);
+  out.u64(_sequence);
+  const auto image = _memory.image();
+  out.u32(static_cast<uint32_t>(image.size()));
+  for (const auto& [slot, held] : image) {
+    out.u32(slot);
+    put(out, held);
+  }
+  out.fixed(digest_of(out.data()));
+  const auto directory = _options.directory;
+  const auto fail = [&](const storage::Error& error) {
+    lose(storage::describe(error));
+    return false;
+  };
+  auto file = _files.open(directory / "snapshot.tmp", {true, true, true, false, true, 0600});
+  if (!file) return fail(file.error());
+  if (const auto r = file.value()->write_at(0, out.data()); !r) return fail(r.error());
+  if (const auto r = file.value()->sync(); !r) return fail(r.error());
+  if (const auto r = file.value()->close(); !r) return fail(r.error());
+  if (const auto r = _files.rename(directory / "snapshot.tmp", directory / "snapshot"); !r) return fail(r.error());
+  if (const auto r = _files.sync_directory(directory); !r) return fail(r.error());
+  // The snapshot holds every record now: those left by a crash from here are skipped by their sequence.
+  if (const auto r = _journal->truncate(0); !r) return fail(r.error());
+  if (const auto r = _journal->sync(); !r) return fail(r.error());
+  _journal_bytes = 0;
+  ++_snapshots;
+  return true;
+}
 
 void FileStore::keep(Slot slot, const Held& held, std::function<void(Kept)> done) {
   Kept out;

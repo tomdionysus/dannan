@@ -1,5 +1,10 @@
 # Unreleased
 
+- Added `agree::FileStore` (TODO/2026-12-24-placement.md, part 0): a durable acceptor store over the file system
+  port, a log synced before every keep is answered, a snapshot past `snapshot_after`, read back at start so a
+  restarted node votes at once. A cut last record is dropped; a corrupt one with more after it, or a corrupt
+  snapshot, leaves it not ready until caught up; a failed write or sync stops it voting. `MemoryStore` gains
+  `keep_now`, `held_now`, `restore` and `image` for a store built over it. See docs/guide/founding.md.
 - Added, the admin kit (docs/guide/admin.md), as its consumers asked: the rest of Tir Admin's error table,
   `Code::internal` (500), `no_majority` (409) and `short_of_majority` (503), and an optional `evidence` object beside
   a refusal's code and message (`error_json`, `Call::refuse`, `Api::refuse`); checks in a handler by the route's
