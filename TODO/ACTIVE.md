@@ -1063,6 +1063,17 @@ once they are on apt.
   scope rule, the Codec, the failed-start mend) already stand on that one run, and a red would be bisected among
   three. A fourth is not added. When it ends green all three are reported done by name, with the ASan job's line
   for the failed-start test.
+- **A dial ends at once at stop()'s abort and at its own timeout; the late handler only releases (the
+  coordinating session's choice (i), 2026-12-24).** Reason: with a sticky mark alone, stop() and connect_timeout
+  would both still wait on the system resolver; "a connect_timeout that a slow resolver can exceed is not a
+  timeout". What stays the OS resolver's (Asio joining its thread at the io context's end) is stated as a limit.
+- **The name resolver is an optional function in ClientOptions (this session's proposal, accepted by the
+  coordinating session, 2026-12-24).** Reason: the resolve stage cannot be held from outside Asio, so no red
+  for the lost abort can be forced without it; name resolution is outside the process, so it is a port by the
+  IoC rule. Unset means the Asio resolver as before; an added field, nothing for a consumer to change.
+- **The observation's failure crosses threads as a value, never as a shared exception, and no suppression is
+  written (the coordinating session, 2026-12-24).** Reason: a suppression hides the next true report in the
+  same frames; the copy is already made on the owning thread.
 - **The three hosted reds on the gate of four come before the typed kind and the sign-on (this session, 2026-12-24).**
   Reason: they stand against code already on develop that every later landing builds on, one of them a stop()
   that may hang a real host; a tag cannot be asked for over a red run, and each further landing on top makes the
