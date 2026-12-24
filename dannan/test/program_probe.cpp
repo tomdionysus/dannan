@@ -19,6 +19,7 @@
 //   probe.holds      "route": prepare adds a route and keeps an object that unbinds it when it goes,
 //                    as a host's store built on the node's Context does; unprepare and on_stop
 //                    drop it, and unprepare says probe.unprepared (read from argv as probe.signals is)
+//   --init-custody   custody_created says probe.custody with the node id it was given
 
 #include <csignal>
 #include <cstdio>
@@ -27,6 +28,7 @@
 #include <thread>
 
 #include "dannan/crypto/openssl/standard.h"
+#include "dannan/identity/node_id.h"
 #include "dannan/supervise/node_program.h"
 
 namespace {
@@ -97,6 +99,10 @@ int main(int argc, char** argv) {
   spec.unprepare = [&held] {
     held.reset();
     std::printf("{\"event\":\"probe.unprepared\"}\n");
+    std::fflush(stdout);
+  };
+  spec.custody_created = [](const config::Settings&, const NodeConfig&, const identity::NodeId& id) {
+    std::printf("{\"event\":\"probe.custody\",\"id\":\"%s\"}\n", identity::to_string(id).c_str());
     std::fflush(stdout);
   };
   const dannan::crypto::openssl::StandardSuite crypto;
