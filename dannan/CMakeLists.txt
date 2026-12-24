@@ -35,6 +35,7 @@ add_library(dannan SHARED
   identity/node_identity.cpp
   identity/password.cpp
   identity/sealed_counters.cpp
+  identity/served_spaces.cpp
   identity/clock_ceiling.cpp
   identity/revocations.cpp
   identity/secure_memory.cpp
