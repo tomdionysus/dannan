@@ -46,15 +46,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   tagged: 0.16.0 waits for all eight parts and his fresh yes.
   In hand:
   (1) custody_created: landed 098c2934, gate 3135 of 3135, docs 0 (COMPLETED.md). Follow its hosted CI.
-  (2) Part 0, agree::FileStore, feature/file-store (build/fstore/wt-fstore): red seen on a Pi (7 failed, then a
-  segfault: two tests indexed an empty log, guarded in faf48d00); real code 2b70fbfc with the guide
-  (docs/guide/founding.md) and CHANGELOG; green 53 of 53 (FileStore and MemoryStore tests); develop merged a2608cc2,
-  pushed. Its gate is running on a Pi (build/fstore-gate.log), on a tree without custody; then merge develop, land, counts to the coordinating session.
+  (2) Part 0, agree::FileStore: landed d8cd16e4, gate 3150 of 3150, docs 0 (COMPLETED.md). Follow its hosted CI.
   (3) Part 1, the agreed roster, feature/agreed-roster (build/roster/wt-roster). Step 1a red commit fc120193: the
   value (dannan/placement/roster.h: Roster, RosterMember, MemberState, encode/decode, founded, joined, with_state,
   with_weight, with_domain) and test/placement_roster_test.cpp (17 tests), with a stub. The real roster.cpp waits at
   build/roster/roster.cpp.real. Next: red run, real code, green. Then 1b: the node serves `dannan.roster` on a
-  FileStore under state_path/agreement/roster (needs part 0 landed; node.cpp:838 builds the Agreement) and advertises
+  FileStore under state_path/agreement/roster (part 0 is landed; node.cpp:838 builds the Agreement) and advertises
   `dannan.roster`; 1c: a component that founds the roster (compare-and-set on the empty register, once every active
   member advertises it), joins newcomers by compare-and-set, and moves the roster's slot onto every active member
   (full replication up to 64, then the 64 highest by weighted rendezvous); 1d: sim tests (founding race, two
