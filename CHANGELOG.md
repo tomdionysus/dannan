@@ -1,5 +1,13 @@
 # Unreleased
 
+- Added, transactions (docs/guide/transactions.md): how one that did not commit ended, by type. `agree::TxnEnded`
+  (`none`, `refused`, `aborted`, `unreached`, `unknown`) in the new field `ended` of `agree::TxnOutcome`, carried into
+  `agree::Outcome::ended` by `Registers::transact`. `refused`: as made it can never commit, so beginning it again
+  unchanged is pointless. `aborted`: contention, nothing written, begin again. `unreached`: the cluster or this node
+  could not carry it through in time, and nothing is known to be wrong with it. `unknown`: set with `unknown`, never
+  to be read as nothing written. A hosted system maps the kind to its own answers and no longer parses `why`, which
+  is unchanged. Local to the node that began the transaction: nothing of it is sent, and no wire changes. Both
+  structs grow by the field, at their end.
 - Changed, the admin kit (unreleased until now): a credential holding `<service>:admin` passes every route of that
   service, whatever scope the route names (Tir Admin's contract, admin-api.md). Before, a route's scope was matched
   exactly, so a person holding only admin was refused the read routes. No other scope includes another, and

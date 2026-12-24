@@ -78,6 +78,20 @@ their new values after it, and `resolved` is told.
 - dannan::agree::Outcome::unknown: the decision was tried and its record could not be read after. Put a mark of your own
   in what you write, and decline on seeing it, if you must try again.
 
+A transaction that neither committed nor was declined says how it ended by type (0.16.0):
+dannan::agree::TxnOutcome::ended, and dannan::agree::Outcome::ended from the facade, a dannan::agree::TxnEnded. A
+hosted system maps the kind to its own answers. `why` says the same for a person, and is never parsed.
+
+| Kind | What happened | What a host does |
+|------|---------------|------------------|
+| `none` | It committed, or its function declined. | Reads `committed` and `declined`. |
+| `refused` | As made it can never commit: no name, a name twice or one that cannot be placed, parts or sets that are not well formed, a function that threw or answered what cannot be used, or new values together past one value's bound. | Does not begin it again unchanged: changes it, or answers that it cannot be done. |
+| `aborted` | Contention, with nothing written: another transaction aborted it or took a lock back, its first lock was lost, or a guard had changed or is held. | Begins it again, as a new transaction, from what the names and guards now hold, with a pause between tries that grows. |
+| `unreached` | The cluster, or this node, could not carry it through in the time given: too few acceptors answered, a member did not make a step, another held a name until the deadline, a guard could not be checked, a replica does not publish what a guard needs, the clock gave no stamp, or the node's agreement or the facade had ended. Nothing of it stands, and nothing is known to be wrong with it. | Tries later, or answers unavailable. |
+| `unknown` | `unknown` is set: the commit was tried, and it cannot be told from here whether it was taken. | Never treats it as nothing written. Settles it first, by its own mark in what it writes or by the record, and begins again only with a function that declines on seeing the mark. |
+
+A single change, a read and every other call that is not a transaction leave `ended` at `none`.
+
 A transaction may be begun on any node that serves the space, in its names' sets or not (0.16.0). Its function runs where it was begun, and
 each of its steps in a slot whose set does not hold that node is made by a member of the set. The members are asked in
 turn:
