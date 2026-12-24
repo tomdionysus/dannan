@@ -155,6 +155,65 @@ TEST(NodeProgram, UnprepareIsNotCalledOnceTheHostHasRun) {
 
 // Prepared before start, then started; status lines carry the program's fields; SIGHUP reloads
 // and the node runs on; SIGTERM drains in order and exits 0.
+// Manannan's ask (0.16.0): the host hears once, with the id, when --init-custody makes the node's custody, so it can
+// found its stores then; never on --show-identity or a start, when the id already exists.
+TEST(NodeProgram, CustodyCreatedRunsOnceOnInitCustodyWithTheId) {
+  Probe probe;
+  test::ChildOptions options;
+  options.environment = {"PROBE_PASS=a probe passphrase"};
+  const auto state = (probe.dir.path() / "state").string();
+  const auto run = [&](std::vector<std::string> argv, const std::string& log) {
+    argv.insert(argv.begin(), DANNAN_PROGRAM_PROBE);
+    test::ChildProcess child(argv, probe.dir.path() / log, options);
+    auto out = child.read_all(Clock::now() + 30s);
+    return std::make_pair(exit_of(child), out);
+  };
+  const auto count = [](const std::string& text, const std::string& what) {
+    size_t n = 0;
+    for (auto at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) ++n;
+    return n;
+  };
+  const auto [made, init_out] = run({"--cluster-state", state, "--init-custody", "--cluster-custody-passphrase-env", "PROBE_PASS"}, "init.log");
+  EXPECT_EQ(made, 0);
+  EXPECT_EQ(count(init_out, "probe.custody"), 1u) << init_out;
+  const auto [shown, identity_json] = run({"--cluster-state", state, "--show-identity", "--cluster-custody-passphrase-env", "PROBE_PASS"}, "show.log");
+  EXPECT_EQ(shown, 0);
+  EXPECT_EQ(count(identity_json, "probe.custody"), 0u) << identity_json;
+  const auto id_at = identity_json.find("\"id\":\"");
+  ASSERT_NE(id_at, std::string::npos) << identity_json;
+  const auto id = identity_json.substr(id_at + 6, 32);
+  EXPECT_NE(init_out.find("\"event\":\"probe.custody\",\"id\":\"" + id + "\""), std::string::npos) << init_out << " / " << id;
+  // A plain start on the same state: the id exists, and the hook is not called.
+  auto child = probe.node().with({"--node-seconds", "1"}).start();
+  std::vector<std::string> seen;
+  EXPECT_TRUE(line_with(*child, "probe.started", seen));
+  EXPECT_EQ(exit_of(*child), 0);
+  std::string rest;
+  for (const auto& line : seen) rest += line + "\n";
+  rest += child->read_all(Clock::now() + 10s);
+  EXPECT_EQ(count(rest, "probe.custody"), 0u) << rest;
+}
+
+// A host that cannot found its stores refuses, exit 1; the custody it was told of is kept (a passphrase's custody
+// prints no root; a credential's root was printed before the hook ran).
+TEST(NodeProgram, CustodyCreatedThatThrowsExitsOneAndKeepsTheCustody) {
+  Probe probe;
+  test::ChildOptions options;
+  options.environment = {"PROBE_PASS=a probe passphrase"};
+  const auto state = (probe.dir.path() / "state").string();
+  test::ChildProcess init(
+      {DANNAN_PROGRAM_PROBE, "--cluster-state", state, "--init-custody", "--cluster-custody-passphrase-env", "PROBE_PASS", "--probe-custody", "throw"},
+      probe.dir.path() / "init.log", options);
+  const auto out = init.read_all(Clock::now() + 30s);
+  EXPECT_EQ(exit_of(init), 1);
+  EXPECT_NE(out.find("probe.custody"), std::string::npos) << out;
+  test::ChildProcess show({DANNAN_PROGRAM_PROBE, "--cluster-state", state, "--show-identity", "--cluster-custody-passphrase-env", "PROBE_PASS"},
+                          probe.dir.path() / "show.log", options);
+  const auto shown = show.read_all(Clock::now() + 30s);
+  EXPECT_EQ(exit_of(show), 0);
+  EXPECT_NE(shown.find("\"public_key\""), std::string::npos) << shown;
+}
+
 TEST(NodeProgram, ASignalDrainsInOrderAndSighupOnlyReloads) {
   Probe probe;
   auto child = probe.node().with({"--node-status-ms", "200", "--probe-drain-ms", "100"}).start();

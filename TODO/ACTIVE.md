@@ -43,25 +43,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **NOW, 2026-12-24 18:00Z.** The maintainer's go on placement code ("Go, part 0 first", through the coordinating
   session): build in the paper's order 0, 1, 6, 3, 2, 4, 5, 7, each part its own feature branch, red first, gate on
   a claimed Pi, squash onto develop, counts to the coordinating session per part. No nested domain levels. Nothing
-  tagged: 0.16.0 waits for all eight parts, custody_created and his fresh yes.
+  tagged: 0.16.0 waits for all eight parts and his fresh yes.
   In hand:
-  (1) custody_created: red seen on a Pi (both tests fail); code committed 382b1726 on feature/custody-created,
-  develop merged (5b28b703), pushed. Next: gate on a Pi, land, tell Manannan and the coordinating session.
-  (2) Hosted CI on develop c2bcf3c2 (the TLS fix) green end to end, run 51626088402; reported.
-  (3) Part 0, agree::FileStore, on feature/file-store (worktree build/fstore/wt-fstore). Red commit 25f2d457 is
-  pushed: the tests (test/agree_file_store_test.cpp, 15 of them on the simulated disk) with a stub store. The real
-  file_store.cpp waits at build/fstore/file_store.cpp.real, with MemoryStore's keep_now, held_now, restore and image
-  already in the red commit. Red run on a Pi in progress (build/fstore-red.log). Next: the real code, the guide
-  (docs/guide/founding.md, drafted uncommitted in the worktree) and CHANGELOG, then gate and land. Design: it owns a MemoryStore and answers
-  every load from it. keep() keeps in memory, loads the names' resulting states whole, and appends them as one
-  record (u32 length, SHA-256, payload: seq, slot, Held) to `log`, synced before `done`. A failed append or sync
-  makes it not ready and answers not kept. Replay goes through a new synchronous MemoryStore::restore(slot, Held),
-  which needs no codec. A snapshot from a new MemoryStore::image() is written to snapshot.tmp, synced, renamed and
-  the directory synced, then the log is truncated; records at or below the snapshot's seq are skipped. A torn last
-  record is cut; a bad record with bytes after it, or a bad snapshot, means lost state: not ready until
-  caught_up(). It is ready when intact, or when empty and the caller says it may vote empty. A lock file
-  refuses a second opener, and keeps_stamp_floor() is true. Tests use a fake disk with durable and unsynced bytes
-  and a crash at every write (see test/fixtures/sim/disk.h first).
+  (1) custody_created: landed 098c2934, gate 3135 of 3135, docs 0 (COMPLETED.md). Follow its hosted CI.
+  (2) Part 0, agree::FileStore: landed d8cd16e4, gate 3150 of 3150, docs 0 (COMPLETED.md). Follow its hosted CI.
+  (3) Part 1, the agreed roster, feature/agreed-roster (build/roster/wt-roster). Step 1a red commit fc120193: the
+  value (dannan/placement/roster.h: Roster, RosterMember, MemberState, encode/decode, founded, joined, with_state,
+  with_weight, with_domain) and test/placement_roster_test.cpp (17 tests), with a stub. The real roster.cpp waits at
+  build/roster/roster.cpp.real. Next: red run, real code, green. Then 1b: the node serves `dannan.roster` on a
+  FileStore under state_path/agreement/roster (part 0 is landed; node.cpp:838 builds the Agreement) and advertises
+  `dannan.roster`; 1c: a component that founds the roster (compare-and-set on the empty register, once every active
+  member advertises it), joins newcomers by compare-and-set, and moves the roster's slot onto every active member
+  (full replication up to 64, then the 64 highest by weighted rendezvous); 1d: sim tests (founding race, two
+  writers, a join grows the set, a whole restart keeps the roster). Paper sections 1 and 9.
+  (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
+  session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
+  agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
 - **RULING, 2026-12-24 (the maintainer, relayed by the coordinating session; Decisions, "0.16.0 waits for
   placement"):** 0.16.0 waits until placement is in it, and the placement design comes first. One design, its paper to
   the coordinating session then the maintainer before any code: placement with transfer (from the 0.17.0 list), the

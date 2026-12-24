@@ -65,9 +65,30 @@ it.
 The act travels as message types 31 to 33 (`found_prepare`, `found_accept`, `found_fetch`) with replies
 118 to 120, on the control lane.
 
+## Where agreement's state is kept (0.16.0)
+
+An acceptor keeps what it promised and accepted in an `agree::AcceptorStore`. Two come with Dannan:
+
+- `MemoryStore` holds it in memory. A process that restarts holds nothing it voted before, so it is not ready
+  (it may not vote) until it has caught up, unless it is told it holds everything there is (a cluster's first
+  start).
+- `FileStore` holds it in memory and on disk, through the file system port: a directory for each space, holding
+  `log`, `snapshot` and `lock`. Every keep is written to the log and synced before it is answered, with each
+  name's state whole, so reading it back needs no codec. Once the log passes `FileStoreOptions::snapshot_after`
+  (4 MiB) a snapshot of the space is written beside it, synced and renamed into place, and the log is emptied.
+  It is for registers, never bulk: it holds every value in memory too.
+
+`FileStore` reads its directory back when it is made. A restarted node votes at once if what it reads is whole,
+so it needs no catching up. A last record cut short by a crash was never answered: it is dropped, with a WARN. A
+bad record with more after it, or a bad snapshot, is state lost: it is said at ERROR, and the store answers from
+what it read but is not ready until `caught_up()`. An empty directory votes only when `ready_if_empty` says so. A
+failed write or sync answers the keep as not kept and stops the store voting until it is opened again, since what
+the disk holds is then unknown. A second `FileStore` on one directory, in any process, is refused by the lock.
+
 ## Where to read on
 
 - dannan::agree::Agreement: found, change, read, transfer.
+- dannan::agree::FileStore and dannan::agree::MemoryStore: the acceptor stores.
 - dannan::agree::Founding: found, record, status (Context::founding()).
 - dannan::NodeConfig::agreement_slots and dannan::NodeConfig::agreement_genesis.
 - TODO/2026-11-15-agreement-design.md: the design.
