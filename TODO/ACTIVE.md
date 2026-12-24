@@ -46,8 +46,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   tests at 5b6458c8, the five greens being the no-kind and names-nobody cases). Hosted: run 51538837083 (fuzz) had one
   red, package (x86-64), a 403 from GitHub cloning dannan-boost before any build; the coordinating session approved
   re-running that one job once (a second failure is a finding on dannan-boost's reach from runners, not a loop);
-  re-run started. Run 51566130618 on 1ab83ebc: followed (build/follow-run.sh, logs build/ci-fuzz-rerun.log and
-  build/ci-txnkind.log). When both are green: tell Epona (fuzz, typed kind), Kvasir (typed kind and lists), the
+  re-run started 11:10Z, followed (log build/ci-fuzz-rerun.log); report its end to the coordinating session. Run
+  51566130618 on 1ab83ebc ended (11:11Z): all green but deb (arm64), the accept-pause test's ambiguity (item 2 below;
+  agreed with the coordinating session: no rerun, the tag judged on a run with the mend). When the re-run is green:
+  tell Epona (fuzz, typed kind), Kvasir (typed kind and lists), the
   coordinating session (counts). Next, in order:
   1. **The admin kit's asks, one branch feature/admin-kit-asks (build/kit/wt-kit, made at 4005e11d; Aonbharr, Anghammarad
      and the coordinating session told), one gate** (the maintainer, 2026-12-24,
@@ -55,11 +57,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      validated); Call::has_scope / demand_scope / demand_step_up; the error table with evidence on refuse(); HEAD beside
      GET on the kit's own routes only; 404 for the manifest with no module. Tests red first, code, docs; tell Aonbharr,
      Anghammarad, Tir Admin and the coordinating session on landing.
-     **State (12:20Z):** tests, code and docs (admin guide, CHANGELOG, upgrading.md) on the branch, local commits,
-     check clean. Reds seen on a Pi against frozen stubs (build/kit/wt-kitred): the 12 new tests red, the other 332
-     Admin* green (a GCC -Wdangling-reference in a test helper fixed first: it returns a copy). Next: the green Admin*
-     run, merge develop, one gate, land, push, follow CI; Anghammarad gets the exact signatures on the first push.
+     **State (11:15Z):** tests, code and docs (admin guide, CHANGELOG, upgrading.md) on the branch, local commits,
+     check clean, develop merged (52294fb0). Reds seen on a Pi against frozen stubs (build/kit/wt-kitred): the 12 new
+     tests red, the other 332 Admin* green. Green on a Pi: 344 of 344 Admin* (a list page's schema initialiser rewritten
+     first). The gate runs on a Pi (gate-on.sh, log build/kitgate.log, claim on the Pi until 12:51Z). Next: land with
+     a rec.py key, push, follow CI; Anghammarad gets the exact signatures; Manannan and Tir Admin told at landing
+     (the coordinating session asked; the manifest 404 is confirmed to it as an empty object answering 404).
      Tir Admin told of the 404 (by LDC's word) and that its CORS and no-cache are tested.
+  1b. **Answered Tir Admin (no code asked):** the http server answers GET and HEAD /health itself, before the router,
+     when it has a readiness (http/server.cpp:291, body {"health","checks"[,"starting"]}, 200 ready or degraded, else
+     503); /ready is always the kit's, from the host's function. Recommended the contract say a 503 from /health
+     means only "up, not ready" and /ready is where why is asked; a body change would be a consumer's ask (0.17.0).
   2. **The accept-pause tests onto a seam (agreed with the coordinating session, 2026-12-24; after the kit, 0.16.0).**
      Hosted run 51566130618 (develop 1ab83ebc) is red in deb (arm64) on ServerWaits.AnAcceptPauseEndsOnTheStepOfItsTime
      alone (3119 passed): the test's sign of the pause, one more watch on the stepped clock, is shared with the
