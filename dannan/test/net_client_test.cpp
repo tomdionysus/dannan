@@ -1793,8 +1793,11 @@ TEST(Client, ACallHandleCancelsPromotesAndAborts) {
   auto pending =
       d.client->call(c.self, message::ping, {}, FrameType::control, io.context.get_executor(), [early](CallOutcome o) { early->set_value(std::move(o)); });
   ASSERT_TRUE(names.wait_asked(1)) << "the dial did not ask for its name";
-  pending->cancel();
+  // SCRATCH BREAK: the order the old test left open, made certain.
   auto early_future = early->get_future();
+  ASSERT_TRUE(names.answer({}, {asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), c.self.port)}));
+  ASSERT_EQ(early_future.wait_for(5s), std::future_status::ready);
+  pending->cancel();
   ASSERT_EQ(early_future.wait_for(5s), std::future_status::ready);
   const auto early_outcome = early_future.get();
   EXPECT_FALSE(early_outcome.reply);
