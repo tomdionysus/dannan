@@ -97,6 +97,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   RosterMember::weight_source and its encoding in 1c, with its tests. Domain from NodeRecord::failure_domain, else
   the advertised host (4a). 1d: sim tests (founding race, two writers, a join grows the set, a whole restart keeps
   the roster). Paper sections 1, 4, 4a and 9.
+  1c interface, being written (2026-12-24, decided in the session, reasons beside): WeightSource {operator_set=1,
+  measured=2, fallback=3} on RosterMember and Joining (format 1 changed in place: never shipped); with_weight takes a
+  source (default operator_set). Proposal {weight, source, domain}, the dannan.roster advert value (mark DNRP,
+  format 1). roster_slot(): every roster-space name in slot 0, so the roster and every `served/<id>` register move
+  together, fully replicated. roster_set(roster): non-retired members of weight over 0, all when at most 64;
+  past 64 the 64 heaviest, ties by a hash of the id, integers only (no libm, so every platform agrees; part 4
+  replaces it). placement::RosterKeeper(agreement, registers copy, space, self, own proposal, members fn, options
+  {refuse_mixed_weights}); calls read, found, join, place, acknowledge(sequence), acknowledged(id), each async
+  with a deadline, answering RosterOutcome {done, changed, roster, sequence, why, outcome}. Writes go by apply()
+  compare_and_set (forwarded from outside the set; a decline carries the standing value, so the retry needs no
+  read); a read from outside the set is a declined compare_and_set on an impossible empty value. Tests in
+  dannan/test/placement_roster_keeper_test.cpp on the sim Cluster (space "sim", genesis subsets).
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
