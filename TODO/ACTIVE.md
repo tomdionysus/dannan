@@ -95,7 +95,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        test 4, renamed AStepBeforeTheBoundIsTakenStillEndsTheDialWhileItsNameIsResolved, is that order with (b)'s
        loss behind it and is not counted as a second cause (accepted by the coordinating session). Stated gap, in
        the mend's commit and the coverage note: the connect handler's late check (client.cpp:1046), no connect seam
-       on loopback; none asked in 0.16.0. Next: the tests commit red on a Pi, then the mend, then the gate.
+       on loopback; none asked in 0.16.0. **Reds seen, 2026-12-24 (build/dial-red.log, 909a9746): 56 ran, exactly
+       the seven red by name, 49 green; sent to the coordinating session.** **Greens on c2d19382 (build/dial-green.log):
+       the seven green, 55 of 56; ONE RED, an existing test, `Client.ACallHandleCancelsPromotesAndAborts`
+       (net_client_test.cpp:1740, a call cancelled before its dial completes gave a reply), green alone; being read,
+       nothing changed yet.** The three mends are merged on one local branch `fix/hosted-reds` (build/reds/wt-reds,
+       off develop dbd16b87, no conflicts, ci.sh check 0) for the one gate and squash.
      - **(ii) tsan (x86-64), exit 66: one report in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`. MECHANISM
        (sent to the coordinating session about 01:58Z; its answer on the red is awaited):** a reporting
        artefact by reading, not a race. The only set_exception in production is reach::observe_from's
