@@ -112,7 +112,9 @@
   Dannan's IoC check now refuses a real timer, a sleep or a real `wait_for` outside the adapters and the root.
   `Server::stop()` ends a handshake's bound and the accept pause on any clock.
 - New, API: `net::ServerOptions::accept_pause` (100 ms, as before): how long the listener waits, on `time`, before
-  accepting again after an accept failed.
+  accepting again after an accept failed. `net::ServerOptions::accept_fault`, for tests: asked after each accept
+  that succeeded, an error it answers is taken as the accept's own, so the pause can be tested without running a
+  process out of descriptors.
 - New: `contract::TimeWait::expire()` ends a wait now: its task is posted once, at once, unless the wait is already
   over, and on a clock that is not watched its polling timer is let go.
 - New, API: a session's room and a client's route are told. `net::Session::notify` and `net::Client::send_paced` take
