@@ -87,7 +87,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      LIMIT=6000 bash ../../gate-on.sh <ip> > ../../gate-codec.log`; its first compile and its green), then push
      the branch, the red counts to the coordinating session (not yet sent), merge develop again if the scope
      rule landed meanwhile (docs only would differ: say so, or gate after the scope rule lands), `bash
-     ../land.sh feature/codec-chain ../land-codec.txt codec` (rec.py has the key); tell Mimir and Dagda. The note is build/designs/codec-chain.md (draft 2 accepted, Dagda's and Mimir's answers in it). The
+     ../land.sh feature/codec-chain ../land-codec.txt codec` (rec.py has the key); tell Mimir and Dagda.
+     **Owed before its gate (the coordinating session, 2026-12-24, which accepted the 9 of 37):** the eleventh
+     test, `MemoryStoreTest.AChainWithNoApplyIsNeverAsked`, has no red, and each test is seen red once. A scratch
+     break off the branch's tip (in build/codec/wt-codecred): in memory_store.cpp `prepared()`, the condition
+     `at == state.base && _codec.apply` loses `&& _codec.apply`, the apply call inside guarded by
+     `if (_codec.apply)`, so a chain is asked where there is no apply. Run it once with the filter
+     `MemoryStore*` (progress-run.sh, REMOTE=wt-ceilred): that one test must fail and no other. Report it with
+     the Codec gate; add its line to build/codec-red.txt before rec.py reads it.
+     **The sign-on's branch is begun**: `feature/admin-password-sign-on` (build/signon/wt-signon, off develop
+     dbb67f0d, pushed) holds the note as TODO/2026-12-23-admin-password-sign-on.md (f8fe8230) and nothing else. The note is build/designs/codec-chain.md (draft 2 accepted, Dagda's and Mimir's answers in it). The
      hold and what the 0.17.0 round's design owes are under Decisions.
   3c. **The kit's password sign-on** (Decisions): design agreed (build/designs/admin-password-sign-on.md, draft 2
      with Tir Admin's rulings and the coordinating session's CORS conditions; it moves into TODO/ on its branch).
