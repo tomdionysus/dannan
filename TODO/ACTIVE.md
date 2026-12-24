@@ -185,8 +185,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      per-name back-off, which AUsernameIsCountedWhateverTheAddress and TrackedOfZeroStillCountsAConfiguredUser pin,
      both red on the stub); test-only mend 7b73c938. AdminApi.AnAdminScopeDoesNotStandInForStepUp (Lugh's) seen red
      once by a scratch break (an admin scope skipping step-up), THE ONLY TEST THAT CAUGHT IT: say so in the handoff
-     (build/pair-owed.log). **Whole filter green once, no break: 387 of 387 (build/pair-green2.log); accepted.** Develop merged again (24e5e08f, keep both), the guide's key names (b8679f16), ci.sh check 0. **Its gate is running on a Pi
-     (build/gate-signon.log); then land (rec.py `signon` key written, message build/land-signon.txt).** Handoff points: build/handoff-notes.txt. The agent's least-sure compile points and its findings (a
+     (build/pair-owed.log). **Whole filter green once, no break: 387 of 387 (build/pair-green2.log); accepted.** Develop merged again (24e5e08f, keep both), the guide's key names (b8679f16), ci.sh check 0. **LANDED AND DONE, 2026-12-24:** squash
+     c9ec9fd3 (record ae377fd7), gate 3078 of 3078 on a Pi at b8679f16; hosted run 51517747013 green, 15 jobs; the coordinating
+     session, Lir, Louhi, Mimir and Kvasir told. Handoff points: build/handoff-notes.txt. The agent's least-sure compile points and its findings (a
      window of hashing plus waiting guesses before a back-off; buffers the kit cannot wipe; no no-store on the
      Api's own answers on /session; the preflight lists every verb) are in its report; the guide states them. rec.py needs
      a `signon` key. Read for it, so as not to read again: tokens.h and tokens.cpp are the model (TokenStore, tokens_from,
