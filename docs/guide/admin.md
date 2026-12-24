@@ -54,8 +54,8 @@ OpenAPI 3.1 document made from the routes as added, so it cannot drift from them
 
 A route added with `stream` answers `text/event-stream`. Once begun it has no deadline: it lasts
 until the service ends it, the client goes, the credential expires (the Verdict's `expires`), or
-`admin.stream_total` passes when it is set (none by default), and the client then reconnects. A
-write that the client does not take is bounded by `admin.stream_idle`; a stream with nothing to say
+`admin.stream_total_ms` passes when it is set (none by default, or 0), and the client then reconnects. A
+write that the client does not take is bounded by `admin.stream_idle_ms` (60000); a stream with nothing to say
 is not, and sends nothing to keep itself open. The idle bound runs from the write's last progress,
 so it bounds a client that takes nothing, not one that takes slowly.
 
@@ -69,12 +69,12 @@ slow client holds of a service is so bounded, whatever the service writes.
 
 ## Bounds
 
-Every other route has two bounds. The deadline (`admin.deadline`, 30 s, or the route's) bounds the
+Every other route has two bounds. The deadline (`admin.deadline_ms`, 30000, or the route's) bounds the
 handler: unanswered past it, 503 `timed_out`. It does not run while `read_json` reads the body: a
 client sending slowly is the client's time, not the handler's. Once the body is in, the deadline
 runs what was left of it, but never past the deadline and the transfer from the call's start.
 
-The transfer (`admin.transfer`, 30 s, or the route's `transfer`) bounds the client's side. The whole
+The transfer (`admin.transfer_ms`, 30000, or the route's `transfer`) bounds the client's side. The whole
 exchange, its body read, its handler and its answer written, ends at the deadline, the transfer and
 one second of margin. A body still coming then is answered 408 and counted as `bodies_timed_out`; an
 answer still being written is cut, the connection closed, and counted as `answers_cut`. The floor is
@@ -106,3 +106,172 @@ adapter over the node's configuration; `reload()` reads them again on the config
 and a list that cannot be read or is refused leaves the tokens in force. A token carries no
 sign-on, so a route that asks for step-up refuses it. A node with no tokens and no other verifier
 answers 401 to every route but the open ones.
+
+## Signing on with a password
+
+A service's standalone admin page, served with no Lugh beside it, needs a person to sign on.
+dannan::admin::PasswordSignOn (`dannan/admin/sign_on.h`) is the one password sign-on for it: a
+username and a password posted to one open route, answered with a session token the page then sends
+as its bearer credential. It is a Verifier, so the routes behind it are checked as any others are.
+Dannan keeps no user and has no write path: users are configured.
+
+### Configuring a user
+
+`dannan-admin user ada --scope lir:admin --scope lir:read` asks for the password at the terminal,
+twice, with the echo off, and prints the `admin.users` entry and nothing else:
+
+    - {username: ada, argon2id: "$argon2id$v=19$m=65536,t=3,p=1$...", scopes: [lir:admin, lir:read]}
+
+When standard input is not a terminal it reads one line from it instead, the password without its
+line end. A password is never taken from an argument or from the environment, where other processes
+would see it, and an empty one is refused. `--subject` sets who the user is to the service (stable
+and opaque; the username when left out), `--name` a name to show, and `--memory-kib` and `--passes`
+the Argon2id cost (64 MiB and 3 passes when left out).
+
+The entry holds the password's Argon2id form. **It is a secret**: whoever reads it can try passwords
+against it at their own pace. Keep the configuration that holds it as you keep a key: mode 0600,
+out of version control, out of logs and bug reports. Dannan logs a user by name and never the form.
+
+The users come through a dannan::admin::UserStore, the root's adapter over the node's
+configuration (`users_from()` reads `admin.users`); `reload()` reads them again on the
+configuration reload. A reload ends the sessions of a user who is gone or whose stored form, scopes
+or subject changed, and keeps everyone else's. A list that cannot be read or is refused (a username
+given twice, an entry with no username) leaves the users and sessions in force.
+
+A stored form made below `cost_floor` still signs on, with a WARN at load and at each reload naming
+the user: make it again. A form that cannot be read as Argon2id, or that costs more than the
+PasswordHash will spend, is a WARN naming the user and the reason, and that user's sign-on is
+answered 401 as a wrong password is; the other users are untouched.
+
+### The root
+
+    admin::PasswordSignOn sign_on(options, users, argon2id, sha3_256, entropy, time, wall,
+                                  workers.get_executor(), context.logger("admin.sign-on"));
+    admin::FirstOf verifier({{sign_on, std::string(admin::session_prefix)}, {tokens, {}}, {lugh, {}}});
+    admin::Api api(api_options, verifier, time, wall, executor, context.logger("admin"));
+    sign_on.add_routes(api);
+
+Passwords are hashed on the executor given, never on the caller's: give it workers, not an io
+thread. The root stops or drains that executor before the sign-on is destroyed. dannan::admin::FirstOf
+puts several verifiers behind the one an Api takes. A credential that begins with a prefix an entry
+owns (`dss_` for sessions) goes to that verifier alone, so a session token is never sent to a
+verifier that calls out, and one this node does not hold is 401 without anyone else being asked.
+Any other credential goes to the entries that own no prefix, in order: the first that resolves
+answers; if none does and one failed, the answer is 503, never 401.
+
+A manifest may tell the page where to sign on with the optional field `"password": "/session"`.
+The manifest is the service's own object, so the service adds the field.
+
+### The route
+
+`POST /session` takes `{"username": "...", "password": "..."}` as `application/json` and nothing
+else: any other type (a form's included) is 400, so a page on another origin cannot post it without
+a preflight, and the preflight allows only the origins in `admin.cors_origins` (none by default).
+The route asks for no credential. Every answer is `Cache-Control: no-store`.
+
+| Answer | When |
+|---|---|
+| 200 `{"token", "token_type": "Bearer", "expires_unix_ms", "subject", "name", "scopes"}` | the pair is right; `name` is null when the user has none |
+| 401 `unauthorized`, `WWW-Authenticate: Bearer realm="<service>"` | a wrong password and an unknown user, told apart by nothing: the same bytes, the same hash spent |
+| 400 `invalid` | a body that is not that object (another field, a field that is not a string, one missing), another content type, an empty username, a username or password past its bound, or a plain listener under `refuse_plain` |
+| 413 `invalid` | a body past `body_bytes` |
+| 429 `rate_limited`, `Retry-After` | a back-off is running; nothing was hashed |
+| 503 `busy`, `Retry-After` | `hashing` passwords are being hashed and `waiting` more wait; nothing was hashed |
+
+`DELETE /session` ends the session its `Authorization: Bearer` names and answers 204 whether or
+not it named one.
+
+A host with a front end of its own calls `sign_on()` and `sign_out()` instead, which answer the
+same outcomes as a value.
+
+### The session
+
+The token is `dss_` and 32 random bytes as unpadded base64url. It is sent once, in the 200; the
+node keeps only its SHA3-256, compared in constant time. The page should hold it in memory only,
+never in localStorage, sessionStorage or a cookie: a reload of the page is then a new sign-on, and
+script injected later finds nothing stored.
+
+A session ends at `lifetime` from its sign-on (12 h), or when unused for `idle` (30 min), at a
+`DELETE`, at a reload that changes its user, or when a ceiling is passed (`sessions_per_user`, then
+`sessions`: the oldest of the user signing on ends, or the oldest of all when that user holds
+none). All of it counts on the node's TimeSource, so
+a step of the wall clock neither stretches nor cuts a session; `expires_unix_ms` is the lifetime
+shown on the wall clock, and the idle bound may end the session before it.
+
+**Sessions are one node's memory.** A restart ends them all, and another node does not know them: a
+token given by one node is 401 on the next. Behind several nodes, either send a page's requests to
+the node it signed on at (a sticky balancer, or the page calling one node by name), or accept that
+the page signs on again when its request lands elsewhere. Nothing is replicated and nothing is
+written to disk.
+
+A session's principal carries `acr` `urn:dannan:acr:password` and the time the password was
+checked. A route that lists `acr_values` without it answers a session 401 `step_up_required`, as
+does a route whose `max_age` the sign-on is older than; a route that needs a phishing-resistant
+sign-on lists Lugh's acr and not this one. A scope never stands in for step-up.
+
+### Guessing
+
+A failed sign-on starts a back-off for its address and for its username, each doubling with every
+failure in a row from `backoff_first` to its ceiling. While either runs, a sign-on is refused with
+429 and `Retry-After` before any hash is spent; a refused try does not lengthen the wait, and a
+success clears both. An IPv4 address is counted by itself and an IPv6 address by its /64. A
+configured user's count is kept with the user and never evicted; addresses and usernames that are
+not configured are counted in tables of `tracked` entries each, and when one is full the entry whose
+back-off ends soonest goes.
+
+What that costs: anyone who can reach the listener can keep a named user waiting, up to
+`backoff_user_ceiling` (30 s) a try, by failing as that user. That ceiling is low for that reason;
+the address's (5 min) is what slows one guesser. Set either to 0 to count nothing of its kind.
+Behind a proxy, list it in the server's trusted proxies, or every client shares the proxy's address
+and its back-off; a trusted proxy's `Forwarded` or `X-Forwarded-For` names the client, and its
+`X-Forwarded-Proto` the scheme.
+
+Each sign-on spends one Argon2id hash, 64 MiB by default, so at most `hashing` run at once and
+`waiting` more queue; past that, 503. The memory a node gives sign-on is `hashing` times the cost.
+
+### Plain listeners
+
+A password posted over a listener without TLS crosses the network in the clear. Each such sign-on
+is a WARN naming the address, loopback excepted, and is still answered; with `refuse_plain` it is
+refused with 400 instead, before the body is read. Behind a trusted proxy that ends TLS, the scheme
+is the one the proxy reports.
+
+### What is kept and what is not
+
+The password is moved into locked, wiped memory as soon as the body is parsed, hashed, and wiped.
+It is never logged, never in an error's sentence and never in an answer. A failed sign-on is logged
+with the address and, only for a configured user, the username: a username that is not configured
+may be a password typed into the wrong box. A success is logged with the subject and the address.
+
+Plainly: the request's bytes also pass through buffers the kit does not own and does not wipe. The
+HTTP core's read buffer, the TLS layer's, and the JSON parser's working memory hold the body until
+they are reused or freed, and the answer's buffer holds the token until it is written. The kit
+wipes its own copy of the body and the parsed password; it does not claim the process's memory is
+clean of either.
+
+### Bounds
+
+Every bound is a field of dannan::admin::SignOnOptions, and none refuses what cannot be set.
+
+| Option | Default | What it bounds |
+|---|---|---|
+| `path` | `/session` | the route |
+| `deadline` | the Api's | the route's deadline; a sign-on may wait for `waiting` hashes before its own |
+| `body_bytes` | 4096 | the body read; past it, 413 |
+| `password_bytes` | 1024 | the password; past it, 400 unhashed |
+| `username_bytes` | 256 | the username; past it, 400 unhashed |
+| `hashing` | 1 | passwords hashed at once |
+| `waiting` | 16 | sign-ons waiting for a hash; past it, 503 |
+| `sessions` | 1024 | sessions held in all |
+| `sessions_per_user` | 16 | sessions one user holds |
+| `lifetime` | 12 h | a session, from its sign-on |
+| `idle` | 30 min | a session unused; 0 for no such bound |
+| `tracked` | 4096 | addresses counted, and as many usernames that are not configured; 0 counts neither |
+| `backoff_first` | 1 s | the wait after a first failure |
+| `backoff_address_ceiling` | 5 min | the most an address waits; 0 counts no address |
+| `backoff_user_ceiling` | 30 s | the most a username waits; 0 counts no username |
+| `busy_retry` | 1 s | the `Retry-After` of a 503 |
+| `refuse_plain` | off | refuse a sign-on over a listener without TLS |
+| `cost_floor` | 19456 KiB, 2 passes | below it, a stored form is warned of |
+| `stored_ceiling` | 2 GiB, 64 passes, 64 lanes | past it, a stored form is warned of at load; the PasswordHash refuses it |
+| `unknown_cost` | 65536 KiB, 3 passes, 1 lane | the cost an unknown username is checked at: set it to the cost the users' forms were made at, or timing tells a configured name from another |

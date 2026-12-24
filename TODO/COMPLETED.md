@@ -4,6 +4,48 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The admin kit's password sign-on (Dannan kit, the maintainer's ruling), in 0.16.0 (2026-12-24)
+
+One squash onto develop, c9ec9fd3, from feature/admin-password-sign-on (TODO/2026-12-23-admin-password-sign-on.md, the design note, read by the coordinating session).
+
+- `admin::PasswordSignOn` (`dannan/admin/sign_on.h`): `POST /session`, `DELETE /session`; a `dss_` session token resolved as the Api's `Verifier`, acr
+  `urn:dannan:acr:password`. `admin::UserStore`, `users_from`, `make_user`, `admin::FirstOf`, and `dannan-admin user`.
+- Back-off by address (an IPv6 /64) and by username whatever the address, 429 before any hash; hashing bounded and queued, 503 past it; a plain
+  listener is a WARN per connection, or refused with `refuse_plain`.
+- Reds: on a stub, filter Admin*:ReachPaths*:Session.*, 387 ran, 217 red across the twelve sign-on suites (build/pair-red3.log); the stub-passes by
+  design accepted by the coordinating session. Greens 386 of 387; the one red was the test's own (no step past the per-name back-off), mended in the
+  test (584b93fc), then 387 of 387 (build/pair-green2.log).
+- **One test alone guards step-up:** under a scratch break letting a held `<service>:admin` skip step-up, only
+  `AdminApi.AnAdminScopeDoesNotStandInForStepUp` was red (build/pair-owed.log).
+- The admin guide's timing keys named with their unit (`admin.deadline_ms`, `admin.transfer_ms`, `admin.stream_idle_ms`, `admin.stream_total_ms`),
+  as told to Lir.
+- Gate on a build machine, at b8679f16, an incremental build in the kept tree: build 0, dannan_tests 3078 passed, none failed, docs 0. ci.sh check 0. b8679f16 is what landed,
+  outside TODO.
+
+Docs: CHANGELOG, guide/admin.md, upgrading.md, the dannan-admin man page.
+
+## The three hosted reds of the gate of four mended, in 0.16.0 (2026-12-24)
+
+One squash onto develop, e9ba7d47, from fix/hosted-reds (fix/dial-abort-sticky, fix/observe-failure-as-value and fix/clang-shadow merged; each mechanism
+and its red accepted by the coordinating session before its mend).
+
+- release (arm64) and coverage: a dial's abort, from `stop()` or its own bound, was lost before the first stage or during the name's resolution. A dial
+  now ends at once at its last stage, its bound or `stop()`; `ClientOptions::resolve` is the new seam. The bound's loss is in every release since the
+  first client step. Reds: the seven new ClientWaits tests red by name on 909a9746, 49 green (build/dial-red.log); green on the mend.
+- `Client.ACallHandleCancelsPromotesAndAborts` raced its own cancel against a loopback dial (red once on the mend's run): it now holds the name until the
+  cancel has completed the call. Red by a scratch break making that order certain (build/cancel-break.log); then 56 of 56 on the filter.
+- tsan: `reach::observe_from` carries a failure's text as a value. Its witness is the hosted tsan job on `LevelZero.TheNextMoveUpWaitsForTheNodesTime`;
+  `ReachPathsWaits.AnObservationSaysWhyItsHandshakeFailed` pins the reason carried (red under a scratch break dropping it), not its ownership.
+- clang: `Session::tell_rooms`'s capture renamed; a clang 19 compile on a Pi of the 21 changed sources, no warning.
+- **Coverage gap, stated:** the connect handler's check for an ended dial (client.cpp, the async_connect handler) has no test; no connect seam in 0.16.0.
+- Gate on a build machine, at 4dae9112, an incremental build in the kept tree: build 0, dannan_tests 2858 passed, none failed, docs 0. ci.sh check 0. 4dae9112 is what landed,
+  outside TODO.
+- The witnesses for the hold: tsan green on LevelZero.TheNextMoveUpWaitsForTheNodesTime; coverage and release (arm64) green on
+  ADialTimesOutOnTheClientsTime and StopEndsEveryWaitOnAClockThatNeverMoves; ASan green on
+  NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes.
+
+Docs: CHANGELOG, config.md, guide/delivery.md, upgrading.md.
+
 ## A failed start after prepare runs unprepare before the node goes (Hearth's reading), in 0.16.0 (2026-12-24)
 
 One squash onto develop, 972710f2, from fix/program-unprepare (placed in 0.16.0 by the coordinating session; the maintainer asked before it landed).

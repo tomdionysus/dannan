@@ -95,7 +95,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        test 4, renamed AStepBeforeTheBoundIsTakenStillEndsTheDialWhileItsNameIsResolved, is that order with (b)'s
        loss behind it and is not counted as a second cause (accepted by the coordinating session). Stated gap, in
        the mend's commit and the coverage note: the connect handler's late check (client.cpp:1046), no connect seam
-       on loopback; none asked in 0.16.0. Next: the tests commit red on a Pi, then the mend, then the gate.
+       on loopback; none asked in 0.16.0. **Reds seen, 2026-12-24 (build/dial-red.log, 909a9746): 56 ran, exactly
+       the seven red by name, 49 green; sent to the coordinating session.** **Greens on c2d19382 (build/dial-green.log):
+       the seven green, 55 of 56; ONE RED, an existing test, `Client.ACallHandleCancelsPromotesAndAborts`
+       (net_client_test.cpp:1740): the test raced its own cancel against a loopback dial; red by a scratch break making
+       that order certain (build/cancel-break.log), mended in the test (88ff9e00), filter 56 of 56.** **THE THREE
+       LANDED, 2026-12-24: squash e9ba7d47, record db24d6a1, from fix/hosted-reds; gate 2858 of 2858 on a Pi, build 0,
+       docs 0. HOSTED RUN 51509941577 on 9c4b5beb ENDED GREEN, 15 jobs (build/ci-reds.log); the witnesses by name, all OK, 2858 passed
+       in each: tsan on TheNextMoveUpWaitsForTheNodesTime; coverage and release (arm64) on ADialTimesOutOnTheClientsTime and
+       StopEndsEveryWaitOnAClockThatNeverMoves; asan (both) on the failed-start test. Sent to the coordinating session; THE HOLD IS
+       LIFTED, and the gate of four, the scope rule, the Codec and the failed-start mend are done.** **Mended on the sign-on branch (b8679f16), lands with it (told to Lir, 2026-12-24):** docs/guide/admin.md named the timing
+       keys without units; they are admin.deadline_ms, admin.transfer_ms, admin.stream_idle_ms (60000) and
+       admin.stream_total_ms (unset or 0, none), as the kit note and docs/config.md name keys. Lir's ask for a shared
+       admin settings reader goes to the maintainer after the tag (build/handoff-notes.txt).
      - **(ii) tsan (x86-64), exit 66: one report in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`. MECHANISM
        (sent to the coordinating session about 01:58Z; its answer on the red is awaited):** a reporting
        artefact by reading, not a race. The only set_exception in production is reach::observe_from's
@@ -111,8 +123,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        No forced tsan test and no ignore-sync annotation; the hosted report is its red, and the witness is
        the hosted tsan job green on that test, REPORTED BY NAME. **Being written by a subagent of this session** on
        `fix/observe-failure-as-value` (build/tsanfix/wt-tsan): **written and read** (6a7f106c, b293ae45, and
-       cc8860e9 dropping a catch the wait cannot reach), ci.sh check 0; message build/land-observe.txt. **Compiling
-       now** with the sign-on (below) in one claim: scratch tree build/pair/wt-pair (`scratch/tsan-signon`:
+       cc8860e9 dropping a catch the wait cannot reach), ci.sh check 0; message build/land-observe.txt. **Compiled on a
+       Pi, 2026-12-24 (build/pair-red3.log): every ReachPaths* and Session.* test green, the new
+       ReachPathsWaits.AnObservationSaysWhyItsHandshakeFailed among them.** It passes on the old paths.cpp too
+       (build/pair-owed.log): it pins the reason carried, not its ownership, and its comment says so (63b82d46).
+       Its red: a scratch break dropping the reason, 2 of 12 red by name, it and AnObservationEndsOnTheStep
+       (build/pair-obs.log); accepted. The ownership's witness stays the hosted tsan job, by name. Built with the sign-on (below) in one claim: scratch tree build/pair/wt-pair (`scratch/tsan-signon`:
        develop, this branch, the sign-on, and a scratch commit putting back the sign-on's stub), on a Pi in the
        remote tree /root/dannan-wt-chain; result build/pair-red.log (filter Admin*:ReachPaths*:Session.*). Then
        revert the scratch commit there and run again for the sign-on's greens.
@@ -163,9 +179,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      page for `dannan-admin user`. **Begun, 2026-12-24:** branch `feature/admin-password-sign-on`
      (build/signon/wt-signon), the note at TODO/2026-12-23-admin-password-sign-on.md (f8fe8230, pushed). **Written
      and read, 02:16Z:** f5f8073c (the tests on a stub), e231ec5a (the code), 4feafbb6 (the docs), ef5bd6a6
-     (develop merged; CHANGELOG and upgrading kept both). Local, not pushed. **Compiling now** with the
-     observation mend in the scratch tree build/pair/wt-pair (Resume here 3 (ii)): the stub's reds, then the code's
-     greens; red counts to the coordinating session. The agent's least-sure compile points and its findings (a
+     (develop merged; CHANGELOG and upgrading kept both), d75bfac9 and 26be1c38 (a test helper named Setup collided
+     with GoogleTest's Test::Setup, renamed RouteBed). Local, not pushed. **Reds seen on a Pi (build/pair-red3.log):
+     387 ran, 217 red across the twelve sign-on suites, 170 green; accepted by the coordinating session.** Greens: 386 of 387; the one red, AdminSignOn.NoLogLineHoldsAPassword, was the test (no step past the
+     per-name back-off, which AUsernameIsCountedWhateverTheAddress and TrackedOfZeroStillCountsAConfiguredUser pin,
+     both red on the stub); test-only mend 7b73c938. AdminApi.AnAdminScopeDoesNotStandInForStepUp (Lugh's) seen red
+     once by a scratch break (an admin scope skipping step-up), THE ONLY TEST THAT CAUGHT IT: say so in the handoff
+     (build/pair-owed.log). **Whole filter green once, no break: 387 of 387 (build/pair-green2.log); accepted.** Develop merged again (24e5e08f, keep both), the guide's key names (b8679f16), ci.sh check 0. **LANDED AND DONE, 2026-12-24:** squash
+     c9ec9fd3 (record ae377fd7), gate 3078 of 3078 on a Pi at b8679f16; hosted run 51517747013 green, 15 jobs; the coordinating
+     session, Lir, Louhi, Mimir and Kvasir told. Handoff points: build/handoff-notes.txt. The agent's least-sure compile points and its findings (a
      window of hashing plus waiting guesses before a back-off; buffers the kit cannot wipe; no no-store on the
      Api's own answers on /session; the preflight lists every verb) are in its report; the guide states them. rec.py needs
      a `signon` key. Read for it, so as not to read again: tokens.h and tokens.cpp are the model (TokenStore, tokens_from,
@@ -313,7 +335,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      CMakeLists, beside DANNAN_SANITIZE; refused beside thread), the fuzz binaries add -fsanitize=fuzzer at link;
      docs/building.md. Proof on a Pi: one target's cov: before and after over fixed runs, and a planted
      out-of-bounds read in a scratch copy of a parser caught only after. Placed by the coordinating session: 0.16.0,
-     after the three mends and a green hosted run.
+     after the three mends and a green hosted run. **Written:** `fix/fuzz-instrument` (build/fuzz/wt-fuzz),
+     af4494b8, local, not compiled; the proof waits on the hold.
   5. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
@@ -538,6 +561,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   the document) or a large one (the neutral part under another name) would each be a consumer's ask, put to
   the maintainer after the tag if the coordinating session or Epona wants it. The maintainer ruled the same
   day that the shared sign-in pieces Epona asked for go in a small new library, not in Dannan.
+- **A mixed TLS groups list (Louhi's finding, 2026-12-24; after 0.16.0):** with "X25519MLKEM768:X25519:P-256"
+  (one tuple) OpenSSL 3.5 takes a caller's X25519 share though it can do the hybrid; "X25519MLKEM768/X25519:P-256"
+  asks for the hybrid. Dannan's own lists are the hybrid alone (standard.h:33), so no hole in the product; only
+  the test fixture classical_tuning() (test/fixtures/tls_tuning.h:36) is mixed. After the tag: '/' there, a test
+  that a hybrid-capable caller gets the hybrid, and a line in the TLS guide for relaxed lists. Louhi told.
+- **Randomness inside Dannan's free functions (Anghammarad's reading, relayed 2026-12-24; to the maintainer
+  after the tag, recommended 0.17.0):** all of Dannan's own draws go through crypto::Entropy; the free
+  functions kept for other projects draw directly and the IoC check lists each (ioc_check_test.cpp:143-154):
+  random_bytes, aes_gcm_seal's nonce, make_password's salt, NodeId::random(), random_id.h:36,
+  secure_memory.cpp:128. aes_gcm_seal_into already takes the caller's nonce (Anghammarad can mend its seal
+  now); make_password has no way in. Proposal: additive overloads taking crypto::Entropy& (make_password,
+  aes_gcm_seal and its _secure twin, random_bytes), the old forms calling them with SystemEntropy, each
+  tested with a fixed fake. New API, so a minor.
 - **The unbounded dial gets no 0.15.x patch (the maintainer, by question through the coordinating session,
   2026-12-24: "0.16.0 only (Recommended)").**
 - **Deep JSON values, Ilmarinen's ask (2026-12-24), not placed in a release; the coordinating session expects

@@ -507,6 +507,40 @@ TEST(ReachPathsWaits, AnObservationEndsWhenItsBoundExpires) {
   EXPECT_THROW(observed.get(), std::runtime_error);
 }
 
+// A peer that closes on the observer's handshake: the observation fails as a std::runtime_error
+// that says the handshake and why, long before its bound. The why is the io thread's, carried to
+// the caller as text (0.16.0). This pins the reason carried, not which thread owns its text: the
+// old code passed it too, and only a thread sanitizer sees the ownership.
+TEST(ReachPathsWaits, AnObservationSaysWhyItsHandshakeFailed) {
+  Io io;
+  test::SteppedTime time;
+  std::promise<std::shared_ptr<contract::TimeWait>> told;
+  test::TempDir dir;
+  Silent silent;
+  const auto key = observing(io, dir);
+  auto observed = std::async(std::launch::async, [&] {
+    return observe_from(io.context, time, key, observer(), 0, {"127.0.0.1", silent.port()}, id(9), 10min,
+                        [&](const std::shared_ptr<contract::TimeWait>& bound) { told.set_value(bound); });
+  });
+  auto bound = told.get_future();
+  const bool was_told = bound.wait_for(10s) == std::future_status::ready;
+  // Taken, the connection is made: what the close ends is the handshake, never the connect.
+  const bool taken = eventually([&] { return silent.taken() >= 1; });
+  silent.close();
+  const bool ended = observed.wait_for(10s) == std::future_status::ready;
+  // A red fails rather than hangs: the bound ends what the close did not.
+  if (!ended && was_told) bound.get()->expire();
+  EXPECT_TRUE(was_told) << "the bound was not told";
+  EXPECT_TRUE(taken) << "the observer's connection never reached the peer";
+  EXPECT_TRUE(ended) << "the peer's close did not end the observation";
+  try {
+    observed.get();
+    ADD_FAILURE() << "observed a peer that closed";
+  } catch (const std::runtime_error& failed) {
+    EXPECT_EQ(std::string(failed.what()).rfind("handshake: ", 0), 0u) << failed.what();
+  }
+}
+
 // A simultaneous open's window, its pauses and its attempts' timeouts are on the time it is given:
 // a window of ten minutes to a port nobody holds, which only the step ends.
 TEST(ReachPathsWaits, AnOpenEndsOnTheStep) {
