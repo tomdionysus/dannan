@@ -94,6 +94,7 @@ add_executable(dannan_tests
   membership_stamp_test.cpp
   membership_test.cpp
   placement_test.cpp
+  placement_roster_test.cpp
   reach_paths_test.cpp
   reach_test.cpp
   reach_upnp_test.cpp
