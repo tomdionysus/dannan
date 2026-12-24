@@ -313,7 +313,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      CMakeLists, beside DANNAN_SANITIZE; refused beside thread), the fuzz binaries add -fsanitize=fuzzer at link;
      docs/building.md. Proof on a Pi: one target's cov: before and after over fixed runs, and a planted
      out-of-bounds read in a scratch copy of a parser caught only after. Placed by the coordinating session: 0.16.0,
-     after the three mends and a green hosted run.
+     after the three mends and a green hosted run. **Written:** `fix/fuzz-instrument` (build/fuzz/wt-fuzz),
+     af4494b8, local, not compiled; the proof waits on the hold.
   5. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
@@ -538,6 +539,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   the document) or a large one (the neutral part under another name) would each be a consumer's ask, put to
   the maintainer after the tag if the coordinating session or Epona wants it. The maintainer ruled the same
   day that the shared sign-in pieces Epona asked for go in a small new library, not in Dannan.
+- **Randomness inside Dannan's free functions (Anghammarad's reading, relayed 2026-12-24; to the maintainer
+  after the tag, recommended 0.17.0):** all of Dannan's own draws go through crypto::Entropy; the free
+  functions kept for other projects draw directly and the IoC check lists each (ioc_check_test.cpp:143-154):
+  random_bytes, aes_gcm_seal's nonce, make_password's salt, NodeId::random(), random_id.h:36,
+  secure_memory.cpp:128. aes_gcm_seal_into already takes the caller's nonce (Anghammarad can mend its seal
+  now); make_password has no way in. Proposal: additive overloads taking crypto::Entropy& (make_password,
+  aes_gcm_seal and its _secure twin, random_bytes), the old forms calling them with SystemEntropy, each
+  tested with a fixed fake. New API, so a minor.
 - **The unbounded dial gets no 0.15.x patch (the maintainer, by question through the coordinating session,
   2026-12-24: "0.16.0 only (Recommended)").**
 - **Deep JSON values, Ilmarinen's ask (2026-12-24), not placed in a release; the coordinating session expects
