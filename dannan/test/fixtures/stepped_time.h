@@ -31,6 +31,15 @@ namespace dannan::test {
 class SteppedTime final : public contract::TimeSource {
  public:
   explicit SteppedTime(std::chrono::milliseconds poll = std::chrono::milliseconds(5)) noexcept : _poll(poll) {}
+  // A watcher still held lets go of what it holds (a wait that never fired) outside the lock, while this clock still
+  // stands: its own destructor may unwatch here.
+  ~SteppedTime() override {
+    std::map<uint64_t, std::shared_ptr<const std::function<void()>>> held;
+    {
+      std::lock_guard lock(_watchers_mutex);
+      held.swap(_watchers);
+    }
+  }
 
   // Precondition: by >= 0. Every watcher is told after the move, on this thread, outside the
   // watchers' lock.
