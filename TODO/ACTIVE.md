@@ -133,6 +133,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        changed up to eb23c577); test::SteppedTime, test::SteppedWall and the sim world are what it uses; no fake
        of Agreement is installed or planned, so its port fakes are its own, checked against the real Agreement
        in the sim world.
+     - **Dagda answered the Codec note (2026-12-24), no change of shape asked:** DurableStore already stops
+       being ready when a kept delta does not apply at a read; "then caught up" it does not do for that case (a
+       restart makes it ready again until the next read), which is Dagda's own change to make before it ever
+       keeps on chain alone, riding with the hold's lifting. It needs nothing more of the call, makes the
+       default-summary refusal in its own constructor (the Codec's contract now says every store does, local
+       commit 1c5a2353), and keeps the hold: it applies at every keep. Recorded at the note's end.
      - **Owed in the next report to the coordinating session (Epona's suggestion, relayed 2026-12-24):** offer
        `dannan::agree::NameBefore` (agree/wire.h; it works round GCC 14's release-build -Wstringop-overread on
        comparing two byte vectors) from dannan/contract/ beside names.h, and say 0.16.0 or 0.17.0. My answer,
