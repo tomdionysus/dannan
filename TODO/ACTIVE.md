@@ -40,12 +40,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-24 12:50Z (read this first; the long items below are the history).** The kept-tree Pi went down about
-  12:16Z (ping: host down; board note posted, claim released, the coordinating session told). Its kept tree
-  /root/dannan-wt-chain is out of reach, so the next Pi run is a full build. Queued (task b1g0x1geq) for 2 cores on
-  another Pi; when granted, in order: the TLS red run (tls/wt-tlsred, 'TlsPolicy.*'), its green run
-  (tls/wt-tls), the seam gate (gate-on.sh from seam/wt-seam), the TLS gate, then land both (rec.py 'seam' and
-  'tls' entries, seam-red.txt written). Progress-run with REMOTE unset or a fresh tree name on the new Pi.
+- **NOW, 2026-12-24 15:35Z (read this first; the long items below are the history).** The accept-pause seam
+  **landed** (8caec515, record a101a6ba; gate 3132 of 3132 on a Pi; seen red at 4e0e2b4d, both tests, and green
+  18 of 18); hosted run 51613807568 followed (build/ci-seam.log). The TLS groups fix: seen red at 30b098f9 (the new
+  test alone, 8 others green), green 58 of 58, gate 3133 of 3133 before the seam landed; develop merged in
+  (f425c2a8), the gate again on a Pi (a full build, the kept-tree Pi being down; build/gate-tls.log), then land
+  (rec.py 'tls', tls-red.txt and tls-msg.txt written); tell Louhi and the coordinating session. The coordinating
+  session's question on growing a running cluster answered from the plan (item 6 is 0.17.0's; Admission since 0.15.0
+  needs no new genesis).
   Before 12:05Z: Landed since the last
   update: the admin kit's asks (9fec587b, record d19573fe, gate 3132 of 3132 at 6ae88615; reds: the 12 new tests on
   frozen stubs, 332 others green). Run 51538837083 (fuzz) ended all green after its package (x86-64) re-run; the
