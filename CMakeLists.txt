@@ -45,6 +45,25 @@ elseif(DANNAN_SANITIZE STREQUAL "thread")
 elseif(NOT DANNAN_SANITIZE STREQUAL "")
   message(FATAL_ERROR "DANNAN_SANITIZE is empty, address or thread, not \"${DANNAN_SANITIZE}\"")
 endif()
+# A libFuzzer build instruments what the fuzz targets call, not the targets alone: every Dannan
+# target is built with libFuzzer's coverage and with ASan and UBSan, so the fuzzer steers by the
+# parsers' own branches and a bad read inside one is caught (Epona's finding, 0.16.0). Without
+# libFuzzer the targets are replay drivers and nothing changes here.
+if(DANNAN_BUILD_FUZZING)
+  include(CheckCXXSourceCompiles)
+  set(CMAKE_REQUIRED_FLAGS "-fsanitize=fuzzer")
+  check_cxx_source_compiles("#include <cstddef>
+#include <cstdint>
+extern \"C\" int LLVMFuzzerTestOneInput(const uint8_t*, size_t) { return 0; }" DANNAN_HAVE_LIBFUZZER)
+  unset(CMAKE_REQUIRED_FLAGS)
+  if(DANNAN_HAVE_LIBFUZZER)
+    # ASan and TSan cannot share a binary.
+    if(DANNAN_SANITIZE STREQUAL "thread")
+      message(FATAL_ERROR "DANNAN_BUILD_FUZZING under a compiler with libFuzzer builds with ASan; DANNAN_SANITIZE=thread cannot join it")
+    endif()
+    set(DANNAN_SANITIZER_FLAGS -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+  endif()
+endif()
 if(DANNAN_SANITIZER_FLAGS)
   # This directory and below only: every Dannan target, never the consumer's own.
   add_compile_options(${DANNAN_SANITIZER_FLAGS})
