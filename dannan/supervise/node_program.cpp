@@ -496,7 +496,6 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
       });
     }
     try {
-      undo.armed = false;
       host(running);
       code = running.wait();
     } catch (const std::exception& error) {
