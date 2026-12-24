@@ -146,6 +146,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        maintainer.** His rule to this session is that a consumer's ask changes Dannan with his word, so the one
        question is still put to him, with Hearth's mend beside it, at a point where no Pi job waits behind it;
        the branch work goes on meanwhile and only the landing waits for the answer.
+       **Begun 2026-12-24 01:05Z:** branch `feature/txn-ended-kind` (build/txn/wt-txnkind, off develop ed1c1a4f),
+       being written by a background subagent as three local commits (the tests on the field declared and unset;
+       the code; the docs), not compiled, not pushed. Its report gives the table of endings to kinds, to be checked
+       against agreement.cpp before the red compile on a Pi. What `unknown` reads as is its to propose and this
+       session's to check: it must not read as "nothing written, begin again".
+       **With it, the acceptors of a committed transaction's decide (Epona's, relayed 2026-12-24 01:10Z; placed
+       with the kind by the coordinating session as one struct change and one question to the maintainer):** a
+       committed Registers::transact answers `accepted`, `refused` and `silent` empty, because TxnOutcome has no
+       lists and the Txn's `decided()` (agreement.cpp 4696) drops the commit round's. Read, not run: the lists are
+       at hand there for every transaction that writes, and on the unknown ending. A transaction of guards alone
+       has no record and commits in `passed()` on its check rounds, so its lists are kept from `checked()` and
+       merged (took every check asked: accepted; refused any: refused; the rest: silent), a rule this session
+       chose and the coordinating session accepted (01:17Z), with one sentence more in the contract: the lists
+       then span the guarded slots' replica sets and are not one round's. Lists on the other not-committed
+       endings are 0.17.0, with a per-part shape (noted by the coordinating session). No sizes in days are given. The subagent was
+       sent it as three more commits on the same branch (tests on empty lists, code, docs).
        (c) txn_sweep()'s pacing owned by Dannan as a node setting: **0.17.0** (this session's call, asked for by
        the coordinating session). Reason: a sweep needs the space's serving and, for stepwise transactions, the
        host's resolver, so the pacing belongs on the Registers facade with a time port, which is a new piece of
@@ -162,6 +178,35 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        destructor touches the Context), red once under the address sanitizer, then the mend, on its own branch
        with its own gate. The shape leaned to: one step on ProgramSpec, called once when prepare has returned and
        `host` is never called, before the Node is destroyed. Hearth and the coordinating session get the result.
+       **Begun:** branch `fix/program-unprepare` (build/prep/wt-unprepare, off develop dbf1e0d7). **The red
+       commit is written, f2fe1420 (local, not compiled, not pushed; ci.sh check 0):** steps (1) below as two
+       tests, `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes` and
+       `NodeProgram.UnprepareIsNotCalledOnceTheHostHasRun`. **The mend 9477a5ce and its docs 92d579b2
+       (settings.md, CHANGELOG, the helper's contract) are written too, local, not compiled; ci.sh check 0.**
+       Next, when the Pi tree is free after the Codec's gate: the red at f2fe1420 (a scratch worktree at that
+       commit): once on the plain build with the filter `NodeProgram*` (the first test fails; the second passes
+       and gets its red from a scratch break that calls unprepare always), and once in an asan build for the
+       sanitizer's report (step 2 below); then the branch's own gate, the maintainer's yes, one squash (rec.py
+       needs an `unprepare` key). Check docs/upgrading.md's 0.16.0 list for a line on ProgramSpec's new field.
+       The design of the test, read so as not to read again: the suite drives a probe binary
+       (dannan/test/program_probe.cpp, built as dannan_program_probe; supervise_node_program_test.cpp's `Probe`
+       and `line_with`), stderr to `probe.log` in the test's TempDir. (1) Red commit: `ProgramSpec::unprepare`
+       (`std::function<void()>`, after `prepare`) declared with its contract and not called; the probe takes
+       `--probe-holds route` (read from argv as probe.signals is, and declared as a setting): prepare adds a
+       route "probe/held" with a handler through node.context().routes().add() and keeps a heap object whose
+       destructor calls routes().unbind(type) (RoutesNoun::unbind takes the node's handler lock, valid before
+       start); `unprepare` drops it and prints `probe.unprepared`; the host's on_stop drops it too. The test
+       holds a listening TCP socket on 127.0.0.1 and gives its port as --cluster-listen-port, so start throws:
+       it expects `probe.prepared`, then `probe.unprepared`, exit 1, and no "AddressSanitizer" in probe.log. A
+       second test: a run that starts and is stopped never prints `probe.unprepared` (red by a scratch break
+       that calls it always). (2) The red under the address sanitizer: the probe test alone, once, in an asan
+       build on a Pi (`tools/ci.sh asan` configures -DDANNAN_SANITIZE=address into its out dir; run with
+       ASAN_OPTIONS=detect_stack_use_after_return=1; the Node is a stack local of run_node_program, so the
+       report may be stack-use-after-return or a heap one); keep the report's first lines. (3) The mend in
+       node_program.cpp: a guard declared after `node` in the try block, armed when prepare returns, disarmed
+       just before `host(running)`, calling spec.unprepare in its destructor with any exception caught and
+       said. Docs: node_program.h's contract, the hosting guide where prepare is described, CHANGELOG,
+       LLMS.yaml.
      - **Reported to the coordinating session 2026-12-24 00:56Z, and accepted:** Dagda's figures, the answers to Epona's three
        ((a) and (b) 0.16.0 with the maintainer's yes, (c) 0.17.0; the guide's transactions page already states
        the sweep duty, nothing added), NameBefore.
@@ -936,6 +981,11 @@ once they are on apt.
 
 ## Decisions
 
+- **A committed transaction's evidence lists go in with the typed kind, as one change (2026-12-24).** Reason: it
+  is the same growth of TxnOutcome, the commit round's lists are already at hand where the outcome is made, and a
+  committed answer with empty lists contradicts Outcome's own contract. A guards-only transaction's lists are
+  merged over its check rounds, flat, rather than per part: a host asks who took it, and per-part lists are a
+  larger shape nobody has asked for.
 - **The typed kind and the failed-start mend are built on their branches now and the maintainer is still asked
   before either lands (2026-12-24).** Reason: the coordinating session placed both in 0.16.0 and said no ask is
   needed, but the maintainer's rule to this session (2026-11-30) names him for a change a consumer asked for; a

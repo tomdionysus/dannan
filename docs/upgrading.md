@@ -26,6 +26,11 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- `agree::MemoryStore::Codec` gains a third, optional call, `chain` (docs/guide/transactions.md, "A delta kept
+  without the value"), and `MemoryStore`'s constructor two trailing arguments with defaults, a
+  `status::ScopedLogger` and the space's name. Code that names the Codec's members or passes the first three
+  constructor arguments compiles unchanged; a store of your own that takes the Codec refuses one with `chain` and
+  no `summary` when it is made, as `MemoryStore` does. A codec that sets no `chain` behaves as before.
 - `reach::PathStats` gains `end_circuits` (`reach::CircuitEndStats`: circuit, relay, far end, lane, carrier). A
   relayed circuit's carriers can now change during its life, from CONTROL up to DATA.
 - `reach::observe_from` and `reach::simultaneous_open` take the caller's `contract::TimeSource` after the
