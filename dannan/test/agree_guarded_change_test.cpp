@@ -1375,5 +1375,158 @@ TEST(GuardedRegisters, TransactOfGuardsAloneSaysWhetherAllHoldTogether) {
   EXPECT_FALSE(f.together({}, {}).committed);
 }
 
+// How a guarded transaction that did not commit ended, by type (TxnOutcome::ended, 0.16.0). Each ending is forced as
+// the test above that it is taken from forces it.
+
+// A guard that had changed, in the record's slot or in another: nothing is written, and begun again with what the
+// guards now are it may commit.
+TEST(GuardedEnded, AGuardThatFailedSaysAborted) {
+  Guarding g;
+  const auto first = g.set(slot, bytes("g"), bytes("one"));
+  g.set(slot, bytes("g"), bytes("two"));
+  g.set(1, bytes("m"), bytes("m0"));
+  const auto out = g.transact({Guard{bytes("g"), first.changed_at.at(0)}});
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::aborted);
+
+  GuardedSlots s;
+  const auto held = s.set(0, bytes("g"), bytes("g0"));
+  const auto watched = s.set(2, bytes("w"), bytes("one"));
+  s.set(2, bytes("w"), bytes("two"));
+  const auto elsewhere = s.run({s.part(0, {bytes("k")}, {Guard{bytes("g"), held.changed_at.at(0)}}), s.part(1, {bytes("m")}),
+                                s.part(2, {}, {Guard{bytes("w"), watched.changed_at.at(0)}})});
+  EXPECT_FALSE(elsewhere.committed);
+  EXPECT_FALSE(elsewhere.unknown);
+  EXPECT_TRUE(elsewhere.guard_failed) << elsewhere.why;
+  EXPECT_EQ(elsewhere.ended, TxnEnded::aborted);
+}
+
+// A guard's name held by an older live transaction's intent, checked in the commit's round or in a round before it.
+TEST(GuardedEnded, AGuardThatIsHeldSaysAborted) {
+  for (const bool one_slot : {false, true}) {
+    SCOPED_TRACE(one_slot);
+    GuardedSlots g;
+    const auto read = g.set(0, bytes("g"), bytes("one"));
+    g.intend(bytes("g"), bytes("one"), TxnState::pending, std::nullopt, UINT64_MAX, 50, read.changed_at.at(0));
+    const std::vector guards{Guard{bytes("g"), read.changed_at.at(0)}};
+    const auto out = g.run(one_slot ? std::vector{g.part(0, {bytes("k")}, guards)} : std::vector{g.part(1, {bytes("m")}), g.part(0, {}, guards)});
+    EXPECT_FALSE(out.committed);
+    EXPECT_FALSE(out.unknown);
+    EXPECT_TRUE(out.guard_held) << out.why;
+    EXPECT_EQ(out.ended, TxnEnded::aborted);
+  }
+}
+
+// A guarded slot none of whose other replicas answers: the guards are not known to hold or to have failed.
+TEST(GuardedEnded, AGuardThatCouldNotBeCheckedSaysUnreached) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  g.cluster.holding = [&g](size_t from, size_t, net::MessageType) { return from == 0 && g.computed; };
+  std::optional<TxnOutcome> out;
+  g.begin(0, {g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}})}, "new", [&](TxnOutcome o) { out = std::move(o); }, {});
+  g.world.run_until([&] { return out.has_value(); }, 20'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->unknown);
+  EXPECT_FALSE(out->guard_failed);
+  EXPECT_FALSE(out->guard_held);
+  EXPECT_EQ(out->ended, TxnEnded::unreached) << out->why;
+}
+
+// A replica of a guarded set does not publish that it checks guards, at the start or by the time of the commit: the
+// transaction is as good as it was, and it is the cluster that cannot yet take it.
+TEST(GuardedEnded, AReplicaThatDoesNotCheckGuardsSaysUnreached) {
+  Guarding g;
+  const auto written = g.set(slot, bytes("g"), bytes("one"));
+  g.cluster.withdraw_advert(1, Agreement::guards_advert(Cluster::space));
+  const auto out = g.transact({Guard{bytes("g"), written.changed_at.at(0)}});
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_EQ(out.refused_part, 0u);
+  EXPECT_NE(out.why.find("checks guards"), std::string::npos) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::unreached);
+
+  // Withdrawn once every lock is laid: the commit's own gate refuses it, and no accept of it is sent.
+  Guarding late;
+  const auto read = late.set(slot, bytes("g"), bytes("one"));
+  TxnPart first{slot, late.cluster.genesis().nodes, Cluster::genesis_version, {bytes("k")}};
+  first.guards = {Guard{bytes("g"), read.changed_at.at(0)}};
+  std::optional<TxnOutcome> refused;
+  std::optional<std::string> resolved;
+  late.cluster.agreement(0).transact(
+      Cluster::space, {first, TxnPart{1, late.cluster.genesis().nodes, Cluster::genesis_version, {bytes("m")}}}, {[&late] { return ++late.clock; }, 60'000},
+      [&late](const auto&) {
+        late.cluster.withdraw_advert(2, Agreement::guards_advert(Cluster::space));
+        return TxnChanged{{{bytes("tk")}, {bytes("tm")}}, bytes("r"), false};
+      },
+      10000ms, late.world.io.get_executor(), [&](TxnOutcome o) { refused = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+  late.world.run_until([&] { return refused.has_value() && resolved.has_value(); }, 8'000'000);
+  ASSERT_TRUE(refused);
+  EXPECT_FALSE(refused->committed);
+  EXPECT_FALSE(refused->unknown) << refused->why;
+  EXPECT_FALSE(refused->guard_failed);
+  EXPECT_FALSE(refused->guard_held);
+  EXPECT_NE(refused->why.find("the commit was refused"), std::string::npos) << refused->why;
+  EXPECT_EQ(refused->ended, TxnEnded::unreached);
+}
+
+// Its node's clock gives no stamp to commit at.
+TEST(GuardedEnded, OneWithNoStampToCommitAtSaysUnreached) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  std::optional<TxnOutcome> out;
+  std::optional<std::string> settled;
+  g.cluster.agreement(0).transact(
+      Cluster::space, {g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}})},
+      {[&g]() -> uint64_t {
+         if (g.computed) throw std::runtime_error("the clock is out of bounds");
+         return ++g.clock;
+       },
+       60'000},
+      [&g](const auto&) {
+        g.computed = true;
+        return TxnChanged{{{bytes("new")}, {}}, {}, false};
+      },
+      10000ms, g.world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [&](std::string why) { settled = std::move(why); });
+  g.world.run_until([&] { return out && settled; }, 8'000'000);
+  ASSERT_TRUE(out && settled);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->unknown);
+  EXPECT_NE(out->why.find("there is no stamp to commit at"), std::string::npos) << out->why;
+  EXPECT_EQ(out->ended, TxnEnded::unreached);
+}
+
+// A guarded slot whose stamp floor is the largest stamp: no stamp is above it, now or later.
+TEST(GuardedEnded, AGuardedSlotAtTheLargestStampSaysRefused) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  g.raise(UINT64_MAX);
+  const auto out = g.run({g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}})});
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_NE(out.why.find("largest stamp"), std::string::npos) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::refused);
+}
+
+// Through the facade: guards alone that hold commit and say no kind, and one that had changed says aborted.
+TEST(GuardedEnded, TheFacadeCarriesAGuardedTransactionsKind) {
+  Facade f;
+  const auto a = f.change(bytes("ag"), {}, "one");
+  const std::vector guards{Guard{bytes("ag"), a.changed_at.at(0)}, Guard{bytes("bg"), Ballot{}}};
+  const auto held = f.together({}, guards);
+  ASSERT_TRUE(held.committed) << held.why;
+  EXPECT_EQ(held.ended, TxnEnded::none);
+  f.change(bytes("bg"), {}, "two");
+  const auto failed = f.together({}, guards);
+  EXPECT_FALSE(failed.committed);
+  EXPECT_TRUE(failed.guard_failed) << failed.why;
+  EXPECT_EQ(failed.ended, TxnEnded::aborted);
+  const auto empty = f.together({}, {});
+  EXPECT_FALSE(empty.committed);
+  EXPECT_EQ(empty.ended, TxnEnded::refused) << empty.why;
+}
+
 }  // namespace
 }  // namespace dannan::agree
