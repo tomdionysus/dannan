@@ -143,6 +143,7 @@ TEST(RosterTest, TheEncodingIsTheSameOnEveryNode) {
   // Members given in another order make the same bytes: what every node compares and sets.
   const auto a = founded({joining(1), joining(2), joining(3)});
   const auto b = founded({joining(3), joining(1), joining(2)});
+  ASSERT_EQ(a.members.size(), 3u);
   EXPECT_EQ(encode(a), encode(b));
 }
 
