@@ -24,6 +24,7 @@ set(DANNAN_DOC_HEADERS
   admin/dannan_routes.h
   admin/list_schema.h
   admin/lists.h
+  admin/sign_on.h
   admin/tokens.h
   config/config.h
   config/environment.h

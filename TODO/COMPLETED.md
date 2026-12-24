@@ -4,6 +4,107 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A libFuzzer build instruments every Dannan target (Epona's finding), in 0.16.0 (2026-12-24)
+
+One squash onto develop, ddd82752, from fix/fuzz-instrument.
+
+- Under a compiler with libFuzzer, every Dannan target builds with `-fsanitize=fuzzer-no-link,address,undefined`; each
+  fuzz binary links libFuzzer's main. `DANNAN_SANITIZE=thread` is refused beside it. C targets take the flags only
+  when the C compiler accepts them (the vendored SHA-1 under GCC as C builds uninstrumented, with a status line).
+- Proof on a build machine (build/fuzz-proof.log, build/fuzz-proof-after.log): dannan_fuzz_records under clang 19,
+  seed 1, 50000 runs from an empty corpus: cov 87 before (4d78f2b8), 382 after. A read planted one byte past the
+  input in `net::decode_interest`, in scratch copies only: unreported before; after, ASan heap-buffer-overflow at
+  fanout.cpp:78. The proof found a fault in the mend's first version (GCC as C refused `fuzzer-no-link`), mended in
+  35988bbe and shown building in the same run.
+- Gate on a build machine, at 71e2e7f9, an incremental build in the kept tree: build 0, dannan_tests 3078 passed, none failed, docs 0. ci.sh
+  check 0. 71e2e7f9 is what landed, outside TODO.
+
+Docs: CHANGELOG, building.md.
+
+## The admin kit's password sign-on (Dannan kit, the maintainer's ruling), in 0.16.0 (2026-12-24)
+
+One squash onto develop, c9ec9fd3, from feature/admin-password-sign-on (TODO/2026-12-23-admin-password-sign-on.md, the design note, read by the coordinating session).
+
+- `admin::PasswordSignOn` (`dannan/admin/sign_on.h`): `POST /session`, `DELETE /session`; a `dss_` session token resolved as the Api's `Verifier`, acr
+  `urn:dannan:acr:password`. `admin::UserStore`, `users_from`, `make_user`, `admin::FirstOf`, and `dannan-admin user`.
+- Back-off by address (an IPv6 /64) and by username whatever the address, 429 before any hash; hashing bounded and queued, 503 past it; a plain
+  listener is a WARN per connection, or refused with `refuse_plain`.
+- Reds: on a stub, filter Admin*:ReachPaths*:Session.*, 387 ran, 217 red across the twelve sign-on suites (build/pair-red3.log); the stub-passes by
+  design accepted by the coordinating session. Greens 386 of 387; the one red was the test's own (no step past the per-name back-off), mended in the
+  test (584b93fc), then 387 of 387 (build/pair-green2.log).
+- **One test alone guards step-up:** under a scratch break letting a held `<service>:admin` skip step-up, only
+  `AdminApi.AnAdminScopeDoesNotStandInForStepUp` was red (build/pair-owed.log).
+- The admin guide's timing keys named with their unit (`admin.deadline_ms`, `admin.transfer_ms`, `admin.stream_idle_ms`, `admin.stream_total_ms`),
+  as told to Lir.
+- Gate on a build machine, at b8679f16, an incremental build in the kept tree: build 0, dannan_tests 3078 passed, none failed, docs 0. ci.sh check 0. b8679f16 is what landed,
+  outside TODO.
+
+Docs: CHANGELOG, guide/admin.md, upgrading.md, the dannan-admin man page.
+
+## The three hosted reds of the gate of four mended, in 0.16.0 (2026-12-24)
+
+One squash onto develop, e9ba7d47, from fix/hosted-reds (fix/dial-abort-sticky, fix/observe-failure-as-value and fix/clang-shadow merged; each mechanism
+and its red accepted by the coordinating session before its mend).
+
+- release (arm64) and coverage: a dial's abort, from `stop()` or its own bound, was lost before the first stage or during the name's resolution. A dial
+  now ends at once at its last stage, its bound or `stop()`; `ClientOptions::resolve` is the new seam. The bound's loss is in every release since the
+  first client step. Reds: the seven new ClientWaits tests red by name on 909a9746, 49 green (build/dial-red.log); green on the mend.
+- `Client.ACallHandleCancelsPromotesAndAborts` raced its own cancel against a loopback dial (red once on the mend's run): it now holds the name until the
+  cancel has completed the call. Red by a scratch break making that order certain (build/cancel-break.log); then 56 of 56 on the filter.
+- tsan: `reach::observe_from` carries a failure's text as a value. Its witness is the hosted tsan job on `LevelZero.TheNextMoveUpWaitsForTheNodesTime`;
+  `ReachPathsWaits.AnObservationSaysWhyItsHandshakeFailed` pins the reason carried (red under a scratch break dropping it), not its ownership.
+- clang: `Session::tell_rooms`'s capture renamed; a clang 19 compile on a Pi of the 21 changed sources, no warning.
+- **Coverage gap, stated:** the connect handler's check for an ended dial (client.cpp, the async_connect handler) has no test; no connect seam in 0.16.0.
+- Gate on a build machine, at 4dae9112, an incremental build in the kept tree: build 0, dannan_tests 2858 passed, none failed, docs 0. ci.sh check 0. 4dae9112 is what landed,
+  outside TODO.
+- The witnesses for the hold: tsan green on LevelZero.TheNextMoveUpWaitsForTheNodesTime; coverage and release (arm64) green on
+  ADialTimesOutOnTheClientsTime and StopEndsEveryWaitOnAClockThatNeverMoves; ASan green on
+  NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes.
+
+Docs: CHANGELOG, config.md, guide/delivery.md, upgrading.md.
+
+## A failed start after prepare runs unprepare before the node goes (Hearth's reading), in 0.16.0 (2026-12-24)
+
+One squash onto develop, 972710f2, from fix/program-unprepare (placed in 0.16.0 by the coordinating session; the maintainer asked before it landed).
+
+- The fault: `run_node_program` destroyed its Node with no step run when the start failed after `ProgramSpec::prepare` had returned, so what a binary
+  built in prepare on the node's Context outlived it. An on_stop step exists only once the hosted root has been called.
+- The mend: `ProgramSpec::unprepare`, called once, on the helper's thread, before the Node is destroyed, whenever prepare has returned and the hosted
+  root is never called; what it throws is said on stderr and goes no further. `ProgramSpec` grows by the field.
+- Tests: `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes` (the probe's port held by the test, a route bound in prepare and
+  unbound by its holder's destructor) and `NodeProgram.UnprepareIsNotCalledOnceTheHostHasRun`.
+- Red: the tests commit (f2fe1420, unprepare declared and not called) on the kept tree, filter `NodeProgram*`, once on a build machine: 1 of 17 failed,
+  `AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes`: no `probe.unprepared`, and the probe ended by signal 7 (exit 135) on a plain release
+  build, its route's holder destroyed after the node.
+  `UnprepareIsNotCalledOnceTheHostHasRun` passes on that commit, as it must, so it was seen red by a scratch break in which the guard is never
+  disarmed (never merged): filter `NodeProgram*`, once on a build machine, 1 of 17 failed, that test alone.
+- Gate on a build machine, at 97f4392e, an incremental build in the kept tree: build 0, dannan_tests 2848 passed, none failed, docs 0. ci.sh check 0. 97f4392e is what landed,
+  outside TODO.
+
+Docs: CHANGELOG, guide/settings.md, the header's contract.
+
+## The store codec's chain call (Mimir's ask, with Dagda's), in 0.16.0 (2026-12-24)
+
+One squash onto develop, f2bcce7c, from feature/codec-chain (the maintainer, asked by question: "0.16.0, but design first"; the note, draft 2, accepted
+by the coordinating session; Dagda's and Mimir's answers in it).
+
+- `agree::MemoryStore::Codec::chain(summary, length, delta)`: the summary and length a delta leaves, worked out without the value; nothing means it
+  cannot tell. `AcceptorStore::keep()`'s contract now lets a store keep a delta beside its base on chain's answer and make the value when it is first
+  wanted, owing the same value across a restart.
+- `MemoryStore` asks chain beside apply and still applies. A chain that answers another summary or length than apply's result, or answers for a delta
+  apply refuses, is counted (`chain_faults()`) and said once at WARN naming the space; the keep goes by apply. Its constructor takes an optional logger
+  and the space's name. A codec with chain and the default summary is refused at construction, by every store that takes the Codec.
+- The hold (the coordinating session's wording): no durable store keeps on chain alone. It lifts only when the fourth cause is closed (a delta the
+  owner's maker got wrong, which today only an acceptor's apply at the keep stops), by a rule in 0.17.0's design or the owner's two-part argument.
+- Red: the tests commit (50807c68, the member declared and unused) on the gated tree, filter `MemoryStore*`, once on a build machine: 9 of 37 failed, the nine
+  that need the code (eight of the chain fixture's and the refusal at construction); `ChainIsNotAskedWhereTheBaseIsNotHeld` passed, as it must.
+  An eleventh test, `AChainWithNoApplyIsNeverAsked` (asked for by the coordinating session), passes on that commit too, so it was seen red by a
+  scratch break that asks a chain with no apply (never merged): filter `MemoryStore*`, once on a build machine, 1 of 38 failed, that test alone.
+- Gate on a build machine, at 5b716627, an incremental build in the kept tree: build 0, dannan_tests 2846 passed, none failed, docs 0. ci.sh check 0. 5b716627 is what landed,
+  outside TODO. The gate was the branch's first compile and its green.
+
+Docs: CHANGELOG, upgrading.md, guide/transactions.md ("A delta kept without the value"), the headers' contracts.
+
 ## A service's admin scope passes its every route (the admin kit), in 0.16.0 (2026-12-24)
 
 One squash onto develop, 57a7fb25, from fix/admin-scope-includes (Tir Admin's contract, admin-api.md, "Scopes"; landed on its own after the gate of four,

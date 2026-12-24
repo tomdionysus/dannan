@@ -19,19 +19,14 @@ endforeach()
 target_link_libraries(dannan_fuzz_targets PUBLIC dannan dannan_testing PRIVATE dannan_warnings)
 
 if(DANNAN_BUILD_FUZZING)
-  include(CheckCXXSourceCompiles)
-  set(CMAKE_REQUIRED_FLAGS "-fsanitize=fuzzer")
-  check_cxx_source_compiles("#include <cstddef>
-#include <cstdint>
-extern \"C\" int LLVMFuzzerTestOneInput(const uint8_t*, size_t) { return 0; }" DANNAN_HAVE_LIBFUZZER)
-  unset(CMAKE_REQUIRED_FLAGS)
+  # DANNAN_HAVE_LIBFUZZER is found by the top CMakeLists, which then builds every Dannan target
+  # with libFuzzer's coverage and with ASan and UBSan; a fuzz binary adds libFuzzer's main.
   foreach(target ${DANNAN_FUZZ_TARGETS})
     add_executable(dannan_fuzz_${target} ${target}_fuzz.cpp driver.cpp)
     target_link_libraries(dannan_fuzz_${target} PRIVATE dannan dannan_testing dannan_warnings)
     if(DANNAN_HAVE_LIBFUZZER)
       target_compile_definitions(dannan_fuzz_${target} PRIVATE DANNAN_LIBFUZZER)
-      target_compile_options(dannan_fuzz_${target} PRIVATE -fsanitize=fuzzer,address,undefined)
-      target_link_options(dannan_fuzz_${target} PRIVATE -fsanitize=fuzzer,address,undefined)
+      target_link_options(dannan_fuzz_${target} PRIVATE -fsanitize=fuzzer)
     endif()
   endforeach()
 endif()

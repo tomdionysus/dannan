@@ -40,6 +40,30 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
+- **NOW, 2026-12-24 08:20Z (read this first; the long items below are the history).** The hold is lifted (run
+  51509941577 green); the hosted reds, the gate of four, the scope rule, the Codec, the failed-start mend and the
+  sign-on are all landed AND done (the sign-on: c9ec9fd3, gate 3078 of 3078, run 51517747013 green; waiters told).
+  Next, in order:
+  1. **The fuzz mend: LANDED** (ddd82752, record b80efb0c; gate 3078 of 3078 at 71e2e7f9, build 0, docs 0; proof:
+     cov 87 before, 382 after, the planted read caught only after). Hosted run 51538837083 on b80efb0c: **one red,
+     package (x86-64), at its Boost step**: a 403 from GitHub cloning dannan-boost (public, ls-remote answers), before
+     any Dannan code; reported to the coordinating session with a recommendation to re-run that one job; its word awaited.
+     Epona is told when the run is green.
+  2. **The typed transaction kind** (build/txn/wt-txnkind, six commits; tests commits 838e2aed and 5b6458c8): reds
+     RUNNING on a Pi from build/txn/wt-txnred (detached at 5b6458c8), filter Agree*:*Transaction*:*Guarded*:*Stepwise*,
+     log build/txn-red.log; then greens at the tip, merge develop, gate, land with a new rec.py key; tell Epona, Kvasir
+     and the coordinating session.
+  3. **Contended-round fairness:** a sim test seen red first; tell Mimir.
+  4. **Release:** Boost 1.93.0, the sanitized packages, the full matrix once, the README's wire version (line 272); the
+     maintainer's fresh yes by AskUserQuestion, the coordinating session copied; flag the maintainer to publish apt.
+  5. Final handoff in COMPLETED.md and the scratch cleared (the Resume list in the last summary; build/fuzzproof too).
+  - **Waiting on the coordinating session:** its ruling on the gate proposal, sent 2026-12-24: a clang compile step in
+    tools/ci.sh's gate (a kept clang tree, every object, no link, no tests). Measured once on a Pi: the whole tree from
+    empty, 304 objects, build 0, no warning, 99.2 core-minutes of CPU (5797 s user, 156 s sys), 69.3 min wall at -j2
+    (build/clang-whole.log). Recommended over compiling only changed sources, which misses a header's includers.
+  - **For the maintainer after the tag** (build/handoff-notes.txt): Aonbharr's lingering-close report (an answer before
+    the body is read is followed by a close that can reset the client; stream.cpp:414 shut_down() closes at once;
+    confirmed by reading, no test yet; 0.17.0 recommended), with the list already there.
 - **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
@@ -56,52 +80,140 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      the coordinating session). **Landed** (squash 43958c3e, record eb23c577; gate 2791 of 2791 at
      fbc8fa1a, build 0, docs 0; develop pushed to origin and forge; accepted by the coordinating session; Mimir, Dagda
      told). Hosted run 51458190621 on eb23c577 is followed (build/ci-ceil.log): report red at once.
-  3. **The gate of four landed, 2026-12-24** (one gate, Decisions): `scratch/gate-three` e1720487 gated once on a Pi,
-     an incremental build in the tree the red runs kept (accepted by the coordinating session), build 0, **2832 of
-     2832**, docs 0 (build/gate-three.log). Four squashes back to back, the last equal to the gated tree outside
-     TODO; the three before it were not separately gated: the timers with the relayed open c0d14c5c (record
-     e55a5291), the wire version tests b6998144 (1280d867), the sweep's mend 455e77b4 (e7aa258a), LLMS 175629e4
-     (2809fe0c). Reds, each seen once: the timers' runs11 to runs13; the wire tests' runs20, 4 of 6; the sweep's
-     r1 3 of 24, r2 1 of 24, r3 2 of 24, green 24 of 24; LLMS has no tests. The working record of the gate is in
-     COMPLETED.md. Pushed (origin and forge), develop b7c66b27; the coordinating session has the counts; Kvasir,
-     Dagda, Mimir and Lugh are told. **Owed:** hosted run 51475544365 on b7c66b27 followed to its end (the clean
-     build; background task, build/ci-four.log), then done reported to the coordinating session, or red at once.
-  3a. **The admin kit's `<service>:admin` scope rule: landed 2026-12-24**, one squash 57a7fb25 (record e4117020),
-     pushed. Gate once on a Pi at the merged tip b35e669a: build 0, **2835 of 2835**, docs 0
-     (build/gate-scope.log). The coordinating session, Tir Admin, Lugh and Mimir have the commit and counts.
-     **Owed:** hosted run 51477915492 on e4117020 followed to its end (background task, build/ci-scope.log),
-     reported green or red. **A test that step-up is still asked of a principal holding `<service>:admin` is
-     owed with the sign-on's tests** (promised to Lugh).
-  3b. **The Codec chain call** ("0.16.0, but design first"; Decisions): `feature/codec-chain` (build/codec/wt-codec,
-     off eb23c577, **local, not pushed, not yet compiled**): 50807c68 the tests with the member declared and unused,
-     73f9864f the code, 514681c0 the contract and docs, 1c5a2353 Dagda's sentence; ci.sh check 0. Eleven new
-     tests. **Red seen** (build/codec-red.log, build/codec-red.txt; `scratch/codec-red` 254b60a1, the tests commit
-     on the gated tree, filter `MemoryStore*`, once): **9 of 37 failed**, the nine that need the code; 28 passed.
-     develop merged again after the scope rule landed (5b716627, local; CHANGELOG both sides kept; ci.sh check
-     0). The eleventh test's red is running first (`scratch/codec-eleventh` in build/codec/wt-codecred, log
-     build/codec-eleventh.log, ends "run rc=N"). **Next:** its own gate once from build/codec/wt-codec (`TREE=wt-ceilred
-     LIMIT=6000 bash ../../gate-on.sh <ip> > ../../gate-codec.log`; its first compile and its green), then push
-     the branch, `bash
-     ../land.sh feature/codec-chain ../land-codec.txt codec` (rec.py has the key); tell Mimir and Dagda.
-     **Owed before its gate (the coordinating session, 2026-12-24, which accepted the 9 of 37):** the eleventh
-     test, `MemoryStoreTest.AChainWithNoApplyIsNeverAsked`, has no red, and each test is seen red once. A scratch
-     break off the branch's tip (in build/codec/wt-codecred): in memory_store.cpp `prepared()`, the condition
-     `at == state.base && _codec.apply` loses `&& _codec.apply`, the apply call inside guarded by
-     `if (_codec.apply)`, so a chain is asked where there is no apply. Run it once with the filter
-     `MemoryStore*` (progress-run.sh, REMOTE=wt-ceilred): that one test must fail and no other. Report it with
-     the Codec gate; add its line to build/codec-red.txt before rec.py reads it.
-     **The sign-on's branch is begun**: `feature/admin-password-sign-on` (build/signon/wt-signon, off develop
-     dbb67f0d, pushed) holds the note as TODO/2026-12-23-admin-password-sign-on.md (f8fe8230) and nothing else. The note is build/designs/codec-chain.md (draft 2 accepted, Dagda's and Mimir's answers in it). The
-     hold and what the 0.17.0 round's design owes are under Decisions.
+  3. **The gate of four landed, 2026-12-24** (the record is in COMPLETED.md): develop b7c66b27, gate **2832 of
+     2832** on a Pi. **ITS HOSTED RUN 51475544365 IS RED IN THREE JOBS (found 01:43Z to 01:46Z; reported to the
+     coordinating session at once; nothing is "done").** FIRST IN THE ORDER OF WORK, before the typed kind and the
+     sign-on. Each gets its mechanism sent to the coordinating session, a red seen every time, then its mend, on
+     a branch; no reruns. Logs: build/ci-four-clang.log, build/ci-four-tsan.log, build/ci-four-release-arm64.log.
+     - **(i) release (arm64): `ClientWaits.StopEndsEveryWaitOnAClockThatNeverMoves`**, net_client_test.cpp:2615:
+       `hub.client->stop()` never returned. **MECHANISM FOUND (read, accepted by the coordinating session,
+       about 01:58Z): the product.** stop() waits only for `_operations == 0`. A DIAL is the one wait it does
+       not expire: it posts `abort()` to the dial's strand and waits for the dial's `complete`; abort() only
+       cancels the resolver and closes sockets and leaves no mark, so one that lands where nothing is yet open
+       is lost: (1) before the dial's first stage has run; (2) during the name resolution, once Asio's resolver
+       thread is past its cancel check (the hosted hang: the test's gate waits for nothing, so stop() starts
+       microseconds after the dial); (3) the dial's own TIMEOUT firing during a slow resolution: the bound is
+       spent, nothing is closed, and the dial goes on unbounded; a peer that accepts and never handshakes then
+       holds the call and a later stop() for ever. **(3) IS IN 0.15.0 and every release since the first client
+       step** (the landing only swapped the timer for a TimeWait; read in the diff from the 0.15.0 tag); told.
+       **The mend, ruled:** the abort is sticky AND ends the dial at once (the coordinating session's (i)): the
+       dial's ending is reachable from abort; abort and the bound complete the call then; every handler of
+       every stage checks the mark first and touches nothing of the Client after it, so stop() waits for the
+       ending, not for the system resolver. One limit stated in the docs: Asio joins its resolver thread when
+       the io context is destroyed. A new optional resolver function in ClientOptions (the name resolver as a
+       port; accepted) is the seam the reds need. Reds, each bounded so none can hang a job: stop() before the
+       first stage; stop() during the resolve; the bound passing during the resolve; the resolver never
+       answering (timed out on time, stop() returns, a late answer touches nothing); the existing test's gate
+       made to wait for waits that exist. **The hosted coverage job on 15a271ee was red on the existing test
+       `ClientWaits.ADialTimesOutOnTheClientsTime` (2847 of 2848; :2527, "the step did not end the dial"),
+       accepted by the coordinating session as this fault, no rerun.** Two causes: (a) its gate is dial_hook,
+       before the bound is taken, so a step can land first (its comment is untrue); (b) fault (3). **The
+       coordinating session's conditions (about 02:20Z):** (a) and (b) each get their own bounded forced red,
+       seen red once on the old code and green on the mend, by name; the comment corrected in that commit; the
+       witness on the run that lifts the hold is coverage AND release (arm64) green on
+       ADialTimesOutOnTheClientsTime and StopEndsEveryWaitOnAClockThatNeverMoves, by name. Passed to the agent.
+       **Written, 02:25Z, and the mend read:** `fix/dial-abort-sticky` (build/stopfix/wt-stop), local, not
+       compiled: 909a9746 (seven bounded tests plus a resolver seam in ClientOptions, the two flaky tests made to
+       wait for the dial to be accepted), c2d19382 (the mend: a dial ends at once at its bound or stop(); every
+       stage's handler checks `finished` first), 8c9f4c4e (docs). (a) alone loses nothing (TimeWait::begin sees the step), so the coverage red was (b);
+       test 4, renamed AStepBeforeTheBoundIsTakenStillEndsTheDialWhileItsNameIsResolved, is that order with (b)'s
+       loss behind it and is not counted as a second cause (accepted by the coordinating session). Stated gap, in
+       the mend's commit and the coverage note: the connect handler's late check (client.cpp:1046), no connect seam
+       on loopback; none asked in 0.16.0. **Reds seen, 2026-12-24 (build/dial-red.log, 909a9746): 56 ran, exactly
+       the seven red by name, 49 green; sent to the coordinating session.** **Greens on c2d19382 (build/dial-green.log):
+       the seven green, 55 of 56; ONE RED, an existing test, `Client.ACallHandleCancelsPromotesAndAborts`
+       (net_client_test.cpp:1740): the test raced its own cancel against a loopback dial; red by a scratch break making
+       that order certain (build/cancel-break.log), mended in the test (88ff9e00), filter 56 of 56.** **THE THREE
+       LANDED, 2026-12-24: squash e9ba7d47, record db24d6a1, from fix/hosted-reds; gate 2858 of 2858 on a Pi, build 0,
+       docs 0. HOSTED RUN 51509941577 on 9c4b5beb ENDED GREEN, 15 jobs (build/ci-reds.log); the witnesses by name, all OK, 2858 passed
+       in each: tsan on TheNextMoveUpWaitsForTheNodesTime; coverage and release (arm64) on ADialTimesOutOnTheClientsTime and
+       StopEndsEveryWaitOnAClockThatNeverMoves; asan (both) on the failed-start test. Sent to the coordinating session; THE HOLD IS
+       LIFTED, and the gate of four, the scope rule, the Codec and the failed-start mend are done.** **Mended on the sign-on branch (b8679f16), lands with it (told to Lir, 2026-12-24):** docs/guide/admin.md named the timing
+       keys without units; they are admin.deadline_ms, admin.transfer_ms, admin.stream_idle_ms (60000) and
+       admin.stream_total_ms (unset or 0, none), as the kit note and docs/config.md name keys. Lir's ask for a shared
+       admin settings reader goes to the maintainer after the tag (build/handoff-notes.txt).
+     - **(ii) tsan (x86-64), exit 66: one report in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`. MECHANISM
+       (sent to the coordinating session about 01:58Z; its answer on the red is awaited):** a reporting
+       artefact by reading, not a race. The only set_exception in production is reach::observe_from's
+       State::fail (paths.cpp:343), on the io thread; the worker's get() rethrows and try_punch copies what()
+       inside its catch (:1168); the io thread later destroys the aborted handshake handler, the last holder
+       of State, and frees the text. The order (read, the worker's decrement in __cxa_end_catch, the io
+       thread's decrement to zero, free) is kept by the exception's count inside libstdc++, uninstrumented in
+       the hosted build; that part is from knowledge of libstdc++, NOT read here. The sharing is from
+       November; only the test reaching it is new. **The mend (ruled, no suppression):** the promise carries
+       Established or the failure's text as a value; the worker makes its own runtime_error; all inside
+       observe_from; two test places alike (reach_paths_test.cpp:468-483, net_session_test.cpp:128-141).
+       **Its red (the coordinating session, about 02:05Z): none is written; the mend goes by construction.**
+       No forced tsan test and no ignore-sync annotation; the hosted report is its red, and the witness is
+       the hosted tsan job green on that test, REPORTED BY NAME. **Being written by a subagent of this session** on
+       `fix/observe-failure-as-value` (build/tsanfix/wt-tsan): **written and read** (6a7f106c, b293ae45, and
+       cc8860e9 dropping a catch the wait cannot reach), ci.sh check 0; message build/land-observe.txt. **Compiled on a
+       Pi, 2026-12-24 (build/pair-red3.log): every ReachPaths* and Session.* test green, the new
+       ReachPathsWaits.AnObservationSaysWhyItsHandshakeFailed among them.** It passes on the old paths.cpp too
+       (build/pair-owed.log): it pins the reason carried, not its ownership, and its comment says so (63b82d46).
+       Its red: a scratch break dropping the reason, 2 of 12 red by name, it and AnObservationEndsOnTheStep
+       (build/pair-obs.log); accepted. The ownership's witness stays the hosted tsan job, by name. Built with the sign-on (below) in one claim: scratch tree build/pair/wt-pair (`scratch/tsan-signon`:
+       develop, this branch, the sign-on, and a scratch commit putting back the sign-on's stub), on a Pi in the
+       remote tree /root/dannan-wt-chain; result build/pair-red.log (filter Admin*:ReachPaths*:Session.*). Then
+       revert the scratch commit there and run again for the sign-on's greens.
+     - **(iii) clang (x86-64), certain: dannan/net/session.cpp:398**, "declaration shadows a structured binding
+       [-Werror,-Wshadow]" (Session::tell_rooms: the lambda's capture is named as the binding it moves from).
+       gcc takes it, so no Pi gate sees it; the build stopped at 54 of 321, so more may lie behind. The mend:
+       rename the binding; proof: a clang compile on a Pi (`CXX=clang++`, Release, warnings as errors) of every
+       .cpp changed since the last green hosted run (eb23c577), which covers every changed header through its
+       includers. Branch `fix/clang-shadow` (build/clangfix/wt-clang), 9f4b4830, local until it compiles.
+       **PROVEN, 02:17Z:** a clang 19 compile on a Pi of the 21 sources changed since eb23c577, 23 objects,
+       build 0, no warning (build/clang-changed.log). Branch pushed (origin and forge); lands as one squash with
+       the other two (message build/land-clangshadow.txt).
+     - **The gate itself (the coordinating session, 01:51Z): the cause behind the clang red is the gate, not the
+       line.** The Pi gate compiles with gcc only. **Owed to the coordinating session: a proposed mend to the
+       gate** (a clang compile of the whole tree, no tests, as a step of the gate; the Pis have clang 19), with
+       its cost in core-minutes measured once; it places it. The 21-source compile now running gives a first
+       figure; the whole-tree figure is measured once in the same remote clang tree after it.
+     - **The coordinating session's rulings on the three, 01:51Z:** the order is accepted (hang, tsan, clang); no
+       reruns; each mechanism to it before its mend. **The hold is widened: no code to develop until all three
+       are mended and a hosted run ends green**; 51484642262 runs on. The hang: "a wait begun after stop() swept
+       the waits" is the leading reading until refuted; if it is the test, show the order that proves it. The
+       tsan report: the ordering inside libstdc++ must be proven, not suppressed; even if proven, the mend is to
+       stop two threads sharing one exception's text (copy what() on the thread that owns it), NOT a
+       suppression. The four landings are recorded as landed and NOT done; no waiter is told anything.
+  3a. **The admin kit's `<service>:admin` scope rule: landed 2026-12-24**, 57a7fb25 (record e4117020), gate **2835
+     of 2835**. Its hosted run 51477915492 was CANCELLED, not red: one pending run a branch, and the Codec's push
+     replaced it. **Owed:** its hosted proof is now run 51484642262 (3b). **A test that step-up is still asked of
+     a principal holding `<service>:admin` is owed with the sign-on's tests** (promised to Lugh).
+  3b. **The Codec chain call: landed 2026-12-24**, one squash f2bcce7c (record 9be573e7), pushed. Gate once on a
+     Pi at 5b716627, its first compile: build 0, **2846 of 2846**, docs 0 (build/gate-codec.log). Reds: 9 of 37 on
+     the tests commit; the eleventh test by a scratch break, 1 of 38, that test alone (build/codec-eleventh.log).
+     The coordinating session, Mimir and Dagda have the commit and counts. **Owed:** run 51482700869 on 9be573e7 was cancelled in its turn (the failed-start mend's push replaced it);
+     **hosted run 51484642262 on 15a271ee holds the scope rule, the Codec and the failed-start mend**: follow it
+     to its end (background task, build/ci-unprepare.log, ends "ci rc=N" and a conclusion line), then report
+     done for all three to the coordinating session, or red at once, naming the ASan jobs' result on
+     `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes`. **Run 51484642262 inherits the three reds of item 3 (it is on the same code), so it ends red whatever
+     else it shows; read its asan, ubsan, tsan and gcc jobs for the three landings all the same.**
+     **HOLD (the coordinating session, 2026-12-24 01:42Z): push no more code to develop until 51484642262
+     ends.** Branches, reds and gates on the Pi go on; a push touching only TODO/ or a root .md starts no run
+     and cancels none (the workflow's paths-ignore; docs/*.md is NOT ignored). A typed kind or sign-on that
+     is gated before the run ends is squashed locally and pushed after it. The hold and what the 0.17.0 round's design owes are under
+     Decisions; the note is build/designs/codec-chain.md. Scratch to clear: build/codec/wt-codecred and
+     `scratch/codec-eleventh`, `scratch/codec-red`.
   3c. **The kit's password sign-on** (Decisions): design agreed (build/designs/admin-password-sign-on.md, draft 2
      with Tir Admin's rulings and the coordinating session's CORS conditions; it moves into TODO/ on its branch).
      Code may start now: its own branch off develop, every test red first on stepped time, compiled on a Pi before
      any push, red counts to the coordinating session, its own gate. Docs: the admin guide, the changelog, the man
      page for `dannan-admin user`. **Begun, 2026-12-24:** branch `feature/admin-password-sign-on`
-     (build/signon/wt-signon), the note at TODO/2026-12-23-admin-password-sign-on.md (f8fe8230, pushed). **The
-     tests, the code and the docs are being written on the branch by a subagent of this session** (three local
-     commits in order: the tests on a stub, the code, the docs; nothing compiled, nothing pushed); when it
-     reports, read its diff, compile the stub commit on a Pi and see the tests red, then the code. rec.py needs
+     (build/signon/wt-signon), the note at TODO/2026-12-23-admin-password-sign-on.md (f8fe8230, pushed). **Written
+     and read, 02:16Z:** f5f8073c (the tests on a stub), e231ec5a (the code), 4feafbb6 (the docs), ef5bd6a6
+     (develop merged; CHANGELOG and upgrading kept both), d75bfac9 and 26be1c38 (a test helper named Setup collided
+     with GoogleTest's Test::Setup, renamed RouteBed). Local, not pushed. **Reds seen on a Pi (build/pair-red3.log):
+     387 ran, 217 red across the twelve sign-on suites, 170 green; accepted by the coordinating session.** Greens: 386 of 387; the one red, AdminSignOn.NoLogLineHoldsAPassword, was the test (no step past the
+     per-name back-off, which AUsernameIsCountedWhateverTheAddress and TrackedOfZeroStillCountsAConfiguredUser pin,
+     both red on the stub); test-only mend 7b73c938. AdminApi.AnAdminScopeDoesNotStandInForStepUp (Lugh's) seen red
+     once by a scratch break (an admin scope skipping step-up), THE ONLY TEST THAT CAUGHT IT: say so in the handoff
+     (build/pair-owed.log). **Whole filter green once, no break: 387 of 387 (build/pair-green2.log); accepted.** Develop merged again (24e5e08f, keep both), the guide's key names (b8679f16), ci.sh check 0. **LANDED AND DONE, 2026-12-24:** squash
+     c9ec9fd3 (record ae377fd7), gate 3078 of 3078 on a Pi at b8679f16; hosted run 51517747013 green, 15 jobs; the coordinating
+     session, Lir, Louhi, Mimir and Kvasir told. Handoff points: build/handoff-notes.txt. The agent's least-sure compile points and its findings (a
+     window of hashing plus waiting guesses before a back-off; buffers the kit cannot wipe; no no-store on the
+     Api's own answers on /session; the preflight lists every verb) are in its report; the guide states them. rec.py needs
      a `signon` key. Read for it, so as not to read again: tokens.h and tokens.cpp are the model (TokenStore, tokens_from,
      make_token, the constant-time `same`, reload under a mutex, verify posting to the executor);
      crypto::PasswordHash::verify(Secret, stored) answers a PasswordCheck (matches, differs, unreadable,
@@ -146,6 +258,35 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        maintainer.** His rule to this session is that a consumer's ask changes Dannan with his word, so the one
        question is still put to him, with Hearth's mend beside it, at a point where no Pi job waits behind it;
        the branch work goes on meanwhile and only the landing waits for the answer.
+       **Written, 2026-12-24 (the subagent's report, about 01:55Z):** branch `feature/txn-ended-kind`
+       (build/txn/wt-txnkind, off develop ed1c1a4f), six LOCAL commits, never compiled, not pushed: 838e2aed (the
+       kind's tests, the field unset), b04acd47 (the code), 7b464c21 (the docs), 5b6458c8 (the lists' tests, the
+       lists empty), 3a7f6f4c (the code), 278329ac (the docs). `enum class TxnEnded { none, refused, aborted,
+       unreached, unknown }`, appended as `ended` to TxnOutcome and Outcome; `unknown` is its own kind, set
+       exactly when TxnOutcome::unknown is, documented as never "nothing written". The wire is untouched.
+       Its judgment calls, to check against agreement.cpp before the red compile: the two advert refusals at
+       start and "no stamp" and a destroyed facade say unreached; a throwing function and the largest stamp floor
+       say refused; the catch-all "was not locked: <why>" says unreached (finer would need a typed reason over
+       the wire). Guards alone: a majority in `accepted` is certain only with one guarded slot (each check stops
+       at its own majority), so the two-slot test asserts a partition of the set, and the docs say so. Seven of
+       the new tests pass on the red commits by design (the default is their answer).
+       **Next, behind the three reds for Pi time and under the hold for landing:** check the table; one scratch
+       tree for both reds, develop plus 838e2aed and 5b6458c8 cherry-picked (no code), so the wide rebuild
+       agreement.h forces is paid once: claim a Pi, `REMOTE=wt-ceilred LIMIT=6000 bash progress-run.sh <ip>
+       txnkind-red '<filter>' <tree>` from build/; then merge develop, the gate once, push, `land.sh` (rec.py
+       needs a `txnkind` key and build/txnkind-red.txt, build/land-txnkind.txt); tell Epona, Kvasir and the
+       coordinating session.
+       **With it, the acceptors of a committed transaction's decide (Epona's, relayed 2026-12-24 01:10Z; placed
+       with the kind by the coordinating session as one struct change and one question to the maintainer):** a
+       committed Registers::transact answers `accepted`, `refused` and `silent` empty, because TxnOutcome has no
+       lists and the Txn's `decided()` (agreement.cpp 4696) drops the commit round's. Read, not run: the lists are
+       at hand there for every transaction that writes, and on the unknown ending. A transaction of guards alone
+       has no record and commits in `passed()` on its check rounds, so its lists are kept from `checked()` and
+       merged (took every check asked: accepted; refused any: refused; the rest: silent), a rule this session
+       chose and the coordinating session accepted (01:17Z), with one sentence more in the contract: the lists
+       then span the guarded slots' replica sets and are not one round's. Lists on the other not-committed
+       endings are 0.17.0, with a per-part shape (noted by the coordinating session). No sizes in days are given. The subagent was
+       sent it as three more commits on the same branch (tests on empty lists, code, docs).
        (c) txn_sweep()'s pacing owned by Dannan as a node setting: **0.17.0** (this session's call, asked for by
        the coordinating session). Reason: a sweep needs the space's serving and, for stepwise transactions, the
        host's resolver, so the pacing belongs on the Registers facade with a time port, which is a new piece of
@@ -167,11 +308,25 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        tests, `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes` and
        `NodeProgram.UnprepareIsNotCalledOnceTheHostHasRun`. **The mend 9477a5ce and its docs 92d579b2
        (settings.md, CHANGELOG, the helper's contract) are written too, local, not compiled; ci.sh check 0.**
-       Next, when the Pi tree is free after the Codec's gate: the red at f2fe1420 (a scratch worktree at that
-       commit): once on the plain build with the filter `NodeProgram*` (the first test fails; the second passes
-       and gets its red from a scratch break that calls unprepare always), and once in an asan build for the
-       sanitizer's report (step 2 below); then the branch's own gate, the maintainer's yes, one squash (rec.py
-       needs an `unprepare` key). Check docs/upgrading.md's 0.16.0 list for a line on ProgramSpec's new field.
+       **Red seen 2026-12-24 01:30Z** (build/unprepare-red.log; `scratch/unprepare-red` f197c62b in
+       build/prep/wt-unpred, the tests commit on develop 9be573e7; filter `NodeProgram*`, once): **1 of 17
+       failed**, the first test: no `probe.unprepared`, and the probe ended by signal 7 (exit 135) on a plain
+       release build, so the fault is real and not harmless. Told to the coordinating session and Hearth.
+       develop is merged in (97f4392e, local; CHANGELOG both kept; ci.sh check 0). **LANDED 2026-12-24 01:42Z: one squash 972710f2 (record 8238ba49)**, on the maintainer's yes; gate once
+       on a Pi at 97f4392e: build 0, **2848 of 2848**, docs 0 (build/gate-unprepare.log); the scratch break red
+       1 of 17, the second test alone; upgrading.md's line added after, docs only. **Owed:** the hosted run on
+       its tip followed to its end, and the report to the coordinating session and Hearth naming the hosted ASan
+       job's green on the first test. Scratch to clear: build/prep/wt-unpred, `scratch/unprepare-red`,
+       `scratch/unprepare-break`, build/prep/wt-unprepare. What follows is the working record. **Ran (one
+       background task):** the scratch break `scratch/unprepare-break` 610177cf (the guard never disarmed; the second test
+       must fail; build/unprepare-break.log, ends "run rc=N"), then the branch's gate at 97f4392e
+       (build/gate-unprepare.log, ends "gate rc=N"). Then: add the break's line to build/unprepare-red.txt; push
+       the branch; the maintainer's yes; `bash ../land.sh fix/program-unprepare ../land-unprepare.txt unprepare`
+       (rec.py has the key). **The address sanitizer run is skipped (the coordinating session, 01:33Z):** the
+       failing assertion and the signal-7 death name the fault. Its two conditions: the test asserts on the
+       unprepared line and on a clean exit (it does), and when the mend lands the report says, by name, that the
+       hosted ASan job ran `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes` green. Check
+       docs/upgrading.md's 0.16.0 list for a line on ProgramSpec's new field.
        The design of the test, read so as not to read again: the suite drives a probe binary
        (dannan/test/program_probe.cpp, built as dannan_program_probe; supervise_node_program_test.cpp's `Probe`
        and `line_with`), stderr to `probe.log` in the test's TempDir. (1) Red commit: `ProgramSpec::unprepare`
@@ -196,7 +351,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        the sweep duty, nothing added), NameBefore.
      - Kit candidates Mimir raised, **not placed** (ask before doing): a count of streams per subject and in
        all; a notice to a stream's handler that its client has gone while nothing is pending.
-  4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
+  4. **The fuzz build instruments only the fuzz binaries** (Epona's finding, relayed by the coordinating session
+     2026-12-24; confirmed by reading): dannan/fuzz/CMakeLists.txt:33-34 gives -fsanitize=fuzzer,address,undefined
+     to `dannan_fuzz_<target>` alone, so the parsers they call carry neither libFuzzer's coverage nor ASan/UBSan
+     under DANNAN_BUILD_FUZZING. The Fuzz.* smoke test is unaffected. Mend: with the option on and libFuzzer found,
+     every Dannan target gets -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined (the top
+     CMakeLists, beside DANNAN_SANITIZE; refused beside thread), the fuzz binaries add -fsanitize=fuzzer at link;
+     docs/building.md. Proof on a Pi: one target's cov: before and after over fixed runs, and a planted
+     out-of-bounds read in a scratch copy of a parser caught only after. Placed by the coordinating session: 0.16.0,
+     after the three mends and a green hosted run. **Written:** `fix/fuzz-instrument` (build/fuzz/wt-fuzz),
+     af4494b8, local, not compiled; the proof waits on the hold.
+  5. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
      matrix once; then the maintainer's yes.
   Each landing goes to the coordinating session with its counts. Detail of each below.
 - **catch_up on a store that votes (Mimir's reading, 2026-12-23; confirmed by reading develop):** catch_up_on
@@ -412,6 +577,38 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (2026-12-16), that Mimir 0.3.0 refuses them above 256 shards and that Dannan is asked to raise the count in a later release. Nothing in
   0.16.0. After it, ask the maintainer which release, and whether it is worth the advert and the proof at thousands of parts.
   Kvasir is told of 0.16.0 by the coordinating session, not from here.
+- **A hosted system's user API on dannan::admin::Api, Epona's question (2026-12-24), answered as a reading,
+  nothing proposed:** the kit was meant for the admin API only. Most of it is neutral (the Verifier port, a
+  scope a route, the error shape, CORS, deadlines, bounds, lists, streams); Common is a separate class a user
+  API need not make; the one real tie is the OpenAPI document the Api always adds under `<service>:read`,
+  with the /api/v1/ paths and the `<service>:<what>` scope form. A small form (one added ApiOptions field for
+  the document) or a large one (the neutral part under another name) would each be a consumer's ask, put to
+  the maintainer after the tag if the coordinating session or Epona wants it. The maintainer ruled the same
+  day that the shared sign-in pieces Epona asked for go in a small new library, not in Dannan.
+- **A mixed TLS groups list (Louhi's finding, 2026-12-24; after 0.16.0):** with "X25519MLKEM768:X25519:P-256"
+  (one tuple) OpenSSL 3.5 takes a caller's X25519 share though it can do the hybrid; "X25519MLKEM768/X25519:P-256"
+  asks for the hybrid. Dannan's own lists are the hybrid alone (standard.h:33), so no hole in the product; only
+  the test fixture classical_tuning() (test/fixtures/tls_tuning.h:36) is mixed. After the tag: '/' there, a test
+  that a hybrid-capable caller gets the hybrid, and a line in the TLS guide for relaxed lists. Louhi told.
+- **Randomness inside Dannan's free functions (Anghammarad's reading, relayed 2026-12-24; to the maintainer
+  after the tag, recommended 0.17.0):** all of Dannan's own draws go through crypto::Entropy; the free
+  functions kept for other projects draw directly and the IoC check lists each (ioc_check_test.cpp:143-154):
+  random_bytes, aes_gcm_seal's nonce, make_password's salt, NodeId::random(), random_id.h:36,
+  secure_memory.cpp:128. aes_gcm_seal_into already takes the caller's nonce (Anghammarad can mend its seal
+  now); make_password has no way in. Proposal: additive overloads taking crypto::Entropy& (make_password,
+  aes_gcm_seal and its _secure twin, random_bytes), the old forms calling them with SystemEntropy, each
+  tested with a fixed fake. New API, so a minor.
+- **The unbounded dial gets no 0.15.x patch (the maintainer, by question through the coordinating session,
+  2026-12-24: "0.16.0 only (Recommended)").**
+- **Deep JSON values, Ilmarinen's ask (2026-12-24), not placed in a release; the coordinating session expects
+  0.17.0:** copy, free and compare a `dannan::json::value` without recursing once a level. The value is
+  Boost.JSON's own type, whose copy, destructor and operator== recurse, so a value nested deep enough ends the
+  process on the stack (Ilmarinen's figures on a Pi, Release, 8 MiB stack: an array copy dies near 58,000
+  levels, an object copy near 35,000; comparing two nested objects is the worst, dying near 13,700). Dannan's own parse is not exposed as far as is known (Boost's default
+  nesting limit; NOT checked here). Ilmarinen does not wait: it refuses a value past a set depth. A
+  consumer's ask (Decisions: checked, a real hole proven, the maintainer asked first): to check when 0.16.0 is
+  out, whether anything of Dannan's can build such a value, and whether helpers beside the type or a type of
+  Dannan's own is the mend; then the maintainer is asked. Nothing is done for it in 0.16.0.
 - **A port that makes threads, Dagda's ask (2026-12-16), not placed in a release:** it starts a named thread with a body taking a
   `std::stop_token`, and its handle asks it to stop and joins it; the adapter is `std::jthread`. The gap is real here too:
   ioc_check_test.cpp carries eleven files as thread debt. Nothing in 0.16.0 and Dagda 0.9.0 does not wait on it. After 0.16.0, ask the
@@ -965,6 +1162,55 @@ once they are on apt.
 
 ## Decisions
 
+- **The hold on develop is lifted (2026-12-24):** hosted run 51509941577 on the reds' squash ended green with every
+  witness the coordinating session named. Reason: its condition, a whole green hosted run, was met.
+- **A libFuzzer build leaves the C targets uninstrumented when the C compiler has no libFuzzer (2026-12-24),** with a
+  status line, rather than refusing. Reason: GCC as C beside clang++ is the guide's own example and broke the build; the
+  only C target is the vendored SHA-1, which links fine uninstrumented; no nanny code.
+- **Aonbharr's lingering close is not taken into 0.16.0 (2026-12-24).** Reason: the maintainer's focus on 0.16.0 and
+  the rule that a consumer's ask needs a proven fault and the maintainer's yes; Aonbharr says it is not urgent.
+
+- **No code is pushed to develop while hosted run 51484642262 is pending (the coordinating session, 2026-12-24).**
+  Reason: GitHub keeps one pending run a branch, so each push of code cancels the one before; three landings (the
+  scope rule, the Codec, the failed-start mend) already stand on that one run, and a red would be bisected among
+  three. A fourth is not added. When it ends green all three are reported done by name, with the ASan job's line
+  for the failed-start test.
+- **A dial ends at once at stop()'s abort and at its own timeout; the late handler only releases (the
+  coordinating session's choice (i), 2026-12-24).** Reason: with a sticky mark alone, stop() and connect_timeout
+  would both still wait on the system resolver; "a connect_timeout that a slow resolver can exceed is not a
+  timeout". What stays the OS resolver's (Asio joining its thread at the io context's end) is stated as a limit.
+- **The name resolver is an optional function in ClientOptions (this session's proposal, accepted by the
+  coordinating session, 2026-12-24).** Reason: the resolve stage cannot be held from outside Asio, so no red
+  for the lost abort can be forced without it; name resolution is outside the process, so it is a port by the
+  IoC rule. Unset means the Asio resolver as before; an added field, nothing for a consumer to change.
+- **The observation's failure crosses threads as a value, never as a shared exception, and no suppression is
+  written (the coordinating session, 2026-12-24).** Reason: a suppression hides the next true report in the
+  same frames; the copy is already made on the owning thread.
+- **The sanitizer report's mend has no forced test of its own (the coordinating session, 2026-12-24).** Reason:
+  no behaviour was wrong, so only a tsan build could show a red, and only with an annotation that defeats the
+  test's own gate; after the mend nothing is shared, so such a test would guard nothing. The hosted tsan job,
+  green on `LevelZero.TheNextMoveUpWaitsForTheNodesTime` and reported by name, is the witness.
+- **The unbounded dial is mended in 0.16.0 only, with no 0.15.x patch (the maintainer, 2026-12-24, by question
+  through the coordinating session: "0.16.0 only (Recommended)").** Reason: the exposure is narrow (a name
+  resolved slower than connect_timeout, then a peer that accepts and stays silent).
+- **The three hosted reds on the gate of four come before the typed kind and the sign-on (this session, 2026-12-24).**
+  Reason: they stand against code already on develop that every later landing builds on, one of them a stop()
+  that may hang a real host; a tag cannot be asked for over a red run, and each further landing on top makes the
+  fault harder to place. Each is handled as a finding: mechanism to the coordinating session, a red seen every
+  time, then the mend; no reruns of the hosted run to see whether it passes.
+- **The maintainer's answers, by question, 2026-12-24 01:41Z:** the failed-start mend: "0.16.0 (Recommended)"; the
+  typed kind with the committed transaction's evidence lists: "0.16.0, both (Recommended)". Reason: both grow
+  installed structs, which after the tag would wait for 0.17.0; the first is a real crash, the second closes a
+  contradiction with Outcome's own contract. The typed kind lands after its own gate.
+- **The failed-start fault is proven without a sanitized build (the coordinating session, 2026-12-24).** Reason: the
+  forced test fails on its assertion every time and the probe died by signal 7 on a release build; a cold sanitized
+  build on a Pi with eight sessions queued would name nothing more. The hosted ASan job's green on the test, by
+  name, is reported when the mend lands.
+- **A committed transaction's evidence lists go in with the typed kind, as one change (2026-12-24).** Reason: it
+  is the same growth of TxnOutcome, the commit round's lists are already at hand where the outcome is made, and a
+  committed answer with empty lists contradicts Outcome's own contract. A guards-only transaction's lists are
+  merged over its check rounds, flat, rather than per part: a host asks who took it, and per-part lists are a
+  larger shape nobody has asked for.
 - **The typed kind and the failed-start mend are built on their branches now and the maintainer is still asked
   before either lands (2026-12-24).** Reason: the coordinating session placed both in 0.16.0 and said no ask is
   needed, but the maintainer's rule to this session (2026-11-30) names him for a change a consumer asked for; a
