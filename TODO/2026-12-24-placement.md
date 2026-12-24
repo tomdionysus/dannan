@@ -26,10 +26,31 @@ Where things stand (0.15.0 and develop):
 So the genesis set stays special for life. A node that is new or restarted, once every founder has gone, cannot
 find a moved slot. And no slot moves at all unless each hosted system wires Admission itself.
 
-The parts come in the order they are to be built: 1, 2 and 6 make the founders not special; then 3 and 4; then 5.
+## 0. A durable acceptor store for Dannan's own spaces (open point i, answered)
+
+Dannan has one acceptor store, agree::MemoryStore (memory_store.h:53), which holds everything in memory. Each
+`serve()` caller chooses its acceptor store: hosts serve on Dagda's DurableStore, and a plain Node with no Dagda has
+nothing durable. If the roster's acceptors were in memory, a whole-cluster restart (with or without a member dead)
+would lose the roster, and every claim resting on it would fall. So this is new work, and first in the build
+order: `agree::FileStore`, an AcceptorStore over the storage::FileSystem port, under the node's state directory.
+It keeps each slot's record and each name's acceptor state in an append-only log with a snapshot, synced before an
+answer is sent, as an acceptor's promise needs. It has a fake file system in its tests and a crash test at every
+write. It is for Dannan's small spaces (the roster) and for a host that wants it. It holds registers, not bulk, so
+it stays within "not a data store". Bulk stays the hosts' stores.
+
+The parts come in the order they are to be built (0 first): 1, 2 and 6 make the founders not special; then 3 and 4; then 5.
 Self-repair (7) builds on 1 and 2.
 
+What 0, 1, 2 and 6 can do alone, before 3 and 5 land: the roster exists and is agreed; a new or restarted node
+finds moved slots without the founders; retire_agreed marks a member retiring and removable reports on it. But
+nothing moves a plain Node's slots off a retiring member until part 3. Until then a retire completes only in spaces
+whose hosts wire Admission, and only for slots under 4,096 names until part 5. So the release order is 0, 1, 6, 3,
+2, 4, 5, 7, built and tested in that order, all in 0.16.0. The founder-free test (section 8) runs only once all
+are in.
+
 ## 1. The agreed roster
+
+The roster space is served on the FileStore (part 0) on every node.
 
 One register, in a space of Dannan's own (`dannan.roster`), holds the cluster's members:
 
@@ -96,7 +117,13 @@ moves each of its slots off (section 3).
     itself (Mimir's unsent ephemeral writes) answers could not tell, naming itself. It stays that way until the
     node returns and hands over, or an operator accepts the loss through `Context::accept_loss(node, holder)`.
 
-When `removable` first answers retirable, the node that asked writes state retired (compare-and-set). Self-repair's
+Who writes retired: no one node. Every node's Placement component, on each roster change and at each look, finds
+the retiring members and asks removable for each one. When removable first answers retirable, it writes retired,
+compare-and-set on the roster version with the member still retiring. Several nodes may try, and one write wins;
+if the node driving dies, the next look on any other node finishes the job. The test: the driving node is crashed
+after removable answered retirable and before its write. Another node writes retired, once.
+
+When `removable` first answers retirable, state retired is written as above. Self-repair's
 normal case, a dead node, therefore ends retired, and its copies are rebuilt. A retired node's id never serves
 again at that incarnation. What it still holds for a holder is dealt with when it returns (section 7) or by
 accept_loss.
@@ -173,6 +200,21 @@ space's owner can, through options given when the space is opened:
 A slot stays put while any candidate's weight is unknown. Weights live in the roster, so after a join none is
 unknown. Up or down never changes the wanted set.
 
+**Two views of one roster version** (Dagda): *counted* is every member not retired, retiring included, which is
+what majorities and sweeps count; *wanted* is the active members, from which new holders are placed. Every scheme
+and Context::placement return the set together with the roster version it came from. on_roster carries the old
+and new versions, so a hosted system hands a space over with majorities in both until the new holders are caught
+up, as section 7's rule does for slots. `Placement::founded()` (and an on_founded notice) says the roster is
+founded; L2's placed spaces wait for it, so mixed S2 nodes never compute different holder sets.
+
+**Nodes::members() becomes the counted view once the roster is founded** (the coordinating session's lean,
+chosen). The alternative, leaving members() on the membership roster and adding a counted call, would leave two
+member lists for consumers to choose between, and Dagda's gap 2a open until each consumer switched. With
+members() counted, retire_agreed and self-repair close that gap with no change on Dagda's side, and every
+consumer counts one set. The cost: a node that joined the membership but is not yet in the roster is not a
+member until its join write commits, so a consumer that counted on members() growing at once sees it grow a
+little later. Before founding, members() is as today.
+
 **Context::placement moves to the agreed roster** (Dagda, 2026-12-24). Once the roster is founded,
 Context::placement and the schemes rank over its members with their agreed weights and domains. Retiring and
 retired members get no ownership, so Dagda's DATA placement, claims-follow-placement and L2 build on the same
@@ -218,8 +260,11 @@ different sets. A joiner proposes its own weight in its join write, so adding a 
 operator step:
 
 - `placement.weight` if set (the operator's number);
-- else the free capacity of `placement.capacity_path`, read through a port (CapacityProbe: the real adapter asks
-  the file system, the fake returns what a test sets);
+- else the **total** size of the file system under `placement.capacity_path`, or `placement.capacity_bytes` (a
+  byte budget for the stores) where set, read through a port (CapacityProbe: the real adapter asks the file
+  system, the fake returns what a test sets). Never free space: a node that rejoins with old data, or shares a
+  disk, would otherwise get a weight that shrinks with use, and a full node would ask for less just when it
+  should be emptied (the coordinating session);
 - else 1.
 
 After the join a weight changes only by a committed write (`Context::set_weight`, or the dannan-admin command that
@@ -242,7 +287,14 @@ Today a transfer's accept carries every name in the slot, so a slot of more than
    acknowledged, or from the start.
 2. **The fenced commit.** The transfer commits the new set as today. It carries only the names changed since the
    catch-up began, each with its version, plus a digest of the slot (the summaries' tag, 0.16.0) for the new
-   set to check against what it was sent. If the names changed since the catch-up are themselves more than one
+   set to check against what it was sent. **The race is closed by the slot's change counter.** Each acceptor
+   keeps a per-slot count of the changes it has accepted, which it already orders by ballot. The commit names the
+   count its delta was computed at, and an acceptor of the old set refuses the commit when its own count is past
+   that. The refusal carries the names changed since, and the driver goes again (or holds, step 3). A write that
+   lands after the delta was computed is therefore either carried by a later commit or refused: never lost by the
+   move. The test holds the commit's accept message in the simulated network, lets a client write a name to the
+   old set's majority, then releases the accept. The move must be refused, then go again carrying the write, and
+   the write must be read on the new set. If the names changed since the catch-up are themselves more than one
    message holds, the driver catches up again from those names, then tries the commit again.
 3. **A bounded hold, when the slot changes faster than a pass copies** (Mimir). After `hold_after` passes (default
    3) that each failed to shrink the remainder to one message, the driver asks the old set's majority to hold the
@@ -293,6 +345,11 @@ Trade-offs, for the maintainer:
   that flaps faster than retire_after is never retired automatically, but it keeps weakening its sets. Status
   shows each member's flap count, so an operator can retire it. A flap budget that retires after too many flaps
   is possible, but it is a policy, so it would be a setting, off by default.
+- **Two of four down retires nothing.** The majority that must advertise an absence counts the active members,
+  the absent one included, so with two of four down only two can advertise, which is not a majority of four.
+  That is correct: a side without a majority must not change the roster. An operator retires them by hand
+  once a majority is back, or brings one back.
+- The flap budget stays off.
 - **The cost of a wrong retire:** every slot the node held moves (paged), then moves back once it rejoins. With
   three copies on N nodes that is about 3 × 8192 / N slot copies each way. retire_after too short turns a reboot
   into two rounds of moves. Mimir's 15 minutes outlasts a Pi's reboot and an update. One hour is safer for a site
@@ -328,6 +385,8 @@ Chaos, as the coordinating session asked:
 
 - a node lost abruptly (not retired) during a move, then retired while it is down: the move finishes, its slots
   are rebuilt, and removable answers retirable without it;
+- the node driving retired crashed between removable's answer and its write: another node writes it, once;
+- a write held into the window between the delta and the commit (section 5): carried, never lost;
 - a node down, with a holder registered that cannot answer for it: it still becomes retired, and safe_to_wipe
   stays could not tell, naming the holder, until accept_loss or its return and hand-over;
 - a slot written faster than a pass copies it: it moves within the deadline under a hold no longer than hold_for,
@@ -394,5 +453,5 @@ hosted stores. The stack's clusters are tens of nodes. Up to about 250 nodes, no
 | e | the rolling upgrade | design | adverts gate each behaviour; the states and tests in section 9 |
 | f | the slot count | design | fixed at 8192; section 10 |
 | g | hosted Admissions and holders | Dagda, Mimir (answered 2026-12-24) | Dagda: the default for hosts' spaces, Context::placement on the roster, `every` including retiring with the version, on_roster plus a three-valued holder. Mimir: the default with capability candidates, an agreed set size, on_slots and holding until handed over |
-| i | the roster's durability | design | the roster space is on a durable acceptor store under the node's state directory, so the roster and its weights survive a restart of the whole cluster with a member dead (Mimir's question); what the Node's agreement store is today to be checked |
+| i | the roster's durability | design | answered: Dannan has only MemoryStore and a plain Node nothing durable, so part 0, agree::FileStore under the state directory, comes first |
 | h | self-repair's default | **the maintainer** | the choices: off, 15 minutes (Mimir), 1 hour |
