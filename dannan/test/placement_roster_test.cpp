@@ -146,6 +146,7 @@ TEST(RosterTest, TheEncodingIsTheSameOnEveryNode) {
 
 TEST(RosterTest, TheDecoderRefusesWhatTheEncoderNeverWrites) {
   const auto good = encode(three());
+  const size_t head = 4 + 1 + 8 + 4;  // mark, format, version, count
   ASSERT_GT(good.size(), head);
   // Every cut of the value.
   for (size_t length = 0; length < good.size(); ++length) EXPECT_THROW(decode(std::span<const uint8_t>(good.data(), length)), net::DecodeError) << length;
