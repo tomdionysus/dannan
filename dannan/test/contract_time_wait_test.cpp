@@ -100,6 +100,50 @@ TEST(TimeWait, ACancelledWaitNeverRuns) {
   wait->cancel();
 }
 
+// expire() ends a wait now, whatever its clock does (0.16.0): its task runs once, posted, and
+// neither a later move nor a second expire() or cancel() runs it again. What a client's stop() and
+// an early answer end their waits with, on a clock that may never move.
+TEST(TimeWait, AnExpiredWaitRunsOnceAtOnceOnAClockThatNeverMoves) {
+  boost::asio::io_context io;
+  test::SteppedTime time;
+  int fired = 0;
+  const auto wait = TimeWait::start(io.get_executor(), time, time.now() + 1h, [&] { ++fired; });
+  wait->expire();
+  EXPECT_EQ(fired, 0);
+  EXPECT_TRUE(wait->over());
+  EXPECT_EQ(time.watchers(), 0u);
+  io.run();
+  EXPECT_EQ(fired, 1);
+  wait->expire();
+  wait->cancel();
+  time.advance(2h);
+  io.restart();
+  io.run();
+  EXPECT_EQ(fired, 1);
+  // A cancelled wait stays cancelled.
+  const auto cancelled = TimeWait::start(io.get_executor(), time, time.now() + 1h, [&] { fired += 100; });
+  cancelled->cancel();
+  cancelled->expire();
+  io.restart();
+  io.run();
+  EXPECT_EQ(fired, 1);
+}
+
+// On a source that does not watch, expire() also lets the polling timer go, so the io_context's
+// run() returns at once rather than at the wait's time.
+TEST(TimeWait, AnExpiredWaitOnTheRealClockLeavesNoTimer) {
+  boost::asio::io_context io;
+  const SteadyTimeSource time;
+  int fired = 0;
+  const auto wait = TimeWait::start(io.get_executor(), time, time.now() + 1h, [&] { ++fired; });
+  io.run_one();  // the first poll arms the timer
+  wait->expire();
+  const auto began = std::chrono::steady_clock::now();
+  io.run();
+  EXPECT_EQ(fired, 1);
+  EXPECT_LT(std::chrono::steady_clock::now() - began, 10s);
+}
+
 // The real clock says nothing: one timer, exact.
 TEST(TimeWait, OnTheRealClockOneTimerWaits) {
   boost::asio::io_context io;

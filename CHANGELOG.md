@@ -4,6 +4,56 @@
   service, whatever scope the route names (Tir Admin's contract, admin-api.md). Before, a route's scope was matched
   exactly, so a person holding only admin was refused the read routes. No other scope includes another, and
   `whoami` still answers the scopes as granted.
+- Fixed, relays: a DATA circuit opened before an end's DATA lane to the relay was up carried its bulk on CONTROL
+  for as long as it lived, at the relay and at that end, in front of the pings on the CONTROL session (law 1). It
+  now moves onto DATA, at each hop, once that lane is up; never back down. New: `reach::PathStats::end_circuits`,
+  the circuits a node is an end of and the lane each takes to its relay, so all four carriers can be read.
+- Fixed, relays: a DATA circuit asked for while the far end's DATA lane to the relay was down, or both ends' were, was
+  not made: the far end's handshake is timed from the offer, and the relay waited for that lane after it. The relay now
+  waits for neither lane, and takes one when it lands. The opener, the relay and the far end also each waited up to a connect timeout for a lane, and together outlasted the time the opener
+  gave them. An open now has one deadline, the caller's: `reach::Paths::make_path` and `net::ClientOptions::make_path`
+  take it as `within`, `relay_open` and `relay_offer` carry what is left of it (wire 4), and no wait inside passes it. A
+  wait for a lane takes at most half of what is left, so there is time to go on by CONTROL; punches leave half for the
+  relays.
+- Fixed, level 0 paths: the client's wait for a path, and the handshake on a punched or relayed stream it adopts,
+  were bounded on real timers, though the path maker counted the same deadline on `ClientOptions::time`. Both now
+  count on `time`, so one deadline runs on one clock and a stepped clock ends them. So do a dial's own bound
+  (`connect_timeout`, counted from the call) and the waits for a peer's reverse dial or its session. `Client::stop()`
+  ends every such wait at once, on any clock, one that never moves included.
+- Fixed, level 0 paths: a simultaneous open whose connect met the far end just as its attempt's timeout or its window
+  ended closed the socket under the connect's answer, and the answer then threw on the dead socket and ended the
+  process. The timeout and the window now cancel a connect rather than close it, and a connect that met the far end is
+  taken as the connection it is.
+- Added, API, tests only: `reach::PunchOptions::connect_answered`, run on the open's strand as a connect answers, with
+  the answer acted on after whatever it queued, so a test can end an attempt between the two.
+- Changed, API: `reach::observe_from` and `reach::simultaneous_open` take the caller's `contract::TimeSource` after the
+  io_context, and a last `BoundTold` that is told the call's bound before it waits. An observation's timeout, and an
+  open's window, its attempts' timeouts and its pauses, all count on that time; the observation's real-clock guard is
+  gone. `expire()` on the told bound ends the call at once. `reach::Paths::stop()` ends every observation and open
+  under way, on any clock.
+- Changed: the client's heartbeat and pings, the path maker's remaining waits and the server's accept pause and handshake
+  bound count on their owner's `TimeSource` too, so no wait in the client, the path maker or the server is on a real timer.
+  Dannan's IoC check now refuses a real timer, a sleep or a real `wait_for` outside the adapters and the root.
+  `Server::stop()` ends a handshake's bound and the accept pause on any clock.
+- New, API: `net::ServerOptions::accept_pause` (100 ms, as before): how long the listener waits, on `time`, before
+  accepting again after an accept failed.
+- New: `contract::TimeWait::expire()` ends a wait now: its task is posted once, at once, unless the wait is already
+  over, and on a clock that is not watched its polling timer is let go.
+- New, API: a session's room and a client's route are told. `net::Session::notify` and `net::Client::send_paced` take
+  a last `room`: a send refused because the queue is full leaves it waiting, registered under the lock that refused, and
+  it is posted to the caller's executor once, true when a write has made room, false when the session closes.
+  `net::Client::when_route(peer, lane, executor, told)` posts `told` once, true when a route is there (at once if it is
+  now), false at `stop()`; the look and the registration are one step under the client's lock, so no route is missed
+  between them, and `drop_route_wait(id)` lets a waiter whose own bound passed go. The path maker waits on these
+  rather than retrying every 5 ms of real time: a relay's circuit, and an end's, that its session takes nothing from
+  within `finish_wait` ends; a wait for a DATA lane is woken by the lane, bounded on the node's time.
+  `reach::PathsConfig::full_hook` and `NodeConfig::relay_full_hook` (tests only) refuse an end's chunks as full.
+- Fixed, transactions: with a replica away, `Agreement::txn_sweep()` spent its whole deadline forgetting the cleared names of
+  the first slot that had any, since a forget needs every replica, and so never reached the slots after it: a dead owner's
+  records there were finished by no sweep until the replica came back (Kvasir's finding). No answer was wrong; a reader that
+  met an intent still finished it. A sweep now finishes every slot's records first and forgets names afterwards, each forget
+  waiting `AgreementTuning::resolve_wait` at most. **Behaviour change:** `Swept::left` also counts what a sweep that stopped
+  had found and not dealt with, and a sweep stopped while forgetting says so in `why`.
 - New, JSON: `json::ParseOptions` and a `json::parse` overload taking it. With `refuse_wide_integers` (off by default) a
   parse refuses an integer outside int64 and uint64, which Boost.JSON otherwise makes a double and so loses digits, and
   `why` says at which byte it began (Ilmarinen's `--jq`, which must not differ from gojq silently). Exact integers of any

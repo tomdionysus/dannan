@@ -61,9 +61,13 @@ struct DANNAN_API PunchReply {  // to either: whether it goes ahead, and the oth
   net::Endpoint at;
   net::PathToken token{};
 };
+// `within`, here and in RelayOffer: what is left of the time the whole open has. Whoever takes the
+// message ends every wait of its own inside it, counted from when it arrived; on the wire as whole
+// milliseconds in 32 bits (0.16.0).
 struct DANNAN_API RelayOpen {  // to a relay: open a circuit to `target`
   identity::NodeId target;
   net::Lane lane = net::Lane::control;
+  std::chrono::milliseconds within{0};
 };
 struct DANNAN_API RelayOpenReply {
   uint64_t circuit = 0;  // zero: refused
@@ -75,6 +79,7 @@ struct DANNAN_API RelayOffer {  // from the relay to the target
   identity::NodeId from;
   net::Lane lane = net::Lane::control;
   net::PathToken token{};
+  std::chrono::milliseconds within{0};
 };
 struct DANNAN_API RelayOfferReply {
   bool accepted = false;
@@ -156,13 +161,18 @@ struct DANNAN_API Observation {
 // with one peer, when the port was preserved; relay_only otherwise.
 DANNAN_API membership::PathClass classify(const Observation& observation);
 
+// What an observation or a simultaneous open tells of its bound before it waits (0.16.0): expire()
+// on it ends the call at once, as its timeout would, on any clock. A caller that stops keeps them.
+using BoundTold = std::function<void(const std::shared_ptr<contract::TimeWait>&)>;
+
 // Waits on the network, so never on an io thread: a probe-lane handshake
 // from local `port` (zero: any) to `to`, which must authenticate as
-// `expected`, and the address the ack says it came from. Throws
-// std::runtime_error.
-DANNAN_API std::pair<uint16_t, net::Endpoint> observe_from(boost::asio::io_context& io, const net::Credentials& key, const membership::NodeRecord& local,
-                                                           uint16_t port, const net::Endpoint& to, const identity::NodeId& expected,
-                                                           std::chrono::milliseconds timeout);
+// `expected`, and the address the ack says it came from. Bounded by `timeout`
+// on `time` (0.16.0), told to `bound_told`. Throws std::runtime_error.
+DANNAN_API std::pair<uint16_t, net::Endpoint> observe_from(boost::asio::io_context& io, const contract::TimeSource& time, const net::Credentials& key,
+                                                           const membership::NodeRecord& local, uint16_t port, const net::Endpoint& to,
+                                                           const identity::NodeId& expected, std::chrono::milliseconds timeout,
+                                                           const BoundTold& bound_told = {});
 
 // How a simultaneous open goes (0.13.0, the audit: the caller's, these defaults as before).
 struct DANNAN_API PunchOptions {
@@ -172,16 +182,22 @@ struct DANNAN_API PunchOptions {
   std::chrono::milliseconds attempt_timeout{700};
   // The pause before another attempt after one failed other than by refusal.
   std::chrono::milliseconds retry_pause{100};
+  // Tests only (0.16.0): runs on the open's strand as a connect answers, and the answer is acted on
+  // after whatever it queued there, so a test can end the attempt between the two.
+  std::function<void()> connect_answered;
 };
 
 // A TCP simultaneous open from local `port` to `to`, retried until
 // `within` has passed: `done` gets the connected descriptor and its address
-// family, or -1 and why not. Waits on nothing. The retries' jitter is seeded from `entropy`,
-// drawn at the call. Tests only: `retrying` runs on
+// family, or -1 and why not. Waits on nothing. Every wait in it, the window, each attempt's
+// timeout and the pauses, is on `time` (0.16.0); the window is told to `bound_told`, and its
+// expire() ends the open, an attempt in flight included. The retries' jitter is seeded from
+// `entropy`, drawn at the call. Tests only: `retrying` runs on
 // the open's strand as a retry begins while the port is listening.
-DANNAN_API void simultaneous_open(boost::asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
-                                  crypto::Entropy& entropy, std::function<void(int descriptor, int family, std::string why)> done,
-                                  std::function<void()> retrying = {}, PunchOptions options = {});
+DANNAN_API void simultaneous_open(boost::asio::io_context& io, const contract::TimeSource& time, uint16_t port, const net::Endpoint& to,
+                                  std::chrono::milliseconds within, crypto::Entropy& entropy,
+                                  std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying = {},
+                                  PunchOptions options = {}, const BoundTold& bound_told = {});
 
 struct DANNAN_API PathsConfig {
   /// What the bounds below are told by: the node's; required, and it outlives the Paths.
@@ -198,10 +214,16 @@ struct DANNAN_API PathsConfig {
   // false) or as it would forward it, as a session dying with it would; `toward_b` is the
   // chunk's way, to the end the circuit was opened to.
   std::function<bool(uint64_t sequence, bool forwarding, bool toward_b)> drop_hook;
+  // Tests only: an end's send of a circuit's chunk this says to is refused as full before it
+  // reaches the session, as a session that never drains would, so no room is ever told.
+  std::function<bool(uint64_t circuit)> full_hook;
   // Tests only: where a punch this node asked for opens to, given its own punch port and the
   // far end's endpoint the broker answered. A crossed punch (its own port as its target, the
   // fault hosted CI met) is made on demand by answering the first with that port.
   std::function<net::Endpoint(uint16_t local_port, const net::Endpoint& target)> punch_target_hook;
+  // Tests only: told on the waiting thread as a wait for a DATA lane to `peer` begins, before it
+  // looks at the time again, with how long it may last: a test steps its clock past it.
+  std::function<void(const identity::NodeId& peer, std::chrono::milliseconds bound)> lane_wait_hook;
   // How long both ends keep trying a simultaneous open.
   std::chrono::milliseconds punch_window{3000};
   // Whether this node forwards circuits for others. CONTROL circuits are
@@ -242,6 +264,16 @@ struct DANNAN_API CircuitStats {
   net::Lane carrier_b = net::Lane::control;
 };
 
+// A circuit this node is an end of, for Status (0.16.0).
+struct DANNAN_API CircuitEndStats {
+  uint64_t circuit = 0;
+  identity::NodeId relay;
+  identity::NodeId far_end;
+  net::Lane lane = net::Lane::control;
+  // The lane to the relay its bytes take now.
+  net::Lane carrier = net::Lane::control;
+};
+
 struct DANNAN_API PathStats {
   uint64_t punches_tried = 0;
   uint64_t punches_made = 0;
@@ -266,6 +298,8 @@ struct DANNAN_API PathStats {
   uint64_t relay_closes_expired = 0;
   uint64_t finishes_expired = 0;
   std::vector<CircuitStats> circuits;
+  // The circuits this node is an end of (0.16.0).
+  std::vector<CircuitEndStats> end_circuits;
 };
 
 // Level 0 for one node: the path maker the client asks (make_path), the
@@ -287,8 +321,10 @@ class DANNAN_API Paths {
   Paths& operator=(const Paths&) = delete;
 
   // The client's make_path: queued for a worker, which tries a punch
-  // through each broker, then each relay, and adopts the first stream made.
-  void make_path(const identity::NodeId& peer, net::Lane lane, std::function<void(std::string)> failed);
+  // through each broker, then each relay, and adopts the first stream made. `within` is how
+  // long the caller waits for it, counted from this call: no wait inside outlasts it, at
+  // the relay and the far end included, and the punches leave half of it for the relays.
+  void make_path(const identity::NodeId& peer, net::Lane lane, std::chrono::milliseconds within, std::function<void(std::string)> failed);
 
   // The handlers, by type.
   net::Handled punch_request(const membership::NodeRecord& from, const net::Message& request);
@@ -309,7 +345,8 @@ class DANNAN_API Paths {
   void sweep();
   PathStats stats() const;
 
-  // Stops the workers and closes every circuit and pump.
+  // Stops the workers and closes every circuit and pump. An observation or an open under way, here
+  // or on a caller's thread, ends at once on any clock: stop() expires its bound (0.16.0).
   void stop();
 
  private:
@@ -347,9 +384,10 @@ class DANNAN_API Paths {
   };
 
   void work(std::stop_token stop);
-  std::string try_punch(const membership::NodeRecord& self, const membership::NodeRecord& peer, net::Lane lane);
-  std::string try_relay(const membership::NodeRecord& peer, net::Lane lane);
-  // Adopts `descriptor` and waits for the handshake's verdict.
+  std::string try_punch(const membership::NodeRecord& self, const membership::NodeRecord& peer, net::Lane lane, contract::TimePoint until);
+  std::string try_relay(const membership::NodeRecord& peer, net::Lane lane, contract::TimePoint until);
+  // Adopts `descriptor` and waits for the handshake's verdict, which the client's own handshake bound
+  // makes sure of; stop() ends the wait whatever the client's clock does (0.16.0).
   std::string adopt_and_wait(int descriptor, int family, const identity::NodeId& peer, net::Lane lane, net::Role role, net::Purpose purpose,
                              net::PathToken token);
   // An end of a circuit at this node: its pump, registered before any byte
@@ -366,17 +404,34 @@ class DANNAN_API Paths {
   // The session toward one end is gone: the other end is told, after what
   // it is still owed.
   void lost(uint64_t circuit, bool toward_b);
-  // A control notification that must arrive: waits out a full queue, goes by CONTROL
-  // when `lane`'s route is gone, and gives up only when that is gone too (the relay's
-  // sweep then ends the circuit).
-  void send_until_taken(identity::NodeId peer, net::Lane lane, net::Message message);
+  // A control notification that must arrive: waits out a full queue until `until` (the finish
+  // bound from now, by default), goes by CONTROL when `lane`'s route is gone, and gives up when
+  // that is gone too or the bound passes (the relay's sweep then ends the circuit).
+  void send_until_taken(identity::NodeId peer, net::Lane lane, net::Message message, contract::TimePoint until = {});
   // The lane a circuit's bytes take to `peer`: the one the circuit is for, so
   // bulk never waits in front of CONTROL's pings, or CONTROL with no route on it.
   net::Lane carrier_to(const identity::NodeId& peer, net::Lane lane) const;
-  // Waits, within the connect timeout, for a DATA route to `peer`.
-  void await_data_lane(const identity::NodeId& peer) const;
-  // Runs `f` shortly, if this object has not stopped by then.
-  void shortly(std::function<void(Paths&)> f);
+  // Waits for a DATA route to `peer`, within the connect timeout and half of what is left
+  // before `until`, so there is always time to go on by CONTROL without one.
+  void await_data_lane(const identity::NodeId& peer, contract::TimePoint until);
+  // A worker's wait for an answer that comes on another thread: the first end() wins and wakes it.
+  // Nothing in it looks at a clock; whoever starts the wait arms its bound (0.16.0).
+  struct Waiter {
+    contract::Mutex mutex;
+    std::condition_variable_any woken;
+    bool done DANNAN_GUARDED_BY(mutex) = false;
+    std::string why DANNAN_GUARDED_BY(mutex);
+    void end(std::string reason);
+    // Waits for end(), on no clock: the bound and stop() are what end it.
+    std::string wait();
+  };
+  // A waiter stop() ends with "stopped", ended so at once if this object has stopped.
+  std::shared_ptr<Waiter> make_waiter();
+  // What is left before `until`, at most `cap` and at least a millisecond, as a call's deadline.
+  std::chrono::milliseconds left(contract::TimePoint until, std::chrono::milliseconds cap) const;
+  // What an observation or an open made here tells its bound to: kept while it lasts so stop() can
+  // end it, or ended at once if this object has stopped.
+  BoundTold keep_bound();
   // Runs `f` once the node's time reaches `at`, if this object has not stopped by then. A wait
   // is dropped by stop(): none outlives the time it waits on.
   void once_at(contract::TimePoint at, std::function<void(Paths&)> f);
@@ -410,6 +465,10 @@ class DANNAN_API Paths {
   // once_at()'s waits still to come.
   std::map<uint64_t, std::shared_ptr<contract::TimeWait>> _waits DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_wait DANNAN_GUARDED_BY(_mutex) = 0;
+  // The bounds of observations and opens under way, ended by stop() (0.16.0).
+  std::vector<std::weak_ptr<contract::TimeWait>> _bounds DANNAN_GUARDED_BY(_mutex);
+  // The workers' waits under way, ended by stop() (0.16.0).
+  std::vector<std::weak_ptr<Waiter>> _waiters DANNAN_GUARDED_BY(_mutex);
   std::vector<std::jthread> _workers;
 };
 
