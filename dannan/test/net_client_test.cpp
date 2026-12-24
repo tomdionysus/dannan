@@ -1711,6 +1711,59 @@ TEST(Client, ACallIsIdleFromWhenItWasMadeNotWhenItWasPlaced) {
   EXPECT_EQ(handle->idle_for(), std::chrono::milliseconds::max());
 }
 
+// ClientOptions::resolve's fake: keeps each name's answer until the test gives it.
+struct HeldResolver {
+  // What the options are given.
+  auto seam() {
+    return [this](const std::string& host, const std::string& service, asio::any_io_executor strand, ClientOptions::Resolved resolved) {
+      std::lock_guard lock(mutex);
+      asked_host = host;
+      asked_service = service;
+      on = std::move(strand);
+      held = std::move(resolved);
+      ++asked;
+      changed.notify_all();
+    };
+  }
+  // True once `count` names have been asked for.
+  bool wait_asked(int count, std::chrono::milliseconds within = 10s) {
+    std::unique_lock lock(mutex);
+    return changed.wait_for(lock, within, [&] { return asked >= count; });
+  }
+  // The last name asked for, as host:service.
+  std::string asked_for() {
+    std::lock_guard lock(mutex);
+    return asked_host + ":" + asked_service;
+  }
+  // Gives the answer held, on the dial's strand, and returns once the dial has been told. False when no answer is
+  // held, or the dial was not told within ten seconds.
+  bool answer(const boost::system::error_code& error, std::vector<asio::ip::tcp::endpoint> endpoints = {}) {
+    asio::any_io_executor strand;
+    ClientOptions::Resolved resolved;
+    {
+      std::lock_guard lock(mutex);
+      if (!held) return false;
+      strand = std::move(on);
+      resolved = std::move(held);
+      held = nullptr;
+    }
+    auto told = std::make_shared<std::promise<void>>();
+    auto ran = told->get_future();
+    asio::post(strand, [resolved, error, endpoints, told] {
+      resolved(error, endpoints);
+      told->set_value();
+    });
+    return ran.wait_for(10s) == std::future_status::ready;
+  }
+  std::mutex mutex;
+  std::condition_variable changed;
+  asio::any_io_executor on;
+  ClientOptions::Resolved held;
+  int asked = 0;
+  std::string asked_host;
+  std::string asked_service;
+};
+
 // A call's handle: cancelled before or after admission it completes at
 // once as cancelled; promoted it travels at the new class; idle_for says how
 // long the reply has been coming; aborted, the route goes with it.
@@ -2549,59 +2602,6 @@ struct Silent {
 struct AtExit {
   std::function<void()> run;
   ~AtExit() { run(); }
-};
-
-// ClientOptions::resolve's fake: keeps each name's answer until the test gives it.
-struct HeldResolver {
-  // What the options are given.
-  auto seam() {
-    return [this](const std::string& host, const std::string& service, asio::any_io_executor strand, ClientOptions::Resolved resolved) {
-      std::lock_guard lock(mutex);
-      asked_host = host;
-      asked_service = service;
-      on = std::move(strand);
-      held = std::move(resolved);
-      ++asked;
-      changed.notify_all();
-    };
-  }
-  // True once `count` names have been asked for.
-  bool wait_asked(int count, std::chrono::milliseconds within = 10s) {
-    std::unique_lock lock(mutex);
-    return changed.wait_for(lock, within, [&] { return asked >= count; });
-  }
-  // The last name asked for, as host:service.
-  std::string asked_for() {
-    std::lock_guard lock(mutex);
-    return asked_host + ":" + asked_service;
-  }
-  // Gives the answer held, on the dial's strand, and returns once the dial has been told. False when no answer is
-  // held, or the dial was not told within ten seconds.
-  bool answer(const boost::system::error_code& error, std::vector<asio::ip::tcp::endpoint> endpoints = {}) {
-    asio::any_io_executor strand;
-    ClientOptions::Resolved resolved;
-    {
-      std::lock_guard lock(mutex);
-      if (!held) return false;
-      strand = std::move(on);
-      resolved = std::move(held);
-      held = nullptr;
-    }
-    auto told = std::make_shared<std::promise<void>>();
-    auto ran = told->get_future();
-    asio::post(strand, [resolved, error, endpoints, told] {
-      resolved(error, endpoints);
-      told->set_value();
-    });
-    return ran.wait_for(10s) == std::future_status::ready;
-  }
-  std::mutex mutex;
-  std::condition_variable changed;
-  asio::any_io_executor on;
-  ClientOptions::Resolved held;
-  int asked = 0;
-  std::string asked_host;
-  std::string asked_service;
 };
 
 // A stepped clock that holds one thread's next reading at a gate: where a test stands between adopt() counting an
