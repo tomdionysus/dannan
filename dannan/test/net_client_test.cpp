@@ -1782,15 +1782,24 @@ TEST(Client, ACallHandleCancelsPromotesAndAborts) {
   EXPECT_NE(future.get().failure.find("cancelled"), std::string::npos);
   EXPECT_EQ(handle->idle_for(), std::chrono::milliseconds::max());
   b.gate.open();
-  // Cancelled before the dial completes: never placed.
+  // Cancelled before the dial completes: never placed. The caller's node holds c's name until the cancel has completed
+  // the call, so the dial cannot finish first; left to a loopback dial, a slow test thread lost that race.
   Node c(io);
+  HeldResolver names;
+  ClientOptions held_names;
+  held_names.resolve = names.seam();
+  Node d(io, held_names);
   auto early = std::make_shared<std::promise<CallOutcome>>();
   auto pending =
-      a.client->call(c.self, message::ping, {}, FrameType::control, io.context.get_executor(), [early](CallOutcome o) { early->set_value(std::move(o)); });
+      d.client->call(c.self, message::ping, {}, FrameType::control, io.context.get_executor(), [early](CallOutcome o) { early->set_value(std::move(o)); });
+  ASSERT_TRUE(names.wait_asked(1)) << "the dial did not ask for its name";
   pending->cancel();
   auto early_future = early->get_future();
   ASSERT_EQ(early_future.wait_for(5s), std::future_status::ready);
-  EXPECT_FALSE(early_future.get().reply);
+  const auto early_outcome = early_future.get();
+  EXPECT_FALSE(early_outcome.reply);
+  EXPECT_NE(early_outcome.failure.find("cancelled"), std::string::npos);
+  ASSERT_TRUE(names.answer({}, {asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), c.self.port)}));
   // Aborted: the call fails and the session it was on is closed.
   ASSERT_TRUE(call(a, b.self).reply);
   auto aborted = std::make_shared<std::promise<CallOutcome>>();
