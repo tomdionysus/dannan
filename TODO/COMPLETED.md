@@ -4,6 +4,15 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## LLMS for 0.16.0, and catch_up()'s contract, in 0.16.0 (2026-12-23)
+
+One squash onto develop, 175629e4, from feature/llms-0.16. Docs only: LLMS.yaml brought to 0.16.0, and a paragraph in `Agreement::catch_up()`'s contract
+saying the store must not be voting on the names while the call runs (Mimir's reading, confirmed against the code: the install is the store's own
+load and keep, outside the acceptor's order). No tests: nothing that runs changed.
+
+- Gate: the one gate of the four landings, at e1720487: build 0, dannan_tests 2832 passed, none failed, docs 0. ci.sh check 0. This is the gated tree: `git diff` of this
+  commit against e1720487 is empty outside TODO.
+
 ## A sweep finishes every slot's records before it forgets any name (Kvasir's finding), in 0.16.0 (2026-12-23)
 
 One squash onto develop, 455e77b4, from fix/sweep-finishes-first (placed in 0.16.0 by the maintainer, asked by question: "Yes, in 0.16.0").
