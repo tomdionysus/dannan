@@ -40,6 +40,29 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
+- **NOW, 2026-12-24 08:00Z (read this first; the long items below are the history).** The hold is lifted (run
+  51509941577 green); the hosted reds, the gate of four, the scope rule, the Codec, the failed-start mend and the
+  sign-on are all landed AND done (the sign-on: c9ec9fd3, gate 3078 of 3078, run 51517747013 green; waiters told).
+  Next, in order:
+  1. **The fuzz mend** (`fix/fuzz-instrument`, build/fuzz/wt-fuzz, tip 71e2e7f9 with develop merged, ci.sh check 0).
+     **Proof done on a Pi** (build/fuzz-proof.log, build/fuzz-proof-after.log): dannan_fuzz_records, seed 1, 50000 runs,
+     cov: 87 before, 382 after; a planted read one byte past the input in net::decode_interest (scratch copies only)
+     unreported before, ASan heap-buffer-overflow at fanout.cpp:78 after. The proof found a fault in the mend's first
+     version (GCC as C refused fuzzer-no-link; mended in 35988bbe: C takes the flags only when its compiler accepts them).
+     Sent to the coordinating session. To do: gate once on a Pi, land with a rec.py `fuzz` key, follow the hosted run.
+  2. **The typed transaction kind** (build/txn/wt-txnkind, six commits): reds on a Pi, gate, land; tell Epona, Kvasir
+     and the coordinating session.
+  3. **Contended-round fairness:** a sim test seen red first; tell Mimir.
+  4. **Release:** Boost 1.93.0, the sanitized packages, the full matrix once, the README's wire version (line 272); the
+     maintainer's fresh yes by AskUserQuestion, the coordinating session copied; flag the maintainer to publish apt.
+  5. Final handoff in COMPLETED.md and the scratch cleared (the Resume list in the last summary; build/fuzzproof too).
+  - **Waiting on the coordinating session:** its ruling on the gate proposal, sent 2026-12-24: a clang compile step in
+    tools/ci.sh's gate (a kept clang tree, every object, no link, no tests). Measured once on a Pi: the whole tree from
+    empty, 304 objects, build 0, no warning, 99.2 core-minutes of CPU (5797 s user, 156 s sys), 69.3 min wall at -j2
+    (build/clang-whole.log). Recommended over compiling only changed sources, which misses a header's includers.
+  - **For the maintainer after the tag** (build/handoff-notes.txt): Aonbharr's lingering-close report (an answer before
+    the body is read is followed by a close that can reset the client; stream.cpp:414 shut_down() closes at once;
+    confirmed by reading, no test yet; 0.17.0 recommended), with the list already there.
 - **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
@@ -1137,6 +1160,14 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The hold on develop is lifted (2026-12-24):** hosted run 51509941577 on the reds' squash ended green with every
+  witness the coordinating session named. Reason: its condition, a whole green hosted run, was met.
+- **A libFuzzer build leaves the C targets uninstrumented when the C compiler has no libFuzzer (2026-12-24),** with a
+  status line, rather than refusing. Reason: GCC as C beside clang++ is the guide's own example and broke the build; the
+  only C target is the vendored SHA-1, which links fine uninstrumented; no nanny code.
+- **Aonbharr's lingering close is not taken into 0.16.0 (2026-12-24).** Reason: the maintainer's focus on 0.16.0 and
+  the rule that a consumer's ask needs a proven fault and the maintainer's yes; Aonbharr says it is not urgent.
 
 - **No code is pushed to develop while hosted run 51484642262 is pending (the coordinating session, 2026-12-24).**
   Reason: GitHub keeps one pending run a branch, so each push of code cancels the one before; three landings (the
