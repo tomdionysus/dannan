@@ -40,30 +40,40 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-24 08:20Z (read this first; the long items below are the history).** The hold is lifted (run
-  51509941577 green); the hosted reds, the gate of four, the scope rule, the Codec, the failed-start mend and the
-  sign-on are all landed AND done (the sign-on: c9ec9fd3, gate 3078 of 3078, run 51517747013 green; waiters told).
-  Next, in order:
-  1. **The fuzz mend: LANDED** (ddd82752, record b80efb0c; gate 3078 of 3078 at 71e2e7f9, build 0, docs 0; proof:
-     cov 87 before, 382 after, the planted read caught only after). Hosted run 51538837083 on b80efb0c: **one red,
-     package (x86-64), at its Boost step**: a 403 from GitHub cloning dannan-boost (public, ls-remote answers), before
-     any Dannan code; reported to the coordinating session with a recommendation to re-run that one job; its word awaited.
-     Epona is told when the run is green.
-  2. **The typed transaction kind** (build/txn/wt-txnkind, six commits; tests commits 838e2aed and 5b6458c8): reds
-     RUNNING on a Pi from build/txn/wt-txnred (detached at 5b6458c8), filter Agree*:*Transaction*:*Guarded*:*Stepwise*,
-     log build/txn-red.log; then greens at the tip, merge develop, gate, land with a new rec.py key; tell Epona, Kvasir
-     and the coordinating session.
-  3. **Contended-round fairness:** a sim test seen red first; tell Mimir.
-  4. **Release:** Boost 1.93.0, the sanitized packages, the full matrix once, the README's wire version (line 272); the
-     maintainer's fresh yes by AskUserQuestion, the coordinating session copied; flag the maintainer to publish apt.
-  5. Final handoff in COMPLETED.md and the scratch cleared (the Resume list in the last summary; build/fuzzproof too).
-  - **Waiting on the coordinating session:** its ruling on the gate proposal, sent 2026-12-24: a clang compile step in
-    tools/ci.sh's gate (a kept clang tree, every object, no link, no tests). Measured once on a Pi: the whole tree from
-    empty, 304 objects, build 0, no warning, 99.2 core-minutes of CPU (5797 s user, 156 s sys), 69.3 min wall at -j2
-    (build/clang-whole.log). Recommended over compiling only changed sources, which misses a header's includers.
-  - **For the maintainer after the tag** (build/handoff-notes.txt): Aonbharr's lingering-close report (an answer before
-    the body is read is followed by a close that can reset the client; stream.cpp:414 shut_down() closes at once;
-    confirmed by reading, no test yet; 0.17.0 recommended), with the list already there.
+- **NOW, 2026-12-24 10:45Z (read this first; the long items below are the history).** Landed and recorded: the fuzz
+  mend (ddd82752, record b80efb0c, gate 3078 of 3078) and the typed transaction kind with the decide's acceptors
+  (7b9d70c9, record 1ab83ebc, gate 3120 of 3120 at 9583133e; reds on a Pi: 24 kind tests at 838e2aed, 11 of 12 list
+  tests at 5b6458c8, the five greens being the no-kind and names-nobody cases). Hosted: run 51538837083 (fuzz) had one
+  red, package (x86-64), a 403 from GitHub cloning dannan-boost before any build; the coordinating session approved
+  re-running that one job once (a second failure is a finding on dannan-boost's reach from runners, not a loop);
+  re-run started. Run 51566130618 on 1ab83ebc: followed (build/follow-run.sh, logs build/ci-fuzz-rerun.log and
+  build/ci-txnkind.log). When both are green: tell Epona (fuzz, typed kind), Kvasir (typed kind and lists), the
+  coordinating session (counts). Next, in order:
+  1. **The admin kit's OpenAPI** (the maintainer, 2026-12-24: "0.16.0"; Aonbharr's ask): optional JSON on RouteOptions
+     (parameters, request body, responses by status with headers, a list's item schema) and component schemas on
+     ApiOptions, merged into openapi() and not validated. Tests red first, code, docs; one gate; land. Tell Aonbharr
+     the answer first (not yet sent).
+  2. **The TLS groups list (Louhi's finding; the coordinating session: check and mend in 0.16.0, red first).** Found by
+     reading: no non-test path joins a classical group with ":": the Suite's default is X25519MLKEM768 alone and a list
+     is required (certificates.cpp:302); the docs, guide and LLMS have no classical list example. The one case is the
+     test fixture tls_tuning.h:36 classical_tuning(), "X25519MLKEM768:X25519:P-256". Mend it to "/" with a test that the
+     hybrid is chosen by a hybrid-capable client against it, red first; a line in the TLS guide on "/" for a mixed list.
+     Report the finding to the coordinating session (not yet sent).
+  3. **The clang gate step** (adopted by the coordinating session as proposed): its own branch and gate, a kept tree at
+     build/ci/clang in tools/ci.sh's gate, compile only. In 0.16.0 if ready before the tag; it never delays the tag.
+  4. **Dagda's note:** a CHANGELOG line that the Codec's new `chain` member stops a two-member brace initialiser under
+     -Werror=missing-field-initializers (docs only).
+  5. Contended-round fairness (a sim test seen red first; tell Mimir). Then the release (Boost 1.93.0, sanitized
+     packages, full matrix once, README wire version line 272, the maintainer's fresh yes, flag apt), the final
+     handoff and the scratch cleared (also build/txn/wt-txnred).
+  - **Consumer asks to put to the maintainer in one round** (none started; a proven hole and his yes first):
+    Aonbharr's shared error table in the kit (`internal` 500, `short_of_majority` 503 with held/needed/members,
+    `no_majority` 409, evidence fields on refuse()); HEAD beside GET on the kit's own routes (RFC 9110 9.1); 404 for
+    the manifest when no module; Anghammarad's per-request checks inside a handler (Call::has_scope,
+    demand_step_up, demand_scope, answering as the route-level checks do). Manannan's groups ask was withdrawn.
+  - **To tell the coordinating session:** where Aonbharr's lingering close goes (stream.cpp:414 shut_down() closes at
+    once after shutdown_send; confirmed by reading, no test; my recommendation 0.17.0) — not yet sent.
+  - **For the maintainer after the tag** (build/handoff-notes.txt): the list already there.
 - **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
@@ -1162,6 +1172,17 @@ once they are on apt.
 
 ## Decisions
 
+- **The admin kit's OpenAPI goes in 0.16.0 (the maintainer, asked by question, 2026-12-24: "0.16.0").** Reason: Aonbharr
+  waits on it to move onto the kit, and the change is additive (optional JSON on RouteOptions, component schemas on
+  ApiOptions, merged, not validated).
+- **The hosted package job that failed on a 403 from GitHub is re-run once (the coordinating session, 2026-12-24).**
+  Reason: it failed cloning dannan-boost before any build, so it is infrastructure, not a red test; a second failure is
+  a finding on dannan-boost's reach from runners.
+- **The clang compile step joins the gate (the coordinating session, 2026-12-24, as proposed).** Reason: a header's
+  includers are compiled only by the whole tree; measured 99.2 core-minutes from empty, far less kept. Own branch and
+  gate; in 0.16.0 only if ready before the tag, never delaying it.
+- **The TLS groups list is checked and mended in 0.16.0, red first (the coordinating session, 2026-12-24).** Reason:
+  every consumer copies Dannan's examples and fixtures; ":" in a mixed list lets a hybrid-capable peer settle for X25519.
 - **The hold on develop is lifted (2026-12-24):** hosted run 51509941577 on the reds' squash ended green with every
   witness the coordinating session named. Reason: its condition, a whole green hosted run, was met.
 - **A libFuzzer build leaves the C targets uninstrumented when the C compiler has no libFuzzer (2026-12-24),** with a
