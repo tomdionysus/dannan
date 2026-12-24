@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <boost/asio/post.hpp>
 #include <limits>
+#include <stdexcept>
+#include <string>
 
 #include "dannan/agree/transaction.h"
 #include "dannan/identity/crypto.h"
@@ -17,7 +19,11 @@
 namespace dannan::agree {
 
 MemoryStore::MemoryStore(boost::asio::any_io_executor executor, bool ready, Codec codec, std::optional<status::ScopedLogger> log, std::string space)
-    : _executor(std::move(executor)), _ready(ready), _codec(std::move(codec)), _log(std::move(log)), _space(std::move(space)) {}
+    : _executor(std::move(executor)), _ready(ready), _codec(std::move(codec)), _log(std::move(log)), _space(std::move(space)) {
+  // The default summary digests the whole value, so no chain can advance it: a replica that took a value whole
+  // and one that took it by deltas would hold different summaries for ever.
+  if (_codec.chain && !_codec.summary) throw std::invalid_argument("MemoryStore: a codec with chain needs its own summary, one a delta can advance");
+}
 
 uint64_t MemoryStore::chain_faults() const {
   contract::Lock lock(_mutex);
@@ -119,7 +125,7 @@ void MemoryStore::value(Slot slot, const Name& name, const Ballot& ballot, const
   boost::asio::post(_executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
 }
 
-std::optional<std::vector<AcceptorState>> MemoryStore::prepared(Slot slot, const Held& held, Kept& refusal) const {
+std::optional<std::vector<AcceptorState>> MemoryStore::prepared(Slot slot, const Held& held, Kept& refusal, uint64_t& chain_faults) const {
   const auto found = _slots.find(slot);
   // Taken here, under the lock prepared() requires: the analysis does not carry it into a lambda.
   const bool none = found == _slots.end();
@@ -143,8 +149,17 @@ std::optional<std::vector<AcceptorState>> MemoryStore::prepared(Slot slot, const
     if (state.delta) {
       const auto at = before ? before->accepted : Ballot{};
       std::optional<Bytes> applied;
-      if (at == state.base && _codec.apply) applied = _codec.apply(before && before->value ? *before->value : Bytes{}, *state.delta);
+      std::optional<std::pair<Bytes, uint64_t>> chained;
+      if (at == state.base && _codec.apply) {
+        const Bytes nothing;
+        const Bytes& base = before && before->value ? *before->value : nothing;
+        // Asked of what is held alone, as a store that keeps without applying would ask it. This store holds the
+        // value, so apply decides what is kept, and a chain that said otherwise is the codec's fault.
+        if (_codec.chain) chained = _codec.chain(before ? before->summary : nothing, base.size(), *state.delta);
+        applied = _codec.apply(base, *state.delta);
+      }
       if (!applied) {
+        if (chained) ++chain_faults;
         refusal.need_whole.push_back(i);
         out.push_back(std::move(state));
         continue;
@@ -154,6 +169,7 @@ std::optional<std::vector<AcceptorState>> MemoryStore::prepared(Slot slot, const
       state.base = {};
       state.has_value = true;
       state.summary = summary_of(*state.value);
+      if (chained && (chained->first != state.summary || chained->second != state.value->size())) ++chain_faults;
     } else if (state.has_value && !state.value) {
       // Held, not carried: the value and its summary stay as they are.
       if (before) {
@@ -178,9 +194,16 @@ std::optional<std::vector<AcceptorState>> MemoryStore::prepared(Slot slot, const
 
 void MemoryStore::keep(Slot slot, const Held& held, std::function<void(Kept)> done) {
   Kept out;
+  bool first_fault = false;
   {
     contract::Lock lock(_mutex);
-    if (auto states = prepared(slot, held, out)) {
+    uint64_t faults = 0;
+    auto states = prepared(slot, held, out, faults);
+    if (faults > 0) {
+      first_fault = _chain_faults == 0;
+      _chain_faults += faults;
+    }
+    if (states) {
       _floor = held.floor;
       auto& at = _slots[slot];
       at.record = held.slot;
@@ -194,6 +217,10 @@ void MemoryStore::keep(Slot slot, const Held& held, std::function<void(Kept)> do
       out.kept = true;
     }
   }
+  // Once, at the first: the count says the rest.
+  if (first_fault && _log)
+    _log->warn("space '" + _space + "': the codec's chain answered other than its apply (another summary or length, or a delta apply refuses); " +
+               "kept by apply, counted in chain_faults(), not said again");
   boost::asio::post(_executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
 }
 
