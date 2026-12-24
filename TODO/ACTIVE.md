@@ -85,8 +85,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        compile on a Pi is the gate tree's (Decisions).
      - **The gate tree is built**: `scratch/gate-three` at e1720487 (local) holds all four branches and
        eb23c577; one conflict, CHANGELOG.md, both sides kept (the sweep's entry after the timers'); ci.sh check 0.
-       **Waiting only on the Pi**: runs23 went on into runs22 (the admin scope rule's reds) on this session's
-       2-core claim; when it ends, read build/runs23.log (the `admin` stages), move the claim, start the gate.
+       **The gate of four is running since 2026-12-24 00:01Z** (background task b3jj4noi1, log
+       build/gate-three.log, the claim "main" on a Pi until 01:40Z): from build/three/wt-three,
+       `TREE=wt-ceilred LIMIT=6000 bash ../../gate-on.sh <ip>`, so an incremental build in the tree the red runs
+       kept (accepted by the coordinating session: "Do not stop the gate"; the clean build of the final tip is
+       hosted CI's, followed to its end before done is reported). On green: land3.sh from build/wt-develop, EQUAL,
+       push develop and the sweep branch, restore this file onto develop, follow hosted CI, report per branch.
+     - **The admin scope rule's reds are seen and accepted** (runs22, build/admin-red.txt, each once, Admin*, 112
+       tests): r1 the tests alone c7a72d8f 1 of 112 failed (TheServicesAdminScopeIncludesItsOtherScopes); r2 the
+       rule broken 49d08d78 1 of 112 failed (AnotherServicesAdminScopeIncludesNothingHere); green 4f092a99 112 of
+       112. It lands on its own after the gate of four: merge develop, its own gate once, one squash.
        Ready for the scope rule's own landing afterwards: build/land-scope.txt (its squash message; land with
        build/land.sh, and rec.py needs a new key for it). The sign-on note now holds the coordinating session's
        CORS conditions. The harness wakes this session when the background run (runs23 into runs22) exits.
@@ -139,7 +147,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        keep; the 0.17.0 check alone does not lift it; it lifts only when cause 4 is also closed, by a 0.17.0 rule
        that a delta has been applied by someone before a quorum can commit it, or by the owner's two-part written
        argument read by the coordinating session and put to the maintainer. **Code may start when the gate of
-       four is running**, tests 1, 2, 4, 5, 6 red first. Read for it: MemoryStore has no logger and is not told
+       four is running**, tests 1, 2, 4, 5, 6 red first. **Written, local, not pushed** (build/codec/wt-codec,
+       `feature/codec-chain` off eb23c577): 50807c68 the tests with the member declared and unused (ten new
+       tests; with it unused nine must fail, all but ChainIsNotAskedWhereTheBaseIsNotHeld), then the code
+       (MemoryStore asks chain beside apply only where apply is set; `chain_faults()`; one WARN naming the space;
+       construction throws on chain with the default summary). ci.sh check 0 on the tests commit. **Still to do
+       on the branch:** a test that a codec with chain and no apply is never asked (every delta whole, as
+       today); the contract text (agreement.h keep(), the Codec's comment and the class comment in
+       memory_store.h); docs/upgrading.md's 0.16.0 list (the constructor's two arguments, the Codec's member,
+       the ABI) and a guide section on deltas, summaries and chain with the four causes and the cost; the
+       changelog; then, when the gate's cores are free, the red at 50807c68 and the green on a Pi (filter
+       `MemoryStore*`), the push, a merge of develop, its own gate, one squash with a rec.py key. Read for it: MemoryStore has no logger and is not told
        its space, so its constructor gains `std::optional<status::ScopedLogger> log` and `std::string space`
        (trailing, defaulted); the tests go in dannan/test/agree_memory_store_test.cpp beside `appending()`, with
        fixtures/recording_sink.h for the WARN. The order-of-work rule on pushes is accepted as the prevention;
@@ -987,6 +1005,15 @@ once they are on apt.
   tested with the form types a page can send without a preflight; the token stays in page memory in the console
   too. The guide says what it costs: a script on an allowed origin can put guesses to the route, bounded by the
   same back-off.
+- **The gate of four builds in the tree the red runs kept** (2026-12-24, this session's, accepted by the
+  coordinating session): an incremental build of the same configuration, not a clean one, because the cluster had
+  fourteen sessions queued and a clean -j2 build costs about 40 minutes more; the clean build of the final tip is
+  hosted CI's, and done is not reported before it ends.
+- **MemoryStore is handed its logger and its space's name by its constructor** (2026-12-24, this session's, in the
+  Codec note): it had neither, and the coordinating session's WARN names the space. Two trailing defaulted
+  arguments; with no logger a chain fault is counted and not said. A codec with chain and no apply is not refused
+  (nothing is wrong with it for this store: every delta is asked whole and chain is never asked); only chain with
+  the default summary is, since that can never be right.
 - **No push of code before its first compile on a Pi** (2026-12-23, this session's own means, answering the
   coordinating session): the sweep's mend reached the forge without ever compiling, because `tools/ci.sh check`
   does not compile and nothing is built on the Mac. A branch's code is committed locally, compiled on a Pi, and
