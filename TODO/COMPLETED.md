@@ -4,6 +4,17 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The admin stream idle test waits for the write's progress stamp, in 0.16.0 (2026-12-24)
+
+One squash onto develop, 79a043bd, from fix/admin-stream-progress (the coordinating session's ruling: fixed before part 1's gate).
+
+- AdminApi.AStreamsIdleRunsFromItsWritesLastProgress failed once in 3221: one send can hand the client all it takes before that
+  write's completion stamps progress (http/server.cpp:404), and the second move queued the idle wait first. The product is right:
+  progress is the server's write completion, so a stalled server never looks live; the test read the client's take as progress.
+- AClientsTakeIsNotTheWritesProgress forces it: both server threads held once the write waits, two moves around a 4 KiB take, the
+  stream ends every time. The idle test checks the first move fires no wait, then awaits the server's next clock reading, the stamp.
+- AdminApi.* once on a build machine at e105cb11: 63 of 63. Test-only; part 1's gate covers the whole suite.
+
 ## agree::FileStore, a durable acceptor store (placement, part 0), in 0.16.0 (2026-12-24)
 
 One squash onto develop, d8cd16e4, from feature/file-store (TODO/2026-12-24-placement.md, part 0; the maintainer's "Go, part 0 first").
