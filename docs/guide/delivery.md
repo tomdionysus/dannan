@@ -21,6 +21,15 @@ Every call has a deadline. When it passes, the caller is told, the peer is told 
 that comes later is dropped. A call's work class (control, foreground, read-ahead, loader,
 speculative) decides its queue at both ends, so background work never delays foreground work.
 
+A call to a peer the node has no connection to dials one first, within the connect timeout
+(`cluster.connect_timeout_ms`, dannan::net::ClientOptions::connect_timeout). The dial ends at that
+bound, and when the client stops, whatever it is doing then: resolving the peer's name, connecting or
+handshaking. One limit here is the operating system's and not Dannan's. A lookup already inside the
+system's resolver cannot be interrupted: neither the call nor dannan::net::Client::stop() waits for
+it, but the resolver's thread is joined when the process's io context is destroyed, so the last step
+of a process's exit can wait for as long as the system's resolver takes to give up (resolv.conf's
+timeout and attempts).
+
 ## Channels
 
 A **channel** carries publishes to whoever subscribes (dannan::Channels). Subscription is by topic
