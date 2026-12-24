@@ -442,7 +442,25 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
   try {
     const Ports ports{steady, wall, environment, files, *log, suite};
     Node node(io, ports, config);
-    if (spec.prepare) spec.prepare(node);
+    // Declared after the node, so it runs before the node is destroyed: what prepare built on the node's Context
+    // is the host's to drop while that Context exists, and until `host` is called no on_stop step can say so.
+    struct Undo {
+      const std::function<void()>& step;
+      const std::string& name;
+      bool armed = false;
+      ~Undo() {
+        if (!armed || !step) return;
+        try {
+          step();
+        } catch (const std::exception& error) {
+          static_cast<void>(refuse(name, error.what(), 1));
+        }
+      }
+    } undo{spec.unprepare, spec.name};
+    if (spec.prepare) {
+      spec.prepare(node);
+      undo.armed = true;
+    }
     node.start();
     for (const auto& revocation : config::node_revocations(settings)) node.context().identity().revoke(revocation);
     Running running(io, node, settings, log, spec.name);
@@ -478,6 +496,7 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
       });
     }
     try {
+      undo.armed = false;
       host(running);
       code = running.wait();
     } catch (const std::exception& error) {

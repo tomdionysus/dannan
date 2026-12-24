@@ -58,6 +58,13 @@ struct DANNAN_API ProgramSpec {
   /// Called on the built node before it starts: where a hosted system registers its message types,
   /// before the routes freeze.
   std::function<void(Node&)> prepare;
+  /// Undoes `prepare` when the program then ends before `host` is called (0.16.0): the node could not start
+  /// (its port taken, say) or its revocations could not be read. Called once, on run_node_program's thread,
+  /// while the Node still exists and before it is destroyed, whenever `prepare` has returned and `host` is never
+  /// called; never otherwise. What a host made in `prepare` on node.context() and holds itself is dropped here,
+  /// as it is in an on_stop step when the node did start: nothing built on a Context may outlive it. An
+  /// exception it throws is said on stderr and goes no further.
+  std::function<void()> unprepare;
   /// The signals that drain the node and stop it, and those that reload (0.13.0: the program's to
   /// choose; a signal in neither is left as it was). Empty: none caught.
   std::vector<int> stop_signals{SIGINT, SIGTERM};
@@ -135,7 +142,8 @@ DANNAN_API void add_program_settings(config::Reader& reader, const std::string& 
 /// on_stop, the node's stop, on_exit, exit 0. A second signal stops at once, exit 1, unless
 /// ProgramSpec::second_signal_hard_stop is false. A reload signal (SIGHUP by default) runs the
 /// on_reload steps. A setting that cannot be used exits 2, a failure to start 1, each with one
-/// line on stderr. The helper prints nothing on stdout but `{"event":"node.status",...}` lines,
+/// line on stderr; a failure to start after `prepare` has returned calls ProgramSpec::unprepare first, while
+/// the node still exists. The helper prints nothing on stdout but `{"event":"node.status",...}` lines,
 /// when node.status_ms is set.
 ///
 /// Its settings beside the program's: cluster.* (config::add_node_settings), log.level,

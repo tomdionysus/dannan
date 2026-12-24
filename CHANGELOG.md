@@ -1,5 +1,10 @@
 # Unreleased
 
+- Fixed, the node program helper: a node that could not start after `ProgramSpec::prepare` had run (its port
+  taken, say) was destroyed with no step run, so what a binary had built in `prepare` on the node's Context
+  outlived it (found by reading, in Hearth). New: `ProgramSpec::unprepare`, called once before the node is
+  destroyed whenever `prepare` has returned and the hosted root is never called; a binary that makes its store in
+  `prepare` drops it there and in an `on_stop` step. `ProgramSpec` grows by the field.
 - New, agreement: the store codec's `chain` (`agree::MemoryStore::Codec`), the summary and length a delta leaves,
   worked out without the value (Mimir's ask, with Dagda's; docs/guide/transactions.md, "A delta kept without the
   value"). `AcceptorStore::keep()`'s contract now lets a store keep a delta beside its base on chain's answer and
