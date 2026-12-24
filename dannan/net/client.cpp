@@ -201,8 +201,14 @@ bool preferred(const Session& a, const Session& b) {
 
 }  // namespace
 
-// One dial: resolve, connect, handshake, all on one strand so the timeout's
-// close never races them.
+// One dial: resolve, connect, handshake, all on one strand so its ending never races them. An adopted stream's
+// handshake is one too.
+//
+// A dial ends once, and at once, at whichever comes first: its last stage, its bound, or stop(). The bound and stop()
+// do not wait for the stage under way (0.16.0): they close what is open and end the dial there, so a name the system's
+// resolver is slow to give, or never gives, holds neither. What that stage had pending is told later, on the strand,
+// to a dial that has ended; so every stage's handler looks at `finished` before anything else and, finding it set,
+// returns having touched nothing but this: the client may be gone by then, and this lives as long as its handlers.
 struct Client::Dialling {
   asio::strand<asio::any_io_executor> strand;
   asio::ip::tcp::resolver resolver;
@@ -211,13 +217,19 @@ struct Client::Dialling {
   // The bound of a dial or of an adopted path, on the client's time (0.16.0).
   std::shared_ptr<contract::TimeWait> bound;
   // On the strand.
-  bool timed_out = false;
   bool finished = false;
+  // Set by abort() and never cleared: what stop() leaves for a first stage that has not yet run, which then ends the
+  // dial itself. Only stop() can come that early, since the bound is taken in that stage.
+  bool aborted = false;
+  // Ends the dial, with the reason: set by the first stage, and dropped as the dial ends (it holds the dial, which
+  // holds it).
+  std::function<void(std::string)> end;
 
   explicit Dialling(asio::io_context& io) : strand(asio::make_strand(io.get_executor())), resolver(strand), tcp(strand) {}
 
-  // On the strand.
+  // On the strand. Closes what is open, so that whatever is pending is told soon.
   void abort() {
+    aborted = true;
     boost::system::error_code ignored;
     resolver.cancel();
     tcp.close(ignored);
@@ -225,6 +237,16 @@ struct Client::Dialling {
       socket->shutdown(Session::Socket::shutdown_both, ignored);
       socket->close(ignored);
     }
+  }
+
+  // On the strand. Ends the dial now, whatever it is waiting for. Before its first stage there is nothing to end yet:
+  // the mark is left for that stage.
+  void end_now(const std::string& why) {
+    abort();
+    if (!end) return;
+    const auto ending = std::move(end);
+    end = nullptr;
+    ending(why);
   }
 };
 
@@ -985,10 +1007,12 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
     // Going on: complete() ends it.
     held.release();
   }
-  // Called once, on the strand.
+  // On the strand; ends the dial the first time it is called, and does nothing after. Everything of the client an
+  // ending touches is touched here, before the operation is given back: stop() waits for that.
   auto complete = [this, attempt, finished = std::move(finished)](std::shared_ptr<Session> session, std::string why) {
     if (attempt->finished) return;
     attempt->finished = true;
+    attempt->end = nullptr;
     const EndsOperation held([this] { end_operation(); });
     if (attempt->bound) attempt->bound->cancel();
     attempt->bound.reset();
@@ -1000,66 +1024,80 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
   };
   auto failed = [attempt, complete, address](const std::string& stage, const std::string& error) {
     attempt->abort();
-    complete(nullptr, "dial to " + address + " failed: " + (attempt->timed_out ? std::string("timed out") : stage + error));
+    complete(nullptr, "dial to " + address + " failed: " + stage + error);
   };
   asio::dispatch(attempt->strand, [this, attempt, target, lane, complete, failed, address, at] {
-    attempt->bound = contract::TimeWait::start(attempt->strand, *_options.time, at, [attempt] {
+    // stop() came before this stage: nothing was open for it to close, so the dial ends here.
+    if (attempt->aborted) return complete(nullptr, "client stopped");
+    attempt->end = [complete](std::string why) { complete(nullptr, std::move(why)); };
+    // Taken before the name is asked for; a step made before now is seen as it is taken.
+    attempt->bound = contract::TimeWait::start(attempt->strand, *_options.time, at, [attempt, address] {
       if (attempt->finished) return;
-      attempt->timed_out = true;
-      attempt->abort();
+      attempt->end_now("dial to " + address + " failed: timed out");
     });
-    attempt->resolver.async_resolve(
-        target.endpoint.host, std::to_string(target.endpoint.port),
-        [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& error, const asio::ip::tcp::resolver::results_type& results) {
-          if (error) return failed("resolve: ", error.message());
-          asio::async_connect(
-              attempt->tcp, results,
-              [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
-                if (connect_error) return failed("", connect_error.message());
-                const auto applied = peer_socket_options(attempt->tcp.native_handle(), _options.socket);
-                if (applied.error != 0 && !_warned_of_congestion_control.exchange(true))
-                  _log.warn(congestion_control_unavailable(applied.error, _options.socket.congestion_control));
-                attempt->socket.emplace(attempt->strand, Session::Socket::protocol_type(to.protocol().family(), SOCK_STREAM), attempt->tcp.release());
-                async_dial_handshake(*attempt->socket, _options.credentials, _options.local(), _options.max_frame, lane,
-                                     [this, attempt, target, lane, complete, failed, address](std::exception_ptr refusal, Established established) {
-                                       if (refusal) {
-                                         try {
-                                           std::rethrow_exception(refusal);
-                                         } catch (const WireVersionMismatch& mismatch) {
-                                           _options.traffic->wire_mismatches.fetch_add(1, std::memory_order_relaxed);
-                                           if (_wire_notices.first(address))
-                                             _log.warn("the node at " + address + " refused this one: it speaks wire version " + to_string(mismatch.theirs) +
-                                                       ", this node " + to_string(mismatch.ours));
-                                           return failed("handshake: ", mismatch.what());
-                                         } catch (const HandshakeClosed& closed) {
-                                           _options.traffic->handshakes_closed.fetch_add(1, std::memory_order_relaxed);
-                                           if (_wire_notices.first(address))
-                                             _log.warn("the node at " + address + " closed the handshake without saying why; this node speaks wire version " +
-                                                       to_string(_options.credentials.versions()) +
-                                                       ": possibly a node before 0.16.0, one of another cluster, or one stopping");
-                                           return failed("handshake: ", closed.what());
-                                         } catch (const std::exception& refused) {
-                                           return failed("handshake: ", refused.what());
-                                         }
-                                       }
-                                       _wire_notices.agreed(address);
-                                       if (target.id && established.peer.id != *target.id)
-                                         return failed("", "reached node " + to_string(established.peer.id) + ", not " + to_string(*target.id));
-                                       if (lane == Lane::probe) {
-                                         attempt->abort();
-                                         return complete(nullptr, "");
-                                       }
-                                       auto handlers = handlers_for(established.peer);
-                                       auto session = Session::create(std::move(*attempt->socket), std::move(established), Role::dialler, _options.routes,
-                                                                      std::move(handlers), session_options());
-                                       attempt->socket.reset();
-                                       // Known before its first request can be read.
-                                       if (_options.established) _options.established(session->established());
-                                       session->start();
-                                       complete(std::move(session), "");
-                                     });
-              });
-        });
+    // The name's answer, from Asio's resolver or from the one the options name: on the strand either way.
+    ClientOptions::Resolved resolved = [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& error,
+                                                                                                const std::vector<asio::ip::tcp::endpoint>& endpoints) {
+      if (attempt->finished) return;
+      if (error) return failed("resolve: ", error.message());
+      asio::async_connect(
+          attempt->tcp, endpoints,
+          [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
+            if (attempt->finished) return;
+            if (connect_error) return failed("", connect_error.message());
+            const auto applied = peer_socket_options(attempt->tcp.native_handle(), _options.socket);
+            if (applied.error != 0 && !_warned_of_congestion_control.exchange(true))
+              _log.warn(congestion_control_unavailable(applied.error, _options.socket.congestion_control));
+            attempt->socket.emplace(attempt->strand, Session::Socket::protocol_type(to.protocol().family(), SOCK_STREAM), attempt->tcp.release());
+            async_dial_handshake(*attempt->socket, _options.credentials, _options.local(), _options.max_frame, lane,
+                                 [this, attempt, target, lane, complete, failed, address](std::exception_ptr refusal, Established established) {
+                                   if (attempt->finished) return;
+                                   if (refusal) {
+                                     try {
+                                       std::rethrow_exception(refusal);
+                                     } catch (const WireVersionMismatch& mismatch) {
+                                       _options.traffic->wire_mismatches.fetch_add(1, std::memory_order_relaxed);
+                                       if (_wire_notices.first(address))
+                                         _log.warn("the node at " + address + " refused this one: it speaks wire version " + to_string(mismatch.theirs) +
+                                                   ", this node " + to_string(mismatch.ours));
+                                       return failed("handshake: ", mismatch.what());
+                                     } catch (const HandshakeClosed& closed) {
+                                       _options.traffic->handshakes_closed.fetch_add(1, std::memory_order_relaxed);
+                                       if (_wire_notices.first(address))
+                                         _log.warn("the node at " + address + " closed the handshake without saying why; this node speaks wire version " +
+                                                   to_string(_options.credentials.versions()) +
+                                                   ": possibly a node before 0.16.0, one of another cluster, or one stopping");
+                                       return failed("handshake: ", closed.what());
+                                     } catch (const std::exception& refused) {
+                                       return failed("handshake: ", refused.what());
+                                     }
+                                   }
+                                   _wire_notices.agreed(address);
+                                   if (target.id && established.peer.id != *target.id)
+                                     return failed("", "reached node " + to_string(established.peer.id) + ", not " + to_string(*target.id));
+                                   if (lane == Lane::probe) {
+                                     attempt->abort();
+                                     return complete(nullptr, "");
+                                   }
+                                   auto handlers = handlers_for(established.peer);
+                                   auto session = Session::create(std::move(*attempt->socket), std::move(established), Role::dialler, _options.routes,
+                                                                  std::move(handlers), session_options());
+                                   attempt->socket.reset();
+                                   // Known before its first request can be read.
+                                   if (_options.established) _options.established(session->established());
+                                   session->start();
+                                   complete(std::move(session), "");
+                                 });
+          });
+    };
+    const auto service = std::to_string(target.endpoint.port);
+    if (_options.resolve) return _options.resolve(target.endpoint.host, service, attempt->strand, std::move(resolved));
+    attempt->resolver.async_resolve(target.endpoint.host, service,
+                                    [resolved](const boost::system::error_code& error, const asio::ip::tcp::resolver::results_type& results) {
+                                      std::vector<asio::ip::tcp::endpoint> endpoints;
+                                      for (const auto& entry : results) endpoints.push_back(entry.endpoint());
+                                      resolved(error, std::move(endpoints));
+                                    });
   });
 }
 
@@ -1321,10 +1359,11 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
     if (done) asio::post(_io, [done] { done("client stopped"); });
     return;
   }
-  // Called once, on the strand.
+  // On the strand; ends the adoption the first time it is called, and does nothing after, as a dial's does.
   auto finish = [this, attempt, done = std::move(done)](std::string why) {
     if (attempt->finished) return;
     attempt->finished = true;
+    attempt->end = nullptr;
     const EndsOperation held([this] { end_operation(); });
     if (attempt->bound) attempt->bound->cancel();
     attempt->bound.reset();
@@ -1339,6 +1378,12 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
   // a step after this call always counts.
   const auto at = _options.time->now() + _options.connect_timeout;
   asio::dispatch(attempt->strand, [this, attempt, finish, descriptor, family, peer, lane, role, purpose, token, at] {
+    // stop() came before this stage: the stream is still this call's to close, and the adoption ends here.
+    if (attempt->aborted) {
+      ::close(descriptor);
+      return finish("client stopped");
+    }
+    attempt->end = finish;
     boost::system::error_code error;
     attempt->socket.emplace(attempt->strand);
     attempt->socket->assign(Session::Socket::protocol_type(family, SOCK_STREAM), descriptor, error);
@@ -1349,16 +1394,16 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
     }
     attempt->bound = contract::TimeWait::start(attempt->strand, *_options.time, at, [attempt] {
       if (attempt->finished) return;
-      attempt->timed_out = true;
-      attempt->abort();
+      attempt->end_now("handshake timed out");
     });
     auto handshaken = [this, attempt, finish, peer, role](std::exception_ptr refusal, Established established) {
+      if (attempt->finished) return;
       if (refusal) {
         attempt->abort();
         try {
           std::rethrow_exception(refusal);
         } catch (const std::exception& refused) {
-          return finish(attempt->timed_out ? std::string("handshake timed out") : std::string("handshake: ") + refused.what());
+          return finish(std::string("handshake: ") + refused.what());
         }
       }
       if (established.peer.id != peer) {
@@ -1975,7 +2020,8 @@ void Client::stop() {
     }
     session->after_queued([this] { end_operation(); });
   }
-  for (auto& attempt : dialling) asio::post(attempt->strand, [attempt] { attempt->abort(); });
+  // Each dial and adoption ends there, whatever stage it is in: none is waited on for longer than its strand's turn.
+  for (auto& attempt : dialling) asio::post(attempt->strand, [attempt] { attempt->end_now("client stopped"); });
   for (auto& [_, calls] : waiting)
     for (auto& call : calls) fail(call, "client stopped");
   for (auto& [_, wait] : reverse)

@@ -29,6 +29,7 @@
 #include <stdexcept>
 #include <thread>
 #include <utility>
+#include <variant>
 
 #include "dannan/net/server.h"
 #include "dannan/supervise/supervised.h"
@@ -322,13 +323,20 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const cont
                                                 uint16_t port, const net::Endpoint& to, const identity::NodeId& expected, std::chrono::milliseconds timeout,
                                                 const BoundTold& bound_told) {
   const auto remote = resolve(io, to);
+  // What the wait is answered with: the session's opening, or why there is none.
+  using Answered = std::variant<net::Established, std::string>;
   // Everything on one strand, so the timeout's close never races the
   // connect or the handshake.
+  //
+  // A failure crosses to the caller's thread as its text, a value, and the caller throws its own
+  // exception: two threads never share one exception's text. An exception set here was read by
+  // the caller while this state, on an io thread, let go of it, with only the exception's own
+  // count in the C++ runtime between the two, which a thread sanitizer cannot see (0.16.0).
   struct State {
     asio::strand<asio::any_io_executor> strand;
     asio::ip::tcp::socket tcp;
     std::optional<net::Session::Socket> socket;
-    std::promise<net::Established> done;
+    std::promise<Answered> done;
     bool finished = false;
     explicit State(asio::io_context& io) : strand(asio::make_strand(io.get_executor())), tcp(strand) {}
     void close() {
@@ -340,7 +348,7 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const cont
       if (finished) return;
       finished = true;
       close();
-      done.set_exception(std::make_exception_ptr(std::runtime_error(why)));
+      done.set_value(Answered(std::in_place_type<std::string>, why));
     }
   };
   auto state = std::make_shared<State>(io);
@@ -374,21 +382,18 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const cont
                                   }
                                   state->finished = true;
                                   state->close();
-                                  state->done.set_value(std::move(established));
+                                  state->done.set_value(Answered(std::in_place_type<net::Established>, std::move(established)));
                                 });
     });
   });
   // Answered by the handshake, a failure or the bound, whichever is first: the bound always ends.
-  const auto established = [&] {
-    try {
-      auto out = future.get();
-      limit->cancel();
-      return out;
-    } catch (...) {
-      limit->cancel();
-      throw;
-    }
-  }();
+  // The wait cannot throw: this frame holds the state, so the promise is never broken, and it is only ever
+  // given a value.
+  const auto outcome = future.get();
+  limit->cancel();
+  // The failure's exception is made here, on the caller's thread, from the text that crossed.
+  if (const auto* why = std::get_if<std::string>(&outcome)) throw std::runtime_error(*why);
+  const auto& established = std::get<net::Established>(outcome);
   if (established.peer.id != expected) throw std::runtime_error("reached node " + to_string(established.peer.id) + ", not " + to_string(expected));
   return {bound, established.observed};
 }

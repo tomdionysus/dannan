@@ -524,6 +524,29 @@ TEST(AdminApi, AMissingScopeIs403BeforeStepUp) {
   EXPECT_EQ(ask(served, request("GET", "/api/v1/secret", bearer("reader"))).result(), http::Status::forbidden);
 }
 
+// No scope stands in for step-up: an administrator's scope passes the scope check and nothing after it.
+TEST(AdminApi, AnAdminScopeDoesNotStandInForStepUp) {
+  Served served([](Api& api) {
+    RouteOptions strong;
+    strong.acr_values = {"urn:lugh:acr:phr"};
+    api.add(http::Verb::get, "/api/v1/secret", "lir:admin", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); }, strong);
+    RouteOptions recent;
+    recent.max_age = 300s;
+    api.add(http::Verb::get, "/api/v1/recent", "lir:admin", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); }, recent);
+  });
+  served.verifier.known["admin"] = resolved({"lir:admin"}, "urn:dannan:acr:password", now_ms - 301'000);
+
+  const auto weak = ask(served, request("GET", "/api/v1/secret", bearer("admin")));
+  EXPECT_EQ(weak.result(), http::Status::unauthorized);
+  EXPECT_EQ(code_of(weak), "step_up_required");
+  EXPECT_EQ(weak[bhttp::field::www_authenticate], "Bearer error=\"insufficient_user_authentication\", acr_values=\"urn:lugh:acr:phr\"");
+
+  const auto old = ask(served, request("GET", "/api/v1/recent", bearer("admin")));
+  EXPECT_EQ(old.result(), http::Status::unauthorized);
+  EXPECT_EQ(code_of(old), "step_up_required");
+  EXPECT_EQ(old[bhttp::field::www_authenticate], "Bearer error=\"insufficient_user_authentication\", max_age=\"300\"");
+}
+
 // --- Changes ------------------------------------------------------------------
 
 TEST(AdminApi, AChangeWithoutIfMatchIs428AndWithAStaleOneIs412AndNothingChanges) {

@@ -1,9 +1,9 @@
 .\" Dannan - The Distributed Substrate
 .\" Copyright (C) 2026 Tom Cully <mail@tomcully.com>
 .\" Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
-.TH DANNAN-ADMIN 1 2026-12-14 Dannan "Dannan tools"
+.TH DANNAN-ADMIN 1 2026-12-24 Dannan "Dannan tools"
 .SH NAME
-dannan-admin \- make a bearer token for a node's admin API
+dannan-admin \- make a bearer token or a user for a node's admin API
 .SH SYNOPSIS
 .B dannan-admin token
 .I SUBJECT
@@ -11,6 +11,19 @@ dannan-admin \- make a bearer token for a node's admin API
 .IR NAME ]
 .RB [ \-\-scope
 .IR SCOPE ]...
+.br
+.B dannan-admin user
+.I USERNAME
+.RB [ \-\-subject
+.IR SUBJECT ]
+.RB [ \-\-name
+.IR NAME ]
+.RB [ \-\-scope
+.IR SCOPE ]...
+.RB [ \-\-memory\-kib
+.IR N ]
+.RB [ \-\-passes
+.IR N ]
 .SH DESCRIPTION
 .B dannan-admin token
 makes a bearer token for a program that calls a node's admin API: 32 random
@@ -27,17 +40,55 @@ list, which holds only the token's SHA3-256 with its subject, name and scopes:
 .PP
 The node reads the list again on its configuration reload. A token is for
 programs; it is never typed into a page.
+.PP
+.B dannan-admin user
+makes the entry for a person who signs on to a service's admin page with a
+password. It prints one line and nothing else, the entry for the node's
+.B admin.users
+list, which holds the password's Argon2id form with the username, subject,
+name and scopes:
+.PP
+.RS
+.nf
+- {username: ada, argon2id: "$argon2id$v=19$m=65536,t=3,p=1$...", scopes: [lir:admin]}
+.fi
+.RE
+.PP
+The password is read from the terminal, twice, with the echo off. When
+standard input is not a terminal, one line is read from it instead and is the
+password, without its line end. A password is never taken from an argument or
+from the environment, and an empty one is refused.
+.PP
+The entry is a secret: whoever reads the stored form can try passwords
+against it. Keep the configuration that holds it readable by the node alone.
 .SH OPTIONS
 .TP
 .BI \-\-name " NAME"
-A name to show for the subject.
+A name to show for the subject or the user.
 .TP
 .BI \-\-scope " SCOPE"
-A scope the token carries, as
+A scope the token or the user's sessions carry, as
 .IR service : what
 (dannan:read); given once for each.
+.TP
+.BI \-\-subject " SUBJECT"
+.RB ( user )
+Who the user is to the service: stable and opaque. The username when left
+out.
+.TP
+.BI \-\-memory\-kib " N"
+.RB ( user )
+The memory Argon2id spends on the stored form, in KiB; 65536 when left out.
+.TP
+.BI \-\-passes " N"
+.RB ( user )
+The passes Argon2id makes; 3 when left out. A service's sign-on checks an
+unknown username at the cost it is configured with (65536 KiB and 3 passes
+unless set), so users made at another cost can be told from unknown ones by
+the time a sign-on takes: set the two alike.
 .SH EXIT STATUS
-0 on success, 1 when the token cannot be made, 2 for a usage error.
+0 on success; 1 when the token or the entry cannot be made, when no password
+is given, or when the two passwords typed differ; 2 for a usage error.
 .SH SEE ALSO
 .BR dannan-ca (1),
 .BR dannan-version (1)

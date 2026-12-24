@@ -19,8 +19,10 @@
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/post.hpp>
 #include <boost/asio/read.hpp>
 #include <boost/asio/write.hpp>
+#include <condition_variable>
 #include <cstdio>
 #include <fstream>
 #include <future>
@@ -107,6 +109,8 @@ struct Node {
   std::atomic<int> refuse_pings{0};
   std::atomic<int> heard{0};
   std::atomic<bool> ignore_dial_requests{false};
+  // The dial requests that reached this node, ignored or not.
+  std::atomic<int> dial_requests_heard{0};
   std::atomic<bool> throw_on_news{false};
   std::atomic<bool> hold_data{false};
   std::function<void(size_t)> on_put;
@@ -165,7 +169,10 @@ struct Node {
     server = std::make_unique<Server>(
         io.context, "127.0.0.1", 0, server_options,
         [this](const membership::NodeRecord& peer, FrameType, const Message& request, Answer& answer) {
-          if (request.type == message::dial_request) return ignore_dial_requests ? Handled::processed() : client->handle_dial_request(peer, request);
+          if (request.type == message::dial_request) {
+            ++dial_requests_heard;
+            return ignore_dial_requests ? Handled::processed() : client->handle_dial_request(peer, request);
+          }
           if (request.type == slow) {
             std::lock_guard lock(steps_mutex);
             steps = answer.progress();
@@ -1704,6 +1711,59 @@ TEST(Client, ACallIsIdleFromWhenItWasMadeNotWhenItWasPlaced) {
   EXPECT_EQ(handle->idle_for(), std::chrono::milliseconds::max());
 }
 
+// ClientOptions::resolve's fake: keeps each name's answer until the test gives it.
+struct HeldResolver {
+  // What the options are given.
+  auto seam() {
+    return [this](const std::string& host, const std::string& service, asio::any_io_executor strand, ClientOptions::Resolved resolved) {
+      std::lock_guard lock(mutex);
+      asked_host = host;
+      asked_service = service;
+      on = std::move(strand);
+      held = std::move(resolved);
+      ++asked;
+      changed.notify_all();
+    };
+  }
+  // True once `count` names have been asked for.
+  bool wait_asked(int count, std::chrono::milliseconds within = 10s) {
+    std::unique_lock lock(mutex);
+    return changed.wait_for(lock, within, [&] { return asked >= count; });
+  }
+  // The last name asked for, as host:service.
+  std::string asked_for() {
+    std::lock_guard lock(mutex);
+    return asked_host + ":" + asked_service;
+  }
+  // Gives the answer held, on the dial's strand, and returns once the dial has been told. False when no answer is
+  // held, or the dial was not told within ten seconds.
+  bool answer(const boost::system::error_code& error, std::vector<asio::ip::tcp::endpoint> endpoints = {}) {
+    asio::any_io_executor strand;
+    ClientOptions::Resolved resolved;
+    {
+      std::lock_guard lock(mutex);
+      if (!held) return false;
+      strand = std::move(on);
+      resolved = std::move(held);
+      held = nullptr;
+    }
+    auto told = std::make_shared<std::promise<void>>();
+    auto ran = told->get_future();
+    asio::post(strand, [resolved, error, endpoints, told] {
+      resolved(error, endpoints);
+      told->set_value();
+    });
+    return ran.wait_for(10s) == std::future_status::ready;
+  }
+  std::mutex mutex;
+  std::condition_variable changed;
+  asio::any_io_executor on;
+  ClientOptions::Resolved held;
+  int asked = 0;
+  std::string asked_host;
+  std::string asked_service;
+};
+
 // A call's handle: cancelled before or after admission it completes at
 // once as cancelled; promoted it travels at the new class; idle_for says how
 // long the reply has been coming; aborted, the route goes with it.
@@ -1722,15 +1782,24 @@ TEST(Client, ACallHandleCancelsPromotesAndAborts) {
   EXPECT_NE(future.get().failure.find("cancelled"), std::string::npos);
   EXPECT_EQ(handle->idle_for(), std::chrono::milliseconds::max());
   b.gate.open();
-  // Cancelled before the dial completes: never placed.
+  // Cancelled before the dial completes: never placed. The caller's node holds c's name until the cancel has completed
+  // the call, so the dial cannot finish first; left to a loopback dial, a slow test thread lost that race.
   Node c(io);
+  HeldResolver names;
+  ClientOptions held_names;
+  held_names.resolve = names.seam();
+  Node d(io, held_names);
   auto early = std::make_shared<std::promise<CallOutcome>>();
   auto pending =
-      a.client->call(c.self, message::ping, {}, FrameType::control, io.context.get_executor(), [early](CallOutcome o) { early->set_value(std::move(o)); });
+      d.client->call(c.self, message::ping, {}, FrameType::control, io.context.get_executor(), [early](CallOutcome o) { early->set_value(std::move(o)); });
+  ASSERT_TRUE(names.wait_asked(1)) << "the dial did not ask for its name";
   pending->cancel();
   auto early_future = early->get_future();
   ASSERT_EQ(early_future.wait_for(5s), std::future_status::ready);
-  EXPECT_FALSE(early_future.get().reply);
+  const auto early_outcome = early_future.get();
+  EXPECT_FALSE(early_outcome.reply);
+  EXPECT_NE(early_outcome.failure.find("cancelled"), std::string::npos);
+  ASSERT_TRUE(names.answer({}, {asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), c.self.port)}));
   // Aborted: the call fails and the session it was on is closed.
   ASSERT_TRUE(call(a, b.self).reply);
   auto aborted = std::make_shared<std::promise<CallOutcome>>();
@@ -2504,7 +2573,73 @@ struct Silent {
     record.port = listener.local_endpoint().port();
     return record;
   }
+  asio::ip::tcp::endpoint endpoint() const { return listener.local_endpoint(); }
+  // Takes the next connection and keeps it, still saying nothing: ready once a dial is past its connect.
+  std::future<void> take() {
+    auto taken = std::make_shared<std::promise<void>>();
+    auto reached = taken->get_future();
+    listener.async_accept([keeping = kept, taken](const boost::system::error_code& error, asio::ip::tcp::socket peer) {
+      if (error) return;
+      {
+        std::lock_guard lock(keeping->mutex);
+        keeping->sockets.push_back(std::move(peer));
+      }
+      taken->set_value();
+    });
+    return reached;
+  }
+  // Refuses what has not connected, resets what waits in the backlog and closes what was taken: a dial to it ends,
+  // whatever stage it is in.
+  void close() {
+    boost::system::error_code ignored;
+    listener.close(ignored);
+    std::lock_guard lock(kept->mutex);
+    kept->sockets.clear();
+  }
+  // The connections taken: the accept's handler may outlive this, so it shares them.
+  struct Kept {
+    std::mutex mutex;
+    std::vector<asio::ip::tcp::socket> sockets;
+  };
+  std::shared_ptr<Kept> kept = std::make_shared<Kept>();
   asio::ip::tcp::acceptor listener;
+};
+
+// Runs what ends a test's waits as the test is left, by any path. Declared after the test's nodes and after the futures
+// it waits on (made empty first), so it runs before their destructors: a red then costs its own bound of real time and
+// never a job's, since nothing is left for a future's destructor or a node's stop() to wait on.
+struct AtExit {
+  std::function<void()> run;
+  ~AtExit() { run(); }
+};
+
+// A stepped clock that holds one thread's next reading at a gate: where a test stands between adopt() counting an
+// adoption and dispatching its first stage, since the bound's start is read there and no hook is. It bends
+// TimeSource::now()'s "waits on nothing" for that one reading, which only a test may.
+struct ParkingTime final : contract::TimeSource {
+  test::SteppedTime stepped;
+  mutable std::mutex mutex;
+  // The thread whose next reading parks; none once it has.
+  mutable std::thread::id parks;
+  mutable test::Gate gate;
+  // Called by the thread that is to park.
+  void park_this_thread() {
+    std::lock_guard lock(mutex);
+    parks = std::this_thread::get_id();
+  }
+  contract::TimePoint now() const noexcept override {
+    bool park = false;
+    {
+      std::lock_guard lock(mutex);
+      park = parks == std::this_thread::get_id();
+      if (park) parks = std::thread::id();
+    }
+    if (park) gate.enter_and_wait();
+    return stepped.now();
+  }
+  std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override { return stepped.wake_within(remaining); }
+  uint64_t watch(std::function<void()> moved) const override { return stepped.watch(std::move(moved)); }
+  void unwatch(uint64_t id) const noexcept override { stepped.unwatch(id); }
 };
 
 TEST(ClientWaits, ADialTimesOutOnTheClientsTime) {
@@ -2514,15 +2649,22 @@ TEST(ClientWaits, ADialTimesOutOnTheClientsTime) {
   ClientOptions tuning;
   tuning.time = &time;
   tuning.connect_timeout = 10min;
-  // Told once the dial's bound is taken.
+  // Told as the dial begins: the bound's point is read by then, and the bound itself is taken later, in the dial's
+  // first stage.
   tuning.dial_hook = [&](const Endpoint&, Lane) {
     ++dialling;
     return std::string();
   };
   Node a(io, tuning);
   Silent silent(io);
-  auto told = begin_call(a, silent.record());
+  auto connected = silent.take();
+  std::future<CallOutcome> told;
+  // A red ends here, and not in the node's stop().
+  const AtExit unblock{[&] { silent.close(); }};
+  told = begin_call(a, silent.record());
   ASSERT_TRUE(eventually([&] { return dialling == 1; }));
+  // The bound is taken once the dial has connected: the first stage takes it before it asks for the name.
+  ASSERT_EQ(connected.wait_for(10s), std::future_status::ready) << "the dial did not reach the listener";
   time.advance(10min);
   ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the dial";
   const auto outcome = told.get();
@@ -2601,17 +2743,30 @@ TEST(ClientWaits, StopEndsEveryWaitOnAClockThatNeverMoves) {
   ASSERT_TRUE(call(site, hub.self).reply);
   ASSERT_TRUE(eventually([&] { return hub.client->has_route(site.self.id, Lane::control); }));
   Silent silent(io);
-  auto dial = begin_call(hub, silent.record());
-  auto reverse = begin_call(hub, site.self, put_object, FrameType::foreground);
+  auto connected = silent.take();
+  std::future<CallOutcome> dial, reverse, path;
+  std::future<void> stopped;
+  // A red ends here, on the dial's bound, and not in a destructor.
+  const AtExit unblock{[&] {
+    time.advance(10min);
+    silent.close();
+  }};
+  dial = begin_call(hub, silent.record());
+  reverse = begin_call(hub, site.self, put_object, FrameType::foreground);
   membership::NodeRecord far;
   far.id = identity::NodeId::random();
   far.host = "127.0.0.1";
   far.port = 1;
   far.capabilities = membership::capabilities_default & ~membership::capability_inbound;
   hub.client->note_peer(far);
-  auto path = begin_call(hub, far);
+  path = begin_call(hub, far);
   ASSERT_TRUE(eventually([&] { return dialling == 1 && asked == 1 && hub.client->stats().dial_requests_sent == 1; }));
-  auto stopped = std::async(std::launch::async, [&] { hub.client->stop(); });
+  // Those three are counted as each call is made. The waits themselves are under way once the dial has connected, so
+  // its first stage has run and its name is resolved, and the site has heard the request to dial back; the path's
+  // maker was asked by the count above.
+  ASSERT_EQ(connected.wait_for(10s), std::future_status::ready) << "the dial did not reach the listener";
+  ASSERT_TRUE(eventually([&] { return site.dial_requests_heard >= 1; })) << "the site did not hear the dial request";
+  stopped = std::async(std::launch::async, [&] { hub.client->stop(); });
   ASSERT_EQ(stopped.wait_for(10s), std::future_status::ready) << "stop() waited on a clock that never moves";
   for (auto* told : {&dial, &reverse, &path}) {
     ASSERT_EQ(told->wait_for(10s), std::future_status::ready);
@@ -2619,6 +2774,315 @@ TEST(ClientWaits, StopEndsEveryWaitOnAClockThatNeverMoves) {
     EXPECT_FALSE(outcome.reply);
     EXPECT_EQ(outcome.failure, "client stopped");
   }
+}
+
+// A dial ends at its abort (0.16.0). stop() gives each dial one abort and the dial's own bound is another; either
+// can come where the dial has nothing open to close: before its first stage has run, or while its name is being
+// resolved. The dial then went on, with nothing left to end it, and a peer that takes the connection and never
+// answers held it, and stop(), for ever. The peer in each of these is one such, on a clock that only the test moves.
+ClientOptions bounded_on(const contract::TimeSource& time) {
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  tuning.heartbeat = 1h;
+  tuning.dead_after = 3h;
+  return tuning;
+}
+
+TEST(ClientWaits, StopEndsADialWhoseFirstStageHasNotRun) {
+  Io io;
+  test::SteppedTime time;
+  test::Gate parked;
+  auto tuning = bounded_on(time);
+  // Consulted once the dial is counted and before its first stage is dispatched: the caller is held there.
+  tuning.dial_hook = [&](const Endpoint&, Lane) {
+    parked.enter_and_wait();
+    return std::string();
+  };
+  Silent silent(io);
+  Node a(io, tuning);
+  const auto peer = silent.record();
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  auto told = done->get_future();
+  std::future<void> calling, stopped;
+  const AtExit unblock{[&] {
+    parked.open();
+    time.advance(10min);
+    silent.close();
+  }};
+  calling = std::async(std::launch::async, [&] {
+    a.client->call(peer, message::members, Bytes(10, 1), FrameType::control, io.context.get_executor(),
+                   [done](CallOutcome outcome) { done->set_value(std::move(outcome)); });
+  });
+  ASSERT_TRUE(parked.wait_for_entries(1)) << "the dial did not reach its hook";
+  stopped = std::async(std::launch::async, [&] { a.client->stop(); });
+  // stop() fails the waiting call after it has given the dial its abort: the abort is ahead of the first stage.
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "stop() did not fail the call";
+  EXPECT_EQ(told.get().failure, "client stopped");
+  parked.open();
+  ASSERT_EQ(stopped.wait_for(10s), std::future_status::ready) << "stop() waited on a dial whose abort came before its first stage";
+}
+
+TEST(ClientWaits, StopEndsADialWhoseNameIsStillBeingResolved) {
+  Io io;
+  test::SteppedTime time;
+  HeldResolver names;
+  auto tuning = bounded_on(time);
+  tuning.resolve = names.seam();
+  Silent silent(io);
+  Node a(io, tuning);
+  std::future<CallOutcome> told;
+  std::future<void> stopped;
+  const AtExit unblock{[&] {
+    names.answer(asio::error::operation_aborted);
+    time.advance(10min);
+    silent.close();
+  }};
+  told = begin_call(a, silent.record());
+  ASSERT_TRUE(names.wait_asked(1)) << "the dial did not ask for its name";
+  stopped = std::async(std::launch::async, [&] { a.client->stop(); });
+  // stop() fails the waiting call after it has given the dial its abort: the abort is ahead of the name's answer.
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "stop() did not fail the call";
+  EXPECT_EQ(told.get().failure, "client stopped");
+  ASSERT_TRUE(names.answer({}, {silent.endpoint()}));
+  ASSERT_EQ(stopped.wait_for(10s), std::future_status::ready) << "stop() waited on a dial whose abort came while its name was being resolved";
+}
+
+TEST(ClientWaits, ADialWhoseBoundPassesWhileItsNameIsResolvedFailsAsTimedOut) {
+  Io io;
+  test::SteppedTime time;
+  HeldResolver names;
+  auto tuning = bounded_on(time);
+  tuning.resolve = names.seam();
+  Silent silent(io);
+  Node a(io, tuning);
+  std::future<CallOutcome> told;
+  std::future<void> stopped;
+  const AtExit unblock{[&] {
+    names.answer(asio::error::operation_aborted);
+    time.advance(10min);
+    silent.close();
+  }};
+  told = begin_call(a, silent.record());
+  // The bound is taken before the name is asked for.
+  ASSERT_TRUE(names.wait_asked(1)) << "the dial did not ask for its name";
+  // The step tells the bound on this thread, so its task is on the dial's strand before the name's answer is.
+  time.advance(10min);
+  ASSERT_TRUE(names.answer({}, {silent.endpoint()}));
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the dial went on past its bound, and nothing was left to end it";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("timed out"), std::string::npos) << outcome.failure;
+  stopped = std::async(std::launch::async, [&] { a.client->stop(); });
+  ASSERT_EQ(stopped.wait_for(10s), std::future_status::ready) << "stop() waited on a dial whose bound had passed";
+}
+
+// The step may come before the dial has taken its bound: the bound's point is read as the dial begins and the wait
+// for it starts in the first stage, which sees a move made before it, so that order alone loses nothing. What it
+// reaches is the loss above: the bound, due at once, ends the dial while its name is being resolved. This test is that
+// order with that loss behind it, not a second cause.
+TEST(ClientWaits, AStepBeforeTheBoundIsTakenStillEndsTheDialWhileItsNameIsResolved) {
+  Io io;
+  test::SteppedTime time;
+  test::Gate parked;
+  HeldResolver names;
+  auto tuning = bounded_on(time);
+  // Consulted once the bound's point is read and before the first stage, which takes the bound, is dispatched.
+  tuning.dial_hook = [&](const Endpoint&, Lane) {
+    parked.enter_and_wait();
+    return std::string();
+  };
+  tuning.resolve = names.seam();
+  Silent silent(io);
+  Node a(io, tuning);
+  const auto peer = silent.record();
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  auto told = done->get_future();
+  std::future<void> calling;
+  const AtExit unblock{[&] {
+    parked.open();
+    names.answer(asio::error::operation_aborted);
+    time.advance(10min);
+    silent.close();
+  }};
+  calling = std::async(std::launch::async, [&] {
+    a.client->call(peer, message::members, Bytes(10, 1), FrameType::control, io.context.get_executor(),
+                   [done](CallOutcome outcome) { done->set_value(std::move(outcome)); });
+  });
+  ASSERT_TRUE(parked.wait_for_entries(1)) << "the dial did not reach its hook";
+  time.advance(10min);
+  parked.open();
+  // The first stage takes the bound, which is already due, and then asks for the name: the bound's task is on the
+  // dial's strand before the name's answer is.
+  ASSERT_TRUE(names.wait_asked(1)) << "the dial did not ask for its name";
+  ASSERT_TRUE(names.answer({}, {silent.endpoint()}));
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the dial";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("timed out"), std::string::npos) << outcome.failure;
+}
+
+// The dial does not wait for its resolver to end (the coordinating session's ruling, 2026-12-24): a name that never
+// arrives holds neither the bound nor stop(), and one that arrives late finds nothing of the dial to go on with.
+TEST(ClientWaits, ADialsBoundEndsItThoughItsNameNeverArrives) {
+  Io io;
+  test::SteppedTime time;
+  HeldResolver names;
+  auto tuning = bounded_on(time);
+  tuning.resolve = names.seam();
+  Silent silent(io);
+  Node a(io, tuning);
+  auto reached = silent.take();
+  std::future<CallOutcome> told;
+  const AtExit unblock{[&] {
+    names.answer(asio::error::operation_aborted);
+    time.advance(10min);
+    silent.close();
+  }};
+  told = begin_call(a, silent.record());
+  ASSERT_TRUE(names.wait_asked(1)) << "the dial did not ask for its name";
+  time.advance(10min);
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the dial's bound waited for its resolver";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("timed out"), std::string::npos) << outcome.failure;
+  EXPECT_EQ(a.client->stats().dial_failures, 1u);
+  // The name arrives late: the dial has ended, so it ends no second time and connects to nobody.
+  ASSERT_TRUE(names.answer({}, {silent.endpoint()}));
+  EXPECT_EQ(reached.wait_for(200ms), std::future_status::timeout) << "a dial that had ended went on to connect";
+  EXPECT_EQ(a.client->stats().dial_failures, 1u);
+}
+
+// A client alone, so that it can be destroyed before the name arrives: what is left of the dial touches nothing of it.
+TEST(ClientWaits, StopEndsADialThoughItsNameNeverArrives) {
+  Io io;
+  test::SteppedTime time;
+  HeldResolver names;
+  membership::NodeRecord self;
+  self.id = identity::NodeId::random();
+  self.host = "127.0.0.1";
+  auto options = bounded_on(time);
+  options.resolve = names.seam();
+  options.credentials = cluster_key(io.crypto.suite());
+  options.routes = table();
+  options.log = std::make_shared<status::NullSink>();
+  options.local = [self] { return self; };
+  Silent silent(io);
+  auto client = std::make_unique<Client>(io.context, options);
+  auto reached = silent.take();
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  auto told = done->get_future();
+  std::future<void> stopped;
+  const AtExit unblock{[&] {
+    names.answer(asio::error::operation_aborted);
+    time.advance(10min);
+    silent.close();
+  }};
+  client->call(silent.record(), message::members, Bytes(10, 1), FrameType::control, io.context.get_executor(),
+               [done](CallOutcome outcome) { done->set_value(std::move(outcome)); });
+  ASSERT_TRUE(names.wait_asked(1)) << "the dial did not ask for its name";
+  stopped = std::async(std::launch::async, [&] { client->stop(); });
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "stop() did not fail the call";
+  EXPECT_EQ(told.get().failure, "client stopped");
+  ASSERT_EQ(stopped.wait_for(10s), std::future_status::ready) << "stop() waited for the dial's resolver";
+  client.reset();
+  // The name arrives after the client has gone.
+  ASSERT_TRUE(names.answer({}, {silent.endpoint()}));
+  EXPECT_EQ(reached.wait_for(200ms), std::future_status::timeout) << "a dial that had ended went on to connect";
+}
+
+// The same abort, come before the first stage of a stream being adopted. No hook stands between adopt()'s counting
+// the adoption and that stage, but the bound's start is read from the client's time there: the clock holds the reading.
+TEST(ClientWaits, StopEndsAnAdoptionWhoseFirstStageHasNotRun) {
+  Io io;
+  ParkingTime time;
+  auto tuning = bounded_on(time);
+  // A call that stop() fails after it has given every dial and adoption its abort.
+  tuning.call_fault = [](const std::optional<identity::NodeId>&, const Endpoint&, MessageType) { return CallFault::stall(); };
+  Node a(io, tuning);
+  // A stream whose other end never says a word.
+  asio::ip::tcp::acceptor listener(io.context, {asio::ip::make_address("127.0.0.1"), 0});
+  asio::ip::tcp::socket silent(io.context);
+  silent.connect(listener.local_endpoint());
+  asio::ip::tcp::socket adopted = listener.accept();
+  const int family = adopted.local_endpoint().protocol().family();
+  const int descriptor = adopted.release();
+  membership::NodeRecord nobody;
+  nobody.id = identity::NodeId::random();
+  nobody.host = "127.0.0.1";
+  nobody.port = 1;
+  auto held = begin_call(a, nobody);
+  auto done = std::make_shared<std::promise<std::string>>();
+  auto told = done->get_future();
+  std::future<void> adopting, stopped;
+  const AtExit unblock{[&] {
+    time.gate.open();
+    time.stepped.advance(10min);
+    boost::system::error_code ignored;
+    silent.close(ignored);
+  }};
+  adopting = std::async(std::launch::async, [&] {
+    time.park_this_thread();
+    a.client->adopt(descriptor, family, identity::NodeId::random(), Lane::control, Role::acceptor, Purpose::relayed, PathToken{},
+                    [done](std::string why) { done->set_value(std::move(why)); });
+  });
+  ASSERT_TRUE(time.gate.wait_for_entries(1)) << "adopt() no longer reads its time between counting the adoption and its first stage";
+  stopped = std::async(std::launch::async, [&] { a.client->stop(); });
+  ASSERT_EQ(held.wait_for(10s), std::future_status::ready) << "stop() did not fail the held call";
+  EXPECT_EQ(held.get().failure, "client stopped");
+  time.gate.open();
+  ASSERT_EQ(stopped.wait_for(10s), std::future_status::ready) << "stop() waited on an adoption whose abort came before its first stage";
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(told.get(), "client stopped");
+}
+
+// The resolver the options name is the one a dial asks, and what it answers is what the dial connects to: the record
+// here names a listener that never answers, and the name's answer the node that does.
+TEST(Client, ADialAsksTheResolverItIsGivenAndConnectsToItsAnswer) {
+  Io io;
+  test::SteppedTime time;
+  HeldResolver names;
+  auto tuning = bounded_on(time);
+  tuning.resolve = names.seam();
+  Silent silent(io);
+  Node a(io, tuning), b(io);
+  auto named = b.self;
+  named.port = silent.endpoint().port();
+  std::future<CallOutcome> told;
+  const AtExit unblock{[&] {
+    names.answer(asio::error::operation_aborted);
+    time.advance(10min);
+    silent.close();
+  }};
+  told = begin_call(a, named);
+  ASSERT_TRUE(names.wait_asked(1)) << "the dial did not ask for its name";
+  EXPECT_EQ(names.asked_for(), "127.0.0.1:" + std::to_string(named.port));
+  ASSERT_TRUE(names.answer({}, {asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), b.self.port)}));
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the dial did not go on from its name's answer";
+  EXPECT_TRUE(told.get().reply);
+}
+
+TEST(Client, AResolversFailureFailsTheDial) {
+  Io io;
+  test::SteppedTime time;
+  HeldResolver names;
+  auto tuning = bounded_on(time);
+  tuning.resolve = names.seam();
+  Silent silent(io);
+  Node a(io, tuning);
+  std::future<CallOutcome> told;
+  const AtExit unblock{[&] {
+    names.answer(asio::error::operation_aborted);
+    time.advance(10min);
+    silent.close();
+  }};
+  told = begin_call(a, silent.record());
+  ASSERT_TRUE(names.wait_asked(1)) << "the dial did not ask for its name";
+  ASSERT_TRUE(names.answer(asio::error::host_not_found));
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the dial did not end at its name's failure";
+  const auto outcome = told.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("resolve: "), std::string::npos) << outcome.failure;
 }
 
 // The health loop's waits are on the client's time too (the maintainer, 2026-12-22, relayed: the
