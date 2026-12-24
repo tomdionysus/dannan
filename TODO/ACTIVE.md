@@ -167,7 +167,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   after the write began. A test race, outside placement. Proposed fix on its own fix/ branch, red by holding the
   server's completion back.
   (f) IN PROGRESS, ruled by the coordinating session 2026-12-24 (a gate with a known race proves nothing if it passes
-  and costs a gate if it fails), on fix/admin-stream-progress (build/wt-adminfix, uncommitted, named tests running).
+  and costs a gate if it fails), on fix/admin-stream-progress (build/wt-adminfix, uncommitted; AdminApi.* running once on a Pi).
   Mechanism, revised: one send of the pending write_some hands the client more than it takes once the window opens
   (the receive buffer autotunes as the client reads), so the take ends before that write's completion runs
   progress(); the second move queues the idle wait ahead of the completion and it aborts. Holding every server thread
@@ -194,6 +194,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   the trade in the docs; (c) forced cases: a forged far-future record clamped and replaced at the owner's next direct
   contact, a persisted near-u64 stamp loads clamped (clears stuck stamps at upgrade), the handshake-versus-newer-gossip
   order pinned with its bound in the test. The changelog names the finding and its effect plainly.
+  (g3) Kvasir's finding, read sent to the coordinating session 2026-12-24, awaiting its ruling (no code before):
+  Run::arm_watch's closure (agreement.cpp:1727) captures the run's strand by value, so a schedule that keeps closures
+  past the io context (a stepped clock made before it, Kvasir's own schedule) destroys a strand after its io_context:
+  the teardown crash. A finished run itself is let go (let_watch_go); only the closure, an empty Watch and the strand
+  copy live to the deadline. Proposed: the closure holds only the Watch; Agreement::Schedule returns a cancel function
+  (empty: cannot cancel), cancelled at a run's finish and every wait at stop(); retries and sweeps likewise; node
+  after() returns TimeWait's cancel. API change, no wire change, 0.16.0 unreleased. Suggested after (g2), before part 6.
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
