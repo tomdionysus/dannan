@@ -239,6 +239,7 @@ TEST_F(FileStoreTest, ABadRecordWithMoreAfterItIsStateLost) {
   ASSERT_TRUE(keep(*store, 0, held_of({{name("b"), whole(2, "y")}})).kept);
   store.reset();
   auto log = read("log");
+  ASSERT_FALSE(log.empty());
   log[log.size() / 4] ^= 0x40;  // inside the first record
   write("log", log);
   store = open(false);
@@ -264,6 +265,7 @@ TEST_F(FileStoreTest, ACutLastRecordIsDroppedAndTheStoreStillVotes) {
   ASSERT_TRUE(keep(*store, 0, held_of({{name("b"), whole(2, "y")}})).kept);
   store.reset();
   auto log = read("log");
+  ASSERT_GT(log.size(), 3u);
   log.resize(log.size() - 3);
   write("log", log);
   store = open(false);
