@@ -504,10 +504,10 @@ hosted stores. The stack's clusters are tens of nodes. Up to about 250 nodes, no
 | a | where the roster lives | design | full replication up to 64, then the 64 highest by weighted rendezvous |
 | b | the local retire and stand_down | design | kept unchanged; retire_agreed beside them |
 | c | weights | design (agreed with the coordinating session) | agreed only; the joiner proposes its own |
-| d | placement on by default on a plain node | **the maintainer** | on, with a per-space opt-out |
+| d | placement on by default on a plain node | the maintainer, answered 2026-12-24 | on by default, with failure domains as Macha has them (section 4a); a per-space opt-out |
 | e | the rolling upgrade | design | adverts gate each behaviour; the states and tests in section 9 |
 | f | the slot count | design | fixed at 8192; section 10 |
 | g | hosted Admissions and holders | Dagda, Mimir (answered 2026-12-24) | Dagda: the default for hosts' spaces, Context::placement on the roster, `every` including retiring with the version, on_roster plus a three-valued holder. Mimir: the default with capability candidates, an agreed set size, on_slots and holding until handed over |
 | j | nested failure-domain levels (site, then rack) | the maintainer | Macha has one level, so Dannan matches it with one; nested levels would be new function |
 | i | the roster's durability | design | answered: Dannan has only MemoryStore and a plain Node nothing durable, so part 0, agree::FileStore under the state directory, comes first |
-| h | self-repair's default | **the maintainer** | the choices: off, 15 minutes (Mimir), 1 hour |
+| h | self-repair's default | the maintainer, answered 2026-12-24 | placement.retire_after defaults to 1 hour |

@@ -1876,6 +1876,10 @@ once they are on apt.
       - try_acquire is refused while a larger waiter holds back.
     - The docs say that a sustained higher class can still hold a lower one, bounded only by the lower waiter's
       deadline: that is today's rule, and it stays.
+- **2026-12-24, placement on by default, domains as Macha, self-repair after 1 hour** (the maintainer, through the
+  coordinating session): d "On by default, there should also be failure domains as per macha"; h self-repair
+  defaults to "1 hour". Why: placement is Dannan's job on every node, and Macha's one-level domains are the
+  model the port must keep. No code until the maintainer's go on the paper, part 0 first.
 - **2026-12-24, 0.16.0 waits for placement (the maintainer, relayed by the coordinating session: "Mail mission is
   over"; placement "before 0.16.0", confirmed in a second question; C, D and the paged move "All three together").**
   Reason: the storage order of the same day (any number of nodes, nodes come and go, no node special) is not met
