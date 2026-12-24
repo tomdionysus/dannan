@@ -77,6 +77,15 @@ void TimeWait::fire() {
   boost::asio::post(_executor, std::move(fn));
 }
 
+void TimeWait::expire() {
+  if (_over.load()) return;
+  fire();
+  // The timer is the strand's: cancelled there, never beside its arming.
+  boost::asio::post(_strand, [self = shared_from_this()] {
+    if (self->_timer) self->_timer->cancel();
+  });
+}
+
 void TimeWait::cancel() {
   if (_over.exchange(true)) return;
   uint64_t watch = 0;

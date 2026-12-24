@@ -18,10 +18,10 @@
 #include <boost/asio/generic/stream_protocol.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/post.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/asio/write.hpp>
 #include <future>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -110,6 +110,10 @@ asio::ip::tcp::endpoint any_on(const asio::ip::tcp::endpoint& to, uint16_t port)
   return {to.protocol() == asio::ip::tcp::v6() ? asio::ip::address(asio::ip::address_v6::any()) : asio::ip::address(asio::ip::address_v4::any()), port};
 }
 
+uint32_t wire_ms(std::chrono::milliseconds within) {
+  return static_cast<uint32_t>(std::clamp<int64_t>(within.count(), 0, std::numeric_limits<uint32_t>::max()));
+}
+
 net::Handled reply(net::MessageType type, net::Bytes payload) { return net::Handled::processed({type, std::move(payload), {}}); }
 
 net::Handled punch_refused(const std::string& why) { return reply(m::punch_reply, encode(PunchReply{false, why, {}, {}})); }
@@ -148,6 +152,7 @@ net::Bytes encode(const RelayOpen& value) {
   net::Writer writer;
   writer.fixed(value.target.bytes);
   writer.u8(static_cast<uint8_t>(value.lane));
+  writer.u32(wire_ms(value.within));
   return writer.take();
 }
 
@@ -165,6 +170,7 @@ net::Bytes encode(const RelayOffer& value) {
   writer.fixed(value.from.bytes);
   writer.u8(static_cast<uint8_t>(value.lane));
   writer.fixed(value.token);
+  writer.u32(wire_ms(value.within));
   return writer.take();
 }
 
@@ -235,6 +241,7 @@ RelayOpen decode_relay_open(std::span<const uint8_t> bytes) {
     RelayOpen out;
     out.target.bytes = reader.fixed<16>();
     out.lane = get_lane(reader);
+    out.within = std::chrono::milliseconds(reader.u32());
     return out;
   });
 }
@@ -256,6 +263,7 @@ RelayOffer decode_relay_offer(std::span<const uint8_t> bytes) {
     out.from.bytes = reader.fixed<16>();
     out.lane = get_lane(reader);
     out.token = reader.fixed<16>();
+    out.within = std::chrono::milliseconds(reader.u32());
     return out;
   });
 }
@@ -310,8 +318,9 @@ membership::PathClass classify(const Observation& observation) {
   return membership::PathClass::relay_only;
 }
 
-std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const net::Credentials& key, const NodeRecord& local, uint16_t port,
-                                                const net::Endpoint& to, const identity::NodeId& expected, std::chrono::milliseconds timeout) {
+std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const contract::TimeSource& time, const net::Credentials& key, const NodeRecord& local,
+                                                uint16_t port, const net::Endpoint& to, const identity::NodeId& expected, std::chrono::milliseconds timeout,
+                                                const BoundTold& bound_told) {
   const auto remote = resolve(io, to);
   // Everything on one strand, so the timeout's close never races the
   // connect or the handshake.
@@ -319,10 +328,9 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const net:
     asio::strand<asio::any_io_executor> strand;
     asio::ip::tcp::socket tcp;
     std::optional<net::Session::Socket> socket;
-    asio::steady_timer timer;
     std::promise<net::Established> done;
     bool finished = false;
-    explicit State(asio::io_context& io) : strand(asio::make_strand(io.get_executor())), tcp(strand), timer(strand) {}
+    explicit State(asio::io_context& io) : strand(asio::make_strand(io.get_executor())), tcp(strand) {}
     void close() {
       boost::system::error_code ignored;
       tcp.close(ignored);
@@ -331,7 +339,6 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const net:
     void fail(const std::string& why) {
       if (finished) return;
       finished = true;
-      timer.cancel();
       close();
       done.set_exception(std::make_exception_ptr(std::runtime_error(why)));
     }
@@ -344,11 +351,12 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const net:
   if (!error) state->tcp.bind(any_on(remote, port), error);
   if (error) throw std::runtime_error("cannot bind the punch port: " + error.message());
   const uint16_t bound = state->tcp.local_endpoint().port();
-  asio::dispatch(state->strand, [state, remote, timeout, key, local, bound] {
-    state->timer.expires_after(timeout);
-    state->timer.async_wait([state, bound](const boost::system::error_code& timer_error) {
-      if (!timer_error) state->fail(std::string("timed out at ") + (state->socket ? "the handshake" : "connect") + " from local port " + std::to_string(bound));
-    });
+  // The bound is the caller's time, taken now; its end closes whatever is under way, on the strand.
+  const auto limit = contract::TimeWait::start(state->strand, time, time.now() + timeout, [state, bound] {
+    state->fail(std::string("timed out at ") + (state->socket ? "the handshake" : "connect") + " from local port " + std::to_string(bound));
+  });
+  if (bound_told) bound_told(limit);
+  asio::dispatch(state->strand, [state, remote, key, local] {
     state->tcp.async_connect(remote, [state, key, local](const boost::system::error_code& connect_error) {
       if (state->finished) return;
       if (connect_error) return state->fail("connect: " + connect_error.message());
@@ -365,22 +373,29 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const net:
                                     }
                                   }
                                   state->finished = true;
-                                  state->timer.cancel();
                                   state->close();
                                   state->done.set_value(std::move(established));
                                 });
     });
   });
-  // The state's own timer answers at `timeout`; the margin covers only its
-  // scheduling, which a loaded or instrumented process can stretch.
-  if (future.wait_for(timeout * 2 + std::chrono::seconds(1)) != std::future_status::ready) throw std::runtime_error("observation did not finish");
-  const auto established = future.get();
+  // Answered by the handshake, a failure or the bound, whichever is first: the bound always ends.
+  const auto established = [&] {
+    try {
+      auto out = future.get();
+      limit->cancel();
+      return out;
+    } catch (...) {
+      limit->cancel();
+      throw;
+    }
+  }();
   if (established.peer.id != expected) throw std::runtime_error("reached node " + to_string(established.peer.id) + ", not " + to_string(expected));
   return {bound, established.observed};
 }
 
-void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within, crypto::Entropy& entropy,
-                       std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying, PunchOptions options) {
+void simultaneous_open(asio::io_context& io, const contract::TimeSource& time, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
+                       crypto::Entropy& entropy, std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying,
+                       PunchOptions options, const BoundTold& bound_told) {
   struct Opening : std::enable_shared_from_this<Opening> {
     asio::strand<asio::any_io_executor> strand;
     asio::ip::tcp::socket tcp;
@@ -388,9 +403,14 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
     // far end, beside each attempt (reuse() shares the port).
     asio::ip::tcp::acceptor listener;
     asio::ip::tcp::socket caught;
-    asio::steady_timer timer;
-    // Ends the retries. An open waits on the network, so on a real timer, as a dial does.
-    asio::steady_timer window;
+    // Every wait is on the caller's time (0.16.0): an attempt's bound, which cancels a connect not
+    // yet answered; the pause before the next; and the window, which ends the retries. Only the
+    // connect's handler closes `tcp`: a connect that met the far end just as a wait ended has its
+    // answer queued behind the wait's task, and is a connection.
+    const contract::TimeSource& time;
+    std::shared_ptr<contract::TimeWait> bound;
+    std::shared_ptr<contract::TimeWait> pause;
+    std::shared_ptr<contract::TimeWait> window;
     asio::ip::tcp::endpoint remote;
     uint16_t port;
     bool past = false;
@@ -406,25 +426,35 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
     // random interval puts each retry at a fresh offset.
     std::minstd_rand jitter;
 
-    Opening(asio::io_context& io, asio::ip::tcp::endpoint to, uint16_t local_port, uint32_t seed, std::function<void(int, int, std::string)> then)
+    Opening(asio::io_context& io, const contract::TimeSource& source, asio::ip::tcp::endpoint to, uint16_t local_port, uint32_t seed,
+            std::function<void(int, int, std::string)> then)
         : strand(asio::make_strand(io.get_executor())),
           tcp(strand),
           listener(strand),
           caught(strand),
-          timer(strand),
-          window(strand),
+          time(source),
           remote(to),
           port(local_port),
           done(std::move(then)),
           jitter(seed) {}
 
-    // On the strand: attempts until the window has passed.
-    void begin(std::chrono::milliseconds within) {
-      window.expires_after(within);
-      window.async_wait([self = shared_from_this()](const boost::system::error_code& window_error) {
-        if (!window_error) self->past = true;
-      });
-      attempt();
+    // On the strand, as the window ends, by its time or its expire(): a connect under way is cancelled
+    // and a pause cut short, so the open ends now, not at its next attempt's bound.
+    void close_window() {
+      if (finished) return;
+      past = true;
+      if (connecting) {
+        boost::system::error_code ignored;
+        tcp.cancel(ignored);
+      } else if (pause) {
+        pause->expire();
+      }
+    }
+    void finish() {
+      finished = true;
+      for (const auto* wait : {&bound, &pause, &window})
+        if (*wait) (*wait)->cancel();
+      stop_listening();
     }
     // On the strand: one attempt at a time, each bound to the punch port.
     void attempt() {
@@ -432,8 +462,7 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
       if (retrying && listener.is_open()) retrying();
       if (take_queued()) return;
       if (past) {
-        stop_listening();
-        finished = true;
+        finish();
         return done(-1, 0, "the simultaneous open did not complete after " + std::to_string(attempts) + " attempts: " + last_error);
       }
       boost::system::error_code error;
@@ -447,44 +476,58 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
         return again(options.retry_pause);
       }
       connecting = true;
-      ++attempts;
-      timer.expires_after(options.attempt_timeout);
-      timer.async_wait([self = shared_from_this()](const boost::system::error_code& timer_error) {
-        if (timer_error || !self->connecting) return;
+      const auto number = ++attempts;
+      // A bound that ended as its connect answered finds a later attempt's: left alone.
+      bound = contract::TimeWait::start(strand, time, time.now() + options.attempt_timeout, [self = shared_from_this(), number] {
+        if (!self->connecting || self->attempts != number) return;
         boost::system::error_code ignored;
-        self->tcp.close(ignored);
+        self->tcp.cancel(ignored);
       });
       tcp.async_connect(remote, [self = shared_from_this()](const boost::system::error_code& connect_error) {
-        self->connecting = false;
-        self->timer.cancel();
-        if (self->finished) return;
-        if (!connect_error) return self->connected(self->tcp);
-        self->last_error = connect_error == asio::error::operation_aborted ? "timed out" : connect_error.message();
-        boost::system::error_code ignored;
-        self->tcp.close(ignored);
-        // A refusal is the far end's kernel answering before its own connect has begun,
-        // on a path with nothing to drop the SYN (loopback, a LAN): two connects meet
-        // there only if they overlap within a round trip. So from here this end also
-        // listens on its punch port, and the far end's connect lands on it. Two fixed
-        // ports make one connection at most: a SYN that comes while this end connects
-        // meets that connect, and the listener closes only once the open has its one.
-        // Behind a NAT the SYN is dropped, not refused, and the connect simply runs on.
-        if (connect_error == asio::error::connection_refused) {
-          self->listen();
-          return self->again(self->after_refusal());
-        }
-        self->again(self->options.retry_pause);
+        if (!self->options.connect_answered) return self->answered(connect_error);
+        self->options.connect_answered();
+        asio::post(self->strand, [self, connect_error] { self->answered(connect_error); });
       });
     }
-    void connected(asio::ip::tcp::socket& socket) {
-      finished = true;
-      timer.cancel();
-      window.cancel();
-      stop_listening();
+    // On the strand: an attempt's connect has answered.
+    void answered(const boost::system::error_code& connect_error) {
+      connecting = false;
+      if (bound) bound->cancel();
+      if (finished) return;
+      if (!connect_error) {
+        if (connected(tcp)) return;
+      } else {
+        last_error = connect_error == asio::error::operation_aborted ? "timed out" : connect_error.message();
+      }
+      boost::system::error_code ignored;
+      tcp.close(ignored);
+      // A refusal is the far end's kernel answering before its own connect has begun,
+      // on a path with nothing to drop the SYN (loopback, a LAN): two connects meet
+      // there only if they overlap within a round trip. So from here this end also
+      // listens on its punch port, and the far end's connect lands on it. Two fixed
+      // ports make one connection at most: a SYN that comes while this end connects
+      // meets that connect, and the listener closes only once the open has its one.
+      // Behind a NAT the SYN is dropped, not refused, and the connect simply runs on.
+      if (connect_error == asio::error::connection_refused) {
+        listen();
+        return again(after_refusal());
+      }
+      again(options.retry_pause);
+    }
+    // The open's one connection, handed over; false, with why, when the socket cannot tell its own
+    // address, and the caller goes on as for any failed attempt.
+    bool connected(asio::ip::tcp::socket& socket) {
+      boost::system::error_code error;
+      const auto local = socket.local_endpoint(error);
+      if (error) {
+        last_error = "local_endpoint: " + error.message();
+        return false;
+      }
+      finish();
       // A congestion control it could not have is the node's server's and client's to warn of.
       (void)net::peer_socket_options(socket.native_handle(), options.socket);
-      const int family = socket.local_endpoint().protocol().family();
-      done(socket.release(), family, "");
+      done(socket.release(), local.protocol().family(), "");
+      return true;
     }
     void listen() {
       if (listener.is_open()) return;
@@ -506,7 +549,7 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
         if (accept_error || self->finished) return;
         boost::system::error_code error;
         const auto from = self->caught.remote_endpoint(error);
-        if (!error && from.address() == self->remote.address() && from.port() == self->remote.port()) return self->connected(self->caught);
+        if (!error && from.address() == self->remote.address() && from.port() == self->remote.port() && self->connected(self->caught)) return;
         boost::system::error_code ignored;
         self->caught.close(ignored);
         if (self->listener.is_open()) self->accept_one();
@@ -524,10 +567,7 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
         listener.accept(queued, error);
         if (error) break;
         const auto from = queued.remote_endpoint(error);
-        if (!error && from.address() == remote.address() && from.port() == remote.port()) {
-          connected(queued);
-          return true;
-        }
+        if (!error && from.address() == remote.address() && from.port() == remote.port() && connected(queued)) return true;
         boost::system::error_code ignored;
         queued.close(ignored);
         error = {};
@@ -548,12 +588,10 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
       const int high = 2000 + 7000 * widened / 64;
       return std::chrono::microseconds(std::uniform_int_distribution<int>(low, high)(jitter));
     }
+    // Past the window, at once: nothing is left to wait for.
     void again(std::chrono::microseconds after) {
-      timer.expires_after(after);
-      timer.async_wait([self = shared_from_this()](const boost::system::error_code& timer_error) {
-        if (timer_error == asio::error::operation_aborted && self->finished) return;
-        self->attempt();
-      });
+      if (past) return attempt();
+      pause = contract::TimeWait::start(strand, time, time.now() + after, [self = shared_from_this()] { self->attempt(); });
     }
   };
   asio::ip::tcp::endpoint remote;
@@ -566,10 +604,15 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
   entropy.fill(drawn);
   uint32_t seed = 0;
   for (const auto byte : drawn) seed = (seed << 8) | byte;
-  auto opening = std::make_shared<Opening>(io, remote, port, seed, std::move(done));
+  auto opening = std::make_shared<Opening>(io, time, remote, port, seed, std::move(done));
   opening->retrying = std::move(retrying);
   opening->options = std::move(options);
-  asio::dispatch(opening->strand, [opening, within] { opening->begin(within); });
+  auto window = contract::TimeWait::start(opening->strand, time, time.now() + within, [opening] { opening->close_window(); });
+  if (bound_told) bound_told(window);
+  asio::dispatch(opening->strand, [opening, window] {
+    opening->window = window;
+    opening->attempt();
+  });
 }
 
 // --- A circuit's end ----------------------------------------------------------
@@ -603,7 +646,9 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
         _frame(lane == net::Lane::data ? sched::FrameType::loader : sched::FrameType::control) {}
 
   const identity::NodeId& relay() const noexcept { return _relay; }
-  net::Lane carrier() const noexcept { return _carrier; }
+  const identity::NodeId& far_end() const noexcept { return _far_end; }
+  net::Lane lane() const noexcept { return _lane; }
+  net::Lane carrier() const noexcept { return _carrier.load(); }
   // How many of this end's chunks the relay's session has taken.
   uint64_t chunks_sent() const noexcept { return _taken.load(); }
 
@@ -662,6 +707,13 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   }
 
  private:
+  // A wait for the relay's session to take again, for bytes and for credit: its count tells a
+  // bound passed from one met since.
+  struct RoomWait {
+    bool waiting = false;
+    uint64_t generation = 0;
+  };
+
   // Waiting for chunks that may have died with a session: none for the bound, and it
   // closes as if the count had been unknown.
   void bound_finishing(std::chrono::milliseconds bound) {
@@ -687,7 +739,7 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   void far_end_moved() {
     Paths::with(_owner, [&](Paths& paths) {
       paths._client.note_path_progress(_far_end, _lane);
-      paths._client.note_path_progress(_relay, _carrier);
+      paths._client.note_path_progress(_relay, _carrier.load());
     });
   }
   // One read at a time, none past the window, and none while the relay's session
@@ -752,29 +804,31 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   }
   // In order: the session's queue keeps notifications of one class first in, first out.
   void carry() {
-    while (!_closed && !_waiting.empty() && _sending < relay_pipeline_chunks) {
+    while (!_closed && !_waiting.empty() && _sending < relay_pipeline_chunks && !_carry_room.waiting) {
       auto outcome = net::Client::Paced::gone;
       Paths::with(_owner, [&](Paths& paths) {
-        outcome = paths._client.send_paced(_relay, _carrier, {m::relay_data, encode(_waiting.front()), {}}, _frame, _strand,
-                                           [self = shared_from_this()](bool written) {
-                                             --self->_sending;
-                                             if (!written) return self->ended("the relay's session ended");
-                                             self->carry();
-                                             self->read();
-                                             self->end_if_drained();
-                                           });
+        // Begun on CONTROL with no DATA lane to the relay yet: up to DATA once it is, never
+        // down. The far end restores the order by number, and the relay holds the close until
+        // its count has come.
+        if (_lane == net::Lane::data && _carrier.load() != net::Lane::data && paths.carrier_to(_relay, net::Lane::data) == net::Lane::data)
+          _carrier.store(net::Lane::data);
+        if (paths._config.full_hook && paths._config.full_hook(_circuit)) {
+          outcome = net::Client::Paced::full;
+          return;
+        }
+        outcome = paths._client.send_paced(
+            _relay, _carrier.load(), {m::relay_data, encode(_waiting.front()), {}}, _frame, _strand,
+            [self = shared_from_this()](bool written) {
+              --self->_sending;
+              if (!written) return self->ended("the relay's session ended");
+              self->carry();
+              self->read();
+              self->end_if_drained();
+            },
+            room(_carry_room, [](Pump& pump) { pump.carry(); }));
       });
       if (outcome == net::Client::Paced::gone) return ended("the relay could not take the circuit's bytes");
-      if (outcome == net::Client::Paced::full) {
-        if (!_retrying) {
-          _retrying = true;
-          later([](Pump& pump) {
-            pump._retrying = false;
-            pump.carry();
-          });
-        }
-        return;
-      }
+      if (outcome == net::Client::Paced::full) return await_room(_carry_room);
       _waiting.pop_front();
       ++_sending;
       ++_taken;
@@ -802,25 +856,44 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   // is several batches, so a sender out of credit always has a batch owing.
   void pay() {
     const auto due = relay_credit_due(_owed);
-    if (_closed || _paying || !due) return;
+    if (_closed || _paying || _pay_room.waiting || !due) return;
     auto outcome = net::Client::Paced::gone;
     Paths::with(_owner, [&](Paths& paths) {
-      outcome = paths._client.send_paced(_relay, net::Lane::control, {m::relay_credit, encode(RelayCredit{_circuit, due}), {}}, sched::FrameType::control,
-                                         _strand, [self = shared_from_this()](bool written) {
-                                           self->_paying = false;
-                                           if (!written) return self->ended("the relay's session ended");
-                                           self->pay();
-                                         });
+      outcome = paths._client.send_paced(
+          _relay, net::Lane::control, {m::relay_credit, encode(RelayCredit{_circuit, due}), {}}, sched::FrameType::control, _strand,
+          [self = shared_from_this()](bool written) {
+            self->_paying = false;
+            if (!written) return self->ended("the relay's session ended");
+            self->pay();
+          },
+          room(_pay_room, [](Pump& pump) { pump.pay(); }));
     });
     if (outcome == net::Client::Paced::gone) return ended("the relay could not take the circuit's credit");
-    if (outcome == net::Client::Paced::full) return later([](Pump& pump) { pump.pay(); });
+    if (outcome == net::Client::Paced::full) return await_room(_pay_room);
     _paying = true;
     _owed -= due;
   }
-  void later(void (*again)(Pump&)) {
-    auto timer = std::make_shared<asio::steady_timer>(_strand, std::chrono::milliseconds(5));
-    timer->async_wait([timer, self = shared_from_this(), again](const boost::system::error_code& error) {
-      if (!error) again(*self);
+  // What the session tells, on the strand, when it takes again after refusing a send as full
+  // (0.16.0): `again` sends once more. Told no room, the session has closed.
+  std::function<void(bool)> room(RoomWait& wait, void (*again)(Pump&)) {
+    return [self = shared_from_this(), &wait, generation = wait.generation + 1, again](bool there) {
+      if (!wait.waiting || wait.generation != generation) return;
+      wait.waiting = false;
+      if (!there) return self->ended("the relay's session ended");
+      again(*self);
+    };
+  }
+  // Refused as full: waits for the room told, at most the finish bound on the node's time. A
+  // session that takes nothing for that long ends the circuit, as a far end that gives no credit does.
+  void await_room(RoomWait& wait) {
+    wait.waiting = true;
+    const auto generation = ++wait.generation;
+    Paths::with(_owner, [&](Paths& paths) {
+      paths.once_at(_time.now() + paths._config.finish_wait, [self = shared_from_this(), &wait, generation](Paths&) {
+        asio::post(self->_strand, [self, &wait, generation] {
+          if (wait.waiting && wait.generation == generation) self->ended("the relay's session took nothing within the finish bound");
+        });
+      });
     });
   }
   // `exact`: every chunk taken was written, so the count is what the far end will get.
@@ -850,16 +923,17 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   const identity::NodeId _relay;
   const identity::NodeId _far_end;
   const net::Lane _lane;
-  // The lane to the relay this circuit's bytes and its close go on, fixed at
-  // the start: they may not overtake each other.
-  const net::Lane _carrier;
+  // The lane to the relay this circuit's bytes and its close go on. Read by other threads
+  // (Status, a close), so atomic.
+  std::atomic<net::Lane> _carrier;
   const sched::FrameType _frame;
   std::array<uint8_t, relay_chunk_bytes> _buffer{};
   std::deque<net::Bytes> _out;
   // Chunks read and not yet taken by the relay's session, and taken and not yet written.
   std::deque<RelayData> _waiting;
   uint64_t _sending = 0;
-  bool _retrying = false;
+  RoomWait _carry_room;
+  RoomWait _pay_room;
   // Numbering in each direction, what came early, and when the far end is done.
   uint64_t _next_out = 0;
   std::atomic<uint64_t> _taken{0};
@@ -914,17 +988,27 @@ Paths::~Paths() { stop(); }
 void Paths::stop() {
   std::map<uint64_t, std::shared_ptr<Pump>> ends;
   std::map<uint64_t, std::shared_ptr<contract::TimeWait>> waits;
+  std::vector<std::weak_ptr<contract::TimeWait>> bounds;
+  std::vector<std::weak_ptr<Waiter>> waiters;
   {
     contract::Lock lock(_mutex);
     if (_stopped && _workers.empty()) return;
     _stopped = true;
     ends.swap(_ends);
     waits.swap(_waits);
+    bounds.swap(_bounds);
+    waiters.swap(_waiters);
     _circuits.clear();
   }
   _wake.notify_all();
   for (auto& [_, wait] : waits)
     if (wait) wait->cancel();
+  // Ended, not cancelled: an observation or an open under way answers now, whatever the clock does.
+  for (const auto& bound : bounds)
+    if (const auto held = bound.lock()) held->expire();
+  // Ended here, not by a task posted: a worker's wait is on no clock and no io.
+  for (const auto& waiter : waiters)
+    if (const auto held = waiter.lock()) held->end("the node is stopping");
   for (auto& worker : _workers) {
     worker.request_stop();
     if (worker.joinable()) worker.join();
@@ -935,6 +1019,20 @@ void Paths::stop() {
     _owner->paths = nullptr;
   }
   for (auto& [_, pump] : ends) pump->close();
+}
+
+BoundTold Paths::keep_bound() {
+  return [this](const std::shared_ptr<contract::TimeWait>& bound) {
+    {
+      contract::Lock lock(_mutex);
+      if (!_stopped) {
+        std::erase_if(_bounds, [](const std::weak_ptr<contract::TimeWait>& held) { return held.expired(); });
+        _bounds.push_back(bound);
+        return;
+      }
+    }
+    bound->expire();
+  };
 }
 
 void Paths::work(std::stop_token stop) {
@@ -957,21 +1055,22 @@ std::optional<NodeRecord> Paths::known(const identity::NodeId& id) const {
   return std::nullopt;
 }
 
-void Paths::make_path(const identity::NodeId& peer, net::Lane lane, std::function<void(std::string)> failed) {
+void Paths::make_path(const identity::NodeId& peer, net::Lane lane, std::chrono::milliseconds within, std::function<void(std::string)> failed) {
+  const auto begun = _config.time->now();
   {
     contract::Lock lock(_mutex);
     if (_stopped) return asio::post(_io, [failed] { failed("the node is stopping"); });
-    _queue.push_back([this, peer, lane, failed] {
+    _queue.push_back([this, peer, lane, begun, within, failed] {
       const auto self = _self();
       const auto record = known(peer);
       if (!record) return failed("the peer is not known");
       std::string why;
       if (self.path_class != membership::PathClass::relay_only && record->path_class != membership::PathClass::relay_only) {
-        why = try_punch(self, *record, lane);
+        why = try_punch(self, *record, lane, begun + within / 2);
         if (why.empty()) return;
         why = "punch: " + why + "; ";
       }
-      const auto relayed = try_relay(*record, lane);
+      const auto relayed = try_relay(*record, lane, begun + within);
       if (relayed.empty()) return;
       failed(why + "relay: " + relayed);
     });
@@ -981,14 +1080,42 @@ void Paths::make_path(const identity::NodeId& peer, net::Lane lane, std::functio
 
 std::string Paths::adopt_and_wait(int descriptor, int family, const identity::NodeId& peer, net::Lane lane, net::Role role, net::Purpose purpose,
                                   net::PathToken token) {
-  auto verdict = std::make_shared<std::promise<std::string>>();
-  auto future = verdict->get_future();
-  _client.adopt(descriptor, family, peer, lane, role, purpose, token, [verdict](std::string why) { verdict->set_value(std::move(why)); });
-  if (future.wait_for(_config.connect_timeout + std::chrono::seconds(2)) != std::future_status::ready) return "the handshake did not finish";
-  return future.get();
+  const auto waiter = make_waiter();
+  _client.adopt(descriptor, family, peer, lane, role, purpose, token, [waiter](std::string why) { waiter->end(std::move(why)); });
+  return waiter->wait();
 }
 
-std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net::Lane lane) {
+void Paths::Waiter::end(std::string reason) {
+  {
+    contract::Lock lock(mutex);
+    if (done) return;
+    done = true;
+    why = std::move(reason);
+  }
+  woken.notify_all();
+}
+
+std::string Paths::Waiter::wait() {
+  contract::Lock lock(mutex);
+  woken.wait(lock.native(), [&]() DANNAN_REQUIRES(mutex) { return done; });
+  return why;
+}
+
+std::shared_ptr<Paths::Waiter> Paths::make_waiter() {
+  auto waiter = std::make_shared<Waiter>();
+  {
+    contract::Lock lock(_mutex);
+    if (!_stopped) {
+      std::erase_if(_waiters, [](const std::weak_ptr<Waiter>& held) { return held.expired(); });
+      _waiters.push_back(waiter);
+      return waiter;
+    }
+  }
+  waiter->end("the node is stopping");
+  return waiter;
+}
+
+std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net::Lane lane, contract::TimePoint until) {
   std::string why = "no broker";
   for (const auto& broker : _roster()) {
     if (broker.id == self.id || broker.id == peer.id || !broker.inbound_capable() || !_client.has_route(broker.id, net::Lane::control)) continue;
@@ -996,14 +1123,16 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
     // another punch's (hosted CI saw both). That says nothing of whether the pair can be
     // punched, so it is tried again from fresh ports; anything else goes to the next broker.
     for (int attempt = 0; attempt < _config.punch_attempts; ++attempt) {
+      if (_config.time->now() >= until) return why + "; no time is left to punch";
       bool crossed = false;
       {
         contract::Lock lock(_mutex);
         ++_stats.punches_tried;
       }
       try {
-        const auto [port, seen] = observe_from(_io, _config.credentials, self, 0, {broker.host, broker.port}, broker.id, _config.connect_timeout);
-        const auto outcome = _caller(broker, m::punch_request, encode(PunchRequest{peer.id, lane, seen}), _config.connect_timeout * 3);
+        const auto [port, seen] = observe_from(_io, *_config.time, _config.credentials, self, 0, {broker.host, broker.port}, broker.id,
+                                               left(until, _config.connect_timeout), keep_bound());
+        const auto outcome = _caller(broker, m::punch_request, encode(PunchRequest{peer.id, lane, seen}), left(until, _config.connect_timeout * 3));
         if (!outcome.reply || outcome.reply->type != m::punch_reply) {
           why = "broker " + to_string(broker.id) + ": " + (outcome.reply ? "refused" : outcome.failure);
           break;
@@ -1017,9 +1146,9 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
         auto future = opened->get_future();
         const auto target = _config.punch_target_hook ? _config.punch_target_hook(port, answer.at) : answer.at;
         simultaneous_open(
-            _io, port, target, _config.punch_window, _config.credentials.suite->entropy,
+            _io, *_config.time, port, target, left(until, _config.punch_window), _config.credentials.suite->entropy,
             [opened](int descriptor, int family, std::string reason) { opened->set_value({descriptor, family, std::move(reason)}); }, {},
-            PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause});
+            PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause, {}}, keep_bound());
         auto [descriptor, family, failure] = future.get();
         if (descriptor < 0) {
           why = failure;
@@ -1044,11 +1173,12 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
   return why;
 }
 
-std::string Paths::try_relay(const NodeRecord& peer, net::Lane lane) {
+std::string Paths::try_relay(const NodeRecord& peer, net::Lane lane, contract::TimePoint until) {
   std::string why = "no relay";
   const auto self = _self();
   for (const auto& relay : _roster()) {
     if (relay.id == self.id || relay.id == peer.id || !relay.relays() || !_client.has_route(relay.id, net::Lane::control)) continue;
+    if (_config.time->now() >= until) return why + "; no time is left to ask a relay";
     {
       contract::Lock lock(_mutex);
       ++_stats.relays_tried;
@@ -1056,9 +1186,10 @@ std::string Paths::try_relay(const NodeRecord& peer, net::Lane lane) {
     try {
       if (lane == net::Lane::data) {
         _client.open_lane(relay, net::Lane::data);
-        await_data_lane(relay.id);
+        await_data_lane(relay.id, until);
       }
-      const auto outcome = _caller(relay, m::relay_open, encode(RelayOpen{peer.id, lane}), _config.connect_timeout * 3);
+      const auto within = left(until, _config.connect_timeout * 3);
+      const auto outcome = _caller(relay, m::relay_open, encode(RelayOpen{peer.id, lane, within}), within);
       if (!outcome.reply || outcome.reply->type != m::relay_open_reply) {
         why = "relay " + to_string(relay.id) + ": " + (outcome.reply ? "refused" : outcome.failure);
         continue;
@@ -1184,34 +1315,43 @@ void Paths::count(uint64_t PathStats::* counter) {
   ++(_stats.*counter);
 }
 
-void Paths::shortly(std::function<void(Paths&)> f) {
-  auto timer = std::make_shared<asio::steady_timer>(_io, std::chrono::milliseconds(5));
-  timer->async_wait([timer, owner = _owner, f = std::move(f)](const boost::system::error_code& error) {
-    if (!error) with(owner, f);
-  });
-}
-
-void Paths::send_until_taken(identity::NodeId peer, net::Lane lane, net::Message message) {
-  auto outcome = _client.send_paced(peer, lane, message, sched::FrameType::control, _io.get_executor(), {});
+void Paths::send_until_taken(identity::NodeId peer, net::Lane lane, net::Message message, contract::TimePoint until) {
+  if (until == contract::TimePoint{}) until = _config.time->now() + _config.finish_wait;
+  // Told once if the send is refused as full: room, or the session's close. A session that takes
+  // nothing before `until` is let go, and the close with it, as its circuit is by then (0.16.0).
+  // Set before the send: the room is posted to the io and may be told before send_paced returns.
+  auto waiting = std::make_shared<std::atomic<bool>>(true);
+  const auto room = [owner = _owner, peer, lane, message, until, waiting](bool there) {
+    if (!waiting->exchange(false) || !there) return;
+    with(owner, [&](Paths& paths) { paths.send_until_taken(peer, lane, message, until); });
+  };
+  auto outcome = _client.send_paced(peer, lane, message, sched::FrameType::control, _io.get_executor(), {}, room);
   // The lane's session gone, CONTROL carries it: a close the relay never hears keeps its
   // circuit and the other end for good, since the relay may have nothing of its own to
   // send that would find the session gone. A close is ordered by its count, not its lane.
-  if (outcome == net::Client::Paced::gone && lane != net::Lane::control) {
-    lane = net::Lane::control;
-    outcome = _client.send_paced(peer, lane, message, sched::FrameType::control, _io.get_executor(), {});
-  }
-  if (outcome == net::Client::Paced::full) shortly([peer, lane, message = std::move(message)](Paths& paths) { paths.send_until_taken(peer, lane, message); });
+  if (outcome == net::Client::Paced::gone && lane != net::Lane::control) return send_until_taken(peer, net::Lane::control, std::move(message), until);
+  if (outcome == net::Client::Paced::full) once_at(until, [waiting](Paths&) { waiting->store(false); });
 }
 
-void Paths::await_data_lane(const identity::NodeId& peer) const {
-  const auto until = _config.time->now() + _config.connect_timeout;
-  while (!_client.has_route(peer, net::Lane::data) && _config.time->now() < until) {
-    {
-      contract::Lock lock(_mutex);
-      if (_stopped) return;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
+std::chrono::milliseconds Paths::left(contract::TimePoint until, std::chrono::milliseconds cap) const {
+  const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(until - _config.time->now());
+  return std::max(std::chrono::milliseconds(1), std::min(remaining, cap));
+}
+
+void Paths::await_data_lane(const identity::NodeId& peer, contract::TimePoint until) {
+  const auto now = _config.time->now();
+  const auto enough = now + std::min<contract::Clock::duration>(_config.connect_timeout, (until - now) / 2);
+  if (_client.has_route(peer, net::Lane::data)) return;
+  // Before the wait is made: a lane that comes up here is still seen, since when_route looks
+  // and registers in one step under the client's lock.
+  if (_config.lane_wait_hook) _config.lane_wait_hook(peer, std::chrono::ceil<std::chrono::milliseconds>(enough - now));
+  const auto waiter = make_waiter();
+  const auto route = _client.when_route(peer, net::Lane::data, _io.get_executor(), [waiter](bool) { waiter->end({}); });
+  const auto bound = contract::TimeWait::start(_io.get_executor(), *_config.time, enough, [waiter] { waiter->end({}); });
+  keep_bound()(bound);
+  (void)waiter->wait();
+  bound->cancel();
+  if (route) _client.drop_route_wait(route);
 }
 
 net::Lane Paths::carrier_to(const identity::NodeId& peer, net::Lane lane) const {
@@ -1261,7 +1401,7 @@ net::Handled Paths::punch_go(const NodeRecord& from, const net::Message& request
   }
   std::pair<uint16_t, net::Endpoint> observed;
   try {
-    observed = observe_from(_io, _config.credentials, self, 0, {from.host, from.port}, from.id, _config.connect_timeout);
+    observed = observe_from(_io, *_config.time, _config.credentials, self, 0, {from.host, from.port}, from.id, _config.connect_timeout, keep_bound());
   } catch (const std::exception& error) {
     return punch_refused(std::string("cannot observe this node's punch port: ") + error.what());
   }
@@ -1270,7 +1410,7 @@ net::Handled Paths::punch_go(const NodeRecord& from, const net::Message& request
   const auto token = go.token;
   const auto role = self.id < peer ? net::Role::dialler : net::Role::acceptor;
   simultaneous_open(
-      _io, observed.first, go.at, _config.punch_window, _config.credentials.suite->entropy,
+      _io, *_config.time, observed.first, go.at, _config.punch_window, _config.credentials.suite->entropy,
       [owner = _owner, peer, lane, token, role](int descriptor, int family, std::string) {
         if (descriptor < 0) return;
         bool adopted = false;
@@ -1286,7 +1426,7 @@ net::Handled Paths::punch_go(const NodeRecord& from, const net::Message& request
         });
         if (!adopted) ::close(descriptor);
       },
-      {}, PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause});
+      {}, PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause, {}}, keep_bound());
   return reply(m::punch_reply, encode(PunchReply{true, {}, observed.second, {}}));
 }
 
@@ -1297,14 +1437,15 @@ net::Handled Paths::relay_open(const NodeRecord& from, const net::Message& reque
   } catch (const net::DecodeError& error) {
     return net::Handled::failed(400, "invalid_request", error.what());
   }
+  const auto until = _config.time->now() + asked.within;
   const auto refuse = [](const std::string& why) { return reply(m::relay_open_reply, encode(RelayOpenReply{0, why, {}})); };
   if (!_config.relay) return refuse("this node relays for nobody");
   const auto target = known(asked.target);
   if (!target || !_client.has_route(asked.target, net::Lane::control)) return refuse("the relay has no session with the target");
   const auto circuit = random_circuit(_config.credentials.suite->entropy);
   const auto token = random_token(_config.credentials.suite->entropy);
-  // The opener dialled its DATA lane before asking; it may not have landed here.
-  if (asked.lane == net::Lane::data) await_data_lane(from.id);
+  // Each end has waited for its own lane; the relay waits for neither, since the far end's
+  // handshake is timed from the offer. A lane that lands later is taken then (advance()).
   const auto carrier_a = carrier_to(from.id, asked.lane);
   {
     contract::Lock lock(_mutex);
@@ -1320,7 +1461,9 @@ net::Handled Paths::relay_open(const NodeRecord& from, const net::Message& reque
     _circuits[circuit] = Circuit{from.id, asked.target, asked.lane, 0, {}, {}};
     _circuits[circuit].to_a.carrier = carrier_a;
   }
-  const auto outcome = _caller(*target, m::relay_offer, encode(RelayOffer{circuit, from.id, asked.lane, token}), _config.connect_timeout * 2);
+  // A target that never answers leaves time to tell the opener so.
+  const auto within = left(until, std::min(_config.connect_timeout * 2, left(until, asked.within) * 3 / 4));
+  const auto outcome = _caller(*target, m::relay_offer, encode(RelayOffer{circuit, from.id, asked.lane, token, within}), within);
   std::string why;
   if (!outcome.reply || outcome.reply->type != m::relay_offer_reply) {
     why = "the target did not answer: " + (outcome.reply ? std::string("refused") : outcome.failure);
@@ -1337,14 +1480,14 @@ net::Handled Paths::relay_open(const NodeRecord& from, const net::Message& reque
     _circuits.erase(circuit);
     return refuse(why);
   }
-  // The target has its lane by now, or will not soon. It sends nothing before
-  // the opener's hello, which waits on this reply, so nothing has gone yet.
-  if (asked.lane == net::Lane::data) await_data_lane(asked.target);
+  // The target sends nothing before the opener's hello, which waits on this reply, so
+  // nothing has gone yet.
   const auto carrier_b = carrier_to(asked.target, asked.lane);
   {
     contract::Lock lock(_mutex);
     ++_stats.circuits_relayed;
-    if (const auto found = _circuits.find(circuit); found != _circuits.end()) found->second.to_b.carrier = carrier_b;
+    // advance() may have moved it up already; never down.
+    if (const auto found = _circuits.find(circuit); found != _circuits.end() && carrier_b == net::Lane::data) found->second.to_b.carrier = carrier_b;
   }
   return reply(m::relay_open_reply, encode(RelayOpenReply{circuit, {}, token}));
 }
@@ -1356,10 +1499,11 @@ net::Handled Paths::relay_offer(const NodeRecord& from, const net::Message& requ
   } catch (const net::DecodeError& error) {
     return net::Handled::failed(400, "invalid_request", error.what());
   }
+  const auto until = _config.time->now() + offer.within;
   const auto refuse = [](const std::string& why) { return reply(m::relay_offer_reply, encode(RelayOfferReply{false, why})); };
   if (offer.lane == net::Lane::data) {
     _client.open_lane(from, net::Lane::data);
-    await_data_lane(from.id);
+    await_data_lane(from.id, until);
   }
   int session_end = -1;
   int family = AF_UNIX;
@@ -1428,6 +1572,10 @@ net::Handled Paths::relay_data(const NodeRecord& from, const net::Message& reque
 void Paths::advance(uint64_t circuit, bool toward_b) {
   // One thread at a time hands a leg's messages to the session, so they are taken
   // and queued in the same order; another that wants it asks this one to look again.
+  identity::NodeId leg_peer;
+  // A DATA circuit's leg begun on CONTROL, its DATA lane to that end not up then: it moves
+  // up as soon as the lane is, never down.
+  bool below_data = false;
   {
     contract::Lock lock(_mutex);
     const auto found = _circuits.find(circuit);
@@ -1438,6 +1586,8 @@ void Paths::advance(uint64_t circuit, bool toward_b) {
       return;
     }
     leg.advancing = true;
+    leg_peer = toward_b ? found->second.b : found->second.a;
+    below_data = found->second.lane == net::Lane::data && leg.carrier != net::Lane::data;
   }
   const auto done = [&] {
     contract::Lock lock(_mutex);
@@ -1461,6 +1611,8 @@ void Paths::advance(uint64_t circuit, bool toward_b) {
     std::optional<RelayData> chunk;
     std::optional<RelayClose> close;
     bool idle = false;
+    // Asked outside the lock, as relay_open() asks it.
+    const bool data_up = below_data && carrier_to(leg_peer, net::Lane::data) == net::Lane::data;
     {
       contract::Lock lock(_mutex);
       const auto found = _circuits.find(circuit);
@@ -1468,6 +1620,10 @@ void Paths::advance(uint64_t circuit, bool toward_b) {
       auto& c = found->second;
       auto& leg = toward_b ? c.to_b : c.to_a;
       peer = toward_b ? c.b : c.a;
+      if (data_up) {
+        leg.carrier = net::Lane::data;
+        below_data = false;
+      }
       if (leg.lost || leg.in_flight >= relay_pipeline_chunks) {
         idle = true;
       } else if (leg.credit) {
@@ -1511,9 +1667,16 @@ void Paths::advance(uint64_t circuit, bool toward_b) {
       continue;
     }
     const bool last = close.has_value();
-    const auto outcome = _client.send_paced(peer, lane, std::move(message), frame, _io.get_executor(), [owner = _owner, circuit, toward_b, last](bool written) {
-      with(owner, [&](Paths& paths) { paths.advanced(circuit, toward_b, written, last); });
-    });
+    // Refused as full, the leg goes on when the session takes again, or when it closes (the next
+    // try finds it gone); one that takes nothing within the finish bound is lost (0.16.0). Set
+    // before the send: the room is posted to the io and may be told before send_paced returns.
+    auto waiting = std::make_shared<std::atomic<bool>>(true);
+    const auto outcome = _client.send_paced(
+        peer, lane, std::move(message), frame, _io.get_executor(),
+        [owner = _owner, circuit, toward_b, last](bool written) { with(owner, [&](Paths& paths) { paths.advanced(circuit, toward_b, written, last); }); },
+        [owner = _owner, circuit, toward_b, waiting](bool) {
+          if (waiting->exchange(false)) with(owner, [&](Paths& paths) { paths.advance(circuit, toward_b); });
+        });
     if (outcome == net::Client::Paced::taken) continue;
     {
       contract::Lock lock(_mutex);
@@ -1528,7 +1691,9 @@ void Paths::advance(uint64_t circuit, bool toward_b) {
       leg.again = false;
     }
     if (outcome == net::Client::Paced::gone) return lost(circuit, toward_b);
-    shortly([circuit, toward_b](Paths& paths) { paths.advance(circuit, toward_b); });
+    once_at(_config.time->now() + _config.finish_wait, [circuit, toward_b, waiting](Paths& paths) {
+      if (waiting->exchange(false)) paths.lost(circuit, toward_b);
+    });
     return;
   }
 }
@@ -1641,7 +1806,8 @@ std::optional<Observation> Paths::observe() {
     if (out.seen.size() >= _config.observers) break;
     if (peer.id == self.id || !peer.inbound_capable() || peer.host.empty() || !peer.port) continue;
     try {
-      const auto [port, seen] = observe_from(_io, _config.credentials, self, out.local_port, {peer.host, peer.port}, peer.id, _config.connect_timeout);
+      const auto [port, seen] =
+          observe_from(_io, *_config.time, _config.credentials, self, out.local_port, {peer.host, peer.port}, peer.id, _config.connect_timeout, keep_bound());
       out.local_port = port;
       out.seen.push_back(seen);
     } catch (const std::exception&) {
@@ -1695,7 +1861,7 @@ void Paths::sweep() {
       if (_stopped) return;
       ++_stats.upgrades_tried;
       _queue.push_back([this, peer, lane] {
-        if (try_punch(_self(), peer, lane).empty()) {
+        if (try_punch(_self(), peer, lane, contract::TimePoint::max()).empty()) {
           contract::Lock counted(_mutex);
           ++_stats.upgrades_made;
         }
@@ -1710,6 +1876,7 @@ PathStats Paths::stats() const {
   auto out = _stats;
   out.ends = _ends.size();
   for (const auto& [circuit, c] : _circuits) out.circuits.push_back({circuit, c.a, c.b, c.lane, c.bytes, c.to_a.carrier, c.to_b.carrier});
+  for (const auto& [circuit, pump] : _ends) out.end_circuits.push_back({circuit, pump->relay(), pump->far_end(), pump->lane(), pump->carrier()});
   return out;
 }
 

@@ -6,7 +6,7 @@
 //
 
 // Inversion of control, enforced (Lugh's node_ioc_check_test.cpp is the model). Outside the
-// composition root and the adapters nothing names a clock, the environment, a thread, a process,
+// composition root and the adapters nothing names a clock or waits on real time, the environment, a thread, a process,
 // a file write, a random draw or a concrete adapter, and nothing keeps static mutable state. What
 // may is listed below, by rule and by file, with its reason; an entry nothing needs any more
 // fails, so the list only ever says what is true. The library is checked; its tests and fuzz
@@ -49,6 +49,7 @@ struct Rule {
 std::vector<Rule> rules() {
   const std::string root = "the composition root of a node's program";
   const std::string debt = "a component that starts its own threads: recorded, the threads are to come from the root (TODO/ACTIVE.md)";
+  const std::string later = "a wait on real time, recorded: it moves onto its owner's TimeSource in 0.17.0 (TODO/ACTIVE.md)";
   return {
       {"clock",
        {"::now", "std::time", "gettimeofday"},
@@ -57,6 +58,41 @@ std::vector<Rule> rules() {
        {"const auto t = _time->now();", "HlcStamp HybridClock::now() {"},
        {{"contract/time_source.h", "the real clocks' adapters"},
         {"reach/connectivity.cpp", "tcp_self_probe, the real SelfProbe: a blocking connect, bounded by real time"}}},
+      // A wait on real time: a timer, a sleep, or a future's or a condition's timed wait (0.16.0). Time is the
+      // TimeSource's, waited on by contract::TimeWait.
+      {"real timer",
+       {"_timer", "sleep_", "wait_for", "wait_until"},
+       std::regex(
+           R"((?:^|[^/\w])(?:basic_waitable_timer|steady_timer|system_timer|high_resolution_timer|deadline_timer)\b|this_thread::sleep_(?:for|until)\b|[.>]wait_(?:for|until)\s*\()"),
+       {"asio::steady_timer timer(io);", "auto t = std::make_shared<boost::asio::system_timer>(io);", "std::this_thread::sleep_for(5ms);",
+        "if (future.wait_for(timeout) != std::future_status::ready) return;", "_wake.wait_for(lock, stop, delay, [] { return false; });",
+        "self->changed.wait_until(lock, due);"},
+       {"#include <boost/asio/steady_timer.hpp>", "void Node::sleep_until(std::stop_token stop, contract::TimePoint due);",
+        "return _events.wait_for_change(seen, timeout);", "auto wait = contract::TimeWait::start(executor, time, at, fn);", "_idle_timer_armed = true;"},
+       {{"contract/time_wait.h", "TimeWait, the adapter that polls a TimeSource that does not say when it moves"},
+        {"contract/time_wait.cpp", "TimeWait, the adapter that polls a TimeSource that does not say when it moves"},
+        {"supervise/node_program.cpp", root},
+        // The waits that move onto a TimeSource in 0.17.0 (the maintainer, 2026-12-21: rule and exceptions; the list only
+        // shrinks).
+        {"agree/agreement.cpp", later},
+        {"agree/founding.cpp", later},
+        {"contract/completion.h", later},
+        {"listen/certificates.cpp", later},
+        {"listen/connector.cpp", later},
+        {"listen/detail.h", later},
+        {"listen/listener.cpp", later},
+        {"listen/stream.cpp", later},
+        {"listen/stream.h", later},
+        {"node.cpp", later},
+        {"sched/class_waits.h", later},
+        {"sched/worker_pool.cpp", later},
+        {"status/events.cpp", later},
+        {"status/observation.cpp", later},
+        {"status/readiness.cpp", later},
+        {"supervise/command.cpp", later},
+        {"supervise/startup.cpp", later},
+        {"supervise/supervised.cpp", later},
+        {"supervise/supervisor.cpp", later}}},
       {"CPU clock",
        {"clock_gettime"},
        std::regex(R"(\bclock_gettime\b)"),

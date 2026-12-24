@@ -68,6 +68,10 @@ class DANNAN_API TimeWait : public std::enable_shared_from_this<TimeWait> {
   /// Cancels the wait: its task is not run if it has not begun. Cancelling one that has fired, or
   /// cancelling twice, does nothing. Waits on nothing.
   void cancel();
+  /// Ends the wait now, as if its time had come, whatever the source does (0.16.0): the task is
+  /// posted, unless the wait is already over, and a timer it polled by is let go. What a waiter's
+  /// stop() or an early answer ends a wait with on a clock that may never move. Waits on nothing.
+  void expire();
   /// Whether the wait has fired or been cancelled.
   bool over() const noexcept { return _over.load(); }
 

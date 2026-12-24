@@ -999,9 +999,9 @@ void Node::start() {
       _server->scheduler().promote(peer, id, frame);
     };
     client_options.inbound.cancelled = [this](const identity::NodeId& peer, uint64_t id) { _server->scheduler().cancel(peer, id); };
-    client_options.make_path = [this](const identity::NodeId& peer, net::Lane lane, std::function<void(std::string)> failed) {
+    client_options.make_path = [this](const identity::NodeId& peer, net::Lane lane, std::chrono::milliseconds within, std::function<void(std::string)> failed) {
       if (_paths)
-        _paths->make_path(peer, lane, std::move(failed));
+        _paths->make_path(peer, lane, within, std::move(failed));
       else
         failed("level 0 is not running");
     };
@@ -1020,6 +1020,8 @@ void Node::start() {
     // Chunks that have not come within the liveness window are not coming.
     paths.finish_wait = _config.relay_finish_wait.value_or(_config.dead_after);
     paths.drop_hook = _config.relay_drop_hook;
+    paths.full_hook = _config.relay_full_hook;
+    paths.lane_wait_hook = _config.lane_wait_hook;
     paths.punch_target_hook = _config.punch_target_hook;
     paths.socket = _config.peer_socket;
     paths.punch_attempt_timeout = _config.punch_attempt_timeout;
@@ -2253,7 +2255,7 @@ std::optional<std::vector<reach::PeerSighting>> Node::peer_view(std::chrono::mil
         sighting.address = _config.peer_sighting(peer, left);
       } else {
         if (!_paths) throw std::runtime_error("this node's transport makes no probes");
-        sighting.address = reach::observe_from(_io, _credentials, _members.self(), 0, {peer.host, peer.port}, peer.id, left).second.host;
+        sighting.address = reach::observe_from(_io, *_steady, _credentials, _members.self(), 0, {peer.host, peer.port}, peer.id, left).second.host;
       }
     } catch (const std::exception& error) {
       sighting.error = error.what();
