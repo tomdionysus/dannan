@@ -4,6 +4,26 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A failed start after prepare runs unprepare before the node goes (Hearth's reading), in 0.16.0 (2026-12-24)
+
+One squash onto develop, 972710f2, from fix/program-unprepare (placed in 0.16.0 by the coordinating session; the maintainer asked before it landed).
+
+- The fault: `run_node_program` destroyed its Node with no step run when the start failed after `ProgramSpec::prepare` had returned, so what a binary
+  built in prepare on the node's Context outlived it. An on_stop step exists only once the hosted root has been called.
+- The mend: `ProgramSpec::unprepare`, called once, on the helper's thread, before the Node is destroyed, whenever prepare has returned and the hosted
+  root is never called; what it throws is said on stderr and goes no further. `ProgramSpec` grows by the field.
+- Tests: `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes` (the probe's port held by the test, a route bound in prepare and
+  unbound by its holder's destructor) and `NodeProgram.UnprepareIsNotCalledOnceTheHostHasRun`.
+- Red: the tests commit (f2fe1420, unprepare declared and not called) on the kept tree, filter `NodeProgram*`, once on a build machine: 1 of 17 failed,
+  `AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes`: no `probe.unprepared`, and the probe ended by signal 7 (exit 135) on a plain release
+  build, its route's holder destroyed after the node.
+  `UnprepareIsNotCalledOnceTheHostHasRun` passes on that commit, as it must, so it was seen red by a scratch break in which the guard is never
+  disarmed (never merged): filter `NodeProgram*`, once on a build machine, 1 of 17 failed, that test alone.
+- Gate on a build machine, at 97f4392e, an incremental build in the kept tree: build 0, dannan_tests 2848 passed, none failed, docs 0. ci.sh check 0. 97f4392e is what landed,
+  outside TODO.
+
+Docs: CHANGELOG, guide/settings.md, the header's contract.
+
 ## The store codec's chain call (Mimir's ask, with Dagda's), in 0.16.0 (2026-12-24)
 
 One squash onto develop, f2bcce7c, from feature/codec-chain (the maintainer, asked by question: "0.16.0, but design first"; the note, draft 2, accepted
