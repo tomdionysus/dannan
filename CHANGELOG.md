@@ -1,5 +1,10 @@
 # Unreleased
 
+- Fixed, the node program helper: a node that could not start after `ProgramSpec::prepare` had run (its port
+  taken, say) was destroyed with no step run, so what a binary had built in `prepare` on the node's Context
+  outlived it (found by reading, in Hearth). New: `ProgramSpec::unprepare`, called once before the node is
+  destroyed whenever `prepare` has returned and the hosted root is never called; a binary that makes its store in
+  `prepare` drops it there and in an `on_stop` step. `ProgramSpec` grows by the field.
 - Changed, the admin kit (unreleased until now): a credential holding `<service>:admin` passes every route of that
   service, whatever scope the route names (Tir Admin's contract, admin-api.md). Before, a route's scope was matched
   exactly, so a person holding only admin was refused the read routes. No other scope includes another, and
