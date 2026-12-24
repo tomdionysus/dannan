@@ -37,6 +37,9 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 - `supervise::ProgramSpec` gains `unprepare`, a function called once before the node is destroyed whenever
   `prepare` has returned and the hosted root is never called (the node could not start). A binary that builds on
   the node's Context in `prepare` sets it and drops what it built there; one that sets nothing behaves as before.
+- `supervise::ProgramSpec` gains `custody_created`, called once with the node id when `--init-custody` has made the
+  node's key custody, so a binary founds its stores then (docs/guide/settings.md); one that sets nothing behaves as
+  before. It is a new member of an installed struct: rebuild against the new header.
 - `agree::MemoryStore::Codec` gains a third, optional call, `chain` (docs/guide/transactions.md, "A delta kept
   without the value"), and `MemoryStore`'s constructor two trailing arguments with defaults, a
   `status::ScopedLogger` and the space's name. Code that names the Codec's members or passes the first three
