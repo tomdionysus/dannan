@@ -43,15 +43,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **NOW, 2026-12-24 18:00Z.** The maintainer's go on placement code ("Go, part 0 first", through the coordinating
   session): build in the paper's order 0, 1, 6, 3, 2, 4, 5, 7, each part its own feature branch, red first, gate on
   a claimed Pi, squash onto develop, counts to the coordinating session per part. No nested domain levels. Nothing
-  tagged: 0.16.0 waits for all eight parts, custody_created and his fresh yes.
+  tagged: 0.16.0 waits for all eight parts and his fresh yes.
   In hand:
-  (1) custody_created: red seen (both tests); code 382b1726 on feature/custody-created, develop merged d5e13a18,
-  pushed. Its gate is running on a Pi (build/custody-gate.log). Then land.sh, push, follow CI, tell Manannan and the
-  coordinating session.
+  (1) custody_created: landed 098c2934, gate 3135 of 3135, docs 0 (COMPLETED.md). Follow its hosted CI.
   (2) Part 0, agree::FileStore, feature/file-store (build/fstore/wt-fstore): red seen on a Pi (7 failed, then a
   segfault: two tests indexed an empty log, guarded in faf48d00); real code 2b70fbfc with the guide
   (docs/guide/founding.md) and CHANGELOG; green 53 of 53 (FileStore and MemoryStore tests); develop merged a2608cc2,
-  pushed. Next: its gate on a Pi after custody's, land, counts to the coordinating session.
+  pushed. Its gate is running on a Pi (build/fstore-gate.log), on a tree without custody; then merge develop, land, counts to the coordinating session.
   (3) Part 1, the agreed roster, feature/agreed-roster (build/roster/wt-roster). Step 1a red commit fc120193: the
   value (dannan/placement/roster.h: Roster, RosterMember, MemberState, encode/decode, founded, joined, with_state,
   with_weight, with_domain) and test/placement_roster_test.cpp (17 tests), with a stub. The real roster.cpp waits at
