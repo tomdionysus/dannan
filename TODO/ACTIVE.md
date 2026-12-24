@@ -59,7 +59,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      check clean. Reds seen on a Pi against frozen stubs (build/kit/wt-kitred): the 12 new tests red, the other 332
      Admin* green (a GCC -Wdangling-reference in a test helper fixed first: it returns a copy). Next: the green Admin*
      run, merge develop, one gate, land, push, follow CI; Anghammarad gets the exact signatures on the first push.
-     Tir Admin told of the 404 (by LDC's word) and that its CORS and no-cache are tested. Design taken:
+     Tir Admin told of the 404 (by LDC's word) and that its CORS and no-cache are tested.
+  2. **The accept-pause tests onto a seam (agreed with the coordinating session, 2026-12-24; after the kit, 0.16.0).**
+     Hosted run 51566130618 (develop 1ab83ebc) is red in deb (arm64) on ServerWaits.AnAcceptPauseEndsOnTheStepOfItsTime
+     alone (3119 passed): the test's sign of the pause, one more watch on the stepped clock, is shared with the
+     handshake's bound that admit() starts, and its descriptor exhaustion is process-wide and cannot be forced, so an
+     accept that succeeded passed the wait (pre_auth()==1). Not a server fault. Mend: a seam on ServerOptions that fails
+     the next accept on demand; both accept-pause tests onto it, each asserting the pause's own watch with pre_auth()==0
+     before the step; red first, the tests kept. The tag's hosted run is judged on a run with the mend. Design taken:
      Code::internal/no_majority/short_of_majority; `json::object evidence = {}` last on error_json, Call::refuse and
      Api::refuse (`{}` still binds to headers); Code::own unchanged (500 still refused); Call gets `service` in its
      constructor and the wall from arm(); has_scope/demand_scope/demand_step_up share the route check's code (free
