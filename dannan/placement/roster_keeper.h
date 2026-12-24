@@ -46,6 +46,15 @@ struct DANNAN_API RosterOutcome {
   agree::Outcome outcome;
 };
 
+/// A roster keeper's caller's choices.
+struct DANNAN_API RosterKeeperOptions {
+  /// Refuse to join when this node's weight source differs from a member's (section 4). Off: it joins, and the mix
+  /// shows in status.
+  bool refuse_mixed_weights = false;
+  /// How many members the roster space is served by at most (section 1); the wire's bound, max_replicas, by default.
+  size_t max_set = 64;
+};
+
 /// Writes the agreed roster through one space's registers. Holds no state of its own: each call reads what is
 /// agreed, decides, and writes by compare-and-set, so any node may call any of them at any time.
 ///
@@ -67,14 +76,7 @@ class DANNAN_API RosterKeeper {
   /// executor; must not wait.
   using Members = std::function<std::vector<Candidate>()>;
   /// The caller's choices.
-  struct Options {
-    /// Refuse to join when this node's weight source differs from a member's (section 4). Off: it joins, and the mix
-    /// shows in status.
-    bool refuse_mixed_weights = false;
-    /// How many members the roster space is served by at most (section 1); the wire's bound, max_replicas, by
-    /// default.
-    size_t max_set = 64;
-  };
+  using Options = RosterKeeperOptions;
 
   /// @param agreement the node's, for the move of the roster space; must outlive this.
   /// @param registers the roster space's facade, built with roster_slot(); copied, so what it learns is shared.
