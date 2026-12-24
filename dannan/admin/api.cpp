@@ -752,8 +752,11 @@ void Api::checked(size_t index, std::shared_ptr<http::Exchange> exchange, Verdic
   }
   const auto& principal = verdict.principal;
   if (!route.open) {
+    // The service's admin scope includes its every other scope, and no other scope includes another (admin-api.md, "Scopes").
+    const auto admin = _options.service + ":admin";
+    const bool ours = route.scope.starts_with(_options.service + ":");
     bool scoped = false;
-    for (const auto& scope : principal.scopes) scoped = scoped || same(scope, route.scope);
+    for (const auto& scope : principal.scopes) scoped = scoped || same(scope, route.scope) || (ours && same(scope, admin));
     if (!scoped) return refuse(exchange, Code::forbidden(), "the credential lacks the scope " + route.scope);
     const auto& acr = route.options.acr_values;
     const bool acr_short = !acr.empty() && (!principal.acr || std::find(acr.begin(), acr.end(), *principal.acr) == acr.end());
