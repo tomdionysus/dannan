@@ -4,6 +4,23 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A service's admin scope passes its every route (the admin kit), in 0.16.0 (2026-12-24)
+
+One squash onto develop, 57a7fb25, from fix/admin-scope-includes (Tir Admin's contract, admin-api.md, "Scopes"; landed on its own after the gate of four,
+the coordinating session's ruling).
+
+- A credential holding `<service>:admin` passes every route of that service's Api, whatever scope the route names. Before, a route's scope was matched
+  exactly, so a person holding only admin was refused the read routes. No other scope includes another; another service's admin scope includes nothing
+  here; `whoami` answers the scopes as granted. The rule is about a route's scope only: step-up (acr_values, max_age) is still asked of every principal.
+- The Verifier port, Verdict and Principal do not change. Lugh was told before it landed and its adapter is not crossed.
+- Red: each stage once on a build machine, filter `Admin*` (112 tests): the tests alone (c7a72d8f) 1 of 112 failed,
+  `AdminApi.TheServicesAdminScopeIncludesItsOtherScopes`; the rule broken to take the service's admin for any service's scope (49d08d78) 1 of 112
+  failed, `AdminApi.AnotherServicesAdminScopeIncludesNothingHere`; the branch (4f092a99) 112 of 112.
+- Gate on a build machine, at b35e669a, an incremental build in the kept tree: build 0, dannan_tests 2835 passed, none failed, docs 0. ci.sh check 0. b35e669a is what landed,
+  outside TODO.
+
+Docs: CHANGELOG, guide/admin.md, the header's contract.
+
 ## The gate of four, working record to 2026-12-24 (landed, the four entries below)
 
 Moved from ACTIVE.md's "Resume here" when the gate of four landed. Gate: scratch/gate-three e1720487, once, incremental in the kept tree, build 0, 2832 of 2832, docs 0.

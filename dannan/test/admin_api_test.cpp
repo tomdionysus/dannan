@@ -321,6 +321,42 @@ TEST(AdminApi, ACredentialWithoutTheRoutesScopeIs403) {
   EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer"))).result(), http::Status::no_content);
 }
 
+// admin-api.md, "Scopes": `<service>:admin` includes every other scope of that service, and no other scope includes another.
+TEST(AdminApi, TheServicesAdminScopeIncludesItsOtherScopes) {
+  Served served([](Api& api) {
+    api.add(http::Verb::get, "/api/v1/things", "lir:read", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); });
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); });
+  });
+  served.verifier.known["admin"] = resolved({"lir:admin"});
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/things", bearer("admin"))).result(), http::Status::no_content);
+  EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("admin"))).result(), http::Status::no_content);
+}
+
+TEST(AdminApi, NoScopeButAdminIncludesAnother) {
+  Served served([](Api& api) {
+    api.add(http::Verb::get, "/api/v1/things", "lir:read", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); });
+    api.add(http::Verb::post, "/api/v1/restart", "lir:admin", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); });
+  });
+  // A wider-looking scope is not a wider one, and holding every other scope is not holding admin.
+  served.verifier.known["wide"] = resolved({"lir:things.write", "lir:write"});
+  const auto refused = ask(served, request("GET", "/api/v1/things", bearer("wide")));
+  EXPECT_EQ(refused.result(), http::Status::forbidden);
+  EXPECT_EQ(code_of(refused), "forbidden");
+  EXPECT_EQ(ask(served, request("POST", "/api/v1/restart", bearer("writer"))).result(), http::Status::forbidden);
+}
+
+TEST(AdminApi, AnotherServicesAdminScopeIncludesNothingHere) {
+  Served served([](Api& api) {
+    api.add(http::Verb::get, "/api/v1/things", "lir:read", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); });
+    // A route may name a scope that is not this service's: this service's admin does not include it.
+    api.add(http::Verb::get, "/api/v1/theirs", "lugh:read", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); });
+  });
+  served.verifier.known["theirs"] = resolved({"lugh:admin", "li:admin", "lir:administer"});
+  served.verifier.known["admin"] = resolved({"lir:admin"});
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/things", bearer("theirs"))).result(), http::Status::forbidden);
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/theirs", bearer("admin"))).result(), http::Status::forbidden);
+}
+
 TEST(AdminApi, AnAnswerCarriesTheKitsHeadersAndWhatTheHandlerAdds) {
   Served served([](Api& api) {
     api.add(http::Verb::get, "/api/v1/things", "lir:read", [](std::shared_ptr<Call> call) {
