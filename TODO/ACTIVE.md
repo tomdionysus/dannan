@@ -152,6 +152,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        contract nobody is blocked on: a host calls txn_sweep() on its own timer today. For 0.16.0 the guide says
        the duty in one place (each member, once after start and then at a period no longer than the
        transactions' lifetime), so Epona and Kvasir do the same; check the guide says it, add it if not.
+     - **A host cannot drop what it made in `prepare` when the start then fails (Hearth's reading, 2026-12-24;
+       confirmed by reading develop, supervise/node_program.cpp 441 to 498; not run).** The Node is a local of the
+       try block: a throw from node.start(), the revocations read or Running's construction destroys it before
+       any on_stop step exists, so what prepare built on node.context() and the host holds outlives the Context.
+       Hearth saw a clean exit 1 on a taken port, so the fault is by reading. **Ruled 0.16.0 by the coordinating
+       session** (it breaks the lifecycle rule in the kit every host uses) unless shown harmless. After the scope
+       rule's and the Codec's gates: a forced test (start made to throw after prepare; a prepare-made object whose
+       destructor touches the Context), red once under the address sanitizer, then the mend, on its own branch
+       with its own gate. The shape leaned to: one step on ProgramSpec, called once when prepare has returned and
+       `host` is never called, before the Node is destroyed. Hearth and the coordinating session get the result.
+     - **Reported to the coordinating session 2026-12-24 00:58Z:** Dagda's figures, the answers to Epona's three
+       ((a) and (b) 0.16.0 with the maintainer's yes, (c) 0.17.0; the guide's transactions page already states
+       the sweep duty, nothing added), NameBefore.
      - Kit candidates Mimir raised, **not placed** (ask before doing): a count of streams per subject and in
        all; a notice to a stream's handler that its client has gone while nothing is pending.
   4. Contended-round fairness (after Mimir's profile); Boost 1.93.0 and its matrix; sanitized packages and the full
@@ -923,6 +936,10 @@ once they are on apt.
 
 ## Decisions
 
+- **The prepare-then-failed-start lifetime gap in run_node_program is mended in 0.16.0 (the coordinating
+  session's ruling, 2026-12-24).** Reason: whoever makes a thing destroys it in reverse order, and the kit gives
+  a host no step to do so when start fails after prepare; every host that makes its store in prepare has the
+  order. Proof first: a forced test red under the address sanitizer, then the mend.
 - **txn_sweep()'s pacing stays the host's in 0.16.0; owned pacing on the Registers facade is 0.17.0 (this
   session's call, asked for by the coordinating session, 2026-12-24).** Reason: a sweep needs the space's serving
   and a host's resolver, so pacing is a new piece of contract with a time port, and no host is blocked: each calls
