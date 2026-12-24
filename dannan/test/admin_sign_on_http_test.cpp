@@ -101,7 +101,7 @@ void things(Api& api) {
 }
 
 // What a test sets before the server is made.
-struct Setup {
+struct RouteBed {
   SignOnOptions sign_on;
   std::vector<std::string> cors_origins{"https://console.example"};
   // The proxies whose forwarded fields the server believes: how a test's sign-on comes from another address.
@@ -381,7 +381,7 @@ TEST(AdminSignOnRoute, RetryAfterIsTheSecondsTheBackOffHasLeft) {
 
 TEST(AdminSignOnRoute, ASignOnPastTheQueueIs503WithRetryAfter) {
   test::Gate gate;
-  Setup setup;
+  RouteBed setup;
   setup.sign_on.hashing = 1;
   setup.sign_on.waiting = 0;
   setup.sign_on.busy_retry = 7s;
@@ -411,7 +411,7 @@ TEST(AdminSignOnRoute, AnEmptyUsernameIs400AndNothingIsHashed) {
 }
 
 TEST(AdminSignOnRoute, APasswordPastItsBoundIs400AndNothingIsHashed) {
-  Setup setup;
+  RouteBed setup;
   setup.sign_on.password_bytes = password.size();
   Served served(setup);
   const auto answer = ask(served, signing_on("ada", password + "x"));
@@ -422,7 +422,7 @@ TEST(AdminSignOnRoute, APasswordPastItsBoundIs400AndNothingIsHashed) {
 }
 
 TEST(AdminSignOnRoute, TheRoutesPathIsTheOptionGiven) {
-  Setup setup;
+  RouteBed setup;
   setup.sign_on.path = "/api/v1/session";
   Served served(setup);
   const auto there = ask(served, request("POST", "/api/v1/session", json_type, pair_of("ada", password)));
@@ -433,7 +433,7 @@ TEST(AdminSignOnRoute, TheRoutesPathIsTheOptionGiven) {
 // --- Every answer is no-store ----------------------------------------------------
 
 TEST(AdminSignOnRoute, EveryAnswerOfTheRouteIsNoStore) {
-  Setup setup;
+  RouteBed setup;
   setup.sign_on.body_bytes = 128;
   Served served(setup);
   const auto taken = ask(served, signing_on("ada", password));
@@ -515,7 +515,7 @@ TEST(AdminSignOnBody, ARefusalSaysNothingOfWhatTheBodyHeld) {
 }
 
 TEST(AdminSignOnBody, ABodyPastItsBoundIs413AndNothingIsHashed) {
-  Setup setup;
+  RouteBed setup;
   setup.sign_on.body_bytes = 128;
   Served served(setup);
   const auto answer = ask(served, posting(pair_of("ada", std::string(200, 'x'))));
@@ -525,14 +525,14 @@ TEST(AdminSignOnBody, ABodyPastItsBoundIs413AndNothingIsHashed) {
 }
 
 TEST(AdminSignOnBody, ABodyOfExactlyItsBoundIsTaken) {
-  Setup setup;
+  RouteBed setup;
   setup.sign_on.body_bytes = pair_of("ada", password).size();
   Served served(setup);
   EXPECT_EQ(ask(served, signing_on("ada", password)).result(), http::Status::ok);
 }
 
 TEST(AdminSignOnBody, ABodyOneByteLongerThanItsBoundIs413) {
-  Setup setup;
+  RouteBed setup;
   setup.sign_on.body_bytes = pair_of("ada", password).size();
   Served served(setup);
   const auto answer = ask(served, posting(pair_of("ada", password) + " "));
@@ -541,7 +541,7 @@ TEST(AdminSignOnBody, ABodyOneByteLongerThanItsBoundIs413) {
 }
 
 TEST(AdminSignOnBody, AChunkedBodyPastItsBoundIs413) {
-  Setup setup;
+  RouteBed setup;
   setup.sign_on.body_bytes = 64;
   Served served(setup);
   // No length is declared, so the bound is met as the bytes are read.
@@ -678,7 +678,7 @@ TEST(AdminSignOnCors, AnotherOriginIsGivenNoCorsField) {
 }
 
 TEST(AdminSignOnCors, WithNoOriginConfiguredNoOriginIsAnswered) {
-  Setup setup;
+  RouteBed setup;
   setup.cors_origins.clear();
   Served served(setup);
   const auto answer = ask(served, signing_on("ada", password, console_origin));
@@ -712,7 +712,7 @@ TEST(AdminSignOnCors, ThePreflightFromAnotherOriginAllowsNothing) {
 }
 
 TEST(AdminSignOnCors, WithNoOriginConfiguredThePreflightAllowsNothing) {
-  Setup setup;
+  RouteBed setup;
   setup.cors_origins.clear();
   Served served(setup);
   const auto answer =
@@ -809,7 +809,7 @@ void step_up_routes(Api& api) {
 }
 
 TEST(AdminSignOnStepUp, ARouteThatListsOnlyAnotherAcrRefusesASession) {
-  Setup setup;
+  RouteBed setup;
   setup.routes = step_up_routes;
   Served served(setup);
   const auto token = signed_on(served);
@@ -821,7 +821,7 @@ TEST(AdminSignOnStepUp, ARouteThatListsOnlyAnotherAcrRefusesASession) {
 }
 
 TEST(AdminSignOnStepUp, ARouteThatListsThePasswordAcrTakesASession) {
-  Setup setup;
+  RouteBed setup;
   setup.routes = step_up_routes;
   Served served(setup);
   const auto token = signed_on(served);
@@ -830,7 +830,7 @@ TEST(AdminSignOnStepUp, ARouteThatListsThePasswordAcrTakesASession) {
 }
 
 TEST(AdminSignOnStepUp, ARoutesMaxAgeIsMetByAFreshSignOn) {
-  Setup setup;
+  RouteBed setup;
   setup.routes = step_up_routes;
   Served served(setup);
   const auto token = signed_on(served);
@@ -841,7 +841,7 @@ TEST(AdminSignOnStepUp, ARoutesMaxAgeIsMetByAFreshSignOn) {
 }
 
 TEST(AdminSignOnStepUp, ARoutesMaxAgeRefusesASessionSignedOnLongerAgo) {
-  Setup setup;
+  RouteBed setup;
   setup.routes = step_up_routes;
   Served served(setup);
   const auto token = signed_on(served);
@@ -879,7 +879,7 @@ TEST(AdminSignOnBeside, ASessionTokenIsNotShownToTheConfiguredTokens) {
 }
 
 TEST(AdminSignOnBeside, ASessionOfAUserWithoutTheScopeIs403) {
-  Setup setup;
+  RouteBed setup;
   setup.routes = [](Api& api) {
     api.add(http::Verb::get, "/api/v1/admin", "lir:admin", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); });
   };
@@ -895,7 +895,7 @@ TEST(AdminSignOnBeside, ASessionOfAUserWithoutTheScopeIs403) {
 // --- A listener without TLS ------------------------------------------------------
 
 Setup behind_a_proxy() {
-  Setup setup;
+  RouteBed setup;
   setup.trusted_proxies = {listen::Prefix::parse("127.0.0.0/8")};
   return setup;
 }
