@@ -108,9 +108,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   with a deadline, answering RosterOutcome {done, changed, roster, sequence, why, outcome}. Writes go by apply()
   compare_and_set (forwarded from outside the set; a decline carries the standing value, so the retry needs no
   read); a read from outside the set is a declined compare_and_set on an impossible empty value. Tests in
-  dannan/test/placement_roster_keeper_test.cpp on the sim Cluster (space "sim", genesis subsets). State: header, stubs and
-  the red tests written in build/roster/wt-roster (uncommitted at the last compaction); Options gained max_set
-  (default 64) so a test can bound the set. Next: build, see red, then the code.
+  dannan/test/placement_roster_keeper_test.cpp on the sim Cluster (space "sim", genesis subsets). State: red tests and stubs
+  committed and pushed (8a0979bc on feature/agreed-roster); Options gained max_set (default 64) so a test can bound
+  the set, and moved to namespace scope as RosterKeeperOptions (GCC refuses a nested struct with default member
+  initialisers as a default argument). The roster code (weight source, Proposal codec, served_name, roster_set) and
+  the keeper are drafted in build/roster/roster.cpp.green and roster_keeper.cpp.green, set aside so the red run
+  builds the stubs. Reads use a compare-and-set expecting an empty value (works outside the set); place() reads
+  through the facade after a committed transfer so it learns the new set. Next: red on a claimed Pi, copy the
+  drafts in, green, push.
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
