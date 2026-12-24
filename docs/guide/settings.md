@@ -37,6 +37,12 @@ passes its Suite in; the node is built with it:
 
 Its exit codes are the stack's: 0, 1 for a failure to start, 2 for a setting that cannot be used.
 
+What a binary builds on the node's Context it drops while the node exists. A hosted root registers an `on_stop`
+step for that, which runs before the node stops. What `ProgramSpec::prepare` built is a special case: if the node
+then cannot start (its port is taken, say), the hosted root is never called, so there is no `on_stop` step.
+`ProgramSpec::unprepare` is the step for that: it is called once, before the node is destroyed, whenever `prepare`
+has returned and the hosted root is never called. **A binary that makes its store in `prepare` drops it in both.**
+
 Why one helper: every binary in the stack had written the same main, each slightly differently.
 Now a binary's main is the helper and its own root, and an operator runs every binary the same way.
 
