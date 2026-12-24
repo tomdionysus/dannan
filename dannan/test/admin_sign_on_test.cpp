@@ -1018,6 +1018,8 @@ TEST_F(AdminSignOn, NoLogLineHoldsAPassword) {
   attempt("ada", mistyped, from("192.0.2.1"));
   attempt("nobody", mistyped, from("192.0.2.2"));
   attempt("ada", mistyped, from("192.0.2.1"));
+  // Past ada's back-off, which is kept by name whatever the address, so that the right pair signs on.
+  time.advance(std::chrono::hours(1));
   attempt("ada", password, from("203.0.113.5", true));
   ASSERT_EQ(log->count(status::LogLevel::info, "signed on"), 1u) << log->text();
   const auto said = log->text();
