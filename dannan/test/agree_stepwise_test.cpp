@@ -1004,5 +1004,98 @@ TEST(Stepwise, NothingItHandsOutNeedsTheNode) {
   kept.reset();
 }
 
+// Transaction::commit() answers what transact() does, its kind with it (TxnOutcome::ended, 0.16.0).
+
+TEST(Stepwise, ACommittedOneSaysNoKind) {
+  Step t(501);
+  const auto [txn, begun] = t.begin();
+  ASSERT_TRUE(txn) << begun.why;
+  // The calls that answer an Outcome are not a transaction's ending.
+  EXPECT_EQ(begun.ended, TxnEnded::none);
+  const auto [out, resolved] = t.commit(*txn, {0, 1, 3}, t.resolver(), 5'000'000);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::none);
+}
+
+// Nothing of it was decided, and the caller's right move is to begin again.
+TEST(Stepwise, ACommitOfOneAnotherAbortedSaysAborted) {
+  Step t(503);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  t.revoke(txn->id());
+  const auto [out, resolved] = t.commit(*txn, {0, 1}, t.resolver());
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_NE(out.why.find("aborted by another"), std::string::npos) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::aborted);
+}
+
+// The commit was sent and not heard: never "nothing written".
+TEST(Stepwise, AnUnheardCommitSaysUnknownByType) {
+  Unheard t(515);
+  ASSERT_NO_FATAL_FAILURE(t.commit_unheard(false));
+  ASSERT_TRUE(t.world.run_until([&] { return t.out.has_value(); }, 8'000'000));
+  ASSERT_NO_FATAL_FAILURE(t.expect_unknown());
+  EXPECT_EQ(t.out->ended, TxnEnded::unknown);
+}
+
+// Its node's agreement has ended: nothing is wrong with the transaction, and this node could not carry it.
+TEST(Stepwise, ACommitAfterItsAgreementEndedSaysUnreached) {
+  Step t(516);
+  const auto committed = t.begin().first;
+  const auto aborted = t.begin().first;
+  ASSERT_TRUE(committed && aborted);
+  t.cluster.crash(0);
+  const auto [out, resolved] = t.commit(*committed, {0}, t.resolver());
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_NE(out.why.find("ended"), std::string::npos) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::unreached);
+}
+
+// Transaction::commit() is the same decide: its answer names who said what in the round that decided the record
+// (TxnOutcome::accepted, refused and silent, 0.16.0).
+
+bool among(const std::vector<identity::NodeId>& nodes, const identity::NodeId& node) { return std::find(nodes.begin(), nodes.end(), node) != nodes.end(); }
+
+TEST(Stepwise, ACommittedOneNamesAMajorityThatTookItAndEveryReplicaOnce) {
+  Step t(501);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  const auto out = t.commit(*txn, {0, 1, 3}, t.resolver(), 5'000'000).first;
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_GE(out.accepted.size(), t.cluster.genesis().majority());
+  auto all = out.accepted;
+  all.insert(all.end(), out.refused.begin(), out.refused.end());
+  all.insert(all.end(), out.silent.begin(), out.silent.end());
+  std::sort(all.begin(), all.end());
+  auto set = t.cluster.genesis().nodes;
+  std::sort(set.begin(), set.end());
+  EXPECT_EQ(all, set);
+}
+
+// Sent and not heard: the two it was cut off from are the ones told as silent, and neither as having taken it.
+TEST(Stepwise, AnUnheardCommitNamesThoseItNeverReached) {
+  Unheard t(515);
+  ASSERT_NO_FATAL_FAILURE(t.commit_unheard(false));
+  ASSERT_TRUE(t.world.run_until([&] { return t.out.has_value(); }, 8'000'000));
+  ASSERT_NO_FATAL_FAILURE(t.expect_unknown());
+  for (const size_t unheard : {1, 2}) {
+    EXPECT_TRUE(among(t.out->silent, t.cluster.id(unheard)));
+    EXPECT_FALSE(among(t.out->accepted, t.cluster.id(unheard)));
+  }
+}
+
+// Aborted by another: its own round decided nothing of it, and nobody is named.
+TEST(Stepwise, ACommitThatDecidedNothingNamesNobody) {
+  Step t(503);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  t.revoke(txn->id());
+  const auto aborted = t.commit(*txn, {0, 1}, t.resolver()).first;
+  ASSERT_EQ(aborted.ended, TxnEnded::aborted) << aborted.why;
+  EXPECT_TRUE(aborted.accepted.empty() && aborted.refused.empty() && aborted.silent.empty());
+}
+
 }  // namespace
 }  // namespace dannan::agree

@@ -217,6 +217,33 @@ struct DANNAN_API ForwardedStep {
   std::vector<Passed> passed;  ///< Those passed over before it, in the order asked.
 };
 
+/// How a transaction ended that neither committed nor was declined (0.16.0), by type: what a hosted system maps to its
+/// own answers, so that `why`, which is for a person, is never parsed. In every kind but `unknown` the transaction did
+/// not commit and never will: every name goes back to the value its intent kept.
+enum class TxnEnded : uint8_t {
+  /// It committed or was declined (`committed`, `declined`), or the outcome is not a transaction's.
+  none,
+  /// Refused as made: the transaction as given can never succeed. It was refused at start for how it was formed (its
+  /// parts, names, slots or sets), its function threw or answered what cannot be used, or its new values together are
+  /// past one value's bound (`max_value`). Nothing of it stands. Beginning it again unchanged ends the same way: change
+  /// it, or tell the caller it cannot be done.
+  refused,
+  /// Aborted with nothing written, by contention: another transaction aborted it or took its lock back, its first lock
+  /// was lost, or a guard had changed or is held (`guard_failed`, `guard_held`). Nothing is wrong with the transaction:
+  /// begin it again, as a new one, from what the names and guards now hold, leaving a pause between tries that grows.
+  aborted,
+  /// Not reached: it could not be carried through in the time given, and nothing is known to be wrong with the
+  /// transaction itself. Too few acceptors answered, a member asked for a step did not make it, the deadline came while
+  /// another transaction held a name, or this node could not go on (its clock gave no stamp, its agreement has ended, a
+  /// replica does not yet serve what a guard needs). Nothing of it stands. The same transaction may succeed once the
+  /// cluster is reached: try later, or tell the caller it is unavailable.
+  unreached,
+  /// `unknown` is set: the commit was tried and it cannot be told from here whether it was taken. Never "nothing
+  /// written": settle it first, by reading the record (txn_state()) or the caller's own mark in what it writes, and
+  /// begin again only with a function that declines on seeing that mark.
+  unknown,
+};
+
 /// What an agreement call did, and who said what: never a boolean.
 struct DANNAN_API Outcome {
   /// Whether it committed.
@@ -231,7 +258,8 @@ struct DANNAN_API Outcome {
   Bytes result;
   /// The ballot it committed at.
   Ballot ballot;
-  /// The acceptors that took the last round.
+  /// The acceptors that took the last round. Registers::transact() (0.16.0): TxnOutcome::accepted, refused and silent,
+  /// the round that decided the transaction's record, told when it committed and when it is `unknown`.
   std::vector<identity::NodeId> accepted;
   /// Those that refused it.
   std::vector<identity::NodeId> refused;
@@ -292,6 +320,11 @@ struct DANNAN_API Outcome {
   Ballot forget_floor;
   /// A transaction (0.16.0): TxnOutcome::forwarded. Not carried in a forwarded operation's answer, which has none.
   std::vector<ForwardedStep> forwarded;
+  /// Registers::transact() (0.16.0): TxnOutcome::ended, how a transaction that neither committed nor was declined ended.
+  /// `none` from every other call: a change of one register, a read, a forget, a transfer and the stepwise calls
+  /// (txn_begin(), txn_state(), txn_finish() and the rest) leave it so, and say how they ended by the fields above.
+  /// Never sent: a forwarded operation's answer has none.
+  TxnEnded ended = TxnEnded::none;
 };
 
 /// What Agreement::seed() did.
@@ -517,6 +550,26 @@ struct DANNAN_API TxnOutcome {
   /// Every step that members of a set without this node were asked for (0.16.0), in the order they ended, up to this
   /// answer. Those that resolve the transaction come after it: `resolved` says whether they all were made.
   std::vector<ForwardedStep> forwarded{};
+  /// Neither committed nor declined: how it ended, by type (0.16.0), so that `why` need not be read to choose what to
+  /// do next. `none` when committed or declined; `unknown` exactly when `unknown` is set; else `refused`, `aborted` or
+  /// `unreached`, with the flags above keeping their meaning (`guard_failed` and `guard_held` go with `aborted`).
+  /// Transaction::commit() answers it as transact() does.
+  TxnEnded ended = TxnEnded::none;
+  /// Who said what, as in Outcome (0.16.0): the acceptors that took the last round of the commit of the transaction's
+  /// record, the round that decided it or found it decided. Told when committed, and when `unknown`, where it is who
+  /// was asked for a commit that may have been taken; empty on every other ending, and where the record's set does not
+  /// hold this node and no member of it answered. Made by a member of the record's set, the round is that member's.
+  ///
+  /// A transaction of guards alone writes no record, and commits on its checks, one round in each guarded slot, each
+  /// with its own replica set. Its lists are those rounds taken together: `accepted` is every node that took every
+  /// check asked of it, `refused` every node that refused any, and `silent` the rest of those asked; each sorted, and
+  /// no node twice. The lists then span the guarded slots' replica sets and are not one round's: every check had a
+  /// majority of its own set, yet with more than one guarded slot `accepted` may hold fewer than a majority of any.
+  std::vector<identity::NodeId> accepted{};
+  /// Those that refused that round, or any check of a transaction of guards alone; as `accepted` says.
+  std::vector<identity::NodeId> refused{};
+  /// Those asked that had not answered when it was decided; as `accepted` says.
+  std::vector<identity::NodeId> silent{};
 };
 
 /// Leaderless per-key agreement over the cluster, as Context::agreement().
@@ -879,6 +932,21 @@ class DANNAN_API Agreement {
   /// be told afterwards whether it was taken: the record is laid once, and never again without the floor a
   /// reader may have left in it (txn_state()).
   ///
+  /// `TxnOutcome::ended` says by type how one that neither committed nor was declined ended (0.16.0); `why` says it
+  /// for a person and is never to be parsed. `TxnEnded::refused`: as made it can never commit (how it is formed, an
+  /// `fn` that throws or answers what cannot be used, new values past one value's bound, a slot whose stamp floor is
+  /// the largest stamp): beginning it again unchanged ends the same way. `TxnEnded::aborted`: contention, with nothing
+  /// of it written (aborted by another, a lock taken back, a first lock lost, a guard that had changed or is held):
+  /// begin it again, as a new one. `TxnEnded::unreached`: the cluster, or this node, could not carry it through in the
+  /// time given (a part not locked, a name another held until the deadline, a guard that could not be checked, a
+  /// replica that does not publish what a guard needs, a clock that gave no stamp): nothing of it stands, and the same
+  /// transaction may succeed later. `TxnEnded::unknown`: with `unknown`, as below, and never read as nothing written.
+  ///
+  /// `TxnOutcome::accepted`, `refused` and `silent` say who said what (0.16.0), when it committed and when its commit
+  /// is `unknown`: the acceptors of the round that decided its record, a majority of the record's set having taken
+  /// it where it committed. Empty on every other ending. A transaction of guards alone has no record: its lists are
+  /// its checks' taken together, across the guarded slots' sets, as the fields say.
+  ///
   /// `TxnOutcome::unknown`: the record could not be read after a commit of it was tried. The record
   /// says which way it went until it is cleared, and nothing does after. A caller that may try again
   /// keeps a mark of its own in what it writes, and has `fn` decline on seeing it. Each step is a change,
@@ -964,6 +1032,10 @@ class DANNAN_API Agreement {
     /// answer, as transact() does (`TxnOutcome::values` and `result` are empty); then `resolver` for each of
     /// `slots`, with the outcome as it went. Every intent must have been laid before this is called, and
     /// every slot that has one named in `slots`: the record names them, for another node to finish it by.
+    /// `TxnOutcome::ended` says how one that did not commit ended, as transact() says: aborted by another, the
+    /// commit's outcome unknown, or not reached, where this node's agreement had ended or its clock gave no stamp.
+    /// `TxnOutcome::accepted`, `refused` and `silent` name the acceptors of that change of the record, when it
+    /// committed and when it is unknown, as transact() says.
     ///
     /// A committed record is cleared once every slot is resolved, and stays otherwise. An aborted one is cleared
     /// whatever became of its slots. A slot that has not answered within AgreementTuning::resolve_wait is told
