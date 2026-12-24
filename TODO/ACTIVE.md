@@ -55,7 +55,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.9.0 agreement test): the node serves `dannan.roster` on a FileStore at state_path/agreement/roster, advertises
   it, and a value agreed there reads back after a restart. The code is set aside at build/roster/node.cpp.1b (copy
   it over dannan/node.cpp after the red run): serve plus `_members.set_advert(roster_space, {})` after the founding,
-  node.cpp:~890. Red run going on a claimed Pi (2 cores, build/roster-1b-red.log), then green, then commit.
+  node.cpp:~890. 1b DONE: red seen on a Pi, code 89c501b6, green 135 of 135 (Node.*, RosterTest.*, FileStoreTest.*),
+  pushed. Now the served-spaces record, step one: identity::ServedSpaces (dannan/identity/served_spaces.h: names,
+  with, adopting, load_served_spaces, store_served_spaces; file state/served-spaces, text, "dannan-served-spaces 1",
+  "sequence N", "space X" lines, a cut or doubled file refused); load_or_create_node_id writes the empty record
+  before it draws an id, never for an old id. Red commit fa518374 (test/identity_served_spaces_test.cpp, 8 tests,
+  crash at every cut point of a first start) with a stub; the real code is set aside at build/roster/
+  served_spaces.cpp.real and build/roster/node_identity.cpp.real (copy over after the red run). Waiting in the
+  claim queue (task b1n3qv7gf). Step two, open design: hosts serve through context.agreement().serve() directly
+  (context.h:619), so the gate (no serve before the acknowledgement; ready() false on a restore until caught_up)
+  sits in Agreement's serve path through a port the node gives it, a wrapper over the store; FileStore's
+  ready_if_empty comes from !record.names(space).
   1b and 1c also carry the served-spaces record (Hearth's question; agreed with the coordinating session and Dagda,
   2026-12-24; Decisions, "The served-spaces record"): durable beside the node id, made empty before an id is drawn;
   a new space is named (sequence raised, synced) and then acknowledged by compare_and_set of the agreed register
