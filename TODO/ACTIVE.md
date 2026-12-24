@@ -114,8 +114,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   initialisers as a default argument). The roster code (weight source, Proposal codec, served_name, roster_set) and
   the keeper are drafted in build/roster/roster.cpp.green and roster_keeper.cpp.green, set aside so the red run
   builds the stubs. Reads use a compare-and-set expecting an empty value (works outside the set); place() reads
-  through the facade after a committed transfer so it learns the new set. Next: red on a claimed Pi, copy the
-  drafts in, green, push.
+  through the facade after a committed transfer so it learns the new set. Red seen on a Pi (2026-12-24 19:40Z):
+  18 of 34 failed, every new test; the 16 passing are the old RosterTest. Drafts copied in; the first green build
+  stopped on -Wshadow (Shared's members now `_`-prefixed, nested lambdas renamed); green rerunning. Next: green,
+  commit, push, then (c).
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
