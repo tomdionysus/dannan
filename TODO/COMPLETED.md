@@ -4,6 +4,24 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## How a transaction that did not commit ended, and who took a committed one's decide (Epona's and Kvasir's asks), in 0.16.0 (2026-12-24)
+
+One squash onto develop, 7b9d70c9, from feature/txn-ended-kind (the maintainer, asked by question: "0.16.0, both").
+
+- `agree::TxnEnded` (`none`, `refused`, `aborted`, `unreached`, `unknown`) in the new field `TxnOutcome::ended`, carried into `agree::Outcome::ended`
+  by `Registers::transact`; `why` unchanged. Local to the node that began the transaction: nothing sent, no wire change.
+- `TxnOutcome::accepted`, `refused`, `silent`: the acceptors of the round that decided the record, told on a commit and on an unknown commit, empty
+  otherwise; `Transaction::commit` answers them; `Registers::transact` fills `Outcome`'s lists, empty for a committed transaction before. Guards alone:
+  the lists are the checks' taken together. Both structs grow at their end.
+- Red, on a Pi: at 838e2aed (tests, field declared and unset) 24 failed across GuardedEnded, TransactEnded, RegistersTxnEnded and Stepwise, 96 passed
+  (build/txn-red-ended.log); at 5b6458c8 (tests, lists declared and empty) 11 of 12 failed across GuardedEvidence, Stepwise, TransactEvidence and
+  RegistersTxnEvidence (build/txn-red2.log). The five new tests green on those commits are the cases an unset kind or empty lists already answer: the two
+  `ACommittedOneAndADeclinedOneSayNoKind` and the three `...NamesNobody` (build/txn-all-new.txt against build/txn-failed.txt).
+- Gate on a build machine, at 9583133e, an incremental build in the kept tree: build 0, dannan_tests 3120 passed, none failed, docs 0. ci.sh check 0. 9583133e is what landed,
+  outside TODO. The gate was the branch's green.
+
+Docs: CHANGELOG, guide/transactions.md, upgrading.md, agreement.h's contracts.
+
 ## A libFuzzer build instruments every Dannan target (Epona's finding), in 0.16.0 (2026-12-24)
 
 One squash onto develop, ddd82752, from fix/fuzz-instrument.
