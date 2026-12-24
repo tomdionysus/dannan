@@ -40,63 +40,36 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-24 11:00Z (read this first; the long items below are the history).** Landed and recorded: the fuzz
-  mend (ddd82752, record b80efb0c, gate 3078 of 3078) and the typed transaction kind with the decide's acceptors
-  (7b9d70c9, record 1ab83ebc, gate 3120 of 3120 at 9583133e; reds on a Pi: 24 kind tests at 838e2aed, 11 of 12 list
-  tests at 5b6458c8, the five greens being the no-kind and names-nobody cases). Hosted: run 51538837083 (fuzz) had one
-  red, package (x86-64), a 403 from GitHub cloning dannan-boost before any build; the coordinating session approved
-  re-running that one job once (a second failure is a finding on dannan-boost's reach from runners, not a loop);
-  re-run started 11:10Z, followed (log build/ci-fuzz-rerun.log); report its end to the coordinating session. Run
-  51566130618 on 1ab83ebc ended (11:11Z): all green but deb (arm64), the accept-pause test's ambiguity (item 2 below;
-  agreed with the coordinating session: no rerun, the tag judged on a run with the mend). When the re-run is green:
-  tell Epona (fuzz, typed kind), Kvasir (typed kind and lists), the
-  coordinating session (counts). Next, in order:
-  1. **The admin kit's asks, one branch feature/admin-kit-asks (build/kit/wt-kit, made at 4005e11d; Aonbharr, Anghammarad
-     and the coordinating session told), one gate** (the maintainer, 2026-12-24,
-     all five in 0.16.0; Decisions): OpenAPI (optional JSON on RouteOptions, component schemas on ApiOptions, merged, not
-     validated); Call::has_scope / demand_scope / demand_step_up; the error table with evidence on refuse(); HEAD beside
-     GET on the kit's own routes only; 404 for the manifest with no module. Tests red first, code, docs; tell Aonbharr,
-     Anghammarad, Tir Admin and the coordinating session on landing.
-     **State (11:15Z):** tests, code and docs (admin guide, CHANGELOG, upgrading.md) on the branch, local commits,
-     check clean, develop merged (52294fb0). Reds seen on a Pi against frozen stubs (build/kit/wt-kitred): the 12 new
-     tests red, the other 332 Admin* green. Green on a Pi: 344 of 344 Admin* (a list page's schema initialiser rewritten
-     first). The gate runs on a Pi (gate-on.sh, log build/kitgate.log, claim on the Pi until 12:51Z). Next: land with
-     a rec.py key, push, follow CI; Anghammarad gets the exact signatures; Manannan and Tir Admin told at landing
-     (the coordinating session asked; the manifest 404 is confirmed to it as an empty object answering 404).
-     Tir Admin told of the 404 (by LDC's word) and that its CORS and no-cache are tested.
+- **NOW, 2026-12-24 12:05Z (read this first; the long items below are the history).** Landed since the last
+  update: the admin kit's asks (9fec587b, record d19573fe, gate 3132 of 3132 at 6ae88615; reds: the 12 new tests on
+  frozen stubs, 332 others green). Run 51538837083 (fuzz) ended all green after its package (x86-64) re-run; the
+  coordinating session, Epona and Kvasir told. Run 51566130618 (1ab83ebc): green but deb (arm64), the accept-pause
+  ambiguity (item 2; no rerun, the tag judged on a run with the mend). Next, in order:
+  1. **Push develop (d19573fe) and forge, follow its hosted run to the end.** Then send Anghammarad the exact signatures
+     (Call::has_scope, demand_scope, demand_step_up); tell Aonbharr, Tir Admin, Manannan and the coordinating session
+     the counts. Dagda's CHANGELOG note on Codec `chain` landed with the kit.
   1b. **Answered Tir Admin (no code asked):** the http server answers GET and HEAD /health itself, before the router,
      when it has a readiness (http/server.cpp:291, body {"health","checks"[,"starting"]}, 200 ready or degraded, else
-     503); /ready is always the kit's, from the host's function. Recommended the contract say a 503 from /health
-     means only "up, not ready" and /ready is where why is asked; a body change would be a consumer's ask (0.17.0).
-  2. **The accept-pause tests onto a seam (agreed with the coordinating session, 2026-12-24; after the kit, 0.16.0).**
-     Hosted run 51566130618 (develop 1ab83ebc) is red in deb (arm64) on ServerWaits.AnAcceptPauseEndsOnTheStepOfItsTime
-     alone (3119 passed): the test's sign of the pause, one more watch on the stepped clock, is shared with the
-     handshake's bound that admit() starts, and its descriptor exhaustion is process-wide and cannot be forced, so an
-     accept that succeeded passed the wait (pre_auth()==1). Not a server fault. Mend: a seam on ServerOptions that fails
-     the next accept on demand; both accept-pause tests onto it, each asserting the pause's own watch with pre_auth()==0
-     before the step; red first, the tests kept. The tag's hosted run is judged on a run with the mend. Design taken:
-     Code::internal/no_majority/short_of_majority; `json::object evidence = {}` last on error_json, Call::refuse and
-     Api::refuse (`{}` still binds to headers); Code::own unchanged (500 still refused); Call gets `service` in its
-     constructor and the wall from arm(); has_scope/demand_scope/demand_step_up share the route check's code (free
-     functions in api.cpp); HEAD is RouteOptions::head (false by default, set by the kit on its own GET routes,
-     registered on the router in install(), not in added(), so counts, Allow-Methods and the document are unchanged);
-     the manifest is 404 `not_found` when CommonOptions::manifest is empty; OpenAPI: RouteOptions parameters (after
-     the kit's), request_body, responses (merged by status key, the kit's others kept), item_schema (allOf Page plus
-     items for a list route); ApiOptions::schemas merged, the kit's Error and Page kept on a clash.
-  2. **The TLS groups list (Louhi's finding; the coordinating session: check and mend in 0.16.0, red first).** Found by
-     reading: no non-test path joins a classical group with ":": the Suite's default is X25519MLKEM768 alone and a list
-     is required (certificates.cpp:302); the docs, guide and LLMS have no classical list example. The one case is the
-     test fixture tls_tuning.h:36 classical_tuning(), "X25519MLKEM768:X25519:P-256". Mend it to "/" with a test that the
-     hybrid is chosen by a hybrid-capable client against it, red first; a line in the TLS guide on "/" for a mixed list.
-     The finding was reported to the coordinating session (2026-12-24).
-  3. **The clang gate step** (adopted by the coordinating session as proposed): its own branch and gate, a kept tree at
-     build/ci/clang in tools/ci.sh's gate, compile only. In 0.16.0 if ready before the tag; it never delays the tag.
-  4. **Dagda's note:** a CHANGELOG line that the Codec's new `chain` member stops a two-member brace initialiser under
-     -Werror=missing-field-initializers (docs only).
+     503); /ready is always the kit's. Closed.
+  2. **The accept-pause tests onto a seam (agreed with the coordinating session, 2026-12-24; 0.16.0).** Hosted run
+     51566130618 was red in deb (arm64) on ServerWaits.AnAcceptPauseEndsOnTheStepOfItsTime alone (3119 passed): the
+     test's sign of the pause, one more watch on the stepped clock, is shared with the handshake's bound that admit()
+     starts, and descriptor exhaustion is process-wide and cannot be forced, so an accept that succeeded passed the
+     wait (pre_auth()==1). Not a server fault. Mend: a ServerOptions seam failing the next accept on demand; both
+     accept-pause tests onto it, each asserting the pause's own watch with pre_auth()==0 before the step; red first,
+     tests kept; one gate.
+  3. **The TLS groups list (Louhi's finding; red first, 0.16.0).** No non-test path joins a classical group with ":"
+     (the Suite's default is X25519MLKEM768 alone, certificates.cpp:302). The fixture tls_tuning.h:36
+     classical_tuning() is "X25519MLKEM768:X25519:P-256": mend it to "X25519MLKEM768/X25519:P-256" with a test that a
+     hybrid-capable client gets the hybrid; a TLS guide line on "/"; and the comment on TlsAlgorithms::groups
+     (dannan/crypto/suite.h) to name "/" and why (a ":" list is one tuple; Ilmarinen's reading).
+  4. **The clang gate step**: its own branch, a kept tree at build/ci/clang in tools/ci.sh's gate, compile only. In
+     0.16.0 if ready before the tag; it never delays the tag.
   5. Contended-round fairness (a sim test seen red first; tell Mimir). Then the release (Boost 1.93.0, sanitized
-     packages, full matrix once, README wire version line 272, the maintainer's fresh yes, flag apt), the final
-     handoff and the scratch cleared (also build/txn/wt-txnred).
-  - **Consumer asks answered by the maintainer (all into item 1):**
+     packages, full matrix once, README wire version line 272, the maintainer's fresh yes by question with the
+     coordinating session copied, flag apt), the final handoff and the scratch cleared (worktrees under build/txn,
+     prep, codec, pair, reds, kit; scratch/* branches; build/*.py; the remote clang and fuzz trees).
+  - **Consumer asks answered by the maintainer (landed in 9fec587b):**
     Aonbharr's shared error table in the kit (`internal` 500, `short_of_majority` 503 with held/needed/members,
     `no_majority` 409, evidence fields on refuse()); HEAD beside GET on the kit's own routes (RFC 9110 9.1); 404 for
     the manifest when no module; Anghammarad's per-request checks inside a handler (Call::has_scope,
