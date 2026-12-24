@@ -36,6 +36,12 @@
   ended closed the socket under the connect's answer, and the answer then threw on the dead socket and ended the
   process. The timeout and the window now cancel a connect rather than close it, and a connect that met the far end is
   taken as the connection it is.
+- Fixed, level 0 paths: an observation that failed (`reach::observe_from`: its bound ended, the connect or the
+  handshake was refused) handed its failure to the caller as an exception the io thread also held, so the caller read
+  the failure's text as that thread let the exception go, ordered only by the exception's own count inside the C++
+  runtime. A host running its own suite under ThreadSanitizer could see that reported as a data race, now and then;
+  nothing behaved wrongly. The failure's text now crosses as a value and the caller throws its own
+  `std::runtime_error`, saying what it said before.
 - Added, API, tests only: `reach::PunchOptions::connect_answered`, run on the open's strand as a connect answers, with
   the answer acted on after whatever it queued, so a test can end an attempt between the two.
 - Changed, API: `reach::observe_from` and `reach::simultaneous_open` take the caller's `contract::TimeSource` after the
