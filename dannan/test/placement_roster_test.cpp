@@ -11,7 +11,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <stdexcept>
+#include <vector>
 
 #include "dannan/placement/roster.h"
 
@@ -151,8 +153,8 @@ TEST(RosterTest, TheDecoderRefusesWhatTheEncoderNeverWrites) {
   // Every cut of the value.
   for (size_t length = 0; length < good.size(); ++length) EXPECT_THROW(decode(std::span<const uint8_t>(good.data(), length)), net::DecodeError) << length;
   // Bytes left over.
-  auto longer = good;
-  longer.push_back(0);
+  std::vector<uint8_t> longer(good.size() + 1, 0);
+  std::copy(good.begin(), good.end(), longer.begin());
   EXPECT_THROW(decode(longer), net::DecodeError);
   // A wrong mark, a wrong format.
   auto mark = good;
