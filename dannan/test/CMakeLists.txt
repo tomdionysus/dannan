@@ -95,6 +95,7 @@ add_executable(dannan_tests
   membership_clock_offsets_test.cpp
   membership_stamp_test.cpp
   membership_test.cpp
+  placement_roster_driver_test.cpp
   placement_roster_keeper_test.cpp
   placement_served_gate_test.cpp
   placement_test.cpp
