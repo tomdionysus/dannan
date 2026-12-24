@@ -57,7 +57,8 @@ class DANNAN_API MemoryStore final : public AcceptorStore {
     // a whole value; a name never held is asked as the empty summary and length 0. It is what lets a store
     // keep a delta without reading the value (AcceptorStore::keep()), so it must refuse every delta apply
     // would, and it needs a `summary` that is a function of the value alone and that a delta advances: with
-    // the default summary a store refuses the codec at construction (std::invalid_argument). Where the hosted
+    // the default summary every store that takes this Codec refuses it at construction (std::invalid_argument),
+    // MemoryStore here and a store with a constructor of its own by its own check. Where the hosted
     // system also changes values outside agreement, that summary is the only check that a delta's base is the
     // value held, and its strength is the codec owner's to argue.
     std::function<std::optional<std::pair<Bytes, uint64_t>>(const Bytes& summary, uint64_t length, const Bytes& delta)> chain;
