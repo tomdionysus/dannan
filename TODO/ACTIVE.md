@@ -166,14 +166,21 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   server's write completion that stamps progress (http/server.cpp:404); if the clock wins, the idle wait aborts one bound
   after the write began. A test race, outside placement. Proposed fix on its own fix/ branch, red by holding the
   server's completion back.
-  (f) NEXT, ruled by the coordinating session 2026-12-24 (a gate with a known race proves nothing if it passes and
-  costs a gate if it fails): fix the AdminApi race first, on fix/admin-stream-progress off develop. The red holds every
-  server thread so the write's completion cannot stamp progress before the second move; the fix awaits
-  SteppedTime::reads() past the count before the take, so the server has read the clock at 30 s. The commit says why
-  the product is right: progress counts at the write's completion (http/server.cpp:404), when bytes left, not at
-  hand-off. Land it on develop, then merge develop into feature/agreed-roster.
+  (f) IN PROGRESS, ruled by the coordinating session 2026-12-24 (a gate with a known race proves nothing if it passes
+  and costs a gate if it fails), on fix/admin-stream-progress (build/wt-adminfix, uncommitted, named tests running).
+  Mechanism, revised: one send of the pending write_some hands the client more than it takes once the window opens
+  (the receive buffer autotunes as the client reads), so the take ends before that write's completion runs
+  progress(); the second move queues the idle wait ahead of the completion and it aborts. Holding every server thread
+  during the take cannot work (the take needs the server writing). Proof: new AClientsTakeIsNotTheWritesProgress holds
+  the threads once the write waits, moves, takes 4 KiB already sent, moves, releases: told 0 every time, the meaning
+  pinned. Fix: the idle test checks the first move fires no wait (watchers unchanged), then awaits reads() past the
+  count after the move, the progress stamp being the server's only clock reading there. Accepted by the coordinating
+  session. Then land, merge develop into feature/agreed-roster.
   (g) Then part 1's gate: merge develop's tip into feature/agreed-roster, gate on a claimed Pi, land as one squash with
   a rec.py entry, report the counts, follow hosted CI.
+  (5) 0.17.0 candidate, a consumer's ask (AthenaSIP, 2026-12-24, not blocking): dannan::config reads toggles only in
+  lower case; YAML 1.2's core schema also takes True/TRUE/False/FALSE. Put to the maintainer at 0.17.0 planning;
+  AthenaSIP keeps a migration-note line meanwhile.
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
