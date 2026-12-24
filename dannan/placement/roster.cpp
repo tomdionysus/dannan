@@ -140,7 +140,7 @@ std::optional<Roster> with_state(const Roster& roster, const identity::NodeId& i
   return out;
 }
 
-std::optional<Roster> with_weight(const Roster& roster, const identity::NodeId& id, uint64_t weight) {
+std::optional<Roster> with_weight(const Roster& roster, const identity::NodeId& id, uint64_t weight, WeightSource) {
   Roster out = roster;
   auto* member = changeable(out, id);
   if (!member || member->weight == weight) return std::nullopt;
@@ -158,5 +158,11 @@ std::optional<Roster> with_domain(const Roster& roster, const identity::NodeId& 
   member->domain = std::move(domain);
   return out;
 }
+
+net::Bytes encode(const Proposal&) { return {}; }
+Proposal decode_proposal(std::span<const uint8_t>) { throw net::DecodeError("not yet"); }
+std::vector<uint8_t> served_name(const identity::NodeId&) { return {}; }
+uint32_t roster_slot(std::span<const uint8_t>, uint32_t) { return 0; }
+std::vector<identity::NodeId> roster_set(const Roster&, size_t) { return {}; }
 
 }  // namespace dannan::placement
