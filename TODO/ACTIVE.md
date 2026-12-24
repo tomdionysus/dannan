@@ -47,8 +47,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   safe-to-remove answer, capacity-weighted placement for several copies (E), Registers reading the slot advert (C);
   the test: once every founder is retired, no node is special. C, D and the paged move "All three together", nothing
   of C early; C's red test stays on its own branch. Finish the gate items in hand (the TLS landing); tag nothing.
-  Manannan's ask (ProgramSpec told when --init-custody draws the node id, so a host opens its stores once with
-  fresh=true) to be placed: answer the coordinating session where and how big before writing it.
+  Manannan's ask, **ruled "Into 0.16.0"** (the maintainer, via the coordinating session): ProgramSpec::custody_created,
+  called once on --init-custody with the new id, never on a plain start (an exception refuses, exit 1), so a host
+  opens its stores once with fresh=true (Dagda backs it over a marker or a register). Branch
+  feature/custody-created: red test first, then code, header, guide, CHANGELOG; tell Manannan and the coordinating
+  session when it lands.
 - **NOW, 2026-12-24 16:30Z (read this first; the long items below are the history).** The accept-pause seam
   **landed** (8caec515, record a101a6ba; gate 3132 of 3132 on a Pi; seen red at 4e0e2b4d, both tests, green 18 of
   18); hosted run 51613807568 followed (build/ci-seam.log, ends "done"; report to the coordinating session). The TLS
