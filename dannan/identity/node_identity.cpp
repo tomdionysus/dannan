@@ -13,6 +13,7 @@
 #include <string>
 
 #include "dannan/identity/durable_file.h"
+#include "dannan/identity/served_spaces.h"
 
 namespace dannan::identity {
 
@@ -49,6 +50,8 @@ std::optional<NodeId> load_node_id(const std::filesystem::path& state, storage::
 NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileSystem& fs, crypto::Entropy& entropy) {
   durable_create_directories(state, 0777, fs);
   if (const auto held = load_node_id(state, fs)) return *held;
+  // The served-spaces record first: an id is never on disk without it, so an id without one is older than it.
+  if (!load_served_spaces(state, fs)) store_served_spaces(state, ServedSpaces{}, fs);
   const auto id = NodeId::random(entropy);
   durable_replace_file(state / "node-id", to_string(id) + "\n", fs);
   return id;
