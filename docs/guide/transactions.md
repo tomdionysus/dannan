@@ -316,6 +316,50 @@ that may never come. A 0.15 node's notice advert keeps the fields from it.
 A commit that chose a value no notice told of, an accept that reached too few acceptors to be known committed,
 taken up by a later change or a strict read, is told as a repair: `previous` empty, `repair` set, applied if newer.
 
+## A delta kept without the value
+
+A change may hand its delta instead of its new value (`Changed::deltas`, `Agreement::change_deltas`), and an
+acceptor at exactly the delta's base applies it to the value it holds. Nobody applies a delta before the
+acceptors do: Dannan never reads the owner's delta, and a value-less change holds no value to apply it to. An
+acceptor's apply at the keep is therefore what stops a wrong delta, by asking for the name whole.
+
+For a store whose values are large, that apply reads the whole value to keep a few bytes. The store's codec may
+carry a third call beside `summary` and `apply` (0.16.0):
+
+```cpp
+// The summary and length of apply(value, delta) for any value with this summary and length; nothing: it
+// cannot tell without the value.
+codec.chain = [](const Bytes& summary, uint64_t length, const Bytes& delta) -> std::optional<std::pair<Bytes, uint64_t>> { ... };
+```
+
+- It is asked only for a delta whose base is held, never for a whole value. Whether a name is asked for whole is
+  decided as before; chain never changes it. Nothing from chain means "not without the value", never "the delta
+  does not apply": the store then reads the value and calls `apply`.
+- It needs a summary that is a function of the value alone and that a delta advances without the value (a field
+  of the owner's record, say). The default, SHA-256 of the value, cannot be advanced, so a codec with `chain`
+  and no `summary` is refused when the store is made (`std::invalid_argument`).
+- The contract (`AcceptorStore::keep()`) lets a store keep the delta beside its base, with the chained summary
+  and length, and make the value when a load or a fetch first wants it, the same after a restart.
+- `MemoryStore` asks chain and still applies, since it holds its values. Where chain answered another summary
+  or length than apply's result has, or answered for a delta apply refuses, it counts the fault
+  (`chain_faults()`), says it once at WARN naming the space it was made with, and goes on by apply. A hosted
+  system's own tests should end with `chain_faults()` at 0.
+
+What a store that keeps on chain alone gives up is the apply at the keep. A delta can fail to apply when the
+value is finally made for four reasons:
+
+1. the summary does not name one value: a weak summary, or an accept that carries none, lets a delta through
+   to a base it was not made for, where the hosted system also changes values outside agreement;
+2. `apply` is not deterministic, or not the same function on every replica (two builds during an upgrade);
+3. the base or a kept delta is read back damaged;
+4. the owner's delta maker made a delta its own `apply` refuses, on a base that is exactly right.
+
+The first three exist today for a store that applies. The fourth is caught today by every acceptor's apply and by
+nothing else. The cost, plainly: if every acceptor of a quorum kept such a delta on chain alone, the committed
+value is held nowhere. So no durable store keeps on chain alone yet: until Dannan's accept makes sure a delta
+has been applied by someone before a quorum can commit it (planned with 0.17.0's batched round), a durable store
+applies at every keep, and uses chain as `MemoryStore` does, as a check.
+
 ## The sweep: what nobody meets
 
 Two things can be left that no reader or writer comes across:

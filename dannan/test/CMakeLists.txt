@@ -78,7 +78,10 @@ add_executable(dannan_tests
   admin_common_test.cpp
   admin_dannan_routes_test.cpp
   admin_lists_test.cpp
+  admin_sign_on_http_test.cpp
+  admin_sign_on_test.cpp
   admin_tokens_test.cpp
+  admin_tool_test.cpp
   listen_backoff_test.cpp
   listen_memory_test.cpp
   listen_prefix_test.cpp
@@ -177,11 +180,12 @@ target_compile_definitions(dannan_tests PRIVATE DANNAN_TEST_PLUGIN_DIR="${DANNAN
 # Its fsync, on Linux, is the one the library calls (membership_test.cpp).
 set_target_properties(dannan_tests PROPERTIES ENABLE_EXPORTS ON)
 
-# The two-process test runs dannan-node as a child, and the custody tool's
-# test dannan-custody.
+# The two-process test runs dannan-node as a child, the custody tool's
+# test dannan-custody, and the admin tool's test dannan-admin.
 target_compile_definitions(dannan_tests PRIVATE DANNAN_NODE_BINARY="$<TARGET_FILE:dannan-node>" DANNAN_CA_BINARY="$<TARGET_FILE:dannan-ca>"
-                                                DANNAN_CUSTODY_BINARY="$<TARGET_FILE:dannan-custody>")
-add_dependencies(dannan_tests dannan-node dannan-ca dannan-custody)
+                                                DANNAN_CUSTODY_BINARY="$<TARGET_FILE:dannan-custody>"
+                                                DANNAN_ADMIN_BINARY="$<TARGET_FILE:dannan-admin>")
+add_dependencies(dannan_tests dannan-node dannan-ca dannan-custody dannan-admin)
 
 # The node-program helper's probe (item 14): a node binary made of the helper alone, run as a
 # child by supervise_node_program_test.cpp.

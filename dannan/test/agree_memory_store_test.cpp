@@ -14,14 +14,19 @@
 
 #include <boost/asio/io_context.hpp>
 #include <map>
+#include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dannan/agree/memory_store.h"
 #include "dannan/agree/transaction.h"
 #include "dannan/agree/wire.h"
 #include "dannan/identity/crypto.h"
+#include "dannan/status/log.h"
+#include "dannan/test/fixtures/recording_sink.h"
 
 namespace dannan::agree {
 namespace {
@@ -475,6 +480,199 @@ TEST_F(MemoryStoreTest, APagedWalkSkipsNoNameWhenOneIsRemovedBetweenPages) {
   // "a" is removed: a default state is dropped.
   ASSERT_TRUE(keep(store, 1, held_of({{name("a"), AcceptorState{}}})).kept);
   EXPECT_EQ(walk(store, 1, name(first.back()), 2), (std::vector<std::string>{"c", "d"}));
+}
+
+// The codec's chain call (0.16.0; the Codec chain design note): the summary and length a delta leaves, worked
+// out without the value. MemoryStore asks it and still applies, so a chain that is wrong is counted and said
+// once, and never decides what is kept.
+
+// A summary a delta advances without the value: the sum of the value's bytes, in one byte.
+Bytes sum_of(const Bytes& value) {
+  uint8_t sum = 0;
+  for (const auto b : value) sum = static_cast<uint8_t>(sum + b);
+  return Bytes{sum};
+}
+
+// What a chain was asked.
+struct Asked {
+  Bytes summary;
+  uint64_t length = 0;
+  Bytes delta;
+  bool operator==(const Asked&) const = default;
+};
+
+// How the test's chain is to be wrong, if at all.
+struct Wrong {
+  bool silent = false;
+  bool summary = false;
+  bool length = false;
+};
+
+// appending(), with the summary above and a chain that advances it, keeping what it was asked. Nothing held
+// is asked as the empty summary, which counts as zero.
+MemoryStore::Codec chaining(std::vector<Asked>& asked, const Wrong& wrong) {
+  auto codec = appending();
+  codec.summary = sum_of;
+  codec.chain = [&asked, &wrong](const Bytes& summary, uint64_t length, const Bytes& more) -> std::optional<std::pair<Bytes, uint64_t>> {
+    asked.push_back({summary, length, more});
+    if (wrong.silent) return std::nullopt;
+    auto sum = summary.empty() ? uint8_t{0} : summary[0];
+    for (const auto b : more) sum = static_cast<uint8_t>(sum + b);
+    if (wrong.summary) sum = static_cast<uint8_t>(sum + 1);
+    return std::pair{Bytes{sum}, length + more.size() + (wrong.length ? 1u : 0u)};
+  };
+  return codec;
+}
+
+class MemoryStoreChainTest : public MemoryStoreTest {
+ protected:
+  std::vector<Asked> asked;
+  Wrong wrong;
+  std::shared_ptr<test::RecordingSink> sink = std::make_shared<test::RecordingSink>();
+  MemoryStore store{io.get_executor(), true, chaining(asked, wrong), status::ScopedLogger(sink, "agree.store"), "orders"};
+};
+
+TEST_F(MemoryStoreChainTest, ChainIsAskedOnceForADeltaWhoseBaseIsHeldAndNeverForAWholeValue) {
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), whole(5, "v1")}})).kept);
+  EXPECT_TRUE(asked.empty()) << "asked for a whole value";
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), delta(6, 5, "+a")}})).kept);
+  ASSERT_EQ(asked.size(), 1u);
+  EXPECT_EQ(asked[0], (Asked{sum_of(bytes("v1")), 2, bytes("+a")}));
+  // A state held and not carried, a promise alone and a whole value again: none is a delta.
+  auto carried = whole(7, "");
+  carried.value.reset();
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), carried}})).kept);
+  AcceptorState promise;
+  promise.promised = ballot(9);
+  ASSERT_TRUE(keep(store, 1, held_of({{name("p"), promise}})).kept);
+  ASSERT_TRUE(keep(store, 1, held_of({{name("w"), whole(3, "w1")}})).kept);
+  EXPECT_EQ(asked.size(), 1u);
+}
+
+TEST_F(MemoryStoreChainTest, ChainIsNotAskedWhereTheBaseIsNotHeld) {
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), whole(5, "v1")}})).kept);
+  const auto kept = keep(store, 1, held_of({{name("k"), delta(8, 7, "+b")}}));
+  EXPECT_FALSE(kept.kept);
+  EXPECT_EQ(kept.need_whole, std::vector<size_t>{0});
+  EXPECT_TRUE(asked.empty());
+  EXPECT_EQ(store.chain_faults(), 0u);
+}
+
+TEST_F(MemoryStoreChainTest, ChainIsAskedOfANameNeverHeldWithTheEmptySummaryAndNoLength) {
+  auto first = delta(3, 0, "ab");
+  first.base = Ballot{};
+  ASSERT_TRUE(keep(store, 1, held_of({{name("n"), first}})).kept);
+  ASSERT_EQ(asked.size(), 1u);
+  EXPECT_EQ(asked[0], (Asked{Bytes{}, 0, bytes("ab")}));
+  EXPECT_EQ(store.chain_faults(), 0u);
+}
+
+TEST_F(MemoryStoreChainTest, ChainIsAskedOnceForEachDeltaOfAKeep) {
+  ASSERT_TRUE(keep(store, 1, held_of({{name("a"), whole(5, "a1")}, {name("b"), whole(5, "b22")}})).kept);
+  ASSERT_TRUE(keep(store, 1, held_of({{name("a"), delta(6, 5, "x")}, {name("b"), delta(6, 5, "yz")}})).kept);
+  ASSERT_EQ(asked.size(), 2u);
+  EXPECT_EQ(asked[0], (Asked{sum_of(bytes("a1")), 2, bytes("x")}));
+  EXPECT_EQ(asked[1], (Asked{sum_of(bytes("b22")), 3, bytes("yz")}));
+}
+
+TEST_F(MemoryStoreChainTest, AChainThatAgreesWithApplyIsNoFaultAndIsNotSaid) {
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), whole(5, "v1")}})).kept);
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), delta(6, 5, "+a")}})).kept);
+  ASSERT_EQ(asked.size(), 1u);
+  const auto state = store.state(1, name("k"));
+  ASSERT_TRUE(state);
+  EXPECT_EQ(state->value, bytes("v1+a"));
+  EXPECT_EQ(state->summary, sum_of(bytes("v1+a")));
+  EXPECT_EQ(store.chain_faults(), 0u);
+  EXPECT_TRUE(sink->lines().empty());
+}
+
+TEST_F(MemoryStoreChainTest, AChainThatCannotTellLeavesItToApply) {
+  wrong.silent = true;
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), whole(5, "v1")}})).kept);
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), delta(6, 5, "+a")}})).kept);
+  EXPECT_EQ(store.state(1, name("k"))->value, bytes("v1+a"));
+  const auto kept = keep(store, 1, held_of({{name("k"), delta(7, 6, "!")}}));
+  EXPECT_FALSE(kept.kept);
+  EXPECT_EQ(kept.need_whole, std::vector<size_t>{0});
+  EXPECT_EQ(asked.size(), 2u);
+  EXPECT_EQ(store.chain_faults(), 0u);
+  EXPECT_TRUE(sink->lines().empty());
+}
+
+TEST_F(MemoryStoreChainTest, AnotherSummaryOrLengthThanApplysIsCountedSaidOnceAndKeptByApply) {
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), whole(5, "v1")}})).kept);
+  wrong.summary = true;
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), delta(6, 5, "+a")}})).kept);
+  EXPECT_EQ(store.chain_faults(), 1u);
+  auto state = store.state(1, name("k"));
+  ASSERT_TRUE(state);
+  EXPECT_EQ(state->value, bytes("v1+a"));
+  EXPECT_EQ(state->summary, sum_of(bytes("v1+a")));
+  EXPECT_EQ(sink->lines(status::LogLevel::warn).size(), 1u);
+  EXPECT_EQ(sink->count(status::LogLevel::warn, "orders"), 1u);
+
+  wrong.summary = false;
+  wrong.length = true;
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), delta(7, 6, "+b")}})).kept);
+  EXPECT_EQ(store.chain_faults(), 2u);
+  state = store.state(1, name("k"));
+  ASSERT_TRUE(state);
+  EXPECT_EQ(state->value, bytes("v1+a+b"));
+  EXPECT_EQ(state->summary, sum_of(bytes("v1+a+b")));
+  // Said at the first fault only.
+  EXPECT_EQ(sink->lines().size(), 1u);
+}
+
+TEST_F(MemoryStoreChainTest, AChainThatAnswersForADeltaApplyRefusesIsCountedAndTheNameAskedWhole) {
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), whole(5, "v1")}})).kept);
+  const auto kept = keep(store, 1, held_of({{name("k"), delta(6, 5, "!")}}));
+  EXPECT_FALSE(kept.kept);
+  EXPECT_EQ(kept.need_whole, std::vector<size_t>{0});
+  EXPECT_EQ(asked.size(), 1u);
+  EXPECT_EQ(store.chain_faults(), 1u);
+  const auto state = store.state(1, name("k"));
+  ASSERT_TRUE(state);
+  EXPECT_EQ(state->accepted, ballot(5));
+  EXPECT_EQ(state->value, bytes("v1"));
+  EXPECT_EQ(sink->count(status::LogLevel::warn, "orders"), 1u);
+}
+
+TEST_F(MemoryStoreChainTest, AChainFaultWithNoLoggerIsOnlyCounted) {
+  MemoryStore quiet(io.get_executor(), true, chaining(asked, wrong));
+  ASSERT_TRUE(keep(quiet, 1, held_of({{name("k"), whole(5, "v1")}})).kept);
+  wrong.length = true;
+  ASSERT_TRUE(keep(quiet, 1, held_of({{name("k"), delta(6, 5, "+a")}})).kept);
+  EXPECT_EQ(quiet.chain_faults(), 1u);
+  EXPECT_EQ(quiet.state(1, name("k"))->value, bytes("v1+a"));
+}
+
+// With no apply every delta is asked for whole, as before, and this store has nothing to check a chain against.
+TEST_F(MemoryStoreTest, AChainWithNoApplyIsNeverAsked) {
+  size_t asked = 0;
+  MemoryStore::Codec codec;
+  codec.summary = sum_of;
+  codec.chain = [&asked](const Bytes& summary, uint64_t length, const Bytes&) -> std::optional<std::pair<Bytes, uint64_t>> {
+    ++asked;
+    return std::pair{summary, length};
+  };
+  MemoryStore store(io.get_executor(), true, codec);
+  ASSERT_TRUE(keep(store, 1, held_of({{name("k"), whole(5, "v1")}})).kept);
+  const auto kept = keep(store, 1, held_of({{name("k"), delta(6, 5, "+a")}}));
+  EXPECT_FALSE(kept.kept);
+  EXPECT_EQ(kept.need_whole, std::vector<size_t>{0});
+  EXPECT_EQ(asked, 0u);
+  EXPECT_EQ(store.chain_faults(), 0u);
+}
+
+// The default summary is a digest of the whole value, which no chain can advance: a replica that took the
+// value whole and one that took it by deltas would never agree. It cannot be right, so it is refused.
+TEST_F(MemoryStoreTest, AChainWithTheDefaultSummaryIsRefusedAtConstruction) {
+  auto codec = appending();
+  codec.chain = [](const Bytes& summary, uint64_t length, const Bytes&) -> std::optional<std::pair<Bytes, uint64_t>> { return std::pair{summary, length}; };
+  EXPECT_THROW(MemoryStore(io.get_executor(), true, codec), std::invalid_argument);
+  codec.summary = sum_of;
+  EXPECT_NO_THROW(MemoryStore(io.get_executor(), true, codec));
 }
 
 }  // namespace

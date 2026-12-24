@@ -25,7 +25,8 @@ target_link_libraries(dannan-ca PRIVATE dannan dannan_warnings)
 add_executable(dannan-custody dannan_custody.cpp)
 target_link_libraries(dannan-custody PRIVATE dannan dannan_warnings)
 
-# dannan-admin: a bearer token for a node's admin API, and its config line.
+# dannan-admin: a bearer token for a node's admin API and its config line, and
+# the config line of a user who signs on with a password.
 add_executable(dannan-admin dannan_admin.cpp)
 target_link_libraries(dannan-admin PRIVATE dannan dannan_warnings)
 

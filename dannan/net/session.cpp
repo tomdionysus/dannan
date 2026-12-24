@@ -395,7 +395,7 @@ void Session::tell_rooms(bool there) {
     contract::Lock lock(_mutex);
     rooms.swap(_rooms);
   }
-  for (auto& [executor, room] : rooms) asio::post(executor, [room = std::move(room), there] { room(there); });
+  for (auto& [executor, waiting] : rooms) asio::post(executor, [room = std::move(waiting), there] { room(there); });
 }
 
 bool Session::try_notify(Message message, sched::FrameType frame) {

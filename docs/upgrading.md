@@ -26,6 +26,22 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- The admin kit gains a password sign-on ([guide/admin.md](guide/admin.md)): `dannan/admin/sign_on.h`, with
+  `admin::PasswordSignOn`, `admin::FirstOf`, `admin::UserStore`, `admin::users_from` and `admin::make_user`, and
+  `dannan-admin user`. Nothing changes for a service that does not use it: no route is added and no configuration
+  is read until its root builds one. `admin::Verifier`, `Verdict`, `Principal`, `Api` and `Call` are as they were.
+- `net::ClientOptions` gains `resolve`, the name resolver a dial asks, and the alias `Resolved` for its completion;
+  unset, a dial asks Asio's resolver as before, so nothing need change. A dial, or an adoption, that
+  `net::Client::stop()` ends now says "client stopped" and not the error of what the stop closed, and `stop()` and
+  `connect_timeout` no longer wait for the system's resolver.
+- `supervise::ProgramSpec` gains `unprepare`, a function called once before the node is destroyed whenever
+  `prepare` has returned and the hosted root is never called (the node could not start). A binary that builds on
+  the node's Context in `prepare` sets it and drops what it built there; one that sets nothing behaves as before.
+- `agree::MemoryStore::Codec` gains a third, optional call, `chain` (docs/guide/transactions.md, "A delta kept
+  without the value"), and `MemoryStore`'s constructor two trailing arguments with defaults, a
+  `status::ScopedLogger` and the space's name. Code that names the Codec's members or passes the first three
+  constructor arguments compiles unchanged; a store of your own that takes the Codec refuses one with `chain` and
+  no `summary` when it is made, as `MemoryStore` does. A codec that sets no `chain` behaves as before.
 - `reach::PathStats` gains `end_circuits` (`reach::CircuitEndStats`: circuit, relay, far end, lane, carrier). A
   relayed circuit's carriers can now change during its life, from CONTROL up to DATA.
 - `reach::observe_from` and `reach::simultaneous_open` take the caller's `contract::TimeSource` after the

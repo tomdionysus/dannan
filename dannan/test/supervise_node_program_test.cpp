@@ -15,7 +15,10 @@
 #include <gtest/gtest.h>
 #include <signal.h>
 
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -111,6 +114,43 @@ TEST(NodeProgram, BeforeStartMayEndTheProgramWithoutANode) {
   std::vector<std::string> seen;
   EXPECT_FALSE(line_with(*child, "probe.prepared", seen, 2s));
   EXPECT_EQ(exit_of(*child), 3);
+}
+
+// A node that cannot start after prepare has run (its port is taken) never reaches the host, so no on_stop step
+// exists: unprepare is the host's one chance to drop what prepare built on the node's Context, and it runs while
+// the node is still there. The probe's held object unbinds its route when it goes: dropped after the node, that
+// is a use of freed memory, which a sanitized build reports into the log.
+TEST(NodeProgram, AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes) {
+  boost::asio::io_context io;
+  boost::asio::ip::tcp::acceptor taken(io, boost::asio::ip::tcp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 0));
+  Probe probe;
+  probe.node();
+  // The node's own port setting, replaced by the taken one.
+  for (size_t i = 0; i + 1 < probe.argv.size(); ++i)
+    if (probe.argv[i] == "--cluster-listen-port") probe.argv[i + 1] = std::to_string(taken.local_endpoint().port());
+  auto child = probe.with({"--probe-holds", "route"}).start();
+  std::vector<std::string> seen;
+  ASSERT_TRUE(line_with(*child, "probe.prepared", seen)) << "stderr in " << (probe.dir.path() / "probe.log");
+  EXPECT_TRUE(line_with(*child, "probe.unprepared", seen)) << "the start failed and nothing told the host";
+  EXPECT_EQ(exit_of(*child), 1);
+  for (const auto& line : seen) EXPECT_EQ(line.find("probe.started"), std::string::npos) << line;
+  std::ifstream log(probe.dir.path() / "probe.log");
+  const std::string said{std::istreambuf_iterator<char>(log), std::istreambuf_iterator<char>()};
+  EXPECT_EQ(said.find("AddressSanitizer"), std::string::npos) << said.substr(0, 2000);
+  EXPECT_NE(said.find("probe-node"), std::string::npos) << "the failure to start is said on stderr: " << said.substr(0, 500);
+}
+
+// A node that started is undone by its on_stop steps, never by unprepare as well.
+TEST(NodeProgram, UnprepareIsNotCalledOnceTheHostHasRun) {
+  Probe probe;
+  auto child = probe.node().with({"--probe-holds", "route"}).start();
+  std::vector<std::string> seen;
+  ASSERT_TRUE(line_with(*child, "probe.started", seen)) << "stderr in " << (probe.dir.path() / "probe.log");
+  child->signal(SIGTERM);
+  ASSERT_TRUE(line_with(*child, "probe.exit", seen));
+  EXPECT_EQ(exit_of(*child), 0);
+  while (const auto line = child->line(Clock::now() + 2s)) seen.push_back(*line);
+  for (const auto& line : seen) EXPECT_EQ(line.find("probe.unprepared"), std::string::npos) << line;
 }
 
 // Prepared before start, then started; status lines carry the program's fields; SIGHUP reloads

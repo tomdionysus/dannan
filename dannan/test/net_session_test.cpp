@@ -27,8 +27,13 @@
 #include <functional>
 #include <future>
 #include <mutex>
+#include <stdexcept>
+#include <string>
 #include <thread>
+#include <utility>
+#include <variant>
 
+#include "dannan/contract/exception.h"
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/net/session.h"
 #include "dannan/test/fixtures/cluster_key.h"
@@ -124,21 +129,29 @@ struct Pair {
     Session::Socket sa(io.context, Session::Socket::protocol_type(AF_UNIX, SOCK_STREAM), a.release());
     Session::Socket sb(io.context, Session::Socket::protocol_type(AF_UNIX, SOCK_STREAM), b.release());
     const auto key = test_key(io.crypto.suite());
-    std::promise<Established> dialled, accepted;
-    async_dial_handshake(sa, key, record("10.0.0.1"), max_frame, lane, [&](std::exception_ptr error, Established done) {
-      if (error)
-        dialled.set_exception(error);
-      else
-        dialled.set_value(std::move(done));
-    });
-    async_accept_handshake(sb, key, record("10.0.0.2"), max_frame, {"127.0.0.1", 1}, [&](std::exception_ptr error, Established done) {
-      if (error)
-        accepted.set_exception(error);
-      else
-        accepted.set_value(std::move(done));
-    });
-    auto d = dialled.get_future().get();
-    auto c = accepted.get_future().get();
+    // A refusal crosses to this thread as its text, said on the thread the handshake ended on: the two
+    // threads never share one exception. This thread throws its own, which fails the test as before.
+    using Answered = std::variant<Established, std::string>;
+    std::promise<Answered> dialled, accepted;
+    const auto answers = [](std::promise<Answered>& with) {
+      return [&with](std::exception_ptr refusal, Established done) {
+        if (!refusal) return with.set_value(Answered(std::in_place_type<Established>, std::move(done)));
+        try {
+          std::rethrow_exception(refusal);
+        } catch (...) {
+          with.set_value(Answered(std::in_place_type<std::string>, contract::describe_current_exception()));
+        }
+      };
+    };
+    async_dial_handshake(sa, key, record("10.0.0.1"), max_frame, lane, answers(dialled));
+    async_accept_handshake(sb, key, record("10.0.0.2"), max_frame, {"127.0.0.1", 1}, answers(accepted));
+    const auto opened = [](std::promise<Answered>& with, const std::string& whose) {
+      auto answered = with.get_future().get();
+      if (const auto* why = std::get_if<std::string>(&answered)) throw std::runtime_error(whose + " handshake was refused: " + *why);
+      return std::get<Established>(std::move(answered));
+    };
+    auto d = opened(dialled, "the dialler's");
+    auto c = opened(accepted, "the acceptor's");
     // For a test to stand inside the sealing of the dialler's frames: the handshake had the real one.
     if (dialler_frames) d.suite = dialler_frames;
     dialler_handlers.closed = [this, inner = dialler_handlers.closed](std::string why) {
