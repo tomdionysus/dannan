@@ -165,8 +165,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        **Begun:** branch `fix/program-unprepare` (build/prep/wt-unprepare, off develop dbf1e0d7). **The red
        commit is written, f2fe1420 (local, not compiled, not pushed; ci.sh check 0):** steps (1) below as two
        tests, `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes` and
-       `NodeProgram.UnprepareIsNotCalledOnceTheHostHasRun`. Next: (2) and (3) below, the mend as a second
-       commit, then the docs. The design of the test, read so as not to read again: the suite drives a probe binary
+       `NodeProgram.UnprepareIsNotCalledOnceTheHostHasRun`. **The mend 9477a5ce and its docs 92d579b2
+       (settings.md, CHANGELOG, the helper's contract) are written too, local, not compiled; ci.sh check 0.**
+       Next, when the Pi tree is free after the Codec's gate: the red at f2fe1420 (a scratch worktree at that
+       commit): once on the plain build with the filter `NodeProgram*` (the first test fails; the second passes
+       and gets its red from a scratch break that calls unprepare always), and once in an asan build for the
+       sanitizer's report (step 2 below); then the branch's own gate, the maintainer's yes, one squash (rec.py
+       needs an `unprepare` key). Check docs/upgrading.md's 0.16.0 list for a line on ProgramSpec's new field.
+       The design of the test, read so as not to read again: the suite drives a probe binary
        (dannan/test/program_probe.cpp, built as dannan_program_probe; supervise_node_program_test.cpp's `Probe`
        and `line_with`), stderr to `probe.log` in the test's TempDir. (1) Red commit: `ProgramSpec::unprepare`
        (`std::function<void()>`, after `prepare`) declared with its contract and not called; the probe takes
