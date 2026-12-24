@@ -4,6 +4,21 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The accept-pause tests onto a seam, in 0.16.0 (2026-12-24)
+
+One squash onto develop, 8caec515, from fix/accept-pause-seam (agreed with the coordinating session after hosted run
+51566130618 was red in deb (arm64) on ServerWaits.AnAcceptPauseEndsOnTheStepOfItsTime alone: its sign of the pause,
+one more watch on the stepped clock, was shared with the handshake bound admit() starts, and descriptor exhaustion is
+process-wide, so an accept that succeeded could pass the wait. Not a server fault).
+
+- `ServerOptions::accept_fault`, for tests: asked after each accept that succeeded, its error taken as the accept's own.
+- Both accept-pause tests fail the next accept through it and assert the pause's own watch, `pre_auth()==0`, before
+  the step; the first also that the failed connection was closed. The `Exhausted` helper is gone.
+- Red: on the tests' commit 4e0e2b4d, the option declared and unused: both accept-pause tests red (AnAcceptPauseEndsOnTheStepOfItsTime 30097 ms, the failed connection kept; StopEndsAnAcceptPauseOnAClockThatNeverMoves 4 ms, pre_auth 1 at the watch), 16 others of ServerWaits.*:Server.* green (build/seamred.log); green 18 of 18 at a6c7b06e (build/seamgreen.log).
+- Gate on a build machine, at 3678161e: build 0, dannan_tests 3132 passed, none failed, docs 0. ci.sh check 0. 3678161e is what landed, outside TODO.
+
+Docs: CHANGELOG, server.h.
+
 ## The admin kit's asks: the error table, the handler checks, OpenAPI, HEAD and the manifest 404, in 0.16.0 (2026-12-24)
 
 One squash onto develop, 9fec587b, from feature/admin-kit-asks (the maintainer, asked by question: each "in 0.16.0").

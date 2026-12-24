@@ -560,29 +560,10 @@ int connect_silent(uint16_t port) {
   return fd;
 }
 
-// Every descriptor below the limit taken, so the server's next accept has none, until release().
-class Exhausted {
- public:
-  explicit Exhausted(int from) {
-    ::getrlimit(RLIMIT_NOFILE, &_before);
-    rlimit tight = _before;
-    const int top = ::dup(from);
-    _held.push_back(top);
-    tight.rlim_cur = static_cast<rlim_t>(top) + 1;
-    ::setrlimit(RLIMIT_NOFILE, &tight);
-    for (int fd = ::dup(from); fd >= 0; fd = ::dup(from)) _held.push_back(fd);
-  }
-  ~Exhausted() { release(); }
-  void release() {
-    for (const int fd : _held) ::close(fd);
-    _held.clear();
-    ::setrlimit(RLIMIT_NOFILE, &_before);
-  }
-
- private:
-  rlimit _before{};
-  std::vector<int> _held;
-};
+// An accept fault that fails the next accept only, as running out of descriptors would.
+std::function<boost::system::error_code()> fail_next_accept(std::shared_ptr<std::atomic<bool>> armed) {
+  return [armed] { return armed->exchange(false) ? boost::system::error_code(EMFILE, boost::system::system_category()) : boost::system::error_code(); };
+}
 
 // Whether `fd` is closed by its peer within `within` of real time.
 bool closed_within(int fd, std::chrono::milliseconds within) {
@@ -644,23 +625,20 @@ TEST(ServerWaits, AnAcceptPauseEndsOnTheStepOfItsTime) {
   auto opts = options(key);
   opts.time = &time;
   opts.accept_pause = 10min;
+  const auto armed = std::make_shared<std::atomic<bool>>(true);
+  opts.accept_fault = fail_next_accept(armed);
   Server server(io.context, "127.0.0.1", 0, opts, members_reply());
   server.start();
-  const int waiting = ::socket(AF_INET, SOCK_STREAM, 0);
-  ASSERT_GE(waiting, 0);
   const auto watched = time.watched();
-  Exhausted exhausted(waiting);
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  address.sin_port = htons(server.bound_port());
-  ASSERT_EQ(::connect(waiting, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-  const bool paused = time.await_watched(watched + 1, 30s);
-  exhausted.release();
-  ASSERT_TRUE(paused) << "the pause after a failed accept is not a wait on the server's time";
-  EXPECT_EQ(server.pre_auth(), 0u) << "accepted again before the pause's bound";
+  const int waiting = connect_silent(server.bound_port());
+  ASSERT_GE(waiting, 0);
+  // The accept failed, so nothing was admitted: the one wait is the pause's, not a handshake's bound.
+  ASSERT_TRUE(time.await_watched(watched + 1, 30s)) << "the pause after a failed accept is not a wait on the server's time";
+  EXPECT_EQ(server.pre_auth(), 0u) << "the wait seen is a handshake's, not the pause's";
+  EXPECT_FALSE(armed->load()) << "the fault was never asked";
+  EXPECT_TRUE(closed_within(waiting, 30s)) << "the connection whose accept failed was kept";
   time.advance(10min);
-  // The connection that waited is taken first, and then this one.
+  // Accepting again after the step: a dial is taken (the connection the fault failed was closed).
   auto dialled = dial(io, server.bound_port(), key);
   ASSERT_TRUE(dialled.session) << dialled.refused;
   EXPECT_TRUE(call(io, *dialled.session, message::ping).reply);
@@ -676,20 +654,17 @@ TEST(ServerWaits, StopEndsAnAcceptPauseOnAClockThatNeverMoves) {
   auto opts = options(key);
   opts.time = &time;
   opts.accept_pause = 10min;
+  const auto armed = std::make_shared<std::atomic<bool>>(true);
+  opts.accept_fault = fail_next_accept(armed);
   Server server(io.context, "127.0.0.1", 0, opts, members_reply());
   server.start();
-  const int waiting = ::socket(AF_INET, SOCK_STREAM, 0);
-  ASSERT_GE(waiting, 0);
   const auto watched = time.watched();
-  Exhausted exhausted(waiting);
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  address.sin_port = htons(server.bound_port());
-  ASSERT_EQ(::connect(waiting, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-  const bool paused = time.await_watched(watched + 1, 30s);
-  exhausted.release();
-  ASSERT_TRUE(paused) << "the pause after a failed accept is not a wait on the server's time";
+  const int waiting = connect_silent(server.bound_port());
+  ASSERT_GE(waiting, 0);
+  // The accept failed, so nothing was admitted: the one wait is the pause's, not a handshake's bound.
+  ASSERT_TRUE(time.await_watched(watched + 1, 30s)) << "the pause after a failed accept is not a wait on the server's time";
+  EXPECT_EQ(server.pre_auth(), 0u) << "the wait seen is a handshake's, not the pause's";
+  EXPECT_FALSE(armed->load()) << "the fault was never asked";
   auto stopping = std::async(std::launch::async, [&] { server.stop(); });
   const auto stopped = stopping.wait_for(30s);
   EXPECT_EQ(stopped, std::future_status::ready) << "stop() waited on the accept's pause";
