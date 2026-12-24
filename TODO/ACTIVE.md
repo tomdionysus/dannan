@@ -62,18 +62,42 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      sign-on. Each gets its mechanism sent to the coordinating session, a red seen every time, then its mend, on
      a branch; no reruns. Logs: build/ci-four-clang.log, build/ci-four-tsan.log, build/ci-four-release-arm64.log.
      - **(i) release (arm64): `ClientWaits.StopEndsEveryWaitOnAClockThatNeverMoves`**, net_client_test.cpp:2615:
-       `hub.client->stop()` had not returned after 10 s on a stepped clock nobody moves, and never did (the job
-       sat until cancelled). It passed in four whole-suite gates on a Pi, so it is an order of events: a wait
-       begun after stop() swept the waits (a hole in Client), or a test that calls stop() too early; not known
-       which. A read-only subagent ("Find the stop() hang's mechanism") is finding the order and a forced test's
-       design. The worst of the three: a real host could hang in stop().
-     - **(ii) tsan (x86-64), exit 66: one report in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`**: a free of a
-       runtime_error's text on the io thread (a promise's stored exception released, `~State` in
-       reach::observe_from, paths.cpp:327) against an earlier read on the Paths worker (try_punch building a
-       string from what(), under sweep, paths.cpp:1864). First reading: ordered by the exception's own count
-       inside the uninstrumented libstdc++, which the sanitizer cannot see; NOT proven. A read-only subagent
-       ("Find the tsan report's mechanism") is checking it and weighing a narrow suppression against carrying
-       the failure as a value.
+       `hub.client->stop()` never returned. **MECHANISM FOUND (read, accepted by the coordinating session,
+       about 01:58Z): the product.** stop() waits only for `_operations == 0`. A DIAL is the one wait it does
+       not expire: it posts `abort()` to the dial's strand and waits for the dial's `complete`; abort() only
+       cancels the resolver and closes sockets and leaves no mark, so one that lands where nothing is yet open
+       is lost: (1) before the dial's first stage has run; (2) during the name resolution, once Asio's resolver
+       thread is past its cancel check (the hosted hang: the test's gate waits for nothing, so stop() starts
+       microseconds after the dial); (3) the dial's own TIMEOUT firing during a slow resolution: the bound is
+       spent, nothing is closed, and the dial goes on unbounded; a peer that accepts and never handshakes then
+       holds the call and a later stop() for ever. **(3) IS IN 0.15.0 and every release since the first client
+       step** (the landing only swapped the timer for a TimeWait; read in the diff from the 0.15.0 tag); told.
+       **The mend, ruled:** the abort is sticky AND ends the dial at once (the coordinating session's (i)): the
+       dial's ending is reachable from abort; abort and the bound complete the call then; every handler of
+       every stage checks the mark first and touches nothing of the Client after it, so stop() waits for the
+       ending, not for the system resolver. One limit stated in the docs: Asio joins its resolver thread when
+       the io context is destroyed. A new optional resolver function in ClientOptions (the name resolver as a
+       port; accepted) is the seam the reds need. Reds, each bounded so none can hang a job: stop() before the
+       first stage; stop() during the resolve; the bound passing during the resolve; the resolver never
+       answering (timed out on time, stop() returns, a late answer touches nothing); the existing test's gate
+       made to wait for waits that exist. **Being written by a subagent of this session** on
+       `fix/dial-abort-sticky` (build/stopfix/wt-stop), local commits, not compiled: read its diff, then the
+       tests commit red on a Pi, then the mend, then the gate.
+     - **(ii) tsan (x86-64), exit 66: one report in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`. MECHANISM
+       (sent to the coordinating session about 01:58Z; its answer on the red is awaited):** a reporting
+       artefact by reading, not a race. The only set_exception in production is reach::observe_from's
+       State::fail (paths.cpp:343), on the io thread; the worker's get() rethrows and try_punch copies what()
+       inside its catch (:1168); the io thread later destroys the aborted handshake handler, the last holder
+       of State, and frees the text. The order (read, the worker's decrement in __cxa_end_catch, the io
+       thread's decrement to zero, free) is kept by the exception's count inside libstdc++, uninstrumented in
+       the hosted build; that part is from knowledge of libstdc++, NOT read here. The sharing is from
+       November; only the test reaching it is new. **The mend (ruled, no suppression):** the promise carries
+       Established or the failure's text as a value; the worker makes its own runtime_error; all inside
+       observe_from; two test places alike (reach_paths_test.cpp:468-483, net_session_test.cpp:128-141).
+       **Its red, proposed:** a forced test, one io thread held at two points, the second under the
+       sanitizer's ignore-sync annotation; exit 66 every time before the mend in a tsan build only, so it
+       costs one tsan build on a Pi. **Being written by a subagent of this session** on
+       `fix/observe-failure-as-value` (build/tsanfix/wt-tsan), local commits, not compiled.
      - **(iii) clang (x86-64), certain: dannan/net/session.cpp:398**, "declaration shadows a structured binding
        [-Werror,-Wshadow]" (Session::tell_rooms: the lambda's capture is named as the binding it moves from).
        gcc takes it, so no Pi gate sees it; the build stopped at 54 of 321, so more may lie behind. The mend:
@@ -172,19 +196,24 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        maintainer.** His rule to this session is that a consumer's ask changes Dannan with his word, so the one
        question is still put to him, with Hearth's mend beside it, at a point where no Pi job waits behind it;
        the branch work goes on meanwhile and only the landing waits for the answer.
-       **Begun 2026-12-24 01:05Z:** branch `feature/txn-ended-kind` (build/txn/wt-txnkind, off develop ed1c1a4f),
-       being written by a background subagent as three local commits (the tests on the field declared and unset;
-       the code; the docs), not compiled, not pushed. Its report gives the table of endings to kinds, to be checked
-       against agreement.cpp before the red compile on a Pi. What `unknown` reads as is its to propose and this
-       session's to check: it must not read as "nothing written, begin again".
-       **The maintainer's yes for both, in 0.16.0, is given (Decisions, 01:41Z); it lands after its gate.**
-       At 01:39Z the branch held 838e2aed (the tests, the field unset) and b04acd47 (the code), its docs staged;
-       the lists' three commits were still to come. **Next when the subagent reports:** check its table of
-       endings against agreement.cpp; then one scratch tree for both reds, develop plus the two tests commits
-       cherry-picked (the kind's and the lists', no code), so the wide rebuild agreement.h forces is paid once:
-       claim a Pi, `REMOTE=wt-ceilred LIMIT=6000 bash progress-run.sh <ip> txnkind-red '<filter>' <tree>` from
-       build/; then merge develop, the gate once, push, `land.sh` (rec.py needs a `txnkind` key and
-       build/txnkind-red.txt, build/land-txnkind.txt); tell Epona, Kvasir and the coordinating session.
+       **Written, 2026-12-24 (the subagent's report, about 01:55Z):** branch `feature/txn-ended-kind`
+       (build/txn/wt-txnkind, off develop ed1c1a4f), six LOCAL commits, never compiled, not pushed: 838e2aed (the
+       kind's tests, the field unset), b04acd47 (the code), 7b464c21 (the docs), 5b6458c8 (the lists' tests, the
+       lists empty), 3a7f6f4c (the code), 278329ac (the docs). `enum class TxnEnded { none, refused, aborted,
+       unreached, unknown }`, appended as `ended` to TxnOutcome and Outcome; `unknown` is its own kind, set
+       exactly when TxnOutcome::unknown is, documented as never "nothing written". The wire is untouched.
+       Its judgment calls, to check against agreement.cpp before the red compile: the two advert refusals at
+       start and "no stamp" and a destroyed facade say unreached; a throwing function and the largest stamp floor
+       say refused; the catch-all "was not locked: <why>" says unreached (finer would need a typed reason over
+       the wire). Guards alone: a majority in `accepted` is certain only with one guarded slot (each check stops
+       at its own majority), so the two-slot test asserts a partition of the set, and the docs say so. Seven of
+       the new tests pass on the red commits by design (the default is their answer).
+       **Next, behind the three reds for Pi time and under the hold for landing:** check the table; one scratch
+       tree for both reds, develop plus 838e2aed and 5b6458c8 cherry-picked (no code), so the wide rebuild
+       agreement.h forces is paid once: claim a Pi, `REMOTE=wt-ceilred LIMIT=6000 bash progress-run.sh <ip>
+       txnkind-red '<filter>' <tree>` from build/; then merge develop, the gate once, push, `land.sh` (rec.py
+       needs a `txnkind` key and build/txnkind-red.txt, build/land-txnkind.txt); tell Epona, Kvasir and the
+       coordinating session.
        **With it, the acceptors of a committed transaction's decide (Epona's, relayed 2026-12-24 01:10Z; placed
        with the kind by the coordinating session as one struct change and one question to the maintainer):** a
        committed Registers::transact answers `accepted`, `refused` and `silent` empty, because TxnOutcome has no
