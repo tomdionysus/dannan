@@ -617,11 +617,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   the document) or a large one (the neutral part under another name) would each be a consumer's ask, put to
   the maintainer after the tag if the coordinating session or Epona wants it. The maintainer ruled the same
   day that the shared sign-in pieces Epona asked for go in a small new library, not in Dannan.
-- **A mixed TLS groups list (Louhi's finding, 2026-12-24; after 0.16.0):** with "X25519MLKEM768:X25519:P-256"
+- **A mixed TLS groups list (Louhi's finding, 2026-12-24; 0.16.0, after the kit, by the coordinating session's word):** with "X25519MLKEM768:X25519:P-256"
   (one tuple) OpenSSL 3.5 takes a caller's X25519 share though it can do the hybrid; "X25519MLKEM768/X25519:P-256"
   asks for the hybrid. Dannan's own lists are the hybrid alone (standard.h:33), so no hole in the product; only
-  the test fixture classical_tuning() (test/fixtures/tls_tuning.h:36) is mixed. After the tag: '/' there, a test
-  that a hybrid-capable caller gets the hybrid, and a line in the TLS guide for relaxed lists. Louhi told.
+  the test fixture classical_tuning() (test/fixtures/tls_tuning.h:36) is mixed. The mend: '/' there, a test, seen
+  red first, that a hybrid-capable caller gets the hybrid, a line in the TLS guide for relaxed lists, and the comment
+  on TlsAlgorithms::groups (dannan/crypto/suite.h), which says "separated by colons", made to name '/' and why: a
+  ':' list is one tuple (Ilmarinen's reading, relayed by the coordinating session). Louhi told.
 - **Randomness inside Dannan's free functions (Anghammarad's reading, relayed 2026-12-24; to the maintainer
   after the tag, recommended 0.17.0):** all of Dannan's own draws go through crypto::Entropy; the free
   functions kept for other projects draw directly and the IoC check lists each (ioc_check_test.cpp:143-154):
