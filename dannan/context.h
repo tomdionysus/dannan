@@ -403,6 +403,13 @@ struct DANNAN_API Diagnostics {
   /// The hybrid clock: stamps not merged, overflows, ceiling raises off the roster loop, and each
   /// peer's largest offsets.
   contract::HlcStats hlc;
+  /// A served space the served-spaces gate holds back from voting (0.16.0, placement/served_gate.h), and why.
+  struct HeldSpace {
+    std::string space;
+    std::string why;
+  };
+  /// Every served space held back now: one not yet named and acknowledged, or one recovering after a restore.
+  std::vector<HeldSpace> held_spaces;
 };
 
 /// Who this node is: its id, its keys and custody, its counters, its certificates and scope.
@@ -644,6 +651,14 @@ class DANNAN_API Context {
   /// once, and every node adopts it while it runs. A node configured with agreement_genesis takes no
   /// part.
   virtual agree::Founding& founding() = 0;
+  /// Whether a store for `space` may vote while it holds nothing (0.16.0; agree::FileStoreOptions::ready_if_empty): this
+  /// node's served-spaces record does not name the space, so it has never voted in it here. A store that is not fresh
+  /// and holds nothing has lost what it promised, and catches up first. The default says no, for a Context of a
+  /// test's own.
+  virtual bool fresh(const std::string& space) const {
+    (void)space;
+    return false;
+  }
   /// The node's hybrid logical clock (0.9.0): one per node, shared by every hosted system, its
   /// stamps never repeated across restarts. Its ceiling is sealed only with key custody; without
   /// custody it is a durable file, so a state directory restored alone from an old copy may reissue
