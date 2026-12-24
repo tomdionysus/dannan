@@ -4,6 +4,23 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A libFuzzer build instruments every Dannan target (Epona's finding), in 0.16.0 (2026-12-24)
+
+One squash onto develop, ddd82752, from fix/fuzz-instrument.
+
+- Under a compiler with libFuzzer, every Dannan target builds with `-fsanitize=fuzzer-no-link,address,undefined`; each
+  fuzz binary links libFuzzer's main. `DANNAN_SANITIZE=thread` is refused beside it. C targets take the flags only
+  when the C compiler accepts them (the vendored SHA-1 under GCC as C builds uninstrumented, with a status line).
+- Proof on a build machine (build/fuzz-proof.log, build/fuzz-proof-after.log): dannan_fuzz_records under clang 19,
+  seed 1, 50000 runs from an empty corpus: cov 87 before (4d78f2b8), 382 after. A read planted one byte past the
+  input in `net::decode_interest`, in scratch copies only: unreported before; after, ASan heap-buffer-overflow at
+  fanout.cpp:78. The proof found a fault in the mend's first version (GCC as C refused `fuzzer-no-link`), mended in
+  35988bbe and shown building in the same run.
+- Gate on a build machine, at 71e2e7f9, an incremental build in the kept tree: build 0, dannan_tests 3078 passed, none failed, docs 0. ci.sh
+  check 0. 71e2e7f9 is what landed, outside TODO.
+
+Docs: CHANGELOG, building.md.
+
 ## The admin kit's password sign-on (Dannan kit, the maintainer's ruling), in 0.16.0 (2026-12-24)
 
 One squash onto develop, c9ec9fd3, from feature/admin-password-sign-on (TODO/2026-12-23-admin-password-sign-on.md, the design note, read by the coordinating session).
