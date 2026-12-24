@@ -1166,7 +1166,8 @@ Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` an
    - the peer-witnessed high-water mark;
    - loader promotion at the peer, with its design going to Macha first;
    - Kvasir's sync-free current read, after its simulator run.
-6. **Placement with transfer** (the membership ruling, 2026-12-08; unscheduled, not started).
+6. **Placement with transfer** (the membership ruling, 2026-12-08; not started; placed in 0.17.0 by Decisions,
+   "2026-12-15, 0.17.0 opens", whose To 0.17.0 list names it; the "in 0.16.0" below predates that).
    Placement today is computed: rendezvous hashing over the roster, so a join changes the replica
    set it names for a slot at once, and nothing moves the slot's state first. Needed: a placement
    change that is staged, so the new replicas get the state, the old set is fenced, and only
