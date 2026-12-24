@@ -98,14 +98,19 @@ struct DANNAN_API Code {
   static Code busy();               ///< 503: the service cannot take the request now
   static Code unavailable();        ///< 503: something the service needs cannot be reached
   static Code timed_out();          ///< 503: the service gave up waiting; the change may still be made
+  static Code internal();           ///< 500: the service failed; the change may have been made
+  static Code no_majority();        ///< 409: the change needs a majority this node does not reach; not made
+  static Code short_of_majority();  ///< 503: the change is kept by fewer members than it needs; it may take effect
   /// A service's own code, `service.code`.
   /// @throws std::invalid_argument when `name` is not `service.code`, or `status` is not one of the
   ///   table's.
   static Code own(std::string name, http::Status status);
 };
 
-/// The error body: `{"error":{"code","message"}}`.
-DANNAN_API json::value error_json(const Code& code, const std::string& message);
+/// The error body: `{"error":{"code","message"}}`, and `evidence` beside them when `evidence` is not empty
+/// (the figures behind the code, each optional: `reachable`, `needed`, `members` with no_majority, `held`,
+/// `needed`, `members` with short_of_majority). A client acts on the code, never on the evidence.
+DANNAN_API json::value error_json(const Code& code, const std::string& message, json::object evidence = {});
 
 /// A strong ETag for `bytes`: the first 16 bytes of `hash`'s digest (the root passes SHA-256), hex, in
 /// quotes.
@@ -142,6 +147,9 @@ struct DANNAN_API ApiOptions {
   size_t page_ceiling = 1000;
   /// A list's page when the request names no `limit`; from 1 to the ceiling.
   size_t page_default = 100;
+  /// The service's OpenAPI component schemas, by name, merged into the document's `components.schemas`
+  /// beside the kit's `Error` and `Page`; a name the kit uses keeps the kit's. Not validated.
+  json::object schemas;
 };
 
 /// A list's page sizes, from ApiOptions.
@@ -175,6 +183,19 @@ struct DANNAN_API RouteOptions {
   /// A list route: its fields and default order, which the OpenAPI document names as the route's `sort`,
   /// `filter[...]` and `q`. add_list sets it; a route that wraps its page sets it itself.
   std::optional<ListSchema> list;
+  /// A GET route answers HEAD too, by the same handler and checks: the head of its answer, no body. The
+  /// kit's own GET routes set it; a service's answer HEAD only when they set it.
+  bool head = false;
+  /// OpenAPI, as given and not validated: Parameter objects after the kit's own (path captures, a list's).
+  json::array parameters;
+  /// OpenAPI: the route's Request Body object; none: the document names none.
+  std::optional<json::object> request_body;
+  /// OpenAPI: Response objects by status ("200", "404", "default"), each with its headers as given; each
+  /// replaces the kit's for its status, and the kit's others stay.
+  json::object responses;
+  /// OpenAPI: a list route's item schema, its page's `items` described as an array of it. Not for a route
+  /// without `list`.
+  std::optional<json::object> item_schema;
 };
 
 class Api;
@@ -199,9 +220,9 @@ struct DANNAN_API CallBounds {
 /// any thread. The answer is given once; the kit's headers (CORS, Vary, no-store) are added to it.
 class DANNAN_API Call : public std::enable_shared_from_this<Call> {
  public:
-  /// Made by the Api.
-  Call(std::shared_ptr<http::Exchange> exchange, Principal principal, std::optional<uint64_t> expires_unix_ms, CallBounds bounds, Paging paging,
-       http::Headers kit_headers, boost::asio::any_io_executor executor, std::shared_ptr<RouteCounters> counters);
+  /// Made by the Api; `service` is the Api's, for the scope rule and the realm.
+  Call(std::shared_ptr<http::Exchange> exchange, std::string service, Principal principal, std::optional<uint64_t> expires_unix_ms, CallBounds bounds,
+       Paging paging, http::Headers kit_headers, boost::asio::any_io_executor executor, std::shared_ptr<RouteCounters> counters);
   /// Cancels its waits.
   ~Call();
   /// Not copyable.
@@ -222,8 +243,9 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   bool respond(http::Status status, const json::value& body, http::Headers headers = {});
   /// Answers with no body (204, say). False when already answered.
   bool respond_empty(http::Status status, http::Headers headers = {});
-  /// Answers an error in the contract's shape. False when already answered.
-  bool refuse(const Code& code, const std::string& message, http::Headers headers = {});
+  /// Answers an error in the contract's shape, `evidence` beside the code when not empty (error_json). False
+  /// when already answered.
+  bool refuse(const Code& code, const std::string& message, http::Headers headers = {}, json::object evidence = {});
   /// Whether an answer has been given or begun.
   bool answered() const noexcept { return _answered.load(); }
 
@@ -258,6 +280,17 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   /// false. Nothing is to be changed when it returns false.
   bool if_match(const std::string& current);
 
+  /// Whether the caller holds `scope` by the route rule: by that scope, or, for a scope of this service, by
+  /// `<service>:admin`. An open route's call holds none. From any thread; waits on nothing.
+  bool has_scope(const std::string& scope) const;
+  /// For a check that depends on the request (a field of a change, the account it names): true when the
+  /// caller holds `scope`; otherwise answers 403 `forbidden`, as a route without it would, and returns false.
+  bool demand_scope(const std::string& scope);
+  /// True when the caller's sign-on meets `acr_values` (listed, never ordered; empty: any) and `max_age`
+  /// (none: any), as a route's step-up settings are met; otherwise answers 401 `step_up_required` with the
+  /// challenge such a route sends, and returns false.
+  bool demand_step_up(const std::vector<std::string>& acr_values, std::optional<std::chrono::seconds> max_age);
+
   /// @cond internal
   // Starts the deadline (answered 503 timed_out) and, for a stream, the end at the credential's expiry.
   void arm(const contract::TimeSource& time, const contract::WallClock& wall, std::chrono::milliseconds deadline, bool stream);
@@ -284,6 +317,7 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   void pump();
 
   const std::shared_ptr<http::Exchange> _exchange;
+  const std::string _service;
   const Principal _principal;
   const std::optional<uint64_t> _expires_unix_ms;
   const CallBounds _bounds;
@@ -299,6 +333,7 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   // Set by arm(): the clock, when the deadline passes, and the last point it may be moved to while the
   // body is read (arm + deadline + transfer).
   const contract::TimeSource* _time DANNAN_GUARDED_BY(_mutex) = nullptr;
+  const contract::WallClock* _wall DANNAN_GUARDED_BY(_mutex) = nullptr;
   contract::TimePoint _deadline_at DANNAN_GUARDED_BY(_mutex){};
   contract::TimePoint _latest DANNAN_GUARDED_BY(_mutex){};
   // While read_json reads the body: the deadline is stopped, and when.
@@ -390,8 +425,10 @@ class DANNAN_API Api {
   /// The headers the kit adds to an answer to `exchange`: Vary, and the CORS fields for an allowed origin,
   /// and no-store on the paths that take it.
   http::Headers kit_headers(const http::Exchange& exchange) const;
-  /// Answers `exchange` with an error in the contract's shape, the kit's headers added.
-  void refuse(const std::shared_ptr<http::Exchange>& exchange, const Code& code, const std::string& message, http::Headers headers = {}) const;
+  /// Answers `exchange` with an error in the contract's shape, the kit's headers added, `evidence` beside the
+  /// code when not empty.
+  void refuse(const std::shared_ptr<http::Exchange>& exchange, const Code& code, const std::string& message, http::Headers headers = {},
+              json::object evidence = {}) const;
 
  private:
   struct Route {
