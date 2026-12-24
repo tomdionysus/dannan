@@ -1202,5 +1202,205 @@ TEST(RegistersPrefixGuard, APrefixPlacedPastTheTableIsRefused) {
   EXPECT_NE(out.why.find("past the table"), std::string::npos) << out.why;
 }
 
+// Registers::transact() says how a transaction that did not commit ended, by type (Outcome::ended, 0.16.0): the
+// transaction's own kind carried, and the facade's for what it refuses itself. Each ending is forced as the test above
+// that it is taken from forces it.
+
+// Committed or declined there is no kind to tell, and a change of one register has none.
+TEST(RegistersTxnEnded, ACommittedOneAndADeclinedOneSayNoKind) {
+  Bench t(315);
+  auto registers = t.on(0);
+  const auto out = t.ran([&](auto done) { registers.transact({a, b}, all_appended, 5000ms, t.executor(), done); });
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::none);
+  t.quiet();
+  EXPECT_EQ(t.change(registers, a).ended, TxnEnded::none);
+
+  Bench d(314);
+  d.put(0, a, bytes("1"));
+  auto declining = d.on(0);
+  const auto [declined, resolved] = d.transact(declining, {a, b}, [](std::span<const std::optional<Bytes>>) {
+    Changed made;
+    made.decline = true;
+    return made;
+  });
+  ASSERT_TRUE(declined.declined);
+  EXPECT_FALSE(declined.committed);
+  EXPECT_EQ(declined.ended, TxnEnded::none);
+}
+
+// As it was made it can never commit: no name, a name twice, a function that fails or answers what cannot be written,
+// a name its slot function places past the table.
+TEST(RegistersTxnEnded, OneThatCanNeverCommitAsMadeSaysRefused) {
+  Bench t(314);
+  t.put(0, a, bytes("1"));
+  auto registers = t.on(0);
+  const auto refused = [&](std::vector<Name> names, Change fn = all_appended) {
+    const auto out = t.transact(registers, std::move(names), std::move(fn)).first;
+    EXPECT_FALSE(out.committed);
+    EXPECT_FALSE(out.declined);
+    EXPECT_FALSE(out.unknown);
+    EXPECT_EQ(out.ended, TxnEnded::refused) << out.why;
+    return out.why;
+  };
+  EXPECT_NE(refused({}).find("no name"), std::string::npos);
+  EXPECT_NE(refused({a, b, a}).find("twice"), std::string::npos);
+  EXPECT_NE(refused({a, b}, [](std::span<const std::optional<Bytes>>) { return Changed{{bytes("2")}, {}}; }).find("1 values for 2 names"), std::string::npos);
+  EXPECT_NE(refused({a}, [](std::span<const std::optional<Bytes>>) -> Changed { throw std::runtime_error("no such field"); }).find("no such field"),
+            std::string::npos);
+
+  Bench past(332);
+  auto slotted = past.slotted(0, [](std::span<const uint8_t>, uint32_t count) { return count; });
+  std::optional<Outcome> transacted;
+  slotted.transact({bytes("k")}, all_appended, 5000ms, past.executor(), [&](Outcome out) { transacted = std::move(out); });
+  past.world.run_until([&] { return transacted.has_value(); }, 8'000'000);
+  ASSERT_TRUE(transacted);
+  EXPECT_FALSE(transacted->committed);
+  EXPECT_NE(transacted->why.find("past the table"), std::string::npos) << transacted->why;
+  EXPECT_EQ(transacted->ended, TxnEnded::refused);
+}
+
+// Its first lock was lost to the changes that crossed it (ChangesAndTransactionsOfTheSameNamesAllCount, above): nothing
+// of it is written, and begun again it may commit. The two that committed say no kind.
+TEST(RegistersTxnEnded, OneWhoseFirstLockWasLostSaysAborted) {
+  Bench t(400);
+  auto transacting = t.on(0);
+  auto crossing = t.on(1);
+  auto changing = t.plain(2);
+  std::array<std::optional<Outcome>, 3> out;
+  const auto into = [&](size_t i) { return [&out, i](Outcome o) { out[i] = std::move(o); }; };
+  const auto settle = [&] {
+    bool there = false;
+    t.world.after(100, [&] { there = true; });
+    t.world.run_until([&] { return there; }, 4'000'000);
+  };
+  bool promised = false;
+  bool fetched = false;
+  t.cluster.altered = [&](size_t to, net::MessageType type, net::Bytes answer) {
+    if (type == net::message::agree_prepare && to == 1 && !promised && !decode_prepare_answer(answer).refused) {
+      promised = true;
+      t.cluster.hold(0, 1);
+    }
+    if (type == net::message::agree_fetch && to == 0 && promised && !fetched) {
+      fetched = true;
+      t.cluster.unblock_all();
+      t.cluster.block(1, 0);
+      t.cluster.block(2, 0);
+    }
+    return answer;
+  };
+  t.cluster.hold(0, 2);
+  transacting.transact({a, b}, all_appended, 10000ms, t.executor(), into(0));
+  ASSERT_TRUE(t.world.run_until([&] { return promised; }, 4'000'000));
+  settle();
+
+  t.cluster.block(1, 2);
+  crossing.transact({b, a}, all_appended, 10000ms, t.executor(), into(1));
+  ASSERT_TRUE(t.world.run_until([&] { return out[1].has_value(); }, 8'000'000));
+  changing.change(a, appended, 10000ms, t.executor(), into(2));
+  ASSERT_TRUE(t.world.run_until([&] { return out[2].has_value(); }, 8'000'000));
+  ASSERT_FALSE(out[0]) << out[0]->why;
+
+  t.cluster.unblock_all();
+  t.cluster.release(0, 1);
+  t.cluster.release(0, 2);
+  ASSERT_TRUE(t.world.run_until([&] { return out[0].has_value(); }, 8'000'000));
+  t.cluster.altered = nullptr;
+  EXPECT_FALSE(out[0]->committed);
+  EXPECT_FALSE(out[0]->unknown) << out[0]->why;
+  EXPECT_NE(out[0]->why.find("nothing of this transaction is written"), std::string::npos) << out[0]->why;
+  EXPECT_EQ(out[0]->ended, TxnEnded::aborted);
+  ASSERT_TRUE(out[1]->committed) << out[1]->why;
+  ASSERT_TRUE(out[2]->committed) << out[2]->why;
+  EXPECT_EQ(out[1]->ended, TxnEnded::none);
+  EXPECT_EQ(out[2]->ended, TxnEnded::none);
+}
+
+// Nothing is wrong with the transaction, and this node could not begin it: its agreement has ended, or its clock
+// gives no stamp.
+TEST(RegistersTxnEnded, OneThisNodeCouldNotBeginSaysUnreached) {
+  Bench t(319);
+  auto registers = t.on(0);
+  ASSERT_TRUE(t.change(registers, a).committed);
+  for (const size_t to : {1, 2}) t.cluster.block(0, to);
+  std::optional<Outcome> under_way;
+  registers.change(b, appended, 60'000ms, t.executor(), [&](Outcome out) { under_way = std::move(out); });
+  t.world.run_until([] { return false; }, 5);
+  t.cluster.crash(0);
+  const auto together = t.transact(registers, {a, b}).first;
+  EXPECT_FALSE(together.committed);
+  EXPECT_FALSE(together.unknown);
+  EXPECT_EQ(together.why, "this node's agreement has ended");
+  EXPECT_EQ(together.ended, TxnEnded::unreached);
+
+  Bench c(314);
+  c.put(0, a, bytes("1"));
+  Registers refusing(c.cluster.agreement(0), Cluster::space, c.cluster.time(),
+                     TxnClock{[]() -> uint64_t { throw std::runtime_error("out of bounds"); }, 60'000});
+  const auto out = c.transact(refusing, {a}).first;
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_NE(out.why.find("out of bounds"), std::string::npos) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::unreached);
+}
+
+// Its facade was destroyed while it waited for a lock: its function is never run, and that is not the function's
+// failing. Begun again on a facade that lives, it may commit.
+TEST(RegistersTxnEnded, OneWhoseFacadeWasDestroyedSaysUnreached) {
+  Bench t(333);
+  LeftOver left(t, TxnState::pending, live);
+  auto registers = std::make_unique<Registers>(t.on(0));
+  std::optional<Outcome> out;
+  std::optional<std::string> resolved;
+  registers->transact({a, b}, all_appended, 10000ms, t.executor(), [&](Outcome o) { out = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+  bool waited = false;
+  t.world.after(500, [&] { waited = true; });
+  t.world.run_until([&] { return waited || out.has_value(); }, 8'000'000);
+  ASSERT_FALSE(out) << "it did not wait";
+  registers.reset();
+  auto aborted = left.record;
+  aborted.state = TxnState::aborted;
+  t.put(home, record_name(left.id), encode_record(aborted));
+  t.world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->unknown);
+  EXPECT_NE(out->why.find("the facade that began it was destroyed"), std::string::npos) << out->why;
+  EXPECT_EQ(out->ended, TxnEnded::unreached);
+}
+
+// An older live transaction holds its names for as long as it may wait.
+TEST(RegistersTxnEnded, ANameAnotherHoldsUntilTheDeadlineSaysUnreached) {
+  Bench t(333);
+  LeftOver left(t, TxnState::pending, live);
+  auto registers = t.on(0);
+  const auto [out, resolved] = t.transact(registers, {a, b});
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.declined);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_NE(out.why.find("another transaction"), std::string::npos) << out.why;
+  EXPECT_EQ(out.ended, TxnEnded::unreached);
+}
+
+// Its function ran and every lock is laid, and from then on its node reaches no other acceptor: the commit may or may
+// not have been taken. The kind says so, and never that nothing was written.
+TEST(RegistersTxnEnded, ACommitThatReachesNoMajoritySaysUnknown) {
+  Bench t(315);
+  auto registers = t.on(0);
+  std::optional<Outcome> out;
+  registers.transact(
+      {a, b},
+      [&](std::span<const std::optional<Bytes>> current) {
+        for (const size_t to : {1, 2}) t.cluster.block(0, to);
+        return all_appended(current);
+      },
+      10000ms, t.executor(), [&](Outcome o) { out = std::move(o); });
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  EXPECT_TRUE(out->unknown) << out->why;
+  EXPECT_EQ(out->ended, TxnEnded::unknown);
+}
+
 }  // namespace
 }  // namespace dannan::agree
