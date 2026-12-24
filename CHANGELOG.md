@@ -5,6 +5,10 @@
   restarted node votes at once. A cut last record is dropped; a corrupt one with more after it, or a corrupt
   snapshot, leaves it not ready until caught up; a failed write or sync stops it voting. `MemoryStore` gains
   `keep_now`, `held_now`, `restore` and `image` for a store built over it. See docs/guide/founding.md.
+- Added, as Manannan asked and Dagda backed: `supervise::ProgramSpec::custody_created`, called once with the node
+  id when `--init-custody` has made the node's key custody, and never on `--show-identity` or a start, so a host
+  founds its stores (fresh) when the node is new; until now the id already existed at the first start and a host
+  could not tell. If it throws, the program exits 1 and keeps the custody. See docs/guide/settings.md.
 - Added, the admin kit (docs/guide/admin.md), as its consumers asked: the rest of Tir Admin's error table,
   `Code::internal` (500), `no_majority` (409) and `short_of_majority` (503), and an optional `evidence` object beside
   a refusal's code and message (`error_json`, `Call::refuse`, `Api::refuse`); checks in a handler by the route's
