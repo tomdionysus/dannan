@@ -88,9 +88,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        seen red once on the old code and green on the mend, by name; the comment corrected in that commit; the
        witness on the run that lifts the hold is coverage AND release (arm64) green on
        ADialTimesOutOnTheClientsTime and StopEndsEveryWaitOnAClockThatNeverMoves, by name. Passed to the agent.
-       **Being written by a subagent of this session** on
-       `fix/dial-abort-sticky` (build/stopfix/wt-stop), local commits, not compiled: read its diff, then the
-       tests commit red on a Pi, then the mend, then the gate.
+       **Written, 02:25Z, and the mend read:** `fix/dial-abort-sticky` (build/stopfix/wt-stop), local, not
+       compiled: d7482cc3 (seven bounded tests plus a resolver seam in ClientOptions, the two flaky tests made to
+       wait for the dial to be accepted), eb10e932 (the mend: a dial ends at once at its bound or stop(); every
+       stage's handler checks `finished` first), 65e32f62 (docs). (a) is forced only with the fake resolver
+       holding, since the step itself is seen by TimeWait::begin: said so to the coordinating session with the
+       counts. Next: the tests commit red on a Pi, then the mend, then the gate.
      - **(ii) tsan (x86-64), exit 66: one report in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`. MECHANISM
        (sent to the coordinating session about 01:58Z; its answer on the red is awaited):** a reporting
        artefact by reading, not a race. The only set_exception in production is reach::observe_from's
