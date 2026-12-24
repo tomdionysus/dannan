@@ -40,7 +40,9 @@ class DANNAN_API StateLock {
 /// when there is none, and nothing is made. Throws std::runtime_error for a file that is not an
 /// id, or one that cannot be read.
 DANNAN_API std::optional<NodeId> load_node_id(const std::filesystem::path& state, storage::FileSystem& fs);
-/// As above, and on first start created with an id drawn from `entropy`, owner-only and durably.
+/// As above, and on first start created with an id drawn from `entropy`, owner-only and durably. Before it draws an
+/// id it writes an empty served-spaces record (served_spaces.h) where there is none, so an id is never on disk without
+/// one; an id already there gets none made.
 DANNAN_API NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileSystem& fs, crypto::Entropy& entropy);
 
 // Who this node is: the cluster key, its durable id, and this process's
