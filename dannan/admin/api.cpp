@@ -201,6 +201,9 @@ Code Code::rate_limited() { return {"rate_limited", http::Status::too_many_reque
 Code Code::busy() { return {"busy", http::Status::service_unavailable}; }
 Code Code::unavailable() { return {"unavailable", http::Status::service_unavailable}; }
 Code Code::timed_out() { return {"timed_out", http::Status::service_unavailable}; }
+Code Code::internal() { return {"stub", http::Status::bad_request}; }
+Code Code::no_majority() { return {"stub", http::Status::bad_request}; }
+Code Code::short_of_majority() { return {"stub", http::Status::bad_request}; }
 
 Code Code::own(std::string name, http::Status status) {
   const auto dot = name.find('.');
@@ -210,7 +213,7 @@ Code Code::own(std::string name, http::Status status) {
   return {std::move(name), status};
 }
 
-json::value error_json(const Code& code, const std::string& message) {
+json::value error_json(const Code& code, const std::string& message, json::object) {
   return json::object{{"error", json::object{{"code", code.name}, {"message", message}}}};
 }
 
@@ -227,9 +230,10 @@ std::string etag_of(const crypto::Hash& hash, std::span<const uint8_t> bytes) {
 
 // --- Call ----------------------------------------------------------------------
 
-Call::Call(std::shared_ptr<http::Exchange> exchange, Principal principal, std::optional<uint64_t> expires_unix_ms, CallBounds bounds, Paging paging,
-           http::Headers kit_headers, boost::asio::any_io_executor executor, std::shared_ptr<RouteCounters> counters)
+Call::Call(std::shared_ptr<http::Exchange> exchange, std::string service, Principal principal, std::optional<uint64_t> expires_unix_ms, CallBounds bounds,
+           Paging paging, http::Headers kit_headers, boost::asio::any_io_executor executor, std::shared_ptr<RouteCounters> counters)
     : _exchange(std::move(exchange)),
+      _service(std::move(service)),
       _principal(std::move(principal)),
       _expires_unix_ms(expires_unix_ms),
       _bounds(bounds),
@@ -319,7 +323,7 @@ bool Call::respond_empty(http::Status status, http::Headers headers) {
   return true;
 }
 
-bool Call::refuse(const Code& code, const std::string& message, http::Headers headers) {
+bool Call::refuse(const Code& code, const std::string& message, http::Headers headers, json::object) {
   return respond(code.status, error_json(code, message), std::move(headers));
 }
 
@@ -488,6 +492,10 @@ void Call::finish_json(const std::string& body, const std::vector<Field>& fields
     if (field.required && !object.contains(field.name)) return refused("missing field: " + field.name);
   done(std::move(object));
 }
+
+bool Call::has_scope(const std::string&) const { return false; }
+bool Call::demand_scope(const std::string&) { return true; }
+bool Call::demand_step_up(const std::vector<std::string>&, std::optional<std::chrono::seconds>) { return true; }
 
 bool Call::if_match(const std::string& current) {
   const auto& head = _exchange->head();
@@ -707,7 +715,7 @@ http::Headers Api::kit_headers(const http::Exchange& exchange) const {
   return out;
 }
 
-void Api::refuse(const std::shared_ptr<http::Exchange>& exchange, const Code& code, const std::string& message, http::Headers headers) const {
+void Api::refuse(const std::shared_ptr<http::Exchange>& exchange, const Code& code, const std::string& message, http::Headers headers, json::object) const {
   http::Response response{code.status, kit_headers(*exchange), body_of(error_json(code, message))};
   for (const auto& field : headers) response.headers.set(field.name_string(), field.value());
   response.headers.set(bhttp::field::content_type, "application/json");
@@ -777,7 +785,7 @@ void Api::checked(size_t index, std::shared_ptr<http::Exchange> exchange, Verdic
     }
   }
   auto headers = kit_headers(*exchange);
-  auto call = std::make_shared<Call>(std::move(exchange), principal, verdict.expires_unix_ms, bounds(route.options),
+  auto call = std::make_shared<Call>(std::move(exchange), _options.service, principal, verdict.expires_unix_ms, bounds(route.options),
                                      Paging{_options.page_ceiling, _options.page_default}, std::move(headers), _executor, route.counters);
   call->arm(_time, _wall, route.options.deadline.value_or(_options.deadline), route.options.stream);
   try {
