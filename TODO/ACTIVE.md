@@ -49,10 +49,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   re-run started. Run 51566130618 on 1ab83ebc: followed (build/follow-run.sh, logs build/ci-fuzz-rerun.log and
   build/ci-txnkind.log). When both are green: tell Epona (fuzz, typed kind), Kvasir (typed kind and lists), the
   coordinating session (counts). Next, in order:
-  1. **The admin kit's OpenAPI** (the maintainer, 2026-12-24: "0.16.0"; Aonbharr's ask): optional JSON on RouteOptions
-     (parameters, request body, responses by status with headers, a list's item schema) and component schemas on
-     ApiOptions, merged into openapi() and not validated. Tests red first, code, docs; one gate; land. Tell Aonbharr
-     the answer first (not yet sent).
+  1. **The admin kit's asks, one branch feature/admin-kit-asks (build/kit/wt-kit), one gate** (the maintainer, 2026-12-24,
+     all five in 0.16.0; Decisions): OpenAPI (optional JSON on RouteOptions, component schemas on ApiOptions, merged, not
+     validated); Call::has_scope / demand_scope / demand_step_up; the error table with evidence on refuse(); HEAD beside
+     GET on the kit's own routes only; 404 for the manifest with no module. Tests red first, code, docs; tell Aonbharr,
+     Anghammarad, Tir Admin and the coordinating session on landing.
   2. **The TLS groups list (Louhi's finding; the coordinating session: check and mend in 0.16.0, red first).** Found by
      reading: no non-test path joins a classical group with ":": the Suite's default is X25519MLKEM768 alone and a list
      is required (certificates.cpp:302); the docs, guide and LLMS have no classical list example. The one case is the
@@ -66,7 +67,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   5. Contended-round fairness (a sim test seen red first; tell Mimir). Then the release (Boost 1.93.0, sanitized
      packages, full matrix once, README wire version line 272, the maintainer's fresh yes, flag apt), the final
      handoff and the scratch cleared (also build/txn/wt-txnred).
-  - **Consumer asks to put to the maintainer in one round** (none started; a proven hole and his yes first):
+  - **Consumer asks answered by the maintainer (all into item 1):**
     Aonbharr's shared error table in the kit (`internal` 500, `short_of_majority` 503 with held/needed/members,
     `no_majority` 409, evidence fields on refuse()); HEAD beside GET on the kit's own routes (RFC 9110 9.1); 404 for
     the manifest when no module; Anghammarad's per-request checks inside a handler (Call::has_scope,
@@ -1172,6 +1173,12 @@ once they are on apt.
 
 ## Decisions
 
+- **Four more admin kit asks go in 0.16.0 (the maintainer, asked by question, 2026-12-24, each "Recommended"):**
+  Anghammarad's per-request checks (Call::has_scope, demand_scope 403, demand_step_up 401 with the route's challenge);
+  Aonbharr's shared error table (`internal` 500, `short_of_majority` 503 with held/needed/members, `no_majority` 409,
+  evidence on refuse()); HEAD beside GET on the kit's own routes only; 404 for the manifest when there is no module.
+  Reason: small, additive or contract-plain, and services porting onto the kit now need them. One branch with the
+  OpenAPI change (feature/admin-kit-asks), one gate.
 - **The admin kit's OpenAPI goes in 0.16.0 (the maintainer, asked by question, 2026-12-24: "0.16.0").** Reason: Aonbharr
   waits on it to move onto the kit, and the change is additive (optional JSON on RouteOptions, component schemas on
   ApiOptions, merged, not validated).
