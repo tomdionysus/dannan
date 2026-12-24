@@ -55,8 +55,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      validated); Call::has_scope / demand_scope / demand_step_up; the error table with evidence on refuse(); HEAD beside
      GET on the kit's own routes only; 404 for the manifest with no module. Tests red first, code, docs; tell Aonbharr,
      Anghammarad, Tir Admin and the coordinating session on landing.
-     **State (11:40Z):** api.h in its final shape, stub bodies and the new tests written (on the branch, not pushed);
-     next, reds on a Pi, then the code and docs. Design taken:
+     **State (12:00Z):** tests and the code written on the branch (local commits, not pushed); the reds run on a Pi
+     from a frozen worktree of the stubs (build/kit/wt-kitred, log build/kitred.log). Next: the green run, the docs
+     (admin guide, CHANGELOG, upgrading.md: manifest 404, Call's constructor), check, merge develop, one gate, land.
+     Tir Admin told of the 404 (by LDC's word); it asked for CORS and no-cache on that 404, both now tested. Design taken:
      Code::internal/no_majority/short_of_majority; `json::object evidence = {}` last on error_json, Call::refuse and
      Api::refuse (`{}` still binds to headers); Code::own unchanged (500 still refused); Call gets `service` in its
      constructor and the wall from arm(); has_scope/demand_scope/demand_step_up share the route check's code (free
