@@ -113,8 +113,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `fix/observe-failure-as-value` (build/tsanfix/wt-tsan): **written and read** (6a7f106c, b293ae45, and
        cc8860e9 dropping a catch the wait cannot reach), ci.sh check 0; message build/land-observe.txt. **Compiled on a
        Pi, 2026-12-24 (build/pair-red3.log): every ReachPaths* and Session.* test green, the new
-       ReachPathsWaits.AnObservationSaysWhyItsHandshakeFailed among them. Owed (the coordinating session): that test
-       seen red once on the old paths.cpp.** Built with the sign-on (below) in one claim: scratch tree build/pair/wt-pair (`scratch/tsan-signon`:
+       ReachPathsWaits.AnObservationSaysWhyItsHandshakeFailed among them.** It passes on the old paths.cpp too
+       (build/pair-owed.log): it pins the reason carried, not its ownership, and its comment says so (63b82d46).
+       Its red: a scratch break dropping the reason, 2 of 12 red by name, it and AnObservationEndsOnTheStep
+       (build/pair-obs.log); accepted. The ownership's witness stays the hosted tsan job, by name. Built with the sign-on (below) in one claim: scratch tree build/pair/wt-pair (`scratch/tsan-signon`:
        develop, this branch, the sign-on, and a scratch commit putting back the sign-on's stub), on a Pi in the
        remote tree /root/dannan-wt-chain; result build/pair-red.log (filter Admin*:ReachPaths*:Session.*). Then
        revert the scratch commit there and run again for the sign-on's greens.
@@ -167,10 +169,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      and read, 02:16Z:** f5f8073c (the tests on a stub), e231ec5a (the code), 4feafbb6 (the docs), ef5bd6a6
      (develop merged; CHANGELOG and upgrading kept both), d75bfac9 and 26be1c38 (a test helper named Setup collided
      with GoogleTest's Test::Setup, renamed RouteBed). Local, not pushed. **Reds seen on a Pi (build/pair-red3.log):
-     387 ran, 217 red across the twelve sign-on suites, 170 green; accepted by the coordinating session.** Owed: (1)
-     AdminApi.AnAdminScopeDoesNotStandInForStepUp (Lugh's test) passes on the stub because it tests the Api; it is
-     forced red once by breaking the Api's step-up check in a scratch copy, the break not kept; (2) the greens with
-     the real code (building now in build/pair/wt-pair, build/pair-green.log); then the gate, once, inside the squash. The agent's least-sure compile points and its findings (a
+     387 ran, 217 red across the twelve sign-on suites, 170 green; accepted by the coordinating session.** Greens: 386 of 387; the one red, AdminSignOn.NoLogLineHoldsAPassword, was the test (no step past the
+     per-name back-off, which AUsernameIsCountedWhateverTheAddress and TrackedOfZeroStillCountsAConfiguredUser pin,
+     both red on the stub); test-only mend 7b73c938. AdminApi.AnAdminScopeDoesNotStandInForStepUp (Lugh's) seen red
+     once by a scratch break (an admin scope skipping step-up), THE ONLY TEST THAT CAUGHT IT: say so in the handoff
+     (build/pair-owed.log). **Whole filter green once, no break: 387 of 387 (build/pair-green2.log); accepted.** Next:
+     its gate and landing after the hold lifts (rec.py `signon` key). Handoff points: build/handoff-notes.txt. The agent's least-sure compile points and its findings (a
      window of hashing plus waiting guesses before a back-off; buffers the kit cannot wipe; no no-store on the
      Api's own answers on /session; the preflight lists every verb) are in its report; the guide states them. rec.py needs
      a `signon` key. Read for it, so as not to read again: tokens.h and tokens.cpp are the model (TokenStore, tokens_from,
@@ -544,6 +548,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   the document) or a large one (the neutral part under another name) would each be a consumer's ask, put to
   the maintainer after the tag if the coordinating session or Epona wants it. The maintainer ruled the same
   day that the shared sign-in pieces Epona asked for go in a small new library, not in Dannan.
+- **A mixed TLS groups list (Louhi's finding, 2026-12-24; after 0.16.0):** with "X25519MLKEM768:X25519:P-256"
+  (one tuple) OpenSSL 3.5 takes a caller's X25519 share though it can do the hybrid; "X25519MLKEM768/X25519:P-256"
+  asks for the hybrid. Dannan's own lists are the hybrid alone (standard.h:33), so no hole in the product; only
+  the test fixture classical_tuning() (test/fixtures/tls_tuning.h:36) is mixed. After the tag: '/' there, a test
+  that a hybrid-capable caller gets the hybrid, and a line in the TLS guide for relaxed lists. Louhi told.
 - **Randomness inside Dannan's free functions (Anghammarad's reading, relayed 2026-12-24; to the maintainer
   after the tag, recommended 0.17.0):** all of Dannan's own draws go through crypto::Entropy; the free
   functions kept for other projects draw directly and the IoC check lists each (ioc_check_test.cpp:143-154):
