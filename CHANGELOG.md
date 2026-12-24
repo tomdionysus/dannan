@@ -5,6 +5,13 @@
   outlived it (found by reading, in Hearth). New: `ProgramSpec::unprepare`, called once before the node is
   destroyed whenever `prepare` has returned and the hosted root is never called; a binary that makes its store in
   `prepare` drops it there and in an `on_stop` step. `ProgramSpec` grows by the field.
+- New, agreement: the store codec's `chain` (`agree::MemoryStore::Codec`), the summary and length a delta leaves,
+  worked out without the value (Mimir's ask, with Dagda's; docs/guide/transactions.md, "A delta kept without the
+  value"). `AcceptorStore::keep()`'s contract now lets a store keep a delta beside its base on chain's answer and
+  make the value when it is first wanted. `MemoryStore` asks chain and still applies: a chain that answers
+  otherwise than apply is counted (`chain_faults()`) and said once at WARN, naming the space, which its
+  constructor now takes with a logger (both optional). A codec with `chain` and the default summary is refused at
+  construction. No durable store keeps on chain alone yet: the guide says what that would give up.
 - Changed, the admin kit (unreleased until now): a credential holding `<service>:admin` passes every route of that
   service, whatever scope the route names (Tir Admin's contract, admin-api.md). Before, a route's scope was matched
   exactly, so a person holding only admin was refused the read routes. No other scope includes another, and

@@ -4,6 +4,28 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The store codec's chain call (Mimir's ask, with Dagda's), in 0.16.0 (2026-12-24)
+
+One squash onto develop, f2bcce7c, from feature/codec-chain (the maintainer, asked by question: "0.16.0, but design first"; the note, draft 2, accepted
+by the coordinating session; Dagda's and Mimir's answers in it).
+
+- `agree::MemoryStore::Codec::chain(summary, length, delta)`: the summary and length a delta leaves, worked out without the value; nothing means it
+  cannot tell. `AcceptorStore::keep()`'s contract now lets a store keep a delta beside its base on chain's answer and make the value when it is first
+  wanted, owing the same value across a restart.
+- `MemoryStore` asks chain beside apply and still applies. A chain that answers another summary or length than apply's result, or answers for a delta
+  apply refuses, is counted (`chain_faults()`) and said once at WARN naming the space; the keep goes by apply. Its constructor takes an optional logger
+  and the space's name. A codec with chain and the default summary is refused at construction, by every store that takes the Codec.
+- The hold (the coordinating session's wording): no durable store keeps on chain alone. It lifts only when the fourth cause is closed (a delta the
+  owner's maker got wrong, which today only an acceptor's apply at the keep stops), by a rule in 0.17.0's design or the owner's two-part argument.
+- Red: the tests commit (50807c68, the member declared and unused) on the gated tree, filter `MemoryStore*`, once on a build machine: 9 of 37 failed, the nine
+  that need the code (eight of the chain fixture's and the refusal at construction); `ChainIsNotAskedWhereTheBaseIsNotHeld` passed, as it must.
+  An eleventh test, `AChainWithNoApplyIsNeverAsked` (asked for by the coordinating session), passes on that commit too, so it was seen red by a
+  scratch break that asks a chain with no apply (never merged): filter `MemoryStore*`, once on a build machine, 1 of 38 failed, that test alone.
+- Gate on a build machine, at 5b716627, an incremental build in the kept tree: build 0, dannan_tests 2846 passed, none failed, docs 0. ci.sh check 0. 5b716627 is what landed,
+  outside TODO. The gate was the branch's first compile and its green.
+
+Docs: CHANGELOG, upgrading.md, guide/transactions.md ("A delta kept without the value"), the headers' contracts.
+
 ## A service's admin scope passes its every route (the admin kit), in 0.16.0 (2026-12-24)
 
 One squash onto develop, 57a7fb25, from fix/admin-scope-includes (Tir Admin's contract, admin-api.md, "Scopes"; landed on its own after the gate of four,
