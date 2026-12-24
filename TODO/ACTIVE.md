@@ -57,8 +57,31 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      fbc8fa1a, build 0, docs 0; develop pushed to origin and forge; accepted by the coordinating session; Mimir, Dagda
      told). Hosted run 51458190621 on eb23c577 is followed (build/ci-ceil.log): report red at once.
   3. **The gate of four landed, 2026-12-24** (the record is in COMPLETED.md): develop b7c66b27, gate **2832 of
-     2832**. **Owed:** hosted run 51475544365 on b7c66b27 followed to its end (background task, build/ci-four.log;
-     one job left at 01:30Z, release arm64), then done reported to the coordinating session, or red at once.
+     2832** on a Pi. **ITS HOSTED RUN 51475544365 IS RED IN THREE JOBS (found 01:45Z to 01:55Z; reported to the
+     coordinating session at once; nothing is "done").** FIRST IN THE ORDER OF WORK, before the typed kind and the
+     sign-on. Each gets its mechanism sent to the coordinating session, a red seen every time, then its mend, on
+     a branch; no reruns. Logs: build/ci-four-clang.log, build/ci-four-tsan.log, build/ci-four-release-arm64.log.
+     - **(i) release (arm64): `ClientWaits.StopEndsEveryWaitOnAClockThatNeverMoves`**, net_client_test.cpp:2615:
+       `hub.client->stop()` had not returned after 10 s on a stepped clock nobody moves, and never did (the job
+       sat until cancelled). It passed in four whole-suite gates on a Pi, so it is an order of events: a wait
+       begun after stop() swept the waits (a hole in Client), or a test that calls stop() too early; not known
+       which. A read-only subagent ("Find the stop() hang's mechanism") is finding the order and a forced test's
+       design. The worst of the three: a real host could hang in stop().
+     - **(ii) tsan (x86-64), exit 66: one report in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`**: a free of a
+       runtime_error's text on the io thread (a promise's stored exception released, `~State` in
+       reach::observe_from, paths.cpp:327) against an earlier read on the Paths worker (try_punch building a
+       string from what(), under sweep, paths.cpp:1864). First reading: ordered by the exception's own count
+       inside the uninstrumented libstdc++, which the sanitizer cannot see; NOT proven. A read-only subagent
+       ("Find the tsan report's mechanism") is checking it and weighing a narrow suppression against carrying
+       the failure as a value.
+     - **(iii) clang (x86-64), certain: dannan/net/session.cpp:398**, "declaration shadows a structured binding
+       [-Werror,-Wshadow]" (Session::tell_rooms: the lambda's capture is named as the binding it moves from).
+       gcc takes it, so no Pi gate sees it; the build stopped at 54 of 321, so more may lie behind. The mend:
+       rename the binding; proof: a clang compile on a Pi (`CXX=clang++`, Release, warnings as errors) of every
+       .cpp changed since the last green hosted run (eb23c577), which covers every changed header through its
+       includers. Branch `fix/clang-shadow` (build/clangfix/wt-clang), local until it compiles.
+     - **A finding about the gate itself:** the Pi gate is gcc only; a clang compile is not in it. To weigh for
+       the plan after these three (a clang syntax pass of changed files before a landing is cheap).
   3a. **The admin kit's `<service>:admin` scope rule: landed 2026-12-24**, 57a7fb25 (record e4117020), gate **2835
      of 2835**. Its hosted run 51477915492 was CANCELLED, not red: one pending run a branch, and the Codec's push
      replaced it. **Owed:** its hosted proof is now run 51484642262 (3b). **A test that step-up is still asked of
@@ -70,7 +93,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      **hosted run 51484642262 on 15a271ee holds the scope rule, the Codec and the failed-start mend**: follow it
      to its end (background task, build/ci-unprepare.log, ends "ci rc=N" and a conclusion line), then report
      done for all three to the coordinating session, or red at once, naming the ASan jobs' result on
-     `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes`. **HOLD (the coordinating session, 2026-12-24 01:50Z): push no more code to develop until 51484642262
+     `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes`. **Run 51484642262 inherits the three reds of item 3 (it is on the same code), so it ends red whatever
+     else it shows; read its asan, ubsan, tsan and gcc jobs for the three landings all the same.**
+     **HOLD (the coordinating session, 2026-12-24 01:50Z): push no more code to develop until 51484642262
      ends.** Branches, reds and gates on the Pi go on; a push touching only TODO/ or a root .md starts no run
      and cancels none (the workflow's paths-ignore; docs/*.md is NOT ignored). A typed kind or sign-on that
      is gated before the run ends is squashed locally and pushed after it. The hold and what the 0.17.0 round's design owes are under
