@@ -509,7 +509,8 @@ TEST(ReachPathsWaits, AnObservationEndsWhenItsBoundExpires) {
 
 // A peer that closes on the observer's handshake: the observation fails as a std::runtime_error
 // that says the handshake and why, long before its bound. The why is the io thread's, carried to
-// the caller as text (0.16.0).
+// the caller as text (0.16.0). This pins the reason carried, not which thread owns its text: the
+// old code passed it too, and only a thread sanitizer sees the ownership.
 TEST(ReachPathsWaits, AnObservationSaysWhyItsHandshakeFailed) {
   Io io;
   test::SteppedTime time;
