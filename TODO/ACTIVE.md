@@ -121,7 +121,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (c) IN HAND: placement::ServedGate (dannan/placement/served_gate.h), red tests and stub 17ba108e (pushed), 17 tests
   in test/placement_served_gate_test.cpp, every port a fake (record load and store, acknowledged, acknowledge,
   recover, schedule). Red seen on a claimed Pi: 16 failed, 1 passed (WithNoRecordNothingIsHeldBack, right on the
-  stub). The real code is building green (draft kept at build/roster/served_gate.cpp.green). Design, decided in the session (reasons beside): wrap(space, store) gives a
+  stub). (c) DONE: code a568d3dc, green 17 of 17 on a claimed Pi, pushed. Next: the wiring, node tests red first. Design, decided in the session (reasons beside): wrap(space, store) gives a
   store whose ready() is the gate's and the inner one's, forwarding everything else; the bootstrap space (roster)
   is not wrapped. start() reads the agreed sequence once; every space, named or not, is held until it answers
   (a restored directory's non-empty stores would otherwise vote on rolled-back promises). Agreed <= local: named
