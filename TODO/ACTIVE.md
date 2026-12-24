@@ -40,14 +40,26 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-24 15:35Z (read this first; the long items below are the history).** The accept-pause seam
-  **landed** (8caec515, record a101a6ba; gate 3132 of 3132 on a Pi; seen red at 4e0e2b4d, both tests, and green
-  18 of 18); hosted run 51613807568 followed (build/ci-seam.log). The TLS groups fix: seen red at 30b098f9 (the new
-  test alone, 8 others green), green 58 of 58, gate 3133 of 3133 before the seam landed; develop merged in
-  (f425c2a8), the gate again on a Pi (a full build, the kept-tree Pi being down; build/gate-tls.log), then land
-  (rec.py 'tls', tls-red.txt and tls-msg.txt written); tell Louhi and the coordinating session. The coordinating
-  session's question on growing a running cluster answered from the plan (item 6 is 0.17.0's; Admission since 0.15.0
-  needs no new genesis).
+- **NOW, 2026-12-24 16:30Z (read this first; the long items below are the history).** The accept-pause seam
+  **landed** (8caec515, record a101a6ba; gate 3132 of 3132 on a Pi; seen red at 4e0e2b4d, both tests, green 18 of
+  18); hosted run 51613807568 followed (build/ci-seam.log, ends "done"; report to the coordinating session). The TLS
+  groups fix: seen red at 30b098f9 (the new test alone, 8 others green), green 58 of 58, gate 3133 of 3133 before
+  the seam landed; develop merged in (f425c2a8); the gate again running on a Pi (a full build; build/gate-tls.log);
+  then land (`land.sh fix/tls-groups-list ../tls-msg.txt tls`; rec.py 'tls' and tls-red.txt ready), push, follow
+  CI; tell Louhi and the coordinating session. Then items 4 and 5 below.
+  - **The storage order (the maintainer, 2026-12-24, via the coordinating session):** any number of nodes, nodes come
+    and go, add redundancy and capacity, no node or permanent role special; full replication stays valid for small
+    data every node reads. Paper audits only, no code: the coordinating session sequences the gaps with the
+    maintainer in one round. Answered from code: a plain node runs no Admission (node.cpp:842-864), so the genesis
+    set stays special unless a hosted system wires it; Epona's and Hearth's bounds (max_names 4096 wire.h:27, a
+    decode bound, a paged move unplanned; max_slots 8192 fixed for life; 256 parts structural, format 2 in 0.17.0;
+    no near-bound warning); Mimir's C (Registers::serving answers the genesis set for an unlearned slot,
+    registers.cpp:117-131, never reading the slot advert the page reader already uses, agreement.cpp:3501: a few
+    lines, recommended 0.16.0 if the maintainer agrees), D (retire is local, context.h:229-246; an agreed retire is
+    undesigned, with placement), E (shard = first 32 bits, placement.h:34; by_capacity with several copies moves
+    boundaries; a weighted-rendezvous scheme beside it recommended). Nothing is built until the maintainer places it.
+  - **0.17.0 exists** (Decisions, "2026-12-15, 0.17.0 opens", superseding "no 0.17.0" the same day): the coordinating
+    session agreed after checking; item 6's heading corrected (cc18a585).
   Before 12:05Z: Landed since the last
   update: the admin kit's asks (9fec587b, record d19573fe, gate 3132 of 3132 at 6ae88615; reds: the 12 new tests on
   frozen stubs, 332 others green). Run 51538837083 (fuzz) ended all green after its package (x86-64) re-run; the
