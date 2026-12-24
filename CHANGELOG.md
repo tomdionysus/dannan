@@ -1,5 +1,21 @@
 # Unreleased
 
+- Fixed, the client: a dial ended only when the stage it was in was told, so the abort `Client::stop()` gives it,
+  or its own bound's (`connect_timeout`), was lost when it came before the dial's first stage had run or while its
+  name was being resolved, where a resolver past its cancel answers as if never asked to stop. The dial then went on
+  with nothing left to end it: to a peer that takes the connection and never answers, on a clock that never moves,
+  `stop()` did not return (a test hung on hosted CI), and with the system's resolver slow a call outlived its
+  `connect_timeout` by as long as the resolver took. A dial, and the handshake on a stream the client adopts, now
+  ends at once at `stop()` and at its bound, whatever stage it is in; what that stage had pending is told later to a
+  dial that has ended, and touches nothing of the client, which may be gone. **Behaviour change:** a dial or an
+  adoption that `stop()` ends says "client stopped", where it gave the error of whatever the stop had closed.
+  One limit stays, and it is the operating system's: Asio's resolver thread is joined when the io context is
+  destroyed, so a process's last teardown can still wait for a `getaddrinfo` that is slow to give up
+  (docs/guide/delivery.md).
+- Added, API: `net::ClientOptions::resolve`, the name resolver a dial asks, a port: called on the dial's strand with
+  the host, the port as text, that strand and a completion (`ClientOptions::Resolved`) to run there once, with an
+  error or the endpoints to connect to. Unset, a dial asks Asio's resolver as before. A test's fake keeps a name's
+  answer for as long as it likes, which is how the fix above is proven. `ClientOptions` grows by the field.
 - Fixed, the node program helper: a node that could not start after `ProgramSpec::prepare` had run (its port
   taken, say) was destroyed with no step run, so what a binary had built in `prepare` on the node's Context
   outlived it (found by reading, in Hearth). New: `ProgramSpec::unprepare`, called once before the node is
@@ -36,6 +52,12 @@
   ended closed the socket under the connect's answer, and the answer then threw on the dead socket and ended the
   process. The timeout and the window now cancel a connect rather than close it, and a connect that met the far end is
   taken as the connection it is.
+- Fixed, level 0 paths: an observation that failed (`reach::observe_from`: its bound ended, the connect or the
+  handshake was refused) handed its failure to the caller as an exception the io thread also held, so the caller read
+  the failure's text as that thread let the exception go, ordered only by the exception's own count inside the C++
+  runtime. A host running its own suite under ThreadSanitizer could see that reported as a data race, now and then;
+  nothing behaved wrongly. The failure's text now crosses as a value and the caller throws its own
+  `std::runtime_error`, saying what it said before.
 - Added, API, tests only: `reach::PunchOptions::connect_answered`, run on the open's strand as a connect answers, with
   the answer acted on after whatever it queued, so a test can end an attempt between the two.
 - Changed, API: `reach::observe_from` and `reach::simultaneous_open` take the caller's `contract::TimeSource` after the
