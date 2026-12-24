@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## custody_created, a host told when a node's key custody is made (Manannan's ask, Dagda's backing), in 0.16.0 (2026-12-24)
+
+One squash onto develop, 098c2934, from feature/custody-created (the maintainer, via the coordinating session: "Into 0.16.0").
+
+- `supervise::ProgramSpec::custody_created`: called once with the node id when `--init-custody` has made the node's key custody, never on
+  `--show-identity` or a start, so a host founds its stores fresh when the node is new. If it throws, the program exits 1 and keeps the custody.
+- Red: both new tests red on a stub (declared, not called); the refusal and the passphrase case followed. Green with 382b1726.
+- Gate on a build machine, at d5e13a18, an incremental build in the kept tree: build 0, dannan_tests 3135 passed, none failed, docs 0. ci.sh check 0. d5e13a18 is what landed,
+  outside TODO.
+
+Docs: CHANGELOG, guide/settings.md, upgrading.md, the header's contract.
+
 ## A relaxed groups list keeps the hybrid in a tuple of its own, in 0.16.0 (2026-12-24)
 
 One squash onto develop, 174d814b, from fix/tls-groups-list (Louhi's finding, Ilmarinen's reading). In an OpenSSL 3.5 groups

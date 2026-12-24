@@ -398,6 +398,9 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
         auto [custody, root] = identity::KeyCustody::create_and_open(files, config.state_path, *config.custody, suite);
         (void)custody;
         if (root) std::printf("%s\n", identity::hex(root->reveal()).c_str());
+        std::fflush(stdout);
+        // The host founds its stores now: by the first start the id exists already.
+        if (spec.custody_created) spec.custody_created(settings, config, identity::load_or_create_node_id(config.state_path, files, suite.entropy));
         return 0;
       }
       const auto custody = identity::KeyCustody::open(files, config.state_path, *config.custody, suite);
