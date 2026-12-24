@@ -117,7 +117,24 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   through the facade after a committed transfer so it learns the new set. Red seen on a Pi (2026-12-24 19:40Z):
   18 of 34 failed, every new test; the 16 passing are the old RosterTest. Drafts copied in; the first green build
   stopped on -Wshadow (Shared's members now `_`-prefixed, nested lambdas renamed). 1c DONE: code 17c17c24, green
-  34 of 34 (RosterKeeper, RosterValue, RosterProposal, RosterNames, RosterSet, RosterTest), pushed. Next: (c).
+  34 of 34 (RosterKeeper, RosterValue, RosterProposal, RosterNames, RosterSet, RosterTest), pushed.
+  (c) IN HAND: placement::ServedGate (dannan/placement/served_gate.h), red tests and stub 17ba108e (pushed), 18 tests
+  in test/placement_served_gate_test.cpp, every port a fake (record load and store, acknowledged, acknowledge,
+  recover, schedule). Not yet built red. Design, decided in the session (reasons beside): wrap(space, store) gives a
+  store whose ready() is the gate's and the inner one's, forwarding everything else; the bootstrap space (roster)
+  is not wrapped. start() reads the agreed sequence once; every space, named or not, is held until it answers
+  (a restored directory's non-empty stores would otherwise vote on rolled-back promises). Agreed <= local: named
+  spaces open (agreed < local: acknowledge(local) first, a crash between record and acknowledgement); an unnamed
+  space is named (stored durably) then acknowledged, then opens; one wrapped after the start the same at once.
+  Agreed > local: a restore; every space recovers; once all have, record.adopting(agreed) is stored, then they open,
+  and spaces new to the node are named only after. A step that fails (read, acknowledge, store throwing, recover) is
+  tried again after `retry` on the Schedule; refused() names each held space and why. No record (an id from before
+  0.16.0): nothing held, fresh() false for all (as before 0.16.0; a guide limit). fresh(space) = a record exists
+  and does not name it. Next: build red on a claimed Pi, write the gate, green; then the wiring: Agreement gains a
+  wrap function (constructor, last parameter; the node's lambda forwards to its gate, built after the keeper, as the
+  keeper needs the Agreement), the node builds the RosterKeeper and the gate, the roster store's ready_if_empty from
+  !record.names(roster) with the roster named locally before its serve, Context::fresh(space), status naming
+  refused spaces, start() after the founding; then node tests from the plan's list (red first).
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
