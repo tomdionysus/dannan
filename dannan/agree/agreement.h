@@ -249,7 +249,8 @@ struct DANNAN_API Outcome {
   Bytes result;
   /// The ballot it committed at.
   Ballot ballot;
-  /// The acceptors that took the last round.
+  /// The acceptors that took the last round. Registers::transact() (0.16.0): TxnOutcome::accepted, refused and silent,
+  /// the round that decided the transaction's record, told when it committed and when it is `unknown`.
   std::vector<identity::NodeId> accepted;
   /// Those that refused it.
   std::vector<identity::NodeId> refused;
@@ -932,6 +933,11 @@ class DANNAN_API Agreement {
   /// replica that does not publish what a guard needs, a clock that gave no stamp): nothing of it stands, and the same
   /// transaction may succeed later. `TxnEnded::unknown`: with `unknown`, as below, and never read as nothing written.
   ///
+  /// `TxnOutcome::accepted`, `refused` and `silent` say who said what (0.16.0), when it committed and when its commit
+  /// is `unknown`: the acceptors of the round that decided its record, a majority of the record's set having taken
+  /// it where it committed. Empty on every other ending. A transaction of guards alone has no record: its lists are
+  /// its checks' taken together, across the guarded slots' sets, as the fields say.
+  ///
   /// `TxnOutcome::unknown`: the record could not be read after a commit of it was tried. The record
   /// says which way it went until it is cleared, and nothing does after. A caller that may try again
   /// keeps a mark of its own in what it writes, and has `fn` decline on seeing it. Each step is a change,
@@ -1019,6 +1025,8 @@ class DANNAN_API Agreement {
     /// every slot that has one named in `slots`: the record names them, for another node to finish it by.
     /// `TxnOutcome::ended` says how one that did not commit ended, as transact() says: aborted by another, the
     /// commit's outcome unknown, or not reached, where this node's agreement had ended or its clock gave no stamp.
+    /// `TxnOutcome::accepted`, `refused` and `silent` name the acceptors of that change of the record, when it
+    /// committed and when it is unknown, as transact() says.
     ///
     /// A committed record is cleared once every slot is resolved, and stays otherwise. An aborted one is cleared
     /// whatever became of its slots. A slot that has not answered within AgreementTuning::resolve_wait is told
