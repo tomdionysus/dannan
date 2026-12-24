@@ -2006,12 +2006,19 @@ Bytes answer_to(Io& io, const Node& node, const Bytes& hello) {
   return answer;
 }
 
-// The system's own congestion control, so a kernel without the default one adds no warning to those counted.
-ClientOptions warning_of_handshakes_only(std::shared_ptr<test::RecordingSink> log) {
+// A congestion control no kernel has, so every machine gives the warning one without BBR gives.
+constexpr const char* absent_control = "no-such-one";
+ClientOptions without_its_congestion_control(std::shared_ptr<test::RecordingSink> log) {
   ClientOptions tuning;
   tuning.log = std::move(log);
-  tuning.socket.congestion_control.clear();
+  tuning.socket.congestion_control = absent_control;
   return tuning;
+}
+// Every warning but that one: what the handshakes gave.
+std::vector<std::string> handshake_warnings(const test::RecordingSink& log) {
+  auto lines = log.lines(status::LogLevel::warn);
+  std::erase_if(lines, [](const std::string& line) { return line.find(congestion_control_unavailable(ENOENT, absent_control)) != std::string::npos; });
+  return lines;
 }
 
 TEST(WireVersions, ANoticeIsGivenOncePerPeerUntilItAgreesAndOfSoManyAtOnce) {
@@ -2031,7 +2038,7 @@ TEST(WireVersions, ANoticeIsGivenOncePerPeerUntilItAgreesAndOfSoManyAtOnce) {
 TEST(WireVersions, AnAcceptorTellsAProvenPeerAndWarnsOnce) {
   Io io;
   auto log = std::make_shared<test::RecordingSink>();
-  auto tuning = warning_of_handshakes_only(log);
+  const auto tuning = without_its_congestion_control(log);
   Node here(io, tuning);
   const auto key = cluster_key(io.crypto.suite());
   membership::NodeRecord old;
@@ -2045,7 +2052,7 @@ TEST(WireVersions, AnAcceptorTellsAProvenPeerAndWarnsOnce) {
     EXPECT_EQ(here.traffic->wire_mismatches.load(), dials);
     EXPECT_EQ(log->count(status::LogLevel::warn, line), 1u);
   }
-  EXPECT_EQ(log->lines(status::LogLevel::warn).size(), 1u) << log->text();
+  EXPECT_EQ(handshake_warnings(*log).size(), 1u) << log->text();
 
   // Upgraded, it is let in.
   {
@@ -2063,7 +2070,7 @@ TEST(WireVersions, AnAcceptorTellsAProvenPeerAndWarnsOnce) {
 TEST(WireVersions, AnAcceptorTellsAStrangerNothing) {
   Io io;
   auto log = std::make_shared<test::RecordingSink>();
-  auto tuning = warning_of_handshakes_only(log);
+  const auto tuning = without_its_congestion_control(log);
   Node here(io, tuning);
   membership::NodeRecord stranger;
   stranger.id = identity::NodeId::random();
@@ -2071,7 +2078,7 @@ TEST(WireVersions, AnAcceptorTellsAStrangerNothing) {
   stranger.port = 1;
   EXPECT_TRUE(answer_to(io, here, test::hello_speaking(cluster_key(io.crypto.suite(), "another cluster"), stranger, {3, 3})).empty());
   EXPECT_EQ(here.traffic->wire_mismatches.load(), 0u);
-  EXPECT_TRUE(log->lines(status::LogLevel::warn).empty()) << log->text();
+  EXPECT_TRUE(handshake_warnings(*log).empty()) << log->text();
 }
 
 // This node dials one that answers with its versions: both ranges warned of once, each dial counted, and
@@ -2079,7 +2086,7 @@ TEST(WireVersions, AnAcceptorTellsAStrangerNothing) {
 TEST(WireVersions, ADiallerToldTheVersionsWarnsOnce) {
   Io io;
   auto log = std::make_shared<test::RecordingSink>();
-  auto tuning = warning_of_handshakes_only(log);
+  const auto tuning = without_its_congestion_control(log);
   Node here(io, tuning);
   const auto key = cluster_key(io.crypto.suite());
   std::atomic<bool> upgraded{false};
@@ -2100,7 +2107,7 @@ TEST(WireVersions, ADiallerToldTheVersionsWarnsOnce) {
     EXPECT_EQ(log->count(status::LogLevel::warn, line), 1u);
   }
   EXPECT_EQ(here.traffic->handshakes_closed.load(), 0u);
-  EXPECT_EQ(log->lines(status::LogLevel::warn).size(), 1u) << log->text();
+  EXPECT_EQ(handshake_warnings(*log).size(), 1u) << log->text();
 
   // It agrees once, then is put back: news again, once.
   upgraded = true;
@@ -2119,7 +2126,7 @@ TEST(WireVersions, ADiallerToldTheVersionsWarnsOnce) {
 TEST(WireVersions, ADiallerClosedOnWithoutAWordSaysItsOwnVersions) {
   Io io;
   auto log = std::make_shared<test::RecordingSink>();
-  auto tuning = warning_of_handshakes_only(log);
+  const auto tuning = without_its_congestion_control(log);
   Node here(io, tuning);
   const auto far = FarEnd::start(io, [](std::span<const uint8_t>) { return Bytes{}; });
   for (uint64_t dials = 1; dials <= 3; ++dials) {
@@ -2129,7 +2136,7 @@ TEST(WireVersions, ADiallerClosedOnWithoutAWordSaysItsOwnVersions) {
     EXPECT_EQ(here.traffic->handshakes_closed.load(), dials);
   }
   EXPECT_EQ(here.traffic->wire_mismatches.load(), 0u);
-  const auto warnings = log->lines(status::LogLevel::warn);
+  const auto warnings = handshake_warnings(*log);
   ASSERT_EQ(warnings.size(), 1u) << log->text();
   EXPECT_NE(warnings[0].find("the node at 127.0.0.1:" + std::to_string(far->record.port) + " closed the handshake without saying why"), std::string::npos)
       << warnings[0];
