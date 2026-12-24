@@ -96,6 +96,7 @@ add_executable(dannan_tests
   membership_stamp_test.cpp
   membership_test.cpp
   placement_roster_keeper_test.cpp
+  placement_served_gate_test.cpp
   placement_test.cpp
   placement_roster_test.cpp
   reach_paths_test.cpp
