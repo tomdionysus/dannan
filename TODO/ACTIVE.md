@@ -158,8 +158,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        at hand there for every transaction that writes, and on the unknown ending. A transaction of guards alone
        has no record and commits in `passed()` on its check rounds, so its lists are kept from `checked()` and
        merged (took every check asked: accepted; refused any: refused; the rest: silent), a rule this session
-       chose and told the coordinating session, which may ask for per-part lists instead. Lists on the other
-       not-committed endings are not in it (per part, a bigger shape; 0.17.0 unless placed). The subagent was
+       chose and the coordinating session accepted (01:17Z), with one sentence more in the contract: the lists
+       then span the guarded slots' replica sets and are not one round's. Lists on the other not-committed
+       endings are 0.17.0, with a per-part shape (noted by the coordinating session). No sizes in days are given. The subagent was
        sent it as three more commits on the same branch (tests on empty lists, code, docs).
        (c) txn_sweep()'s pacing owned by Dannan as a node setting: **0.17.0** (this session's call, asked for by
        the coordinating session). Reason: a sweep needs the space's serving and, for stepwise transactions, the
