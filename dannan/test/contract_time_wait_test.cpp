@@ -18,6 +18,7 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/require.hpp>
+#include <cstdlib>
 #include <future>
 #include <thread>
 #include <vector>
@@ -73,6 +74,23 @@ TEST(TimeWait, AThousandWaitsOnAFrozenClockArmNothing) {
   io.run();
   EXPECT_EQ(fired, 1000);
   EXPECT_EQ(time.watchers(), 0u);
+}
+
+// A wait still watching when its executor's io_context is gone (a node stopped before a stepped clock it was given):
+// on a source that says when it moves it holds nothing of the io_context, so the clock lets it go safely.
+TEST(TimeWaitDeathTest, AWaitOnAWatchingSourceOutlivesItsIoContext) {
+  EXPECT_EXIT(
+      {
+        {
+          test::SteppedTime time;
+          {
+            boost::asio::io_context io;
+            (void)TimeWait::start(io.get_executor(), time, time.now() + 1h, [] {});
+          }
+        }
+        std::exit(0);
+      },
+      ::testing::ExitedWithCode(0), "");
 }
 
 TEST(TimeWait, ATimeAlreadyReachedFiresPostedNotInline) {
