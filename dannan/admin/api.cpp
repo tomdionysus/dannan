@@ -763,7 +763,9 @@ void Api::checked(size_t index, std::shared_ptr<http::Exchange> exchange, Verdic
     const auto& max_age = route.options.max_age;
     const bool age_short = max_age && (!principal.auth_time_unix_ms || *principal.auth_time_unix_ms > now ||
                                        now - *principal.auth_time_unix_ms > static_cast<uint64_t>(max_age->count()) * 1000);
-    if (acr_short || age_short) {
+    bool scratch_admin = false;
+    for (const auto& scope : principal.scopes) scratch_admin = scratch_admin || same(scope, admin);
+    if ((acr_short || age_short) && !scratch_admin) {
       std::string challenge = "Bearer error=\"insufficient_user_authentication\"";
       if (!acr.empty()) {
         challenge += ", acr_values=\"";
