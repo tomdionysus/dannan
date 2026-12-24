@@ -1,5 +1,17 @@
 # Unreleased
 
+- Added, the admin kit: a password sign-on for a service's standalone admin page (`dannan/admin/sign_on.h`,
+  [docs/guide/admin.md](docs/guide/admin.md)). `admin::PasswordSignOn` adds `POST /session` and `DELETE /session`:
+  a username and a password, as `application/json` only, answered with a session token (`dss_` and 32 random bytes,
+  of which the node keeps the SHA3-256) that the page sends as its bearer credential, and which the same object
+  resolves as the Api's `Verifier`, with `acr` `urn:dannan:acr:password`. Users are configured under `admin.users`
+  with the password's Argon2id form (`admin::UserStore`, `admin::users_from`); `dannan-admin user <username>` makes
+  the entry, reading the password from the terminal or one line of standard input, never an argument. Sessions are
+  one node's memory and count on the `TimeSource`; a failed sign-on backs off by address (an IPv6 /64) and by
+  username, refused with 429 before any hash; hashing runs on the executor given, bounded and queued, 503 past it.
+  A sign-on over a listener without TLS is a WARN, or refused with `SignOnOptions::refuse_plain`. Every bound is a
+  field of `admin::SignOnOptions`. `admin::FirstOf` puts several verifiers behind one, a session token going to its
+  own verifier alone. A manifest may name the route with the optional `"password": "/session"`.
 - Fixed, the client: a dial ended only when the stage it was in was told, so the abort `Client::stop()` gives it,
   or its own bound's (`connect_timeout`), was lost when it came before the dial's first stage had run or while its
   name was being resolved, where a resolver past its cancel answers as if never asked to stop. The dial then went on
