@@ -13,6 +13,7 @@
 /// one register of the `dannan.roster` space and changed only by compare-and-set, so every node
 /// places from the same input. Adverts, liveness and the failure detector never feed it.
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -42,6 +43,17 @@ enum class MemberState : uint8_t {
   retired = 3,
 };
 
+/// Where a member's weight came from (section 4): weights are relative, so a mix misleads, and the roster says
+/// which each is.
+enum class WeightSource : uint8_t {
+  /// The operator's number: placement.weight, or a committed set_weight.
+  operator_set = 1,
+  /// The total size of the file system or byte budget the node's stores use.
+  measured = 2,
+  /// Neither: 1.
+  fallback = 3,
+};
+
 /// One member as the roster has it.
 struct DANNAN_API RosterMember {
   /// The node.
@@ -56,6 +68,8 @@ struct DANNAN_API RosterMember {
   std::string domain;
   /// The roster version at which `state` was set.
   uint64_t since = 0;
+  /// Where `weight` came from.
+  WeightSource weight_source = WeightSource::fallback;
   bool operator==(const RosterMember&) const = default;
 };
 
@@ -89,7 +103,28 @@ struct DANNAN_API Joining {
   uint64_t weight = 0;
   /// Its failure domain.
   std::string domain;
+  /// Where its weight came from.
+  WeightSource weight_source = WeightSource::fallback;
 };
+
+/// What a node proposes for itself (section 4), published as its `roster_space` advert's value once it can serve
+/// and write the roster, so whoever founds the roster writes every member's own proposal.
+struct DANNAN_API Proposal {
+  /// Its weight.
+  uint64_t weight = 1;
+  /// Where the weight came from.
+  WeightSource weight_source = WeightSource::fallback;
+  /// Its failure domain: NodeRecord::failure_domain, else its host (4a).
+  std::string domain;
+  bool operator==(const Proposal&) const = default;
+};
+
+/// The advert's value.
+DANNAN_API net::Bytes encode(const Proposal& proposal);
+/// A node's advert value as a proposal.
+/// @throws net::DecodeError for anything not encode()'s: a wrong mark or format, a source unknown, a domain past its
+///   bound, or bytes left over.
+DANNAN_API Proposal decode_proposal(std::span<const uint8_t> bytes);
 
 /// The first roster, version 1: every one of `members` active at incarnation 1.
 /// @throws std::invalid_argument for none, an id twice, a domain past its bound, or more than
@@ -103,12 +138,25 @@ DANNAN_API std::optional<Roster> joined(const Roster& roster, const Joining& mem
 /// `roster` with `id` moved to `state`, at the next version, `since` set to it. None when it is not a
 /// member or is in `state` already. A retired member moves only by joining again.
 DANNAN_API std::optional<Roster> with_state(const Roster& roster, const identity::NodeId& id, MemberState state);
-/// `roster` with `id`'s weight set, at the next version. None when it is not a member, is retired, or
-/// has that weight.
-DANNAN_API std::optional<Roster> with_weight(const Roster& roster, const identity::NodeId& id, uint64_t weight);
+/// `roster` with `id`'s weight set from `source`, at the next version. None when it is not a member, is retired, or
+/// has that weight from that source.
+DANNAN_API std::optional<Roster> with_weight(const Roster& roster, const identity::NodeId& id, uint64_t weight,
+                                             WeightSource source = WeightSource::operator_set);
 /// `roster` with `id`'s failure domain set, at the next version. None when it is not a member, is
 /// retired, or is in that domain.
 /// @throws std::invalid_argument for a domain past its bound.
 DANNAN_API std::optional<Roster> with_domain(const Roster& roster, const identity::NodeId& id, std::string domain);
+
+/// The register the roster is kept in.
+inline constexpr const char* roster_name = "roster";
+/// The register that holds the highest served-spaces sequence `node` has acknowledged (identity/served_spaces.h).
+DANNAN_API std::vector<uint8_t> served_name(const identity::NodeId& node);
+/// Where every name of the roster space lives: slot 0, whatever the table, so the roster and every node's served
+/// register move together onto the roster's set. Every node's facade over the space must be given it.
+DANNAN_API uint32_t roster_slot(std::span<const uint8_t> name, uint32_t count);
+/// The set the roster space is served by (section 1, full replication): every member not retired whose weight is
+/// over 0, in id order, when at most `max` are; past it the `max` heaviest, ties by a hash of the id. Integers
+/// only, so every node computes the same set. Empty when no member qualifies.
+DANNAN_API std::vector<identity::NodeId> roster_set(const Roster& roster, size_t max = 64);
 
 }  // namespace dannan::placement

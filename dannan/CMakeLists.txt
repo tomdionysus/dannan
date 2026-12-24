@@ -59,6 +59,7 @@ add_library(dannan SHARED
   net/session.cpp
   placement/placement.cpp
   placement/roster.cpp
+  placement/roster_keeper.cpp
   reach/connectivity.cpp
   reach/dial_back.cpp
   reach/external_ip.cpp
