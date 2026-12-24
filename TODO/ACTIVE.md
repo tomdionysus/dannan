@@ -57,7 +57,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      fbc8fa1a, build 0, docs 0; develop pushed to origin and forge; accepted by the coordinating session; Mimir, Dagda
      told). Hosted run 51458190621 on eb23c577 is followed (build/ci-ceil.log): report red at once.
   3. **The gate of four landed, 2026-12-24** (the record is in COMPLETED.md): develop b7c66b27, gate **2832 of
-     2832** on a Pi. **ITS HOSTED RUN 51475544365 IS RED IN THREE JOBS (found 01:45Z to 01:55Z; reported to the
+     2832** on a Pi. **ITS HOSTED RUN 51475544365 IS RED IN THREE JOBS (found 01:43Z to 01:46Z; reported to the
      coordinating session at once; nothing is "done").** FIRST IN THE ORDER OF WORK, before the typed kind and the
      sign-on. Each gets its mechanism sent to the coordinating session, a red seen every time, then its mend, on
      a branch; no reruns. Logs: build/ci-four-clang.log, build/ci-four-tsan.log, build/ci-four-release-arm64.log.
@@ -95,7 +95,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      done for all three to the coordinating session, or red at once, naming the ASan jobs' result on
      `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes`. **Run 51484642262 inherits the three reds of item 3 (it is on the same code), so it ends red whatever
      else it shows; read its asan, ubsan, tsan and gcc jobs for the three landings all the same.**
-     **HOLD (the coordinating session, 2026-12-24 01:50Z): push no more code to develop until 51484642262
+     **HOLD (the coordinating session, 2026-12-24 01:42Z): push no more code to develop until 51484642262
      ends.** Branches, reds and gates on the Pi go on; a push touching only TODO/ or a root .md starts no run
      and cancels none (the workflow's paths-ignore; docs/*.md is NOT ignored). A typed kind or sign-on that
      is gated before the run ends is squashed locally and pushed after it. The hold and what the 0.17.0 round's design owes are under
