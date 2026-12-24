@@ -142,7 +142,8 @@ DANNAN_API void add_program_settings(config::Reader& reader, const std::string& 
 /// on_stop, the node's stop, on_exit, exit 0. A second signal stops at once, exit 1, unless
 /// ProgramSpec::second_signal_hard_stop is false. A reload signal (SIGHUP by default) runs the
 /// on_reload steps. A setting that cannot be used exits 2, a failure to start 1, each with one
-/// line on stderr. The helper prints nothing on stdout but `{"event":"node.status",...}` lines,
+/// line on stderr; a failure to start after `prepare` has returned calls ProgramSpec::unprepare first, while
+/// the node still exists. The helper prints nothing on stdout but `{"event":"node.status",...}` lines,
 /// when node.status_ms is set.
 ///
 /// Its settings beside the program's: cluster.* (config::add_node_settings), log.level,
