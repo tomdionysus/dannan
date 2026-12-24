@@ -25,7 +25,11 @@ namespace dannan::crypto {
 /// compatibility). A connection to an external system that forces classical crypto gets its own,
 /// named in the root.
 struct DANNAN_API TlsAlgorithms {
-  /// The key exchange groups, separated by colons, the preferred first.
+  /// The key exchange groups, as OpenSSL 3.5 lists them: the preferred first. A ':' joins groups into one
+  /// tuple, within which a server takes whichever the caller sent a key share for; a '/' starts the next
+  /// tuple, tried only when the caller can do nothing in the one before. A list that relaxes to a classical
+  /// group keeps the hybrid in a tuple of its own ("X25519MLKEM768/X25519"), or a caller able to do the
+  /// hybrid whose share is X25519 gets X25519.
   std::string groups;
   /// The signature algorithms, likewise.
   std::string signature_algorithms;
