@@ -26,6 +26,10 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- The admin kit gains a password sign-on ([guide/admin.md](guide/admin.md)): `dannan/admin/sign_on.h`, with
+  `admin::PasswordSignOn`, `admin::FirstOf`, `admin::UserStore`, `admin::users_from` and `admin::make_user`, and
+  `dannan-admin user`. Nothing changes for a service that does not use it: no route is added and no configuration
+  is read until its root builds one. `admin::Verifier`, `Verdict`, `Principal`, `Api` and `Call` are as they were.
 - `supervise::ProgramSpec` gains `unprepare`, a function called once before the node is destroyed whenever
   `prepare` has returned and the hosted root is never called (the node could not start). A binary that builds on
   the node's Context in `prepare` sets it and drops what it built there; one that sets nothing behaves as before.
