@@ -4,6 +4,26 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The admin kit's password sign-on (Dannan kit, the maintainer's ruling), in 0.16.0 (2026-12-24)
+
+One squash onto develop, c9ec9fd3, from feature/admin-password-sign-on (TODO/2026-12-23-admin-password-sign-on.md, the design note, read by the coordinating session).
+
+- `admin::PasswordSignOn` (`dannan/admin/sign_on.h`): `POST /session`, `DELETE /session`; a `dss_` session token resolved as the Api's `Verifier`, acr
+  `urn:dannan:acr:password`. `admin::UserStore`, `users_from`, `make_user`, `admin::FirstOf`, and `dannan-admin user`.
+- Back-off by address (an IPv6 /64) and by username whatever the address, 429 before any hash; hashing bounded and queued, 503 past it; a plain
+  listener is a WARN per connection, or refused with `refuse_plain`.
+- Reds: on a stub, filter Admin*:ReachPaths*:Session.*, 387 ran, 217 red across the twelve sign-on suites (build/pair-red3.log); the stub-passes by
+  design accepted by the coordinating session. Greens 386 of 387; the one red was the test's own (no step past the per-name back-off), mended in the
+  test (584b93fc), then 387 of 387 (build/pair-green2.log).
+- **One test alone guards step-up:** under a scratch break letting a held `<service>:admin` skip step-up, only
+  `AdminApi.AnAdminScopeDoesNotStandInForStepUp` was red (build/pair-owed.log).
+- The admin guide's timing keys named with their unit (`admin.deadline_ms`, `admin.transfer_ms`, `admin.stream_idle_ms`, `admin.stream_total_ms`),
+  as told to Lir.
+- Gate on a build machine, at b8679f16, an incremental build in the kept tree: build 0, dannan_tests 3078 passed, none failed, docs 0. ci.sh check 0. b8679f16 is what landed,
+  outside TODO.
+
+Docs: CHANGELOG, guide/admin.md, upgrading.md, the dannan-admin man page.
+
 ## The three hosted reds of the gate of four mended, in 0.16.0 (2026-12-24)
 
 One squash onto develop, e9ba7d47, from fix/hosted-reds (fix/dial-abort-sticky, fix/observe-failure-as-value and fix/clang-shadow merged; each mechanism
