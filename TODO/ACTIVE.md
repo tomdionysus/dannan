@@ -94,9 +94,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        November; only the test reaching it is new. **The mend (ruled, no suppression):** the promise carries
        Established or the failure's text as a value; the worker makes its own runtime_error; all inside
        observe_from; two test places alike (reach_paths_test.cpp:468-483, net_session_test.cpp:128-141).
-       **Its red, proposed:** a forced test, one io thread held at two points, the second under the
-       sanitizer's ignore-sync annotation; exit 66 every time before the mend in a tsan build only, so it
-       costs one tsan build on a Pi. **Being written by a subagent of this session** on
+       **Its red (the coordinating session, about 02:05Z): none is written; the mend goes by construction.**
+       No forced tsan test and no ignore-sync annotation; the hosted report is its red, and the witness is
+       the hosted tsan job green on that test, REPORTED BY NAME. **Being written by a subagent of this session** on
        `fix/observe-failure-as-value` (build/tsanfix/wt-tsan), local commits, not compiled.
      - **(iii) clang (x86-64), certain: dannan/net/session.cpp:398**, "declaration shadows a structured binding
        [-Werror,-Wshadow]" (Session::tell_rooms: the lambda's capture is named as the binding it moves from).
@@ -1083,6 +1083,12 @@ once they are on apt.
 - **The observation's failure crosses threads as a value, never as a shared exception, and no suppression is
   written (the coordinating session, 2026-12-24).** Reason: a suppression hides the next true report in the
   same frames; the copy is already made on the owning thread.
+- **The sanitizer report's mend has no forced test of its own (the coordinating session, 2026-12-24).** Reason:
+  no behaviour was wrong, so only a tsan build could show a red, and only with an annotation that defeats the
+  test's own gate; after the mend nothing is shared, so such a test would guard nothing. The hosted tsan job,
+  green on `LevelZero.TheNextMoveUpWaitsForTheNodesTime` and reported by name, is the witness.
+- **Whether 0.15.x gets a patch for the unbounded dial is the maintainer's, asked by the coordinating session
+  (2026-12-24).** Until he answers it is mended in 0.16.0 only.
 - **The three hosted reds on the gate of four come before the typed kind and the sign-on (this session, 2026-12-24).**
   Reason: they stand against code already on develop that every later landing builds on, one of them a stop()
   that may hang a real host; a tag cannot be asked for over a red run, and each further landing on top makes the
