@@ -151,6 +151,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        the code; the docs), not compiled, not pushed. Its report gives the table of endings to kinds, to be checked
        against agreement.cpp before the red compile on a Pi. What `unknown` reads as is its to propose and this
        session's to check: it must not read as "nothing written, begin again".
+       **With it, the acceptors of a committed transaction's decide (Epona's, relayed 2026-12-24 01:10Z; placed
+       with the kind by the coordinating session as one struct change and one question to the maintainer):** a
+       committed Registers::transact answers `accepted`, `refused` and `silent` empty, because TxnOutcome has no
+       lists and the Txn's `decided()` (agreement.cpp 4696) drops the commit round's. Read, not run: the lists are
+       at hand there for every transaction that writes, and on the unknown ending. A transaction of guards alone
+       has no record and commits in `passed()` on its check rounds, so its lists are kept from `checked()` and
+       merged (took every check asked: accepted; refused any: refused; the rest: silent), a rule this session
+       chose and told the coordinating session, which may ask for per-part lists instead. Lists on the other
+       not-committed endings are not in it (per part, a bigger shape; 0.17.0 unless placed). The subagent was
+       sent it as three more commits on the same branch (tests on empty lists, code, docs).
        (c) txn_sweep()'s pacing owned by Dannan as a node setting: **0.17.0** (this session's call, asked for by
        the coordinating session). Reason: a sweep needs the space's serving and, for stepwise transactions, the
        host's resolver, so the pacing belongs on the Registers facade with a time port, which is a new piece of
@@ -970,6 +980,11 @@ once they are on apt.
 
 ## Decisions
 
+- **A committed transaction's evidence lists go in with the typed kind, as one change (2026-12-24).** Reason: it
+  is the same growth of TxnOutcome, the commit round's lists are already at hand where the outcome is made, and a
+  committed answer with empty lists contradicts Outcome's own contract. A guards-only transaction's lists are
+  merged over its check rounds, flat, rather than per part: a host asks who took it, and per-part lists are a
+  larger shape nobody has asked for.
 - **The typed kind and the failed-start mend are built on their branches now and the maintainer is still asked
   before either lands (2026-12-24).** Reason: the coordinating session placed both in 0.16.0 and said no ask is
   needed, but the maintainer's rule to this session (2026-11-30) names him for a change a consumer asked for; a
