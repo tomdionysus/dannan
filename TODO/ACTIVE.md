@@ -40,6 +40,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
+- **NOW, 2026-12-24 17:00Z.** In hand: (1) the TLS gate on a Pi (build/gate-tls.log, a full build; then land
+  `land.sh fix/tls-groups-list ../tls-msg.txt tls`, push, follow CI, tell Louhi and the coordinating session);
+  (2) custody_created (feature/custody-created, red tests f1ba2a6d pushed; the code, header, guide, upgrading and
+  CHANGELOG written in build/custody/wt-custody, uncommitted until the red run on the Pi claim after the TLS gate;
+  then green, gate, land, tell Manannan and the coordinating session); (3) the placement paper,
+  TODO/2026-12-24-placement.md, the outline accepted by the coordinating session with its seven changes and Dagda's
+  and Mimir's answers folded in: send it to the coordinating session first, then it goes to the maintainer (open
+  points d and h are his). C's red test (fix/registers-moved-slot) is not yet written. Tag nothing.
 - **RULING, 2026-12-24 (the maintainer, relayed by the coordinating session; Decisions, "0.16.0 waits for
   placement"):** 0.16.0 waits until placement is in it, and the placement design comes first. One design, its paper to
   the coordinating session then the maintainer before any code: placement with transfer (from the 0.17.0 list), the
