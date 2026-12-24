@@ -29,11 +29,11 @@ inline listen::TlsTuning suite_tuning() {
   return tuning;
 }
 
-// For a test of the kept classical code (an ES256 PKI, TLS 1.2): the hybrid first, then X25519
-// and the classical signatures, each part under a test Relaxation, WARNing into `log`.
+// For a test of the kept classical code (an ES256 PKI, TLS 1.2): the hybrid in a tuple of its own, then X25519
+// and P-256, and the classical signatures, each part under a test Relaxation, WARNing into `log`.
 inline listen::TlsTuning classical_tuning(std::shared_ptr<RecordingSink> log = std::make_shared<RecordingSink>()) {
   auto tuning = suite_tuning();
-  tuning.groups = std::string(hybrid_group) + ":X25519:P-256";
+  tuning.groups = std::string(hybrid_group) + "/X25519:P-256";
   tuning.signature_algorithms = std::string(mldsa_signature) + ":ECDSA+SHA256:ECDSA+SHA384:ed25519";
   tuning.classical.logger.emplace(std::move(log), "tls");
   tuning.classical.groups = crypto::Relaxation{"test.groups", "a classical group, for TLS 1.2", false};

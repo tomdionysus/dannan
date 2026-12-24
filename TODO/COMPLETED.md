@@ -4,6 +4,20 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A relaxed groups list keeps the hybrid in a tuple of its own, in 0.16.0 (2026-12-24)
+
+One squash onto develop, 174d814b, from fix/tls-groups-list (Louhi's finding, Ilmarinen's reading). In an OpenSSL 3.5 groups
+list a ':' joins one tuple, within which a server takes whichever group the caller sent a key share for; so
+"X25519MLKEM768:X25519:P-256" gave a hybrid-capable caller whose share was X25519 the classical group. No non-test path
+had such a list (the Suite's groups are the hybrid alone); the test fixture `classical_tuning()` did.
+
+- The fixture's list is "X25519MLKEM768/X25519:P-256"; TlsPolicy.AHybridCapableCallerGetsTheHybridFromAMixedList.
+- `crypto::TlsAlgorithms::groups` and `listen::TlsTuning::groups` say what '/' does and why.
+- Red: on the test's commit 30b098f9, the fixture's list still "X25519MLKEM768:X25519:P-256": TlsPolicy.AHybridCapableCallerGetsTheHybridFromAMixedList red (a caller whose share is X25519 got X25519), 8 others of TlsPolicy.* green (build/tlsred.log); at 5335c4d5 green, 58 of 58 of TlsPolicy, StreamConnector, StreamListener and *Tls* (build/tlsgreen.log).
+- Gate on a build machine, at f425c2a8: build 0, dannan_tests 3133 passed, none failed, docs 0. ci.sh check 0. f425c2a8 is what landed, outside TODO.
+
+Docs: CHANGELOG, guide/nodes.md, suite.h, certificates.h.
+
 ## The accept-pause tests onto a seam, in 0.16.0 (2026-12-24)
 
 One squash onto develop, 8caec515, from fix/accept-pause-seam (agreed with the coordinating session after hosted run

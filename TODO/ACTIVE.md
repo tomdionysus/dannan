@@ -40,6 +40,29 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
+- **NOW, 2026-12-24 18:00Z.** The maintainer's go on placement code ("Go, part 0 first", through the coordinating
+  session): build in the paper's order 0, 1, 6, 3, 2, 4, 5, 7, each part its own feature branch, red first, gate on
+  a claimed Pi, squash onto develop, counts to the coordinating session per part. No nested domain levels. Nothing
+  tagged: 0.16.0 waits for all eight parts, custody_created and his fresh yes.
+  In hand:
+  (1) custody_created: red run on a Pi (build/custody-red.log, worktree build/custody/wt-red at f1ba2a6d; the
+  held code, header, guide, upgrading and CHANGELOG in build/custody/wt-custody). Red seen, then commit, green,
+  gate, land, tell Manannan and the coordinating session.
+  (2) Hosted CI on develop c2bcf3c2 (the TLS fix 174d814b, gate 3133 passed), followed in build/ci-51626088402.log.
+  (3) Part 0, agree::FileStore, on feature/file-store (worktree build/fstore/wt-fstore). Red commit 25f2d457 is
+  pushed: the tests (test/agree_file_store_test.cpp, 15 of them on the simulated disk) with a stub store. The real
+  file_store.cpp waits at build/fstore/file_store.cpp.real, with MemoryStore's keep_now, held_now, restore and image
+  already in the red commit. Next: the red run on the Pi claim after custody's, then the real code, the guide
+  (docs/guide/transactions.md) and CHANGELOG, then gate and land. Design: it owns a MemoryStore and answers
+  every load from it. keep() keeps in memory, loads the names' resulting states whole, and appends them as one
+  record (u32 length, SHA-256, payload: seq, slot, Held) to `log`, synced before `done`. A failed append or sync
+  makes it not ready and answers not kept. Replay goes through a new synchronous MemoryStore::restore(slot, Held),
+  which needs no codec. A snapshot from a new MemoryStore::image() is written to snapshot.tmp, synced, renamed and
+  the directory synced, then the log is truncated; records at or below the snapshot's seq are skipped. A torn last
+  record is cut; a bad record with bytes after it, or a bad snapshot, means lost state: not ready until
+  caught_up(). It is ready when intact, or when empty and the caller says it may vote empty. A lock file
+  refuses a second opener, and keeps_stamp_floor() is true. Tests use a fake disk with durable and unsynced bytes
+  and a crash at every write (see test/fixtures/sim/disk.h first).
 - **RULING, 2026-12-24 (the maintainer, relayed by the coordinating session; Decisions, "0.16.0 waits for
   placement"):** 0.16.0 waits until placement is in it, and the placement design comes first. One design, its paper to
   the coordinating session then the maintainer before any code: placement with transfer (from the 0.17.0 list), the
@@ -1868,6 +1891,10 @@ once they are on apt.
       - try_acquire is refused while a larger waiter holds back.
     - The docs say that a sustained higher class can still hold a lower one, bounded only by the lower waiter's
       deadline: that is today's rule, and it stays.
+- **2026-12-24, placement on by default, domains as Macha, self-repair after 1 hour** (the maintainer, through the
+  coordinating session): d "On by default, there should also be failure domains as per macha"; h self-repair
+  defaults to "1 hour". Why: placement is Dannan's job on every node, and Macha's one-level domains are the
+  model the port must keep. No code until the maintainer's go on the paper, part 0 first.
 - **2026-12-24, 0.16.0 waits for placement (the maintainer, relayed by the coordinating session: "Mail mission is
   over"; placement "before 0.16.0", confirmed in a second question; C, D and the paged move "All three together").**
   Reason: the storage order of the same day (any number of nodes, nodes come and go, no node special) is not met
