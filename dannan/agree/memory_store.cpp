@@ -16,8 +16,13 @@
 
 namespace dannan::agree {
 
-MemoryStore::MemoryStore(boost::asio::any_io_executor executor, bool ready, Codec codec)
-    : _executor(std::move(executor)), _ready(ready), _codec(std::move(codec)) {}
+MemoryStore::MemoryStore(boost::asio::any_io_executor executor, bool ready, Codec codec, std::optional<status::ScopedLogger> log, std::string space)
+    : _executor(std::move(executor)), _ready(ready), _codec(std::move(codec)), _log(std::move(log)), _space(std::move(space)) {}
+
+uint64_t MemoryStore::chain_faults() const {
+  contract::Lock lock(_mutex);
+  return _chain_faults;
+}
 
 Bytes MemoryStore::summary_of(const Bytes& value) const {
   if (_codec.summary) return _codec.summary(value);
