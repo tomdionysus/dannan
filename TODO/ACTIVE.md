@@ -98,9 +98,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        on loopback; none asked in 0.16.0. **Reds seen, 2026-12-24 (build/dial-red.log, 909a9746): 56 ran, exactly
        the seven red by name, 49 green; sent to the coordinating session.** **Greens on c2d19382 (build/dial-green.log):
        the seven green, 55 of 56; ONE RED, an existing test, `Client.ACallHandleCancelsPromotesAndAborts`
-       (net_client_test.cpp:1740, a call cancelled before its dial completes gave a reply), green alone; being read,
-       nothing changed yet.** The three mends are merged on one local branch `fix/hosted-reds` (build/reds/wt-reds,
-       off develop dbd16b87, no conflicts, ci.sh check 0) for the one gate and squash.
+       (net_client_test.cpp:1740): the test raced its own cancel against a loopback dial; red by a scratch break making
+       that order certain (build/cancel-break.log), mended in the test (88ff9e00), filter 56 of 56.** **THE THREE
+       LANDED, 2026-12-24: squash e9ba7d47, record db24d6a1, from fix/hosted-reds; gate 2858 of 2858 on a Pi, build 0,
+       docs 0. The hosted run on it is followed for the hold's witnesses, by name; nothing is done until it is green.**
      - **(ii) tsan (x86-64), exit 66: one report in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`. MECHANISM
        (sent to the coordinating session about 01:58Z; its answer on the red is awaited):** a reporting
        artefact by reading, not a race. The only set_exception in production is reach::observe_from's
