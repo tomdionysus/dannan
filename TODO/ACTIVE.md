@@ -162,8 +162,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        destructor touches the Context), red once under the address sanitizer, then the mend, on its own branch
        with its own gate. The shape leaned to: one step on ProgramSpec, called once when prepare has returned and
        `host` is never called, before the Node is destroyed. Hearth and the coordinating session get the result.
-       **Begun:** branch `fix/program-unprepare` (build/prep/wt-unprepare, off develop dbf1e0d7), nothing
-       committed yet. The design of the test, read so as not to read again: the suite drives a probe binary
+       **Begun:** branch `fix/program-unprepare` (build/prep/wt-unprepare, off develop dbf1e0d7). **The red
+       commit is written, f2fe1420 (local, not compiled, not pushed; ci.sh check 0):** steps (1) below as two
+       tests, `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes` and
+       `NodeProgram.UnprepareIsNotCalledOnceTheHostHasRun`. Next: (2) and (3) below, the mend as a second
+       commit, then the docs. The design of the test, read so as not to read again: the suite drives a probe binary
        (dannan/test/program_probe.cpp, built as dannan_program_probe; supervise_node_program_test.cpp's `Probe`
        and `line_with`), stderr to `probe.log` in the test's TempDir. (1) Red commit: `ProgramSpec::unprepare`
        (`std::function<void()>`, after `prepare`) declared with its contract and not called; the probe takes
