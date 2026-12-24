@@ -4,6 +4,21 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The admin kit's asks: the error table, the handler checks, OpenAPI, HEAD and the manifest 404, in 0.16.0 (2026-12-24)
+
+One squash onto develop, 9fec587b, from feature/admin-kit-asks (the maintainer, asked by question: each "in 0.16.0").
+
+- Aonbharr's error table: the codes `internal`, `no_majority` and `short_of_majority`, and evidence on `error_json`, `Call::refuse` and `Api::refuse`.
+- Anghammarad's per-request checks: `Call(service)`, `has_scope`, `demand_scope`, `demand_step_up`.
+- OpenAPI: `RouteOptions` `parameters`, `request_body`, `responses`, `item_schema` (a list's page typed by its item), `ApiOptions::schemas`.
+- HEAD beside GET: `RouteOptions::head`, registered in `install()`; on /health, /ready, the manifest, whoami, node, cluster and openapi.json.
+- A service with no admin plugin answers its manifest 404 (`not_found`, "this service has no admin plugin"), Cache-Control no-cache.
+- Red: on the frozen stubs (6097bc79), filter Admin*: 12 failed, every one a new test, 332 passed (build/kitred.log); green on the code, 344 of 344 (build/kitgreen.log). The green run found a broken initialiser in the list's page schema, rewritten before the gate (6ae88615).
+- Gate on a build machine, at 6ae88615, an incremental build in the kept tree: build 0, dannan_tests 3132 passed, none failed, docs 0. ci.sh check 0. 6ae88615 is what landed,
+  outside TODO.
+
+Docs: CHANGELOG, guide/admin.md, upgrading.md.
+
 ## How a transaction that did not commit ended, and who took a committed one's decide (Epona's and Kvasir's asks), in 0.16.0 (2026-12-24)
 
 One squash onto develop, 7b9d70c9, from feature/txn-ended-kind (the maintainer, asked by question: "0.16.0, both").
