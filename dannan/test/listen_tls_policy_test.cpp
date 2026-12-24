@@ -40,6 +40,7 @@
 #include "dannan/status/log.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/temp_dir.h"
+#include "dannan/test/fixtures/tls_tuning.h"
 
 namespace dannan::listen {
 namespace {
@@ -393,6 +394,28 @@ TEST(TlsPolicy, AClassicalGroupNegotiatedIsWarnedPerConnection) {
   EXPECT_EQ(pq.stream->group(), hybrid);
   ASSERT_TRUE(eventually([&] { return server.served.count() == 3; }));
   EXPECT_EQ(server_log->count(LogLevel::warn, "x25519"), 2u);
+  connector.close_all();
+}
+
+// A list that relaxes to a classical group keeps the hybrid in a tuple of its own ("/"): within one tuple (":")
+// OpenSSL takes whichever group the caller sent a key share for, so a caller able to do the hybrid, whose
+// first share is X25519, would get X25519. The test fixture's mixed list is such a list (Louhi's finding).
+TEST(TlsPolicy, AHybridCapableCallerGetsTheHybridFromAMixedList) {
+  Io io;
+  Pki pki("ML-DSA-65");
+  const auto server_log = std::make_shared<test::RecordingSink>();
+  Server server(io, pki.leaf("server"), test::classical_tuning(server_log));
+  auto capable = suite_tuning();
+  // One tuple: X25519's key share is sent, the hybrid only listed as supported.
+  capable.groups = std::string("X25519:") + hybrid;
+  capable.classical.logger.emplace(std::make_shared<test::RecordingSink>(), "out");
+  capable.classical.groups = relaxation("test.groups", "a classical group");
+  StreamConnector connector(io.context.get_executor(), connector_config(), &io.time);
+  const auto out = connect(connector, io, server.listener.port(), client_tls(pki, capable));
+  ASSERT_TRUE(out.stream) << out.why;
+  EXPECT_EQ(out.stream->group(), hybrid) << "a caller able to do the hybrid was given a classical group";
+  ASSERT_TRUE(eventually([&] { return server.served.count() == 1; }));
+  EXPECT_EQ(server_log->count(LogLevel::warn, "x25519"), 0u);
   connector.close_all();
 }
 

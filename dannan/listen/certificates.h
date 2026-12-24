@@ -83,7 +83,7 @@ struct DANNAN_API TlsTuning {
   std::optional<std::string> ciphersuites;
   /// Key exchange groups (SSL_CTX_set1_groups_list): required, the root passing the Suite's
   /// (crypto::TlsAlgorithms::groups, "X25519MLKEM768"). A group without ML-KEM needs
-  /// `classical.groups`.
+  /// `classical.groups`, and goes after a '/', in a tuple after the hybrid's (see TlsAlgorithms::groups).
   std::string groups;
   /// Signature algorithms (SSL_CTX_set1_sigalgs_list): required, the root passing the Suite's
   /// ("mldsa65"). One that is not ML-DSA needs `classical.certificate` or `classical.peer`; one
