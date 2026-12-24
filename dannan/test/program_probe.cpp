@@ -16,9 +16,13 @@
 //                    is left at its default (read from argv before the helper runs: the spec's)
 //   probe.exits      "own": a drain that finishes exits 5, one left at its deadline 6, a second
 //                    signal 7 (read from argv as probe.signals is)
+//   probe.holds      "route": prepare adds a route and keeps an object that unbinds it when it goes,
+//                    as a host's store built on the node's Context does; unprepare and on_stop
+//                    drop it, and unprepare says probe.unprepared (read from argv as probe.signals is)
 
 #include <csignal>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -28,6 +32,17 @@
 namespace {
 // The drain step's done, kept past the helper's return by --probe-drain-ms late.
 std::function<void()> late_done;
+
+// What a host makes in prepare on the node's Context: a route with its handler, unbound when this goes. It must
+// go while the node exists.
+struct Held {
+  Held(dannan::Context& on, dannan::net::MessageType bound) : context(on), type(bound) {}
+  ~Held() { context.routes().unbind(type); }
+  Held(const Held&) = delete;
+  Held& operator=(const Held&) = delete;
+  dannan::Context& context;
+  dannan::net::MessageType type;
+};
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -36,7 +51,11 @@ int main(int argc, char** argv) {
   spec.name = "probe-node";
   spec.prefix = "PROBE";
   spec.version = "9.9.9";
+  // Main's, as a host's own root is: it outlives the helper's node unless a step drops it.
+  std::unique_ptr<Held> held;
+  bool holds = false;
   for (int i = 1; i + 1 < argc; ++i) {
+    if (std::string(argv[i]) == "--probe-holds" && std::string(argv[i + 1]) == "route") holds = true;
     if (std::string(argv[i]) == "--probe-signals" && std::string(argv[i + 1]) == "swapped") {
       spec.stop_signals = {SIGHUP};
       spec.reload_signals = {SIGUSR1};
@@ -54,6 +73,7 @@ int main(int argc, char** argv) {
     reader.settings.push_back({"probe.before", config::Setting::Kind::value, "--probe-before", "", "exit3"});
     reader.settings.push_back({"probe.signals", config::Setting::Kind::value, "--probe-signals", "", "swapped"});
     reader.settings.push_back({"probe.exits", config::Setting::Kind::value, "--probe-exits", "", "own"});
+    reader.settings.push_back({"probe.holds", config::Setting::Kind::value, "--probe-holds", "", "route"});
   };
   spec.before_start = [](const config::Settings& settings, NodeConfig&) -> std::optional<int> {
     if (settings.text("probe.before").value_or("") == "exit3") return 3;
@@ -63,12 +83,24 @@ int main(int argc, char** argv) {
     std::printf("hello\n");
     return 7;
   };
-  spec.prepare = [](Node&) {
+  spec.prepare = [&held, holds](Node& node) {
+    if (holds) {
+      const auto type = node.context().routes().add({"probe/held", net::Lanes::control, net::Frames::control_only, false},
+                                                    [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
+                                                      return net::Handled::processed({net::message::ok, request.payload, {}});
+                                                    });
+      held = std::make_unique<Held>(node.context(), type);
+    }
     std::printf("{\"event\":\"probe.prepared\"}\n");
     std::fflush(stdout);
   };
+  spec.unprepare = [&held] {
+    held.reset();
+    std::printf("{\"event\":\"probe.unprepared\"}\n");
+    std::fflush(stdout);
+  };
   const dannan::crypto::openssl::StandardSuite crypto;
-  const int code = supervise::run_node_program(argc, argv, crypto.suite(), spec, [](supervise::Program& program) {
+  const int code = supervise::run_node_program(argc, argv, crypto.suite(), spec, [&held](supervise::Program& program) {
     const auto drain = program.settings().text("probe.drain_ms").value_or("0");
     const auto said = [&program](const char* event) {
       json::object line;
@@ -87,7 +119,10 @@ int main(int argc, char** argv) {
         done();
       }).detach();
     });
-    program.on_stop([said] { said("probe.stop"); });
+    program.on_stop([said, &held] {
+      held.reset();
+      said("probe.stop");
+    });
     program.on_exit([said] { said("probe.exit"); });
     program.on_reload([said] { said("probe.reload"); });
     program.on_status([](json::object& line) { line["probe"] = 1; });
