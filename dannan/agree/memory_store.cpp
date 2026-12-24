@@ -150,13 +150,13 @@ std::optional<std::vector<AcceptorState>> MemoryStore::prepared(Slot slot, const
       const auto at = before ? before->accepted : Ballot{};
       std::optional<Bytes> applied;
       std::optional<std::pair<Bytes, uint64_t>> chained;
-      if (at == state.base && _codec.apply) {
+      if (at == state.base) {
         const Bytes nothing;
         const Bytes& base = before && before->value ? *before->value : nothing;
         // Asked of what is held alone, as a store that keeps without applying would ask it. This store holds the
         // value, so apply decides what is kept, and a chain that said otherwise is the codec's fault.
         if (_codec.chain) chained = _codec.chain(before ? before->summary : nothing, base.size(), *state.delta);
-        applied = _codec.apply(base, *state.delta);
+        if (_codec.apply) applied = _codec.apply(base, *state.delta);
       }
       if (!applied) {
         if (chained) ++chain_faults;
