@@ -45,9 +45,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   frozen stubs, 332 others green). Run 51538837083 (fuzz) ended all green after its package (x86-64) re-run; the
   coordinating session, Epona and Kvasir told. Run 51566130618 (1ab83ebc): green but deb (arm64), the accept-pause
   ambiguity (item 2; no rerun, the tag judged on a run with the mend). Next, in order:
-  1. **Push develop (d19573fe) and forge, follow its hosted run to the end.** Then send Anghammarad the exact signatures
-     (Call::has_scope, demand_scope, demand_step_up); tell Aonbharr, Tir Admin, Manannan and the coordinating session
-     the counts. Dagda's CHANGELOG note on Codec `chain` landed with the kit.
+  1. **Develop 23b3ca39 pushed (origin, forge); hosted run 51579885439 followed in the background (log
+     build/ci-kit.log, ends "done"); report its end to the coordinating session.** Anghammarad (signatures), Aonbharr,
+     Tir Admin (the 404's Allow-Origin is tested, line 430) and Manannan told; Anghammarad told to ask Dagda for a
+     pair past 9fec587b, else a private prefix. Dagda's CHANGELOG note on Codec `chain` landed with the kit.
   1b. **Answered Tir Admin (no code asked):** the http server answers GET and HEAD /health itself, before the router,
      when it has a readiness (http/server.cpp:291, body {"health","checks"[,"starting"]}, 200 ready or degraded, else
      503); /ready is always the kit's. Closed.
@@ -57,12 +58,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      starts, and descriptor exhaustion is process-wide and cannot be forced, so an accept that succeeded passed the
      wait (pre_auth()==1). Not a server fault. Mend: a ServerOptions seam failing the next accept on demand; both
      accept-pause tests onto it, each asserting the pause's own watch with pre_auth()==0 before the step; red first,
-     tests kept; one gate.
+     tests kept; one gate. **State (12:15Z):** branch fix/accept-pause-seam (build/seam/wt-seam): 4e0e2b4d tests
+     (ServerOptions::accept_fault declared, unused; Exhausted removed; each test asserts pre_auth()==0 at the pause's
+     watch, the first also that the failed connection closed), a6c7b06e code, then the CHANGELOG line; check clean.
+     Red tree build/seam/wt-seamred at 4e0e2b4d. Waiting for mars in the queue (2 cores): red run, green run, gate,
+     filter 'ServerWaits.*:Server.*'.
   3. **The TLS groups list (Louhi's finding; red first, 0.16.0).** No non-test path joins a classical group with ":"
      (the Suite's default is X25519MLKEM768 alone, certificates.cpp:302). The fixture tls_tuning.h:36
      classical_tuning() is "X25519MLKEM768:X25519:P-256": mend it to "X25519MLKEM768/X25519:P-256" with a test that a
      hybrid-capable client gets the hybrid; a TLS guide line on "/"; and the comment on TlsAlgorithms::groups
      (dannan/crypto/suite.h) to name "/" and why (a ":" list is one tuple; Ilmarinen's reading).
+     **State:** branch fix/tls-groups-list (build/tls/wt-tls): 30b098f9, TlsPolicy.AHybridCapableCallerGetsTheHybridFromAMixedList
+     (a caller listing "X25519:X25519MLKEM768", its share X25519's, against the fixture's list; expects the hybrid,
+     no WARN). Next: see it red on a Pi, then the fixture "/", the suite.h comment, a TLS guide line; one gate.
   4. **The clang gate step**: its own branch, a kept tree at build/ci/clang in tools/ci.sh's gate, compile only. In
      0.16.0 if ready before the tag; it never delays the tag.
   5. Contended-round fairness (a sim test seen red first; tell Mimir). Then the release (Boost 1.93.0, sanitized
