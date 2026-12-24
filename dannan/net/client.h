@@ -10,7 +10,9 @@
 #include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/strand.hpp>
+#include <boost/system/error_code.hpp>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -194,6 +196,15 @@ struct DANNAN_API ClientOptions {
   // Tests only: consulted before every dial; a non-empty answer is the
   // reason the dial fails, as if the network refused it.
   std::function<std::string(const Endpoint&, Lane)> dial_hook;
+  // The name resolver a dial asks (0.16.0): a port, since a name is resolved outside the process, so
+  // a test holds a name's answer for as long as it likes and gives it when it chooses. Unset: Asio's
+  // resolver, as before. Called on the dial's strand, once for each dial that reaches its resolve,
+  // with the peer's host, its port as text, that strand, and `resolved`. Whoever answers runs
+  // `resolved` exactly once, posted to `strand` and never inline from another executor, with the
+  // error, or with none and the endpoints to connect to in order. Must not wait: it keeps `resolved`
+  // and returns.
+  using Resolved = std::function<void(const boost::system::error_code& error, std::vector<boost::asio::ip::tcp::endpoint> endpoints)>;
+  std::function<void(const std::string& host, const std::string& service, boost::asio::any_io_executor strand, Resolved resolved)> resolve;
   // Tests only (the owners' seam, P6): consulted as each call is made, with the
   // peer's id when it is known (a call by address to a peer met before has it),
   // the address and the type; see CallFault. Must not call into the client.
