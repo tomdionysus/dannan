@@ -29,6 +29,7 @@
 #include "dannan/identity/clock_ceiling.h"
 #include "dannan/identity/durable_file.h"
 #include "dannan/identity/node_identity.h"
+#include "dannan/placement/roster.h"
 #include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/crypto_fakes.h"
@@ -3329,6 +3330,45 @@ TEST(Node, AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt) {
   EXPECT_GT(held, 0u);
   // Each completion runs to its end, reaching nothing of the node it was for.
   EXPECT_TRUE(eventually([&] { return ran.load() == held; }));
+}
+
+// The placement paper, sections 1 and 9 (0.16.0): every node serves the roster's space on a FileStore
+// under its state directory, to proposers advertising dannan.roster, and advertises it itself. What
+// is agreed there is on disk: a node restarted on the same state reads it back.
+TEST(Node, ServesTheRosterSpaceOnDiskAndAdvertisesIt) {
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  const auto self = cfg.agreement_genesis.front();
+  const auto slot = agree::slot_of(agree::Name{'r'}, cfg.agreement_slots);
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    EXPECT_TRUE(std::filesystem::is_directory(dir.path() / "n" / "agreement" / "roster"));
+    EXPECT_TRUE(eventually([&] { return node.context().nodes().self().adverts.contains(placement::roster_space); }));
+    EXPECT_THROW(node.context().agreement().serve(placement::roster_space, placement::roster_space, std::make_shared<MemoryStore>()), std::invalid_argument);
+    const auto founded =
+        told_within([&](auto done) { node.context().agreement().found(placement::roster_space, 10s, io.context.get_executor(), std::move(done)); });
+    ASSERT_TRUE(founded.committed) << founded.why;
+    const auto written = told_within([&](auto done) {
+      node.context().agreement().change(
+          placement::roster_space, slot, {agree::Name{'r'}}, {self}, 0,
+          [](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{agree::Bytes{'v', '1'}}, {}}; }, {}, 10s, io.context.get_executor(),
+          std::move(done));
+    });
+    ASSERT_TRUE(written.committed) << written.why;
+    node.stop();
+  }
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  const auto read = told_within([&](auto done) {
+    again.context().agreement().read(placement::roster_space, slot, {agree::Name{'r'}}, {self}, 0, {}, 10s, io.context.get_executor(), std::move(done));
+  });
+  ASSERT_TRUE(read.committed) << read.why;
+  ASSERT_TRUE(read.values[0]);
+  EXPECT_EQ(*read.values[0], (agree::Bytes{'v', '1'}));
+  again.stop();
 }
 
 // Agreement across the cluster (0.9.0): founded on A alone, the genesis, and grown to A and
