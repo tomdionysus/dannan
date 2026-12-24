@@ -194,21 +194,24 @@ TEST(NodeProgram, CustodyCreatedRunsOnceOnInitCustodyWithTheId) {
   EXPECT_EQ(count(rest, "probe.custody"), 0u) << rest;
 }
 
-// A host that cannot found its stores refuses, exit 1; the custody is made and its root was printed first.
-TEST(NodeProgram, CustodyCreatedThatThrowsExitsOneWithTheRootPrinted) {
+// A host that cannot found its stores refuses, exit 1; the custody it was told of is kept (a passphrase's custody
+// prints no root; a credential's root was printed before the hook ran).
+TEST(NodeProgram, CustodyCreatedThatThrowsExitsOneAndKeepsTheCustody) {
   Probe probe;
   test::ChildOptions options;
   options.environment = {"PROBE_PASS=a probe passphrase"};
-  test::ChildProcess child({DANNAN_PROGRAM_PROBE, "--cluster-state", (probe.dir.path() / "state").string(), "--init-custody",
-                            "--cluster-custody-passphrase-env", "PROBE_PASS", "--probe-custody", "throw"},
-                           probe.dir.path() / "init.log", options);
-  const auto out = child.read_all(Clock::now() + 30s);
-  EXPECT_EQ(exit_of(child), 1);
-  const auto custody_at = out.find("probe.custody");
-  ASSERT_NE(custody_at, std::string::npos) << out;
-  // The root, a hex line, comes before the hook's line.
-  EXPECT_GT(out.find_first_of('\n'), 16u) << out;
-  EXPECT_LT(out.find_first_of('\n'), custody_at) << out;
+  const auto state = (probe.dir.path() / "state").string();
+  test::ChildProcess init(
+      {DANNAN_PROGRAM_PROBE, "--cluster-state", state, "--init-custody", "--cluster-custody-passphrase-env", "PROBE_PASS", "--probe-custody", "throw"},
+      probe.dir.path() / "init.log", options);
+  const auto out = init.read_all(Clock::now() + 30s);
+  EXPECT_EQ(exit_of(init), 1);
+  EXPECT_NE(out.find("probe.custody"), std::string::npos) << out;
+  test::ChildProcess show({DANNAN_PROGRAM_PROBE, "--cluster-state", state, "--show-identity", "--cluster-custody-passphrase-env", "PROBE_PASS"},
+                          probe.dir.path() / "show.log", options);
+  const auto shown = show.read_all(Clock::now() + 30s);
+  EXPECT_EQ(exit_of(show), 0);
+  EXPECT_NE(shown.find("\"public_key\""), std::string::npos) << shown;
 }
 
 TEST(NodeProgram, ASignalDrainsInOrderAndSighupOnlyReloads) {
