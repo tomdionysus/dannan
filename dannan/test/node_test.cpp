@@ -29,8 +29,10 @@
 #include "dannan/identity/clock_ceiling.h"
 #include "dannan/identity/durable_file.h"
 #include "dannan/identity/node_identity.h"
+#include "dannan/identity/served_spaces.h"
 #include "dannan/placement/roster.h"
 #include "dannan/storage/faulting_file_system.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/environment.h"
@@ -3368,6 +3370,78 @@ TEST(Node, ServesTheRosterSpaceOnDiskAndAdvertisesIt) {
   ASSERT_TRUE(read.committed) << read.why;
   ASSERT_TRUE(read.values[0]);
   EXPECT_EQ(*read.values[0], (agree::Bytes{'v', '1'}));
+  again.stop();
+}
+
+// The served-spaces gate on a node (0.16.0, the placement paper, part 1): a space served for the first time is named in
+// the node's record, durably, and its sequence acknowledged in the roster space before the store votes; the space is
+// fresh only until then, and stays named across a restart. Diagnostics name a space held back.
+TEST(Node, AServedSpaceIsNamedAndAcknowledgedBeforeItVotes) {
+  Io io;
+  test::TempDir dir;
+  storage::PosixFileSystem fs;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  const auto self = cfg.agreement_genesis.front();
+  const auto acknowledged = [&](Node& node) {
+    const auto name = placement::served_name(self);
+    const auto read = told_within([&](auto done) {
+      node.context().agreement().read(placement::roster_space, 0, {name}, {self}, 0, {}, 10s, io.context.get_executor(), std::move(done));
+    });
+    return read.committed && read.values.size() == 1 && read.values[0].has_value();
+  };
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    EXPECT_TRUE(node.context().fresh("test"));
+    node.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+    ASSERT_TRUE(eventually([&] {
+      const auto record = identity::load_served_spaces(dir.path() / "n", fs);
+      return record && record->names("test") && record->sequence == 1;
+    }));
+    EXPECT_FALSE(node.context().fresh("test"));
+    EXPECT_TRUE(node.context().fresh("other"));
+    EXPECT_TRUE(eventually([&] { return node.context().diagnostics().held_spaces.empty(); }));
+    EXPECT_TRUE(acknowledged(node));
+    const auto founded = told_within([&](auto done) { node.context().agreement().found("test", 10s, io.context.get_executor(), std::move(done)); });
+    EXPECT_TRUE(founded.committed) << founded.why;
+    node.stop();
+  }
+  Node again(io.context, io.root.ports(), cfg);
+  EXPECT_FALSE(again.context().fresh("test"));
+}
+
+// A state directory restored from before a space was named (0.16.0, part 1): its record's sequence is lower than the
+// one agreed for the node, so the gate holds the space back until it has recovered, takes the agreed sequence back,
+// and only then names the space again under a higher sequence. Nothing it says before then is a vote.
+TEST(Node, ARestoredStateDirectoryRecoversBeforeItsSpacesVote) {
+  Io io;
+  test::TempDir dir;
+  storage::PosixFileSystem fs;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  const auto before = identity::load_served_spaces(dir.path() / "n", fs);
+  ASSERT_TRUE(before);
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    node.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+    ASSERT_TRUE(eventually([&] {
+      const auto record = identity::load_served_spaces(dir.path() / "n", fs);
+      return record && record->names("test") && node.context().diagnostics().held_spaces.empty();
+    }));
+    node.stop();
+  }
+  // The record as it was before the space was named: what a restore from an older copy brings back.
+  identity::store_served_spaces(dir.path() / "n", *before, fs);
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  again.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+  // Recovered, the agreed sequence (1) taken back, then the space named again: 2.
+  EXPECT_TRUE(eventually([&] {
+    const auto record = identity::load_served_spaces(dir.path() / "n", fs);
+    return record && record->names("test") && record->sequence == 2 && again.context().diagnostics().held_spaces.empty();
+  }));
   again.stop();
 }
 
