@@ -89,10 +89,17 @@ moves each of its slots off (section 3).
 - per space: the slots whose recorded set still names `node`, with a count and the first few slots; the
   catch-ups still running; the moves refused, with why (a set without its majority stays, admission.h:92);
 - per hosted holder (below): what it says it still holds on `node`;
-- `safe`: true only when every list above is empty.
+- two facts, kept apart (Mimir, 2026-12-24):
+  - `retirable`: no committed set in any space names the node and no catch-up for it is running. This is
+    Dannan's own fact and needs nothing from the node, so a dead node becomes retirable once its slots have moved;
+  - `safe_to_wipe`: retirable, and every holder answers empty. For a dead node a holder that must ask the node
+    itself (Mimir's unsent ephemeral writes) answers could not tell, naming itself. It stays that way until the
+    node returns and hands over, or an operator accepts the loss through `Context::accept_loss(node, holder)`.
 
-When `removable` first answers safe, the node that asked writes state retired (compare-and-set). A retired
-node's id never serves again at that incarnation.
+When `removable` first answers retirable, the node that asked writes state retired (compare-and-set). Self-repair's
+normal case, a dead node, therefore ends retired, and its copies are rebuilt. A retired node's id never serves
+again at that incarnation. What it still holds for a holder is dealt with when it returns (section 7) or by
+accept_loss.
 
 Retiring a node that is down works. The moves need a majority of each old set, not the retiring node. A slot whose
 set has lost its majority for good cannot move. It stays in the evidence with the reason. That is a recovery for
@@ -216,7 +223,13 @@ operator step:
 - else 1.
 
 After the join a weight changes only by a committed write (`Context::set_weight`, or the dannan-admin command that
-calls it).
+calls it). A hosted system whose configured capacity changes calls set_weight at start when its configured
+number differs from the agreed one; that is the intended use (Mimir).
+
+Weights are relative, so mixed sources mislead: a node weighted in bytes beside one that fell back to 1 gets
+nearly everything. The roster records each weight's source (operator, measured, fallback). A mix shows in status
+and is logged WARN at each roster change. A caller option, `placement.refuse_mixed_weights` (off by default, no
+nanny code), refuses a join whose source differs from the members'.
 
 ## 5. The paged slot move (A)
 
@@ -230,8 +243,15 @@ Today a transfer's accept carries every name in the slot, so a slot of more than
 2. **The fenced commit.** The transfer commits the new set as today. It carries only the names changed since the
    catch-up began, each with its version, plus a digest of the slot (the summaries' tag, 0.16.0) for the new
    set to check against what it was sent. If the names changed since the catch-up are themselves more than one
-   message holds, the driver catches up again from those names, then tries the commit again, up to the deadline.
-3. A joining node lost during the catch-up is named in the evidence (`unseeded`, admission.h:64-65), and the move
+   message holds, the driver catches up again from those names, then tries the commit again.
+3. **A bounded hold, when the slot changes faster than a pass copies** (Mimir). After `hold_after` passes (default
+   3) that each failed to shrink the remainder to one message, the driver asks the old set's majority to hold the
+   slot. Each acceptor promises, until `hold_for` (default 2 seconds, on the injected clock) or the commit,
+   to refuse new writes to the slot with a retryable "moving" answer that names the coming set. The remainder then
+   stops growing; the driver sends it and commits. A hold that expires without a commit lifts by itself, writes
+   resume, and the move reports why and tries again at its next look. A busy slot therefore always moves, and a
+   writer waits at most hold_for. Both bounds are options.
+4. A joining node lost during the catch-up is named in the evidence (`unseeded`, admission.h:64-65), and the move
    goes on, as today. A member of the old set lost during it costs nothing while the old set keeps its majority.
 
 Not a data store (ACTIVE.md, 2026-12-15): this moves agreement registers, which are small values. Large values still
@@ -307,7 +327,11 @@ The test of the ruling, `NoNodeSpecial.EveryFounderRetired`:
 Chaos, as the coordinating session asked:
 
 - a node lost abruptly (not retired) during a move, then retired while it is down: the move finishes, its slots
-  are rebuilt, and removable answers safe without it;
+  are rebuilt, and removable answers retirable without it;
+- a node down, with a holder registered that cannot answer for it: it still becomes retired, and safe_to_wipe
+  stays could not tell, naming the holder, until accept_loss or its return and hand-over;
+- a slot written faster than a pass copies it: it moves within the deadline under a hold no longer than hold_for,
+  and every refused write is retried and lands (Clients checked);
 - a member of the old set lost during the paged catch-up: the move goes on while its set keeps its majority, and
   a joining node lost is named in unseeded;
 - the founder-free run repeated with one of the six down throughout;
@@ -316,7 +340,7 @@ Chaos, as the coordinating session asked:
   dropped;
 - a whole cluster restarted after an outage: no one is retired before retire_after has passed after the restart.
 
-Per part: the roster's compare-and-set under two writers; weighted rendezvous movement within 1.1 times the
+Per part: a mix of weight sources shows in status, and is refused only with refuse_mixed_weights; the roster's compare-and-set under two writers; weighted rendezvous movement within 1.1 times the
 minimum on 3 to 64 nodes; the paged move of a slot of 20,000 names; Registers finding a moved slot through the
 advert with every genesis node gone (C, on its branch); a holder that does not answer keeps removable from saying
 safe.
