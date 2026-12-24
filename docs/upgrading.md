@@ -142,6 +142,12 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   and sent its transaction to a member itself may stop doing so. `TxnOutcome` and `Outcome` gain `forwarded`, which names the
   members. A 0.15 member answers a step with 501 and is passed; with only 0.15 members in a set the transaction
   ends not committed, unless the slot has since moved to a set that can make its steps.
+- A transaction that did not commit says how it ended by type ([guide/transactions.md](guide/transactions.md)):
+  `agree::TxnEnded` (`none`, `refused`, `aborted`, `unreached`, `unknown`), in the new field `ended` of `TxnOutcome`
+  and of `Outcome`. Both installed structs grow by that field, at their end, so a program built on them is rebuilt. A
+  host that parsed `why` to tell these apart can stop: `why` is as it was, and is for a person. Every existing flag
+  keeps its meaning; `ended` is `unknown` exactly when `unknown` is set on a transaction's outcome, and `none` on
+  one that committed or was declined and on every call that is not a transaction.
 - Guarded changes ([guide/transactions.md](guide/transactions.md)): `agree::Guard`; overloads of
   `Agreement::change` and `Registers::change`/`transact` taking guards; `TxnPart::guards`; `Outcome` and
   `TxnOutcome` gain `guard_failed`, `guard_held`, `guard_values` and `guard_changed_at`;
