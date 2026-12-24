@@ -1639,5 +1639,94 @@ TEST(Session, AHandlerThatClosesItsSessionByReplyingOutlivesTheClose) {
   EXPECT_GT(read_back.load(), 0);
 }
 
+// The dialler's writes of news_for_test, each held at its end until the test lets it go; others go on.
+struct HeldNews {
+  std::mutex mutex;
+  std::vector<std::function<void()>> held;
+  std::function<void(MessageType, std::function<void()>)> hook() {
+    return [this](MessageType type, std::function<void()> go) {
+      if (type != news_for_test) return go();
+      std::lock_guard lock(mutex);
+      held.push_back(std::move(go));
+    };
+  }
+  size_t count() {
+    std::lock_guard lock(mutex);
+    return held.size();
+  }
+  void release() {
+    std::vector<std::function<void()>> going;
+    {
+      std::lock_guard lock(mutex);
+      going.swap(held);
+    }
+    for (auto& go : going) go();
+  }
+};
+
+OutboundLimits one_at_a_time() {
+  OutboundLimits limits;
+  limits.max_messages = 1;
+  return limits;
+}
+
+// A notification refused for a full queue waits for room when it asks to (0.16.0, the room signal):
+// the write that makes room tells it, with no clock involved, and the queue then takes it.
+TEST(SessionRoom, AWriteThatMakesRoomTellsTheRefusedSender) {
+  Io io;
+  HeldNews news;
+  Pair pair(io, echo(), echo(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, one_at_a_time(), news.hook());
+  pair.dialler->notify({news_for_test, Bytes(10, 1), {}}, FrameType::control, io.context.get_executor());
+  ASSERT_TRUE(within_ten_seconds([&] { return news.count() == 1; }));
+  auto room = std::make_shared<std::promise<bool>>();
+  auto told = room->get_future();
+  EXPECT_THROW(pair.dialler->notify({news_for_test, Bytes(10, 2), {}}, FrameType::control, io.context.get_executor(), {},
+                                    [room](bool there) { room->set_value(there); }),
+               OutboundRefused);
+  EXPECT_NE(told.wait_for(0s), std::future_status::ready) << "told of room before any write";
+  news.release();
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the write that made room did not tell the refused sender";
+  EXPECT_TRUE(told.get());
+  EXPECT_NO_THROW(pair.dialler->notify({news_for_test, Bytes(10, 2), {}}, FrameType::control, io.context.get_executor()));
+  news.release();
+}
+
+// A sender waiting for room hears the session close: false, so it stops waiting.
+TEST(SessionRoom, ACloseTellsTheWaitingSenderNoRoomCame) {
+  Io io;
+  HeldNews news;
+  Pair pair(io, echo(), echo(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, one_at_a_time(), news.hook());
+  pair.dialler->notify({news_for_test, Bytes(10, 1), {}}, FrameType::control, io.context.get_executor());
+  ASSERT_TRUE(within_ten_seconds([&] { return news.count() == 1; }));
+  auto room = std::make_shared<std::promise<bool>>();
+  auto told = room->get_future();
+  EXPECT_THROW(pair.dialler->notify({news_for_test, Bytes(10, 2), {}}, FrameType::control, io.context.get_executor(), {},
+                                    [room](bool there) { room->set_value(there); }),
+               OutboundRefused);
+  pair.dialler->close("test closes");
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the close did not tell the sender waiting for room";
+  EXPECT_FALSE(told.get());
+  news.release();
+}
+
+// A message too large ever to fit is refused for good: no write makes room for it, so nothing waits.
+TEST(SessionRoom, AMessageTooLargeEverToFitLeavesNothingWaiting) {
+  Io io;
+  OutboundLimits limits;
+  limits.max_bytes = 64;
+  limits.small_message = 16;
+  Pair pair(io, echo(), echo(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, limits);
+  std::atomic<int> told{0};
+  try {
+    pair.dialler->notify({news_for_test, Bytes(1000, 1), {}}, FrameType::control, io.context.get_executor(), {}, [&](bool) { ++told; });
+    ADD_FAILURE() << "a message larger than the queue was taken";
+  } catch (const OutboundRefused& refused) {
+    EXPECT_TRUE(refused.too_large);
+  }
+  pair.dialler->close("test closes");
+  ASSERT_EQ(pair.dialler_closed.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(told.load(), 0) << "a refusal for good was left waiting for room";
+}
+
 }  // namespace
 }  // namespace dannan::net

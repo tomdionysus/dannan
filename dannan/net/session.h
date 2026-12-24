@@ -195,8 +195,12 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
                  Progress moving = {});
   // Sends a notification; `sent` (optional) is posted to `executor` with
   // whether it was written. Throws OutboundRefused when the queue will not
-  // take it.
-  void notify(Message message, sched::FrameType frame, boost::asio::any_io_executor executor, std::function<void(bool)> sent = {});
+  // take it. With `room`, a refusal for a full queue (not one for a message too large ever to
+  // fit) leaves `room` waiting, registered under the lock that refused, so no write between the
+  // refusal and the registration goes unseen: it is posted to `executor` once, true when a
+  // write has made room, false when the session closes (0.16.0).
+  void notify(Message message, sched::FrameType frame, boost::asio::any_io_executor executor, std::function<void(bool)> sent = {},
+              std::function<void(bool)> room = {});
   // Queues a notification only if it adds no delay ahead of other work: a
   // small one (OutboundLimits::try_notify_payload) may wait behind a backlog of at most
   // try_notify_backlog bytes, a larger one only behind nothing. Size
@@ -331,8 +335,12 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   std::shared_ptr<contract::TimeWait> _progress_tick DANNAN_GUARDED_BY(_mutex);
   // One fully answered is dropped at the next tick.
   std::map<uint64_t, HeldRequest> _held DANNAN_GUARDED_BY(_mutex);
+  // Tells every sender waiting for room, `there` or not, on its own executor; takes _mutex.
+  void tell_rooms(bool there);
   // Fragments of requests and replies written, this end's reports and notifications not among them.
   uint64_t _wrote DANNAN_GUARDED_BY(_mutex) = 0;
+  // Senders refused for a full queue, waiting for room (0.16.0): told at the next write, or at the close.
+  std::vector<std::pair<boost::asio::any_io_executor, std::function<void(bool)>>> _rooms DANNAN_GUARDED_BY(_mutex);
 };
 
 // The client's and the server's handshakes on a connected socket. The
