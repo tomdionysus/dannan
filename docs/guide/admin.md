@@ -33,6 +33,23 @@ with its fields checked, `if_match` against the current ETag (dannan::admin::eta
 `respond`, `refuse` with a Code from the table or the service's own (`Code::own`), or `begin`,
 `write` and `end` for an event stream.
 
+The table is Tir Admin's whole: `internal` (500), `no_majority` (409: the change needs a majority this node does not
+reach, and was not made) and `short_of_majority` (503: it is kept by fewer members than it needs) beside the rest.
+A refusal may carry `evidence`, an object beside the code and message with the figures behind it (`reachable`,
+`needed`, `members` with `no_majority`; `held`, `needed`, `members` with `short_of_majority`); a client acts on the
+code, never the evidence.
+
+A check that depends on the request, a field of a change or the account it names, runs in the handler by the
+route's own rules: `Call::has_scope` holds a scope as a route would (by it, or for a scope of the service by
+`<service>:admin`), `demand_scope` answers the same 403 when it is not held, and `demand_step_up` the same 401 and
+challenge a route with those `acr_values` and `max_age` sends. Each demand returns false once it has answered.
+
+A route's OpenAPI entry is made from its settings and may be told more, as given and never validated:
+`RouteOptions::parameters` (after the path captures and a list's), `request_body`, `responses` by status (each
+replaces the kit's for that status; the kit's `default` and others stay), and for a list `item_schema`, the type of
+its page's `items`. `ApiOptions::schemas` adds component schemas beside the kit's `Error` and `Page`, which keep
+their names.
+
 ## Lists
 
 A list route answers pages (dannan::admin::ListSpec, ListSource, `page()`): `limit` cut to
@@ -49,6 +66,10 @@ names of the checks not ready), the manifest at `/.well-known/tir-admin.json`, t
 and under `<service>:read` whoami, cluster and node. dannan::admin::DannanRoutes adds a node's own
 view: members, peers, partition, clock and bounds. The Api adds `GET /api/v1/openapi.json` itself, an
 OpenAPI 3.1 document made from the routes as added, so it cannot drift from them.
+Every one of these GET routes answers HEAD too, checked as GET is: the status and fields of GET's answer, no
+body. A service's own GET route answers HEAD only when it sets `RouteOptions::head`. A service with no plugin
+leaves `CommonOptions::manifest` empty, and the manifest answers 404 `not_found`, with the CORS fields and
+`no-cache` as its 200 has, so a console says the service has none and looks again next time.
 
 ## Event streams
 

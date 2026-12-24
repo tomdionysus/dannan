@@ -1621,5 +1621,219 @@ TEST(AdminApi, TheBoundsDefaultsAndARoutesOwnAreInTheOpenApiDocument) {
   EXPECT_EQ(field(changed, "/api/v1/queued", "x-tir-queue-bytes"), 5000);
 }
 
+// --- Tir Admin's whole error table, and evidence (0.16.0; admin-api.md, the error table) ----------------------
+
+TEST(AdminCodes, InternalAndTheMajorityCodesAreTheContractsToo) {
+  EXPECT_EQ(Code::internal().name, "internal");
+  EXPECT_EQ(Code::internal().status, http::Status::internal_server_error);
+  EXPECT_EQ(Code::no_majority().name, "no_majority");
+  EXPECT_EQ(Code::no_majority().status, http::Status::conflict);
+  EXPECT_EQ(Code::short_of_majority().name, "short_of_majority");
+  EXPECT_EQ(Code::short_of_majority().status, http::Status::service_unavailable);
+}
+
+TEST(AdminCodes, EvidenceRidesBesideTheCodeAndMessageOnlyWhenGiven) {
+  EXPECT_EQ(
+      json::to_bytes(error_json(Code::short_of_majority(), "kept by one", json::object{{"held", 1}, {"needed", 2}, {"members", 3}})),
+      json::to_bytes(json::parse(R"({"error":{"code":"short_of_majority","message":"kept by one","evidence":{"held":1,"needed":2,"members":3}}})").value()));
+  EXPECT_EQ(json::to_bytes(error_json(Code::no_majority(), "no", {})),
+            json::to_bytes(json::parse(R"({"error":{"code":"no_majority","message":"no"}})").value()));
+}
+
+TEST(AdminApi, ARefusalCarriesItsEvidenceAndTheKitsHeaders) {
+  Served served([](Api& api) {
+    api.add(http::Verb::post, "/api/v1/things", "lir:read", [](std::shared_ptr<Call> call) {
+      call->refuse(Code::short_of_majority(), "the change is kept by one member of three", {}, json::object{{"held", 1}, {"needed", 2}, {"members", 3}});
+    });
+    api.add(http::Verb::get, "/api/v1/broken", "lir:read", [](std::shared_ptr<Call> call) { call->refuse(Code::internal(), "the store failed"); });
+  });
+  const auto kept = ask(served, request("POST", "/api/v1/things", bearer("reader") + console_origin));
+  EXPECT_EQ(kept.result(), http::Status::service_unavailable);
+  EXPECT_EQ(json::parse(kept.body()).value(), json::parse(R"({"error":{"code":"short_of_majority","message":"the change is kept by one member of three",
+    "evidence":{"held":1,"needed":2,"members":3}}})")
+                                                  .value());
+  EXPECT_EQ(kept[bhttp::field::access_control_allow_origin], "https://console.example");
+  EXPECT_EQ(kept[bhttp::field::cache_control], "no-store");
+  const auto broken = ask(served, request("GET", "/api/v1/broken", bearer("reader")));
+  EXPECT_EQ(broken.result(), http::Status::internal_server_error);
+  EXPECT_EQ(json::parse(broken.body()).value(), json::parse(R"({"error":{"code":"internal","message":"the store failed"}})").value());
+}
+
+// --- Checks inside a handler, where they depend on the request (0.16.0) --------------------------------------
+
+TEST(AdminApi, ACallHoldsAScopeByTheRoutesRule) {
+  Served served([](Api& api) {
+    api.add(http::Verb::get, "/api/v1/things", "lir:read", [](std::shared_ptr<Call> call) {
+      json::array held;
+      for (const std::string scope : {"lir:read", "lir:things.write", "lir:admin", "lugh:read"}) held.push_back(call->has_scope(scope));
+      call->respond(http::Status::ok, json::object{{"held", std::move(held)}});
+    });
+  });
+  served.verifier.known["admin"] = resolved({"lir:admin"});
+  served.verifier.known["theirs"] = resolved({"lir:read", "lugh:admin", "lir:administer"});
+  const std::vector<std::pair<std::string, std::string>> expected = {{"reader", R"({"held":[true,false,false,false]})"},
+                                                                     {"writer", R"({"held":[true,true,false,false]})"},
+                                                                     {"admin", R"({"held":[true,true,true,false]})"},
+                                                                     {"theirs", R"({"held":[true,false,false,false]})"}};
+  for (const auto& [token, held] : expected)
+    EXPECT_EQ(json::parse(ask(served, request("GET", "/api/v1/things", bearer(token))).body()).value(), json::parse(held).value()) << token;
+}
+
+TEST(AdminApi, DemandScopeAnswers403AsARouteWouldAndSaysFalse) {
+  std::atomic<int> changed{0};
+  Served served([&](Api& api) {
+    api.add(http::Verb::patch, "/api/v1/things/{id}", "lir:read", [&](std::shared_ptr<Call> call) {
+      if (!call->demand_scope("lir:things.write")) return;
+      ++changed;
+      call->respond_empty(http::Status::no_content);
+    });
+  });
+  const auto refused = ask(served, request("PATCH", "/api/v1/things/a", bearer("reader") + console_origin));
+  EXPECT_EQ(refused.result(), http::Status::forbidden);
+  EXPECT_EQ(code_of(refused), "forbidden");
+  EXPECT_EQ(refused[bhttp::field::access_control_allow_origin], "https://console.example");
+  EXPECT_EQ(changed.load(), 0);
+  EXPECT_EQ(ask(served, request("PATCH", "/api/v1/things/a", bearer("writer"))).result(), http::Status::no_content);
+  EXPECT_EQ(changed.load(), 1);
+}
+
+TEST(AdminApi, DemandStepUpAnswersTheChallengeARouteSendsAndSaysFalse) {
+  RouteOptions strong;
+  strong.acr_values = {"mfa", "phr"};
+  strong.max_age = 300s;
+  Served served([&](Api& api) {
+    api.add(http::Verb::post, "/api/v1/route", "lir:read", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); }, strong);
+    api.add(http::Verb::post, "/api/v1/inside", "lir:read", [](std::shared_ptr<Call> call) {
+      if (!call->demand_step_up({"mfa", "phr"}, 300s)) return;
+      call->respond_empty(http::Status::no_content);
+    });
+    api.add(http::Verb::post, "/api/v1/any", "lir:read", [](std::shared_ptr<Call> call) {
+      if (!call->demand_step_up({}, std::nullopt)) return;
+      call->respond_empty(http::Status::no_content);
+    });
+  });
+  served.verifier.known["weak"] = resolved({"lir:read"}, "pwd", now_ms - 1000);
+  served.verifier.known["old"] = resolved({"lir:read"}, "mfa", now_ms - 301000);
+  served.verifier.known["strong"] = resolved({"lir:read"}, "phr", now_ms - 1000);
+  for (const std::string token : {"weak", "old", "reader"}) {
+    const auto route = ask(served, request("POST", "/api/v1/route", bearer(token)));
+    EXPECT_EQ(route[bhttp::field::www_authenticate], R"(Bearer error="insufficient_user_authentication", acr_values="mfa phr", max_age="300")") << token;
+    const auto inside = ask(served, request("POST", "/api/v1/inside", bearer(token) + console_origin));
+    EXPECT_EQ(inside.result(), http::Status::unauthorized) << token;
+    EXPECT_EQ(code_of(inside), "step_up_required") << token;
+    EXPECT_EQ(inside[bhttp::field::www_authenticate], route[bhttp::field::www_authenticate]) << token;
+    EXPECT_EQ(inside[bhttp::field::access_control_allow_origin], "https://console.example") << token;
+    EXPECT_EQ(ask(served, request("POST", "/api/v1/any", bearer(token))).result(), http::Status::no_content) << token;
+  }
+  EXPECT_EQ(ask(served, request("POST", "/api/v1/inside", bearer("strong"))).result(), http::Status::no_content);
+}
+
+// --- HEAD, where a route asks for it (0.16.0; RFC 9110 9.1) ---------------------------------------------------
+
+bhttp::response<bhttp::string_body> ask_head(Served& served, const std::string& text) {
+  Client client(served.port());
+  client.send(text);
+  bhttp::response_parser<bhttp::string_body> parser;
+  parser.skip(true);
+  bhttp::read(client.socket, client.buffer, parser);
+  return parser.release();
+}
+
+TEST(AdminApi, AServicesGetRouteAnswersHeadOnlyWhenItAsksAndAsGetIsChecked) {
+  RouteOptions with_head;
+  with_head.head = true;
+  Served served([&](Api& api) {
+    things(api);
+    api.add(
+        http::Verb::get, "/api/v1/both", "lir:read", [](std::shared_ptr<Call> call) { call->respond(http::Status::ok, json::object{{"a", 1}}); }, with_head);
+  });
+  EXPECT_EQ(ask_head(served, request("HEAD", "/api/v1/things", bearer("reader"))).result(), http::Status::not_found);
+  const auto head = ask_head(served, request("HEAD", "/api/v1/both", bearer("reader") + console_origin));
+  EXPECT_EQ(head.result(), http::Status::ok);
+  EXPECT_EQ(head[bhttp::field::content_length], "7");
+  EXPECT_EQ(head[bhttp::field::access_control_allow_origin], "https://console.example");
+  EXPECT_EQ(ask_head(served, request("HEAD", "/api/v1/both")).result(), http::Status::unauthorized);
+  // Not a route of its own: the document, the counts and the preflight's methods are as before.
+  EXPECT_EQ(served.api->added().size(), 3u);
+}
+
+// --- A route's own OpenAPI (0.16.0) ------------------------------------------------------------------------
+
+// A copy: a reference into `document` reads as dangling to GCC, whose check sees the string arguments.
+json::object operation_of(const json::object& document, const std::string& path, const std::string& method) {
+  return document.at("paths").as_object().at(path).as_object().at(method).as_object();
+}
+
+TEST(AdminApi, TheDocumentCarriesARoutesOwnParametersBodyAndResponsesAsGiven) {
+  RouteOptions described;
+  described.summary = "change a thing";
+  described.parameters = json::array{json::object{{"name", "dry_run"}, {"in", "query"}, {"required", false}, {"schema", json::object{{"type", "boolean"}}}}};
+  described.request_body = json::object{
+      {"required", true}, {"content", json::object{{"application/json", json::object{{"schema", json::object{{"$ref", "#/components/schemas/Thing"}}}}}}}};
+  described.responses = json::object{
+      {"200", json::object{{"description", "the thing"}, {"headers", json::object{{"ETag", json::object{{"schema", json::object{{"type", "string"}}}}}}}}},
+      {"404", json::object{{"description", "no such thing"}}}};
+  Served served([&](Api& api) {
+    things(api);
+    api.add(
+        http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); },
+        described);
+  });
+  const auto document = served.api->openapi();
+  const auto operation = operation_of(document, "/api/v1/things/{id}", "put");
+  EXPECT_EQ(operation.at("parameters"), json::parse(R"([{"name":"id","in":"path","required":true,"schema":{"type":"string"}},
+    {"name":"dry_run","in":"query","required":false,"schema":{"type":"boolean"}}])")
+                                            .value());
+  EXPECT_EQ(operation.at("requestBody"), json::value(*described.request_body));
+  const auto& responses = operation.at("responses").as_object();
+  EXPECT_EQ(responses.at("200"), described.responses.at("200"));
+  EXPECT_EQ(responses.at("404"), described.responses.at("404"));
+  EXPECT_TRUE(responses.contains("default"));
+  EXPECT_TRUE(responses.contains("2XX"));
+  // A route that names none has none.
+  EXPECT_FALSE(operation_of(document, "/api/v1/things", "get").contains("requestBody"));
+  EXPECT_FALSE(operation_of(document, "/api/v1/things", "get").contains("parameters"));
+}
+
+TEST(AdminApi, AListsItemSchemaDescribesTheItemsOfItsPage) {
+  RouteOptions typed;
+  typed.list = ListSchema{{ListField("id")}, ""};
+  typed.item_schema = json::object{{"$ref", "#/components/schemas/Thing"}};
+  RouteOptions untyped;
+  untyped.list = ListSchema{{ListField("id")}, ""};
+  Served served([&](Api& api) {
+    api.add(http::Verb::get, "/api/v1/things", "lir:read", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); }, typed);
+    api.add(http::Verb::get, "/api/v1/others", "lir:read", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); }, untyped);
+  });
+  const auto document = served.api->openapi();
+  const auto page_schema = [&](const std::string& path) {
+    return operation_of(document, path, "get")
+        .at("responses")
+        .as_object()
+        .at("200")
+        .as_object()
+        .at("content")
+        .as_object()
+        .at("application/json")
+        .as_object()
+        .at("schema");
+  };
+  EXPECT_EQ(page_schema("/api/v1/things"), json::parse(R"({"allOf":[{"$ref":"#/components/schemas/Page"},
+    {"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/Thing"}}}}]})")
+                                               .value());
+  EXPECT_EQ(page_schema("/api/v1/others"), json::parse(R"({"$ref":"#/components/schemas/Page"})").value());
+}
+
+TEST(AdminApi, TheServicesSchemasAreMergedBesideTheKitsWhichKeepTheirOwnNames) {
+  ApiOptions options;
+  options.schemas = json::object{{"Thing", json::object{{"type", "object"}}}, {"Error", json::object{{"type", "string"}}}};
+  Served served(things, options);
+  const auto document = served.api->openapi();
+  const auto& schemas = document.at("components").as_object().at("schemas").as_object();
+  EXPECT_EQ(schemas.at("Thing"), json::value(json::object{{"type", "object"}}));
+  EXPECT_EQ(schemas.at("Error").as_object().at("type"), json::value("object"));
+  EXPECT_TRUE(schemas.contains("Page"));
+}
+
 }  // namespace
 }  // namespace dannan::admin

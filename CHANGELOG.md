@@ -1,5 +1,16 @@
 # Unreleased
 
+- Added, the admin kit (docs/guide/admin.md), as its consumers asked: the rest of Tir Admin's error table,
+  `Code::internal` (500), `no_majority` (409) and `short_of_majority` (503), and an optional `evidence` object beside
+  a refusal's code and message (`error_json`, `Call::refuse`, `Api::refuse`); checks in a handler by the route's
+  rules, `Call::has_scope`, `demand_scope` (403) and `demand_step_up` (401 with the route's challenge); HEAD on the
+  kit's own GET routes, and on a service's with `RouteOptions::head`; a route's own OpenAPI parameters, request
+  body, responses and list item schema, and the service's component schemas (`ApiOptions::schemas`). Changed: the
+  manifest answers 404 `not_found`, no-cache, for a service with no plugin, where it answered 200 `{}`; `Call`'s
+  constructor takes the service's name. See docs/upgrading.md.
+- Noted for a codec of a program's own: `agree::MemoryStore::Codec`'s new member `chain` is an aggregate member, so
+  a codec built with designated or positional initialisers under `-Werror=missing-field-initializers` names it
+  (`.chain = {}`) or the build stops.
 - Added, transactions (docs/guide/transactions.md): how one that did not commit ended, by type. `agree::TxnEnded`
   (`none`, `refused`, `aborted`, `unreached`, `unknown`) in the new field `ended` of `agree::TxnOutcome`, carried into
   `agree::Outcome::ended` by `Registers::transact`. `refused`: as made it can never commit, so beginning it again

@@ -42,43 +42,63 @@ Common::Common(CommonOptions options, Api& api, const contract::TimeSource& time
   if (!prefix.empty() && (prefix.front() != '/' || prefix.back() != '/'))
     throw std::invalid_argument("admin: a module_prefix starts and ends with '/': " + prefix);
 
-  api.open(http::Verb::get, "/health", [](std::shared_ptr<Call> call) { call->respond(http::Status::ok, json::object{{"status", "ok"}}); });
-  api.open(http::Verb::get, "/ready", [this](std::shared_ptr<Call> call) {
-    const auto readiness = _ready();
-    if (readiness.ready)
-      call->respond(http::Status::ok, json::object{{"ready", true}, {"why", nullptr}});
-    else
-      call->respond(http::Status::service_unavailable, json::object{{"ready", false}, {"why", readiness.why}});
-  });
-  api.open(http::Verb::get, "/.well-known/tir-admin.json", [this](std::shared_ptr<Call> call) {
-    http::Headers headers;
-    headers.set(boost::beast::http::field::cache_control, "no-cache");
-    call->respond(http::Status::ok, _options.manifest, std::move(headers));
-  });
+  // Every GET of the kit's own answers HEAD too (RFC 9110 9.3.2); a service's own routes only when they ask.
+  RouteOptions head;
+  head.head = true;
+  api.open(http::Verb::get, "/health", [](std::shared_ptr<Call> call) { call->respond(http::Status::ok, json::object{{"status", "ok"}}); }, head);
+  api.open(
+      http::Verb::get, "/ready",
+      [this](std::shared_ptr<Call> call) {
+        const auto readiness = _ready();
+        if (readiness.ready)
+          call->respond(http::Status::ok, json::object{{"ready", true}, {"why", nullptr}});
+        else
+          call->respond(http::Status::service_unavailable, json::object{{"ready", false}, {"why", readiness.why}});
+      },
+      head);
+  // No-cache on the 404 too, so a service that gains a plugin is seen at the next look.
+  api.open(
+      http::Verb::get, "/.well-known/tir-admin.json",
+      [this](std::shared_ptr<Call> call) {
+        http::Headers headers;
+        headers.set(boost::beast::http::field::cache_control, "no-cache");
+        if (_options.manifest.empty())
+          call->refuse(Code::not_found(), "this service has no admin plugin", std::move(headers));
+        else
+          call->respond(http::Status::ok, _options.manifest, std::move(headers));
+      },
+      head);
 
   const auto read = api.service() + ":read";
-  api.add(http::Verb::get, "/api/v1/whoami", read, [](std::shared_ptr<Call> call) {
-    const auto& principal = call->principal();
-    json::array scopes;
-    for (const auto& scope : principal.scopes) scopes.push_back(json::string(scope));
-    call->respond(http::Status::ok, json::object{{"subject", principal.subject},
-                                                 {"name", principal.name ? json::value(json::string(*principal.name)) : json::value(nullptr)},
-                                                 {"scopes", std::move(scopes)}});
-  });
+  api.add(
+      http::Verb::get, "/api/v1/whoami", read,
+      [](std::shared_ptr<Call> call) {
+        const auto& principal = call->principal();
+        json::array scopes;
+        for (const auto& scope : principal.scopes) scopes.push_back(json::string(scope));
+        call->respond(http::Status::ok, json::object{{"subject", principal.subject},
+                                                     {"name", principal.name ? json::value(json::string(*principal.name)) : json::value(nullptr)},
+                                                     {"scopes", std::move(scopes)}});
+      },
+      head);
   RouteOptions listed;
+  listed.head = true;
   listed.summary = "the cluster's members, a list";
   listed.list = _spec.schema();
   api.add(http::Verb::get, "/api/v1/cluster", read, [this](std::shared_ptr<Call> call) { this->cluster(call); }, std::move(listed));
-  api.add(http::Verb::get, "/api/v1/node", read, [this](std::shared_ptr<Call> call) {
-    json::array found;
-    for (const auto& check : _checks())
-      found.push_back(
-          json::object{{"name", check.name}, {"ok", check.ok}, {"detail", check.detail ? json::value(json::string(*check.detail)) : json::value(nullptr)}});
-    const auto uptime = std::chrono::duration_cast<std::chrono::seconds>(_time.now() - _started).count();
-    call->respond(
-        http::Status::ok,
-        json::object{{"id", _options.node_id}, {"version", _options.version}, {"uptime_s", static_cast<int64_t>(uptime)}, {"checks", std::move(found)}});
-  });
+  api.add(
+      http::Verb::get, "/api/v1/node", read,
+      [this](std::shared_ptr<Call> call) {
+        json::array found;
+        for (const auto& check : _checks())
+          found.push_back(
+              json::object{{"name", check.name}, {"ok", check.ok}, {"detail", check.detail ? json::value(json::string(*check.detail)) : json::value(nullptr)}});
+        const auto uptime = std::chrono::duration_cast<std::chrono::seconds>(_time.now() - _started).count();
+        call->respond(
+            http::Status::ok,
+            json::object{{"id", _options.node_id}, {"version", _options.version}, {"uptime_s", static_cast<int64_t>(uptime)}, {"checks", std::move(found)}});
+      },
+      head);
 }
 
 void Common::cluster(const std::shared_ptr<Call>& call) const {

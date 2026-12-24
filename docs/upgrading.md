@@ -257,6 +257,15 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   that keeps existing callers' code as it is: `AgreementTuning::max_send_bytes`, `too_large` in `net::CallOutcome`,
   `net::Admission` and `net::OutboundRefused`, and the function `net::largest_outbound()`. A peer-call port of a program's
   own sets the first to what its transport carries.
+- The admin kit (guide/admin.md): `/.well-known/tir-admin.json` answers 404 `not_found` ("this service has no admin
+  plugin"), still `Cache-Control: no-cache`, for a service whose `CommonOptions::manifest` is empty, where it answered
+  200 with `{}`. The kit's own GET routes (health, ready, the manifest, whoami, cluster, node, openapi.json) answer
+  HEAD; a service's answer it only with `RouteOptions::head`. `admin::Call`'s constructor takes the service's name
+  after the exchange; only the Api makes a Call, so a service's code changes only if it made one itself, as a test
+  might. New, each defaulted so existing code is unchanged: `Code::internal`, `no_majority` and `short_of_majority`;
+  an `evidence` object last on `error_json`, `Call::refuse` and `Api::refuse`; `Call::has_scope`, `demand_scope` and
+  `demand_step_up`; and the OpenAPI fields `RouteOptions::parameters`, `request_body`, `responses`, `item_schema` and
+  `ApiOptions::schemas`.
 
 ## To 0.15.0: every node restarts together
 
