@@ -236,12 +236,67 @@ unchanged:
 
 - each member's score for a key is `-weight / ln(h)`, with h the SHA-256 of (salt, key, id) taken as a fraction
   in (0, 1). That is weighted highest-random-weight: a member wins a key in proportion to its weight;
-- copies are taken highest score first, distinct failure domains first, as by_capacity does;
+- copies spread across failure domains as Macha spreads them (section 4a);
 - a join moves only the keys the newcomer now wins, about its weight's share. A retire moves only the retiring
   node's keys. A weight change moves only what the change shifts. That is the least any scheme can move.
 
 Mimir measured by_capacity moving about four times the minimum above four nodes. The new scheme's test measures
 movement against the minimum on 3 to 64 nodes, and fails above 1.1 times it.
+
+### 4a. Failure domains, as Macha models them (the maintainer, 2026-12-24: "there should also be failure domains as per macha")
+
+What Macha does (macha src/cluster/placement.cpp:212-399, docs/cluster.md "Failure domains", docs/HA.md):
+
+- **One level.** A node declares one free-text domain, `network.failure_domain` ("site-a"), meaning "what could
+  fail together": a power supply, shelf, host or site. Macha has no nested levels (site, then rack), so Dannan has
+  none either. Nested levels would be new function, for the maintainer to ask for (open point j).
+- **A node naming none is a domain alone** ("node:<id>"); one that names one is in "domain:<name>"
+  (placement.cpp:215-217).
+- **A domain's weight is the sum of its nodes' capacities** (placement.cpp:223).
+- **Copies go to distinct domains first.** For R copies, Macha picks min(R, domains) distinct domains, weighted by
+  domain capacity, then one node within each, weighted by node capacity, keyed by key and domain
+  (placement.cpp:344-355, 244-258).
+- **With fewer domains than copies,** Macha keeps one node in every domain, then fills the rest from the unused
+  nodes by capacity (placement.cpp:357-381).
+- **The remaining nodes follow as fallbacks** in weighted-rendezvous order, so a full or offline owner spills over
+  without changing the target (placement.cpp:383-397).
+- R=1 ignores domains (placement.cpp:331-342).
+- Logical capacity counts distinct domains (placement.cpp:401, docs/operations.md:13).
+
+Dannan already reads that model. It has `cluster.domain` in node settings (node_settings.cpp:183), carried in
+the node record, and `domains_of` (placement.cpp:163-179), which groups exactly as Macha does for by_capacity.
+
+What weighted_rendezvous does, the same model with rendezvous at both steps, so movement stays least:
+
+1. Group the wanted members into domains as `domains_of` does, each domain weighing the sum of its members'
+   agreed weights.
+2. Score each domain `-W_d / ln(h(salt, key, "domain:" name))` and take the min(copies, domains) highest.
+3. In each chosen domain, take its highest-scoring member by the per-node score, with the domain name in the
+   salt.
+4. With fewer domains than copies, fill the rest from the members not yet chosen, highest per-node score first.
+5. Order the members left over by the per-node score as fallbacks, as Macha does.
+
+copies = 1 also ranks domains first. For one copy the domain step changes nothing: the domain wins in proportion
+to its weight and the member within it in proportion to its own, so each member's share is its weight's.
+
+The domain is in the roster beside the weight. A joiner proposes its configured `cluster.domain`, and after
+that it changes only by a committed write (`Context::set_domain`), as the weight does. So every node groups from
+the same input. Macha's `network.failure_domain` is passed as `cluster.domain` by its bridge, as today.
+
+Movement stays near least. A newcomer in domain D adds its weight to D, so D wins just the keys that weight
+shifts. Within D, the newcomer takes its share of D's keys, and keys stay in D in order. For a newcomer small
+beside the cluster, the keys moved come to its share. The movement test runs with every node in its own domain
+and again with 3 to 8 domains of unequal sizes, failing above 1.1 times the minimum in both.
+
+Tests (from Macha's model, not from the code):
+
+- with R = 3 and 4 domains of 1, 2, 3 and 5 nodes, every key of 10,000 lands in 3 distinct domains;
+- with R = 3 and 2 domains, every key has a copy in both, and its third copy is a distinct node;
+- a node naming no domain is a domain of its own;
+- each domain's share of copies is within 2 percent of its weight's share, its weight capped at 1/R of the
+  total, which is the most distinct-domain placement can give it;
+- a committed set_domain moves only keys of the domains it changes;
+- every node computes the same answer from the same roster version.
 
 A scheme option `every` gives full replication: wanted = every member of the roster that is not retired,
 **retiring included**, up to max_replicas. It is for small data every node reads: the roster, Macha's catalogue,
@@ -453,5 +508,6 @@ hosted stores. The stack's clusters are tens of nodes. Up to about 250 nodes, no
 | e | the rolling upgrade | design | adverts gate each behaviour; the states and tests in section 9 |
 | f | the slot count | design | fixed at 8192; section 10 |
 | g | hosted Admissions and holders | Dagda, Mimir (answered 2026-12-24) | Dagda: the default for hosts' spaces, Context::placement on the roster, `every` including retiring with the version, on_roster plus a three-valued holder. Mimir: the default with capability candidates, an agreed set size, on_slots and holding until handed over |
+| j | nested failure-domain levels (site, then rack) | the maintainer | Macha has one level, so Dannan matches it with one; nested levels would be new function |
 | i | the roster's durability | design | answered: Dannan has only MemoryStore and a plain Node nothing durable, so part 0, agree::FileStore under the state directory, comes first |
 | h | self-repair's default | **the maintainer** | the choices: off, 15 minutes (Mimir), 1 hour |
