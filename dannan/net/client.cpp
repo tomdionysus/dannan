@@ -213,11 +213,14 @@ struct Client::Dialling {
   // On the strand.
   bool timed_out = false;
   bool finished = false;
+  // Set by abort() and never cleared: what an abort leaves for a stage that had nothing pending to close.
+  bool aborted = false;
 
   explicit Dialling(asio::io_context& io) : strand(asio::make_strand(io.get_executor())), resolver(strand), tcp(strand) {}
 
   // On the strand.
   void abort() {
+    aborted = true;
     boost::system::error_code ignored;
     resolver.cancel();
     tcp.close(ignored);
@@ -1008,58 +1011,66 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
       attempt->timed_out = true;
       attempt->abort();
     });
-    attempt->resolver.async_resolve(
-        target.endpoint.host, std::to_string(target.endpoint.port),
-        [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& error, const asio::ip::tcp::resolver::results_type& results) {
-          if (error) return failed("resolve: ", error.message());
-          asio::async_connect(
-              attempt->tcp, results,
-              [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
-                if (connect_error) return failed("", connect_error.message());
-                const auto applied = peer_socket_options(attempt->tcp.native_handle(), _options.socket);
-                if (applied.error != 0 && !_warned_of_congestion_control.exchange(true))
-                  _log.warn(congestion_control_unavailable(applied.error, _options.socket.congestion_control));
-                attempt->socket.emplace(attempt->strand, Session::Socket::protocol_type(to.protocol().family(), SOCK_STREAM), attempt->tcp.release());
-                async_dial_handshake(*attempt->socket, _options.credentials, _options.local(), _options.max_frame, lane,
-                                     [this, attempt, target, lane, complete, failed, address](std::exception_ptr refusal, Established established) {
-                                       if (refusal) {
-                                         try {
-                                           std::rethrow_exception(refusal);
-                                         } catch (const WireVersionMismatch& mismatch) {
-                                           _options.traffic->wire_mismatches.fetch_add(1, std::memory_order_relaxed);
-                                           if (_wire_notices.first(address))
-                                             _log.warn("the node at " + address + " refused this one: it speaks wire version " + to_string(mismatch.theirs) +
-                                                       ", this node " + to_string(mismatch.ours));
-                                           return failed("handshake: ", mismatch.what());
-                                         } catch (const HandshakeClosed& closed) {
-                                           _options.traffic->handshakes_closed.fetch_add(1, std::memory_order_relaxed);
-                                           if (_wire_notices.first(address))
-                                             _log.warn("the node at " + address + " closed the handshake without saying why; this node speaks wire version " +
-                                                       to_string(_options.credentials.versions()) +
-                                                       ": possibly a node before 0.16.0, one of another cluster, or one stopping");
-                                           return failed("handshake: ", closed.what());
-                                         } catch (const std::exception& refused) {
-                                           return failed("handshake: ", refused.what());
-                                         }
-                                       }
-                                       _wire_notices.agreed(address);
-                                       if (target.id && established.peer.id != *target.id)
-                                         return failed("", "reached node " + to_string(established.peer.id) + ", not " + to_string(*target.id));
-                                       if (lane == Lane::probe) {
-                                         attempt->abort();
-                                         return complete(nullptr, "");
-                                       }
-                                       auto handlers = handlers_for(established.peer);
-                                       auto session = Session::create(std::move(*attempt->socket), std::move(established), Role::dialler, _options.routes,
-                                                                      std::move(handlers), session_options());
-                                       attempt->socket.reset();
-                                       // Known before its first request can be read.
-                                       if (_options.established) _options.established(session->established());
-                                       session->start();
-                                       complete(std::move(session), "");
-                                     });
-              });
-        });
+    // The name's answer, from Asio's resolver or from the one the options name: on the strand either way.
+    ClientOptions::Resolved resolved = [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& error,
+                                                                                                const std::vector<asio::ip::tcp::endpoint>& endpoints) {
+      if (error) return failed("resolve: ", error.message());
+      asio::async_connect(
+          attempt->tcp, endpoints,
+          [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
+            if (connect_error) return failed("", connect_error.message());
+            const auto applied = peer_socket_options(attempt->tcp.native_handle(), _options.socket);
+            if (applied.error != 0 && !_warned_of_congestion_control.exchange(true))
+              _log.warn(congestion_control_unavailable(applied.error, _options.socket.congestion_control));
+            attempt->socket.emplace(attempt->strand, Session::Socket::protocol_type(to.protocol().family(), SOCK_STREAM), attempt->tcp.release());
+            async_dial_handshake(*attempt->socket, _options.credentials, _options.local(), _options.max_frame, lane,
+                                 [this, attempt, target, lane, complete, failed, address](std::exception_ptr refusal, Established established) {
+                                   if (refusal) {
+                                     try {
+                                       std::rethrow_exception(refusal);
+                                     } catch (const WireVersionMismatch& mismatch) {
+                                       _options.traffic->wire_mismatches.fetch_add(1, std::memory_order_relaxed);
+                                       if (_wire_notices.first(address))
+                                         _log.warn("the node at " + address + " refused this one: it speaks wire version " + to_string(mismatch.theirs) +
+                                                   ", this node " + to_string(mismatch.ours));
+                                       return failed("handshake: ", mismatch.what());
+                                     } catch (const HandshakeClosed& closed) {
+                                       _options.traffic->handshakes_closed.fetch_add(1, std::memory_order_relaxed);
+                                       if (_wire_notices.first(address))
+                                         _log.warn("the node at " + address + " closed the handshake without saying why; this node speaks wire version " +
+                                                   to_string(_options.credentials.versions()) +
+                                                   ": possibly a node before 0.16.0, one of another cluster, or one stopping");
+                                       return failed("handshake: ", closed.what());
+                                     } catch (const std::exception& refused) {
+                                       return failed("handshake: ", refused.what());
+                                     }
+                                   }
+                                   _wire_notices.agreed(address);
+                                   if (target.id && established.peer.id != *target.id)
+                                     return failed("", "reached node " + to_string(established.peer.id) + ", not " + to_string(*target.id));
+                                   if (lane == Lane::probe) {
+                                     attempt->abort();
+                                     return complete(nullptr, "");
+                                   }
+                                   auto handlers = handlers_for(established.peer);
+                                   auto session = Session::create(std::move(*attempt->socket), std::move(established), Role::dialler, _options.routes,
+                                                                  std::move(handlers), session_options());
+                                   attempt->socket.reset();
+                                   // Known before its first request can be read.
+                                   if (_options.established) _options.established(session->established());
+                                   session->start();
+                                   complete(std::move(session), "");
+                                 });
+          });
+    };
+    const auto service = std::to_string(target.endpoint.port);
+    if (_options.resolve) return _options.resolve(target.endpoint.host, service, attempt->strand, std::move(resolved));
+    attempt->resolver.async_resolve(target.endpoint.host, service,
+                                    [resolved](const boost::system::error_code& error, const asio::ip::tcp::resolver::results_type& results) {
+                                      std::vector<asio::ip::tcp::endpoint> endpoints;
+                                      for (const auto& entry : results) endpoints.push_back(entry.endpoint());
+                                      resolved(error, std::move(endpoints));
+                                    });
   });
 }
 
