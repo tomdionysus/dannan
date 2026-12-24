@@ -156,6 +156,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   keeper needs the Agreement), the node builds the RosterKeeper and the gate, the roster store's ready_if_empty from
   !record.names(roster) with the roster named locally before its serve, Context::fresh(space), status naming
   refused spaces, start() after the founding; then node tests from the plan's list (red first).
+  (e) NEXT, 1d, the node drives the roster (designed 2026-12-24, reasons beside): placement::RosterDriver
+  (dannan/placement/roster_driver.h), ports as ServedGate's {executor, found, join, place, schedule, deadline, retry,
+  log}, the node's ports forwarding to its RosterKeeper. start() runs found, then join, then place, each until done,
+  a step not done tried again after `retry` on the schedule and the later ones waiting; once all three are done it
+  stops (nothing else needs it until part 2's retire and part 7's self-repair; a restart runs it again, three cheap
+  reads). No interval setting: the gate's retry pattern. Built after the keeper, destroyed before it; started at
+  Node::start after the gate. Unit tests on fake ports (order, retry and wait, stop when done, destroyed mid-step
+  calls nothing more, built whole); node tests on a Pair, reading through a RosterKeeper the test builds over the
+  node's agreement: two nodes found one roster with both (the race; the keeper's TwoFoundersAtOnce covers the
+  compare-and-set), a join grows the roster and moves the roster slot onto both (genesis on A, B started later), a
+  whole restart keeps the roster at the same version.
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
