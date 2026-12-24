@@ -505,6 +505,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (2026-12-16), that Mimir 0.3.0 refuses them above 256 shards and that Dannan is asked to raise the count in a later release. Nothing in
   0.16.0. After it, ask the maintainer which release, and whether it is worth the advert and the proof at thousands of parts.
   Kvasir is told of 0.16.0 by the coordinating session, not from here.
+- **Deep JSON values, Ilmarinen's ask (2026-12-24), not placed in a release; the coordinating session expects
+  0.17.0:** copy, free and compare a `dannan::json::value` without recursing once a level. The value is
+  Boost.JSON's own type, whose copy, destructor and operator== recurse, so a value nested deep enough ends the
+  process on the stack (Ilmarinen's figures on a Pi, Release, 8 MiB stack: an array copy dies near 58,000
+  levels, an object copy near 35,000). Dannan's own parse is not exposed as far as is known (Boost's default
+  nesting limit; NOT checked here). Ilmarinen does not wait: it refuses a value past a set depth. A
+  consumer's ask (Decisions: checked, a real hole proven, the maintainer asked first): to check when 0.16.0 is
+  out, whether anything of Dannan's can build such a value, and whether helpers beside the type or a type of
+  Dannan's own is the mend; then the maintainer is asked. Nothing is done for it in 0.16.0.
 - **A port that makes threads, Dagda's ask (2026-12-16), not placed in a release:** it starts a named thread with a body taking a
   `std::stop_token`, and its handle asks it to stop and joins it; the adapter is `std::jthread`. The gap is real here too:
   ioc_check_test.cpp carries eleven files as thread debt. Nothing in 0.16.0 and Dagda 0.9.0 does not wait on it. After 0.16.0, ask the
