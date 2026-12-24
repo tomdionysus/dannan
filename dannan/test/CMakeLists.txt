@@ -57,6 +57,7 @@ add_executable(dannan_tests
   identity_key_custody_test.cpp
   identity_node_identity_test.cpp
   identity_password_test.cpp
+  identity_served_spaces_test.cpp
   identity_sealed_counters_test.cpp
   identity_random_id_test.cpp
   identity_secure_memory_test.cpp
