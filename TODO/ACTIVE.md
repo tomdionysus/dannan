@@ -153,10 +153,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        (MemoryStore asks chain beside apply only where apply is set; `chain_faults()`; one WARN naming the space;
        construction throws on chain with the default summary). ci.sh check 0 on the tests commit. **Still to do
        on the branch:** a test that a codec with chain and no apply is never asked (every delta whole, as
-       today); the contract text (agreement.h keep(), the Codec's comment and the class comment in
-       memory_store.h); docs/upgrading.md's 0.16.0 list (the constructor's two arguments, the Codec's member,
-       the ABI) and a guide section on deltas, summaries and chain with the four causes and the cost; the
-       changelog; then, when the gate's cores are free, the red at 50807c68 and the green on a Pi (filter
+       today), the contract text (agreement.h keep(), memory_store.h), docs/upgrading.md, the guide section
+       (docs/guide/transactions.md, "A delta kept without the value") and the changelog are **done, local**:
+       73f9864f the code, 514681c0 the contract and docs; ci.sh check 0. Eleven new tests in all, nine red at
+       50807c68. **Left:** when the gate's cores are free, the red at 50807c68 and the green on a Pi (filter
        `MemoryStore*`), the push, a merge of develop, its own gate, one squash with a rec.py key. Read for it: MemoryStore has no logger and is not told
        its space, so its constructor gains `std::optional<status::ScopedLogger> log` and `std::string space`
        (trailing, defaulted); the tests go in dannan/test/agree_memory_store_test.cpp beside `appending()`, with
@@ -980,9 +980,21 @@ once they are on apt.
   The hardening (the accept carries the summary and length the delta leaves, checked by the acceptor at the keep)
   is written into the 0.17.0 batched round's design. **The hold** (the maintainer's ruling of that night on a
   store's loss, "accept the loss - no"): Dannan's contract may allow a store to keep without applying, but no
-  durable store ships keep-on-chain-alone on trust until either that 0.17.0 check exists or the owner's argument
-  for its summary is written, reviewed by the coordinating session and put to the maintainer. The coordinating
-  session tells Dagda and Mimir; it does not hold 0.16.0.
+  durable store ships keep-on-chain-alone on trust. **Reworded by the coordinating session on reading draft 2
+  (2026-12-23), which found a fourth cause** (no proposer applies its delta, so an acceptor's apply at the keep
+  is all that stops a delta the owner's maker got wrong): until the hold lifts every durable store applies at
+  every keep; the 0.17.0 check alone does not lift it; it lifts only when the fourth cause is also closed, by a
+  rule in the 0.17.0 design that a delta has been applied by someone before a quorum can commit it, or by the
+  owner's two-part written argument (its summary names one value; its delta maker cannot make a delta its apply
+  refuses) read by the coordinating session and put to the maintainer. The coordinating session tells Dagda and
+  Mimir; it does not hold 0.16.0.
+  **For the 0.17.0 batched round's design, owed there** (build/designs/codec-chain.md, its last section): the
+  accept carries, per name with a delta, the summary and length the delta leaves (`Deltas::summaries` already
+  asks a value-less change for the summary; the length is new) and an acceptor checks its chain answer against
+  them at the keep, need_whole on a difference; and the rule that closes the fourth cause, one of: the proposer
+  applies where it holds the value, or a store option that applies at the keep unless told a peer of the quorum
+  has. A wrong chain answer alone is not state lost (the value voted for is whole): the store answers
+  summary(value) from the making and counts the fault.
 
 - **The Codec chain call: "0.16.0, but design first"** (the maintainer, 2026-12-23, by interactive question, both
   costs put to him): it goes into 0.16.0 only after a written design note answering its two open questions (what a
