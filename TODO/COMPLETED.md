@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The wire version tests' condition forced on every machine, in 0.16.0 (2026-12-23)
+
+One squash onto develop, b6998144, from fix/wire-tests-forced. Tests only.
+
+- The four `WireVersions.*` tests that count warnings asked for the system's own congestion control, so a machine with BBR never met the warning a
+  hosted runner without it gives. They now ask for a control no kernel has, so every machine gives that warning, and count every warning but it.
+- Red: with the forced control's own warning counted (scratch; runs20, on a build machine), 4 of 6 on the filter `WireVersions.*` failed, the four that count
+  warnings (`ADiallerClosedOnWithoutAWordSaysItsOwnVersions`, `ADiallerToldTheVersionsWarnsOnce`, `AnAcceptorTellsAProvenPeerAndWarnsOnce`,
+  `AnAcceptorTellsAStrangerNothing`); the two that count none passed. So every machine now meets the warning. Green is the gate.
+- Gate: the one gate of the four landings, at e1720487: build 0, dannan_tests 2832 passed, none failed, docs 0. Not separately gated (the entry above).
+
+Docs: none; nothing outside the tests changed.
+
 ## Timers on the port, with the relayed open, in 0.16.0 (2026-12-23)
 
 One squash onto develop, c0d14c5c, from feature/timers-on-port, which held feature/relayed-open-deadline, feature/relay-carrier and
