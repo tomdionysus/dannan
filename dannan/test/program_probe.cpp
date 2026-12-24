@@ -20,10 +20,12 @@
 //                    as a host's store built on the node's Context does; unprepare and on_stop
 //                    drop it, and unprepare says probe.unprepared (read from argv as probe.signals is)
 //   --init-custody   custody_created says probe.custody with the node id it was given
+//   probe.custody    "throw": custody_created then throws
 
 #include <csignal>
 #include <cstdio>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -76,6 +78,7 @@ int main(int argc, char** argv) {
     reader.settings.push_back({"probe.signals", config::Setting::Kind::value, "--probe-signals", "", "swapped"});
     reader.settings.push_back({"probe.exits", config::Setting::Kind::value, "--probe-exits", "", "own"});
     reader.settings.push_back({"probe.holds", config::Setting::Kind::value, "--probe-holds", "", "route"});
+    reader.settings.push_back({"probe.custody", config::Setting::Kind::value, "--probe-custody", "", "throw"});
   };
   spec.before_start = [](const config::Settings& settings, NodeConfig&) -> std::optional<int> {
     if (settings.text("probe.before").value_or("") == "exit3") return 3;
@@ -101,9 +104,10 @@ int main(int argc, char** argv) {
     std::printf("{\"event\":\"probe.unprepared\"}\n");
     std::fflush(stdout);
   };
-  spec.custody_created = [](const config::Settings&, const NodeConfig&, const identity::NodeId& id) {
+  spec.custody_created = [](const config::Settings& settings, const NodeConfig&, const identity::NodeId& id) {
     std::printf("{\"event\":\"probe.custody\",\"id\":\"%s\"}\n", identity::to_string(id).c_str());
     std::fflush(stdout);
+    if (settings.text("probe.custody").value_or("") == "throw") throw std::runtime_error("the probe's stores could not be founded");
   };
   const dannan::crypto::openssl::StandardSuite crypto;
   const int code = supervise::run_node_program(argc, argv, crypto.suite(), spec, [&held](supervise::Program& program) {
