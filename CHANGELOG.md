@@ -1,5 +1,10 @@
 # Unreleased
 
+- Added `agree::FileStore` (TODO/2026-12-24-placement.md, part 0): a durable acceptor store over the file system
+  port, a log synced before every keep is answered, a snapshot past `snapshot_after`, read back at start so a
+  restarted node votes at once. A cut last record is dropped; a corrupt one with more after it, or a corrupt
+  snapshot, leaves it not ready until caught up; a failed write or sync stops it voting. `MemoryStore` gains
+  `keep_now`, `held_now`, `restore` and `image` for a store built over it. See docs/guide/founding.md.
 - Added, as Manannan asked and Dagda backed: `supervise::ProgramSpec::custody_created`, called once with the node
   id when `--init-custody` has made the node's key custody, and never on `--show-identity` or a start, so a host
   founds its stores (fresh) when the node is new; until now the id already existed at the first start and a host
