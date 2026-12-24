@@ -166,7 +166,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   server's write completion that stamps progress (http/server.cpp:404); if the clock wins, the idle wait aborts one bound
   after the write began. A test race, outside placement. Proposed fix on its own fix/ branch, red by holding the
   server's completion back.
-  (f) NEXT: part 1's gate: merge develop's tip into feature/agreed-roster, gate on a claimed Pi, land as one squash with
+  (f) NEXT, ruled by the coordinating session 2026-12-24 (a gate with a known race proves nothing if it passes and
+  costs a gate if it fails): fix the AdminApi race first, on fix/admin-stream-progress off develop. The red holds every
+  server thread so the write's completion cannot stamp progress before the second move; the fix awaits
+  SteppedTime::reads() past the count before the take, so the server has read the clock at 30 s. The commit says why
+  the product is right: progress counts at the write's completion (http/server.cpp:404), when bytes left, not at
+  hand-off. Land it on develop, then merge develop into feature/agreed-roster.
+  (g) Then part 1's gate: merge develop's tip into feature/agreed-roster, gate on a claimed Pi, land as one squash with
   a rec.py entry, report the counts, follow hosted CI.
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
