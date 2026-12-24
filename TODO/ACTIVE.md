@@ -40,17 +40,18 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-24 08:00Z (read this first; the long items below are the history).** The hold is lifted (run
+- **NOW, 2026-12-24 08:20Z (read this first; the long items below are the history).** The hold is lifted (run
   51509941577 green); the hosted reds, the gate of four, the scope rule, the Codec, the failed-start mend and the
   sign-on are all landed AND done (the sign-on: c9ec9fd3, gate 3078 of 3078, run 51517747013 green; waiters told).
   Next, in order:
-  1. **The fuzz mend** (`fix/fuzz-instrument`, build/fuzz/wt-fuzz, tip 71e2e7f9 with develop merged, ci.sh check 0).
-     **Proof done on a Pi** (build/fuzz-proof.log, build/fuzz-proof-after.log): dannan_fuzz_records, seed 1, 50000 runs,
-     cov: 87 before, 382 after; a planted read one byte past the input in net::decode_interest (scratch copies only)
-     unreported before, ASan heap-buffer-overflow at fanout.cpp:78 after. The proof found a fault in the mend's first
-     version (GCC as C refused fuzzer-no-link; mended in 35988bbe: C takes the flags only when its compiler accepts them).
-     Sent to the coordinating session. To do: gate once on a Pi, land with a rec.py `fuzz` key, follow the hosted run.
-  2. **The typed transaction kind** (build/txn/wt-txnkind, six commits): reds on a Pi, gate, land; tell Epona, Kvasir
+  1. **The fuzz mend: LANDED** (ddd82752, record b80efb0c; gate 3078 of 3078 at 71e2e7f9, build 0, docs 0; proof:
+     cov 87 before, 382 after, the planted read caught only after). Hosted run 51538837083 on b80efb0c: **one red,
+     package (x86-64), at its Boost step**: a 403 from GitHub cloning dannan-boost (public, ls-remote answers), before
+     any Dannan code; reported to the coordinating session with a recommendation to re-run that one job; its word awaited.
+     Epona is told when the run is green.
+  2. **The typed transaction kind** (build/txn/wt-txnkind, six commits; tests commits 838e2aed and 5b6458c8): reds
+     RUNNING on a Pi from build/txn/wt-txnred (detached at 5b6458c8), filter Agree*:*Transaction*:*Guarded*:*Stepwise*,
+     log build/txn-red.log; then greens at the tip, merge develop, gate, land with a new rec.py key; tell Epona, Kvasir
      and the coordinating session.
   3. **Contended-round fairness:** a sim test seen red first; tell Mimir.
   4. **Release:** Boost 1.93.0, the sanitized packages, the full matrix once, the README's wire version (line 272); the
