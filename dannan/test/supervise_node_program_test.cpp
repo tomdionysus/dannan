@@ -194,6 +194,23 @@ TEST(NodeProgram, CustodyCreatedRunsOnceOnInitCustodyWithTheId) {
   EXPECT_EQ(count(rest, "probe.custody"), 0u) << rest;
 }
 
+// A host that cannot found its stores refuses, exit 1; the custody is made and its root was printed first.
+TEST(NodeProgram, CustodyCreatedThatThrowsExitsOneWithTheRootPrinted) {
+  Probe probe;
+  test::ChildOptions options;
+  options.environment = {"PROBE_PASS=a probe passphrase"};
+  test::ChildProcess child({DANNAN_PROGRAM_PROBE, "--cluster-state", (probe.dir.path() / "state").string(), "--init-custody",
+                            "--cluster-custody-passphrase-env", "PROBE_PASS", "--probe-custody", "throw"},
+                           probe.dir.path() / "init.log", options);
+  const auto out = child.read_all(Clock::now() + 30s);
+  EXPECT_EQ(exit_of(child), 1);
+  const auto custody_at = out.find("probe.custody");
+  ASSERT_NE(custody_at, std::string::npos) << out;
+  // The root, a hex line, comes before the hook's line.
+  EXPECT_GT(out.find_first_of('\n'), 16u) << out;
+  EXPECT_LT(out.find_first_of('\n'), custody_at) << out;
+}
+
 TEST(NodeProgram, ASignalDrainsInOrderAndSighupOnlyReloads) {
   Probe probe;
   auto child = probe.node().with({"--node-status-ms", "200", "--probe-drain-ms", "100"}).start();
