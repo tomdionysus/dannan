@@ -446,7 +446,7 @@ class DANNAN_API Identity {
   virtual identity::Secret derive_local(std::string_view label) const = 0;
   /// The key derive_local() gave under a version 1 custody (HKDF-SHA256, 0.14 and before), from
   /// the same seal root: for re-sealing what was sealed under it, once, after the custody upgrade.
-  /// 0.15.x only; it goes in 0.16.0.
+  /// Kept through 0.16.x, read-only use for existing state, until hosted stores have re-sealed.
   /// @throws std::logic_error without custody.
   virtual identity::Secret derive_local_v1(std::string_view label) const = 0;
   /// A node-local counter that only goes up, sealed beside custody: node-local rollback's first
@@ -564,7 +564,9 @@ class DANNAN_API Time {
   /// handlers must not block.
   virtual boost::asio::any_io_executor executor() const = 0;
   /// Posts `fn` to the node's executor after `delay` of the node's time. Waits on nothing.
-  virtual void after(std::chrono::milliseconds delay, std::function<void()> fn) = 0;
+  /// @return what takes it back (contract::Cancel, 0.16.0; before, nothing): never empty, safe from
+  /// any thread, after `fn` ran and twice; once called, `fn` never runs and is let go. May be dropped.
+  virtual contract::Cancel after(std::chrono::milliseconds delay, std::function<void()> fn) = 0;
   /// The node's wall time widened by the bound its clock is held to against its peers
   /// (NodeConfig::clock_offset_bound): the true time lies within it while the cluster's clocks do.
   /// Nothing while this node's clock is out of bounds, when it issues no hybrid-clock stamp either,

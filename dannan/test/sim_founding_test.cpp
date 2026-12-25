@@ -322,7 +322,7 @@ struct Holders {
     out.adopted = [this](const Genesis& record) { adopted.push_back(record); };
     out.store = std::make_shared<agree::MemoryFoundingStore>();
     out.time = &clock;
-    out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) { world.after(static_cast<uint64_t>(after.count()), std::move(task)); };
+    out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) { return world.schedule_cancel(after, std::move(task)); };
     out.log = status::ScopedLogger(log, "found");
     return out;
   }

@@ -23,6 +23,10 @@ namespace dannan::sched {
 
 namespace {
 
+// The scheduled pool whose turn this thread is in: its own stop() from inside the turn does not
+// wait for the turn to end (as node.cpp's ScheduleGate::current).
+thread_local const WorkerPool* stepping_pool = nullptr;
+
 constexpr size_t index_of(WorkClass work) noexcept { return static_cast<size_t>(work); }
 constexpr WorkClass class_at(size_t index) noexcept { return static_cast<WorkClass>(index); }
 constexpr bool background(WorkClass work) noexcept { return work == WorkClass::loader || work == WorkClass::speculative; }
@@ -108,10 +112,13 @@ void WorkerPool::start() {
 
 void WorkerPool::stop() {
   std::vector<Pending> queued;
+  contract::Cancel turn;
   {
     contract::Lock lock(_mutex);
-    if (_stopping && _workers.empty()) return;
+    if (_stopping && _workers.empty() && !_config.schedule) return;
     _stopping = true;
+    turn = std::move(_turn);
+    _turn = nullptr;
     for (size_t i = 0; i < _queues.size(); ++i) {
       for (auto& pending : _queues[i]) {
         queued.push_back(std::move(pending));
@@ -124,6 +131,13 @@ void WorkerPool::stop() {
   _wake.notify_all();
   // Told before the running tasks are waited for: their callers need not wait on them.
   for (auto& pending : queued) tell(pending, End::stopped);
+  // The consumer's cancel, never under the pool's lock.
+  if (turn) turn();
+  turn = nullptr;
+  if (_config.schedule && stepping_pool != this) {
+    contract::Lock lock(_mutex);
+    _wake.wait(lock.native(), [this]() DANNAN_REQUIRES(_mutex) { return _stepping == 0; });
+  }
   for (auto& worker : _workers) worker.request_stop();
   _wake.notify_all();
   for (auto& worker : _workers)
@@ -302,7 +316,7 @@ void WorkerPool::run(Pending& job, size_t index) {
 void WorkerPool::book(std::chrono::milliseconds after) {
   if (_booked || _stopping) return;
   _booked = true;
-  _config.schedule(after, [this, alive = _alive] {
+  _turn = _config.schedule(after, [this, alive = _alive] {
     if (alive->load()) step();
   });
 }
@@ -311,10 +325,15 @@ void WorkerPool::step() {
   std::optional<Pending> job;
   size_t index = 0;
   std::vector<std::pair<Pending, End>> ended;
+  contract::Cancel spent;
   {
     contract::Lock lock(_mutex);
     _booked = false;
+    // This turn's own Cancel, let go outside the lock: its end is the consumer's.
+    spent = std::move(_turn);
+    _turn = nullptr;
     if (_stopping) return;
+    ++_stepping;
     const auto now = _time->now();
     sweep(now, ended);
     contract::TimePoint wake{};
@@ -330,6 +349,17 @@ void WorkerPool::step() {
       book(std::max(std::chrono::ceil<std::chrono::milliseconds>(wake - now), std::chrono::milliseconds(1)));
     }
   }
+  spent = nullptr;
+  // Whatever way the turn ends, stop() is told it has: under the lock, the last the turn touches of the pool.
+  struct Leave {
+    WorkerPool& pool;
+    const WorkerPool* outer;
+    ~Leave() {
+      stepping_pool = outer;
+      contract::Lock lock(pool._mutex);
+      if (--pool._stepping == 0) pool._wake.notify_all();
+    }
+  } leave{*this, std::exchange(stepping_pool, this)};
   for (auto& [pending, how] : ended) tell(pending, how);
   if (!job) return;
   run(*job, index);

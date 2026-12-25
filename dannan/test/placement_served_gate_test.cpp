@@ -91,7 +91,11 @@ struct Fakes {
     out.recover = [this](const std::string& space, std::chrono::milliseconds, boost::asio::any_io_executor, std::function<void(agree::Outcome)> done) {
       recoveries.emplace_back(space, std::move(done));
     };
-    out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) { waits.emplace_back(after, std::move(task)); };
+    // Its cancel is never called here: the tests run or drop the waits themselves.
+    out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) {
+      waits.emplace_back(after, std::move(task));
+      return contract::Cancel([] {});
+    };
     out.deadline = 5s;
     out.retry = 2s;
     out.bootstrap = "dannan.roster";

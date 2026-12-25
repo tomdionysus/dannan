@@ -66,16 +66,22 @@ void TimeWait::poll() {
 
 void TimeWait::fire() {
   if (_over.exchange(true)) return;
-  std::function<void()> fn;
   uint64_t watch = 0;
   {
     Lock lock(_mutex);
-    fn = std::move(_fn);
     watch = _watch;
     _watch = 0;
   }
   if (watch) _time.unwatch(watch);
-  boost::asio::post(_executor, std::move(fn));
+  // The task stays the wait's until the executor runs this: a cancel before then still takes it back.
+  boost::asio::post(_executor, [self = shared_from_this()] {
+    std::function<void()> fn;
+    {
+      Lock lock(self->_mutex);
+      fn = std::move(self->_fn);
+    }
+    if (fn) fn();
+  });
 }
 
 void TimeWait::expire() {
@@ -89,11 +95,17 @@ void TimeWait::expire() {
 }
 
 void TimeWait::cancel() {
+  // Taken even from a wait already fired, whose task is posted and not yet run; let go outside the lock.
+  std::function<void()> fn;
+  {
+    Lock lock(_mutex);
+    fn = std::move(_fn);
+  }
+  fn = nullptr;
   if (_over.exchange(true)) return;
   uint64_t watch = 0;
   {
     Lock lock(_mutex);
-    _fn = nullptr;
     watch = _watch;
     _watch = 0;
   }

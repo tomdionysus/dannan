@@ -57,7 +57,11 @@ struct Fakes {
     out.found = call("found");
     out.join = call("join");
     out.place = call("place");
-    out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) { waits.emplace_back(after, std::move(task)); };
+    // Its cancel is never called here: the tests run or drop the waits themselves.
+    out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) {
+      waits.emplace_back(after, std::move(task));
+      return contract::Cancel([] {});
+    };
     out.deadline = 5s;
     out.retry = 2s;
     return out;

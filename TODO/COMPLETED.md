@@ -4,6 +4,31 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## (g3) The cancellable schedule, in 0.16.0 (2026-12-25)
+
+One squash onto develop, 92b859af, from feature/cancel-schedule at 86f0fbc5 (Kvasir's finding, ruled by the coordinating
+session 2026-12-24, widened 2026-12-25).
+- What: one type, `contract::Cancel`, returned by every schedule (`contract::Schedule`, `Agreement::Schedule`,
+  `NodeConfig::schedule`, `WorkerPoolConfig::schedule`, `dannan::Time::after`). A Cancel is never empty, safe
+  from any thread, after the task ran and twice; once called the task never runs and what it held is let go.
+  Completion takes back its deadline when answered; a pool on a schedule takes back its turn at stop() and waits
+  for one already running unless called from inside it; an Agreement takes back a change's or a sweep's
+  deadline when it ends, and when destroyed brings every wait it holds forward, never drops it (ruled
+  2026-12-25), counted by `brought_forward()`. TimeWait::cancel() holds even after the fire, before the
+  executor runs. A call in flight when its Agreement goes ends at once with "the node is stopping". No wire change.
+- Reds seen on a build machine: CancelledWaits.AChangeEndedEarlyTakesBackItsDeadline,
+  CancelledWaits.AnAgreementDestroyedTakesBackEveryWait, Completion.AFinishCancelsItsBookedDeadline,
+  WorkerPool.OnAScheduleAStopTakesBackItsBookedTurn, TimeWait.ACancelAfterTheFireBeforeTheExecutorRuns...,
+  TimeWait.ACancelDropsWhatTheTaskHeldAtOnce; condition 2 on build/g3-red2 (agree_registers_test.cpp:3184, "the
+  call never ended"); under TSan on build/g3-red, WorkerPool.OnAScheduleAStopWaitsForATurnAlreadyRunning
+  (heap-use-after-free, worker_pool.cpp:285).
+- Guards, green on the old code and named so: WorkerPool.OnAScheduleATaskMayStopItsOwnPool and
+  TimeWait.AWaitOutlivingItsIoContextIsLetGoCleanly.
+- Sanitizers on the 50-test set (CancelledWaits, TimeWait, Completion, ContractCompletion, WorkerPool, the three
+  destroy cases): ASan plus UBSan 50 of 50, TSan 50 of 50, no report. After-end counts over 2087 crashes in 698
+  clusters: 0 in all but two, at most 2; max_after_end 16.
+- Gate at 86f0fbc5, develop's tip merged in: dannan_tests 3240 of 3240; docs clean.
+
 ## The owner's record and the stamp clamp, in 0.16.0 (2026-12-25)
 
 One squash onto develop, 48846a24, from feature/owner-record (Dagda's finding, ruled by the coordinating session

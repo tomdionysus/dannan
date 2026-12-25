@@ -239,7 +239,8 @@ TEST(RegistersTxn, OnlyAClockJudgesAnExpiry) {
 }
 
 // Work under way keeps an Agreement's state past its end: a call made after that says the node's has ended,
-// and starts nothing on what is left of it.
+// and starts nothing on what is left of it. The work under way itself ends with the end, its wait brought
+// forward, as stopped and never as its deadline passing (0.16.0; it waited out its deadline before).
 TEST(RegistersTxn, AFacadeSaysItsAgreementHasEndedWhileWorkIsUnderWay) {
   Bench t(319);
   auto registers = t.on(0);
@@ -253,7 +254,10 @@ TEST(RegistersTxn, AFacadeSaysItsAgreementHasEndedWhileWorkIsUnderWay) {
   const auto changed = t.change(registers, a);
   const auto forgot = t.forget(registers, a);
   const auto [together, resolved] = t.transact(registers, {a, b});
-  EXPECT_FALSE(under_way) << "nothing was under way";
+  ASSERT_TRUE(under_way) << "the work under way did not end with its agreement";
+  EXPECT_FALSE(under_way->committed);
+  EXPECT_NE(under_way->why.find("stopping"), std::string::npos) << under_way->why;
+  EXPECT_EQ(under_way->why.find("deadline"), std::string::npos) << under_way->why;
   for (const auto* out : {&read, &changed, &forgot, &together}) {
     EXPECT_FALSE(out->committed);
     EXPECT_FALSE(out->unknown);
@@ -691,7 +695,13 @@ TEST(RegistersTxn, ACallWaitingWhenTheNodeGoesStillEnds) {
   t.world.run_until([&] { return out.has_value(); }, 8'000'000);
   ASSERT_TRUE(out);
   EXPECT_FALSE(out->committed);
-  EXPECT_FALSE(out->why.empty());
+  // It ends because the node went, never as its deadline passing (0.16.0).
+  EXPECT_NE(out->why.find("stopping"), std::string::npos) << out->why;
+  EXPECT_EQ(out->why.find("deadline"), std::string::npos) << out->why;
+  // And the world goes idle: nothing books again and again on what is left (the cluster checks the count).
+  uint64_t steps = 0;
+  while (steps < 100'000 && t.world.step()) ++steps;
+  EXPECT_LT(steps, 100'000u) << "the world never went idle";
 }
 
 // A caller's slot function (Mimir's hash slots): a name beginning with a digit lives in the slot that
