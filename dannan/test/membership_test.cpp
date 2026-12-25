@@ -478,7 +478,7 @@ TEST(Membership, AnOwnerAheadWithinTheToleranceRegressesOnlyUntilTheWallPassesIt
   members.observe(fresh);
   EXPECT_EQ(held(members, fresh.id).advert_u64("used"), 2u) << "the next gossip restores it";
 
-  clocks.wall.advance(skew + 11ms);
+  clocks.wall.advance(skew + 20ms);  // past the change, stamped a millisecond past the owner's wall
   ASSERT_GT(clocks.wall.unix_ms(), fresh.seen_unix_ms);
   members.observe(stale, true);
   EXPECT_EQ(held(members, fresh.id).advert_u64("used"), 2u) << "once this wall passes the held stamp, nothing goes back";
