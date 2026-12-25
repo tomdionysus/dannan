@@ -120,7 +120,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (g4) Ath's conditional forget, 0.16.0, after (g3) (the maintainer, 2026-12-25; Decisions): Registers can forget
   a name only when it holds no value, answering declined otherwise; RegisterOp carries it for apply(). Own branch,
   red first (a clear, another node's change, then the conditional forget declines and the value stays), gate,
-  squash. Tell Ath the final shape before it lands.
+  squash. Tell Ath the final shape before it lands. Worktree build/wt-g4, branch feature/conditional-forget off
+  develop 08d0ed3d. The coordinating session's conditions: the red is the clear-then-forget burying a lock another
+  node took in between, forced by step, not timing; the decline answers with evidence (the value held as
+  Outcome::values), never a bare false. Shape in hand: RegisterOp::Kind::forget_if_absent = 5 with its static,
+  Registers::forget_if_absent(), forget_on's only_absent passed; the forward codec (wire.cpp ~722-747) must take
+  the new kind. Written while (g3) waits for TSan cores (claim-board wait in the queue, three Pis busy to ~13:24Z).
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
