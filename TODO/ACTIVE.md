@@ -106,10 +106,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   build/g3-red: NOT a red (the branch changes time_wait.cpp only for a cancel after the fire; this test fires
   nothing). It is a guard, green on the old code, named so in the record beside OnAScheduleATaskMayStopItsOwnPool.
   ASan plus UBSan on wt-g3: 50 of 50, no report (CancelledWaits.*, TimeWait*, Completion*, ContractCompletion*,
-  WorkerPool*, the three destroy cases). Reported. Mimir has the window on three Pis: claim again only on the
-  coordinating session's word. NEXT: TSan red of WorkerPool.OnAScheduleAStopWaitsFor
-  ATurnAlreadyRunning on build/g3-red, then the same set under TSan. Then report to the coordinating session
-  (condition-2 red, the bound and its figures). The
+  WorkerPool*, the three destroy cases). Reported; the coordinating session's verdict: conditions 1 to 3 met.
+  RUNNING 2026-12-25: the TSan build from scratch on a claimed Pi (two cores), red of WorkerPool.OnAScheduleAStopWaitsFor
+  ATurnAlreadyRunning on build/g3-red first (log build/g3-tsan-red.log), then the same 50-test set under TSan on
+  wt-g3. Then report, merge develop's tip, gate once. The
   conditions, each a forced case: (1) a call so ended answers with the agreement or node gone as its reason, never a
   deadline: assert it in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds and one sim crash case; (2) a
   brought-forward task touches only the closed core: CancelledWaits and the destroy cases under ASan once, and TSan;
@@ -124,8 +124,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   develop 08d0ed3d. The coordinating session's conditions: the red is the clear-then-forget burying a lock another
   node took in between, forced by step, not timing; the decline answers with evidence (the value held as
   Outcome::values), never a bare false. Shape in hand: RegisterOp::Kind::forget_if_absent = 5 with its static,
-  Registers::forget_if_absent(), forget_on's only_absent passed; the forward codec (wire.cpp ~722-747) must take
-  the new kind. Written while (g3) waits for TSan cores (claim-board wait in the queue, three Pis busy to ~13:24Z).
+  Registers::forget_if_absent(), forget_on's only_absent passed; the forward codec (decode_forward) takes kind 5,
+  with no value and no expected. Uncommitted in wt-g4: the header (kind, static, method, apply()'s doc: a
+  conditional forget is passed on from a silent member as a compare-and-set is), a stub made as plain forget for
+  the red, the codec range. Next: the reds (a step-forced registers case, a forward case, the codec), then the code.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
