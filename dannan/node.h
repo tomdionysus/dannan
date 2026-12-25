@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "dannan/agree/file_store.h"
 #include "dannan/agree/registers.h"
 #include "dannan/context.h"
 #include "dannan/crypto/suite.h"
@@ -117,6 +118,12 @@ struct DANNAN_API NodeConfig {
   /// Agreement's genesis members, which serve a slot no acceptor has recorded, as version 0. None:
   /// no slot can be founded, nor changed until a set recorded elsewhere serves it.
   std::vector<identity::NodeId> agreement_genesis;
+  /// The operator's statement that no other node can have counted a promise of this one (cluster.agree.recover_alone,
+  /// 0.16.0): a cluster of one that lost its roster store, founded again by this act. Used only when the roster store
+  /// must recover, as Agreement::recover's RecoverOptions::alone, refused where the genesis set or a slot advert names
+  /// another node; logged at WARN and shown in Status. False, the default: a node that must recover and hears nobody
+  /// waits, saying why.
+  bool agreement_recover_alone = false;
   /// The longest value a commit notice this node sends carries inline (cluster.agree.notice_inline,
   /// 0.13.0): at most agreement_notice_ceiling; a longer one goes as its version only.
   size_t agreement_notice_inline = agree::default_notice_inline;
@@ -593,6 +600,9 @@ class DANNAN_API Node final : public Context {
   // The schedule's way: each step, then the next after its interval, until the node stops.
   void schedule_loops();
   void scheduled_membership();
+  // Recovers the roster space where its store was lost under a kept id, tried again until it holds; then advertises
+  // the roster proposal, so a node recovering is never counted for the roster's founding.
+  void recover_roster();
   void scheduled_telemetry(contract::TimePoint last_gossip);
   void scheduled_roster();
   void scheduled_connectivity(std::shared_ptr<ConnectivityState> state);
@@ -736,6 +746,14 @@ class DANNAN_API Node final : public Context {
   std::unique_ptr<agree::Agreement> _agreement;
   // Founding: declared after the agreement it adopts into, so it goes first.
   std::unique_ptr<agree::Founding> _founding;
+  // The roster space's store (0.16.0), held to tell whether it votes; this node's roster proposal, advertised once it does.
+  std::shared_ptr<agree::FileStore> _roster_store;
+  net::Bytes _roster_proposal;
+  // Why the roster store is held back from voting, empty when it votes; and the operator's statement, once used.
+  // Lock order: taken with no other lock held.
+  mutable contract::Mutex _roster_store_mutex;
+  std::string _roster_store_why DANNAN_GUARDED_BY(_roster_store_mutex);
+  std::string _recovered_alone DANNAN_GUARDED_BY(_roster_store_mutex);
   // The roster space's facade and keeper (0.16.0, the placement paper, part 1), after the agreement they write through.
   std::unique_ptr<agree::Registers> _roster_registers;
   std::unique_ptr<placement::RosterKeeper> _roster_keeper;

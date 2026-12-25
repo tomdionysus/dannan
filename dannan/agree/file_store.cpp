@@ -302,6 +302,15 @@ void FileStore::lose(const std::string& why) {
 }
 
 bool FileStore::append(Slot slot, const Held& after) {
+  if (_options.before_first_keep && !_marked) {
+    try {
+      _options.before_first_keep();
+    } catch (const std::exception& error) {
+      lose(std::string("its first keep could not be marked: ") + error.what());
+      return false;
+    }
+    _marked = true;
+  }
   Writer payload;
   payload.u64(_sequence + 1);
   payload.u32(slot);
