@@ -151,6 +151,22 @@ TEST(SimFounding, ARunningClusterIsFoundedLiveAndEveryNodeAdopts) {
   EXPECT_FALSE(watch.left) << *watch.left;
 }
 
+// An unfounded cluster's waits name what they wait on (0.16.0, Louhi): the roster driver's reason says the cluster is
+// not yet founded, and ends in no empty reason after its last colon.
+TEST(SimFounding, AnUnfoundedNodeSaysItIsNotYetFounded) {
+  World world(1611);
+  SimNodes nodes(world, 3, {}, 0, 0, false);
+  unfounded(nodes);
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until([&] { return know(nodes, all(nodes)) && !nodes.node(0).context().diagnostics().roster_why.empty(); }, steps));
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto why = nodes.node(i).context().diagnostics().roster_why;
+    EXPECT_NE(why.find("not yet founded"), std::string::npos) << "node " << i << ": " << why;
+    ASSERT_GE(why.size(), 2u);
+    EXPECT_NE(why.substr(why.size() - 2), ": ") << "node " << i << ": " << why;
+  }
+}
+
 // 2. A rolling upgrade: a node that neither answers founding nor fetches (a 0.15 node's shape) blocks the act while it is
 // active, stays active on both sides with no record, and adopts once it can; the record's advert decodes under the
 // default RecordLimits, 0.15's included.

@@ -14,12 +14,14 @@
 #include <boost/asio/io_context.hpp>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "dannan/placement/roster_driver.h"
+#include "dannan/test/fixtures/recording_sink.h"
 
 namespace dannan::placement {
 namespace {
@@ -144,6 +146,35 @@ TEST(RosterDriver, AStepNotDoneIsTriedAgainAfterTheRetryAndTheNextWaits) {
   EXPECT_EQ(fakes.steps(), (std::vector<std::string>{"found", "found", "join", "join", "place", "place"}));
   EXPECT_EQ(driver.standing().step, "done");
   EXPECT_EQ(driver.standing().why, "");
+}
+
+// A step not done for the same reason is said once, not at every try (0.16.0, Louhi: an unfounded node said both
+// lines every second): said again when the reason changes, and when a step is done.
+TEST(RosterDriver, AStepNotDoneForTheSameReasonIsSaidOnce) {
+  Fakes fakes;
+  auto sink = std::make_shared<test::RecordingSink>();
+  auto ports = fakes.ports();
+  ports.log.emplace(sink, "roster");
+  RosterDriver driver(std::move(ports));
+  driver.start();
+  fakes.settle();
+  for (int i = 0; i < 5; ++i) {
+    fakes.answer("found", not_done("the cluster is not founded yet"));
+    fakes.wait_out(2s);
+  }
+  EXPECT_EQ(sink->count(status::LogLevel::info, "not done"), 1u);
+  EXPECT_EQ(driver.standing().why, "the cluster is not founded yet");
+  fakes.answer("found", not_done("a minority side"));
+  fakes.wait_out(2s);
+  EXPECT_EQ(sink->count(status::LogLevel::info, "not done"), 2u);
+  fakes.answer("found", not_done("a minority side"));
+  fakes.wait_out(2s);
+  EXPECT_EQ(sink->count(status::LogLevel::info, "not done"), 2u);
+  fakes.answer("found", done());
+  EXPECT_EQ(sink->count(status::LogLevel::info, "found already held"), 1u);
+  // The next step's first failure is said, though its reason is the last step's.
+  fakes.answer("join", not_done("a minority side"));
+  EXPECT_EQ(sink->count(status::LogLevel::info, "join not done"), 1u);
 }
 
 // A port that throws is a try not done: said, and tried again after the retry.
