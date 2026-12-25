@@ -12,6 +12,24 @@ with its seeds and the peers it knows; each merges what it is sent, the newer re
 change to a node's own record (a new advert, say) can also be pushed straight to every peer
 (dannan::Nodes::advertise with a deadline), for a hosted system that must know its peers hold it.
 
+Which copy wins. A record carries the wall time its node last changed it (`seen_unix_ms`). Between
+gossiped or direct copies the newer one wins. A record from the node itself, its handshake or a push on
+its own connection, also replaces a held copy whose stamp is ahead of this node's wall: gossip carries no
+signature, so a copy stamped far ahead, by a member forging it or by a node whose clock once ran fast,
+could otherwise pin the node's address, adverts and failure domain until the node's own wall caught up.
+For the same reason a gossiped stamp, and a stamp loaded from the roster file, is held to this node's
+wall plus `RosterLimits::stamp_tolerance` (a minute by default, in `NodeConfig::roster_limits`). A held
+stamp at or behind the wall is honest, so a handshake carrying an older copy (the record as it was when the
+handshake began) never undoes newer gossip. The bounded exception: a node whose wall runs ahead of this
+one's, by less than the tolerance, has its gossip held ahead of this wall, and a stale handshake of its can
+replace that copy until the next exchange; it stops once this wall passes the held stamp. A node whose
+wall runs further ahead than the tolerance has its stamps held back, so two of its changes reaching a
+peer within one millisecond of the peer's wall keep the first until the next. A member re-sending forged
+stamps alternates with the owner's word; signed records end that. In
+certificate mode a node's id is pinned at the handshake, so a wrong address isolates a node and never
+impersonates it; in key mode every key holder is trusted with every record. Owner-signed records are on
+the 0.17.0 list.
+
 A node is **active** while it has been heard of within `dead_after` (thirty seconds), directly or by
 gossip. One not heard of for that long leaves the active roster but is still known; one not heard of
 for `forget_after` (thirty days) is forgotten. A roster watch (dannan::Nodes::watch) tells each silence longer
