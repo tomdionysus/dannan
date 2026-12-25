@@ -72,8 +72,8 @@ struct Bed {
   }
 
   World world{3};
-  SimNodes nodes;
   std::vector<std::vector<uint8_t>> served;
+  SimNodes nodes;
   bool joined = false;
 };
 
