@@ -35,9 +35,10 @@
   its first start, a node upgraded from 0.15.0) an empty roster store votes at once, as before. The mark is a file
   of its own because a 0.15.0 node reads `node-id` as the id alone, so a rollback still starts. Test setup: the
   test `Recovery.AClusterOfOneRecoversAtOnce` now passes the option, and a new test beside it asserts the refusal
-  without it. New: `agree::RecoverOptions`, `FileStoreOptions::before_first_keep`, `identity::roster_kept` and
-  `identity::mark_roster_kept`. See docs/guide/founding.md, "Losing state, and recovering alone".
-  is not stopped;
+  without it. New: `agree::RecoverOptions`, `agree::recovery_deadline(step)` (the deadline to give a recovery:
+  `recovery_wait`, then the step, so that none falls within the wait, where `recover` refuses it at once),
+  `FileStoreOptions::before_first_keep`, `identity::roster_kept` and `identity::mark_roster_kept`. See
+  docs/guide/founding.md, "Losing state, and recovering alone".
 - Changed: `Identity::derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`, announced as
   going in 0.16.0, stay through 0.16.x, so a hosted store can still open state sealed under them until it has
   re-sealed. They are for reading existing state only.
