@@ -3633,12 +3633,16 @@ void spread_from_lone_genesis(World& world, Cluster& cluster) {
 }
 
 // It starts with 1 and 2 unheard: no advert of theirs, no answer. It must not take itself for alone and vote from
-// nothing; it fails, saying no other node could be asked, and is not made ready.
+// nothing; it fails, saying no other node could be asked, and is not made ready. 1 and 2 are stopped first: alive,
+// either republishes its advert when it keeps a record it learned late, and is then heard of.
 TEST(Recovery, AWipedLoneGenesisNodeHearingNobodyDoesNotVote) {
   World world(72);
   Cluster cluster(world, 3, NetworkFaults{}, true, 1);
   spread_from_lone_genesis(world, cluster);
-  for (const size_t j : {1u, 2u}) cluster.withdraw_advert(j, Agreement::slot_advert(Cluster::space));
+  for (const size_t j : {1u, 2u}) {
+    cluster.crash(j);
+    cluster.withdraw_advert(j, Agreement::slot_advert(Cluster::space));
+  }
   cluster.restart(0, true, false);
   cut_off(cluster, 0);
   Recovered into;

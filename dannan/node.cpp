@@ -1937,8 +1937,9 @@ void Node::recover_roster() {
   const auto gate = _scheduled;
   if (!gate->load()) return;
   const auto alone = _config.agreement_recover_alone;
+  // A recovery reads nothing for recovery_wait; its deadline is that wait plus a step's.
   _agreement->recover(
-      placement::roster_space, placement::ServedGatePorts{}.deadline, _io.get_executor(), {},
+      placement::roster_space, agree::recovery_wait + placement::ServedGatePorts{}.deadline, _io.get_executor(), {},
       [this, gate, alone](agree::Outcome out) {
         gate_of(gate).run([&] {
           if (!out.committed) {
