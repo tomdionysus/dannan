@@ -100,8 +100,12 @@ What each loss does:
   once, and the others see a new member. Its old id is retired as any departed node's is.
 - **The roster directory alone, the id and its mark kept.** The roster store is empty under an id that has
   answered: it must not vote from nothing. The node holds the roster space back (Status lists it among the held
-  spaces, with why), recovers it from its peers with `Agreement::recover`, and only then votes and advertises its
-  roster proposal, so a node still recovering is never counted for the roster's founding.
+  spaces, with why), recovers it from its peers with `Agreement::recover`, and only then votes. Its roster proposal
+  stays advertised throughout, since its peers serve the space only to a node that advertises it; beside it the
+  record carries `dannan.roster.recovering` until the recovery commits, and a founding passes a node with that mark
+  over, so a node still recovering is never counted for the roster's founding, and founds nothing itself. In a set
+  of two the recovery reads from the one peer: the read that catches a node up commits on the others it needs to
+  meet every majority it can have been in (`Agreement::catch_up`).
 - **One served space's directory.** The served-spaces gate holds that space back and recovers it, as for a restore.
 - **The mark and the roster directory together, `node-id` kept.** This looks like an id's first start, and the
   roster store votes at once. It takes deleting two named things by hand; delete the whole state directory instead.
