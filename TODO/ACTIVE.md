@@ -40,8 +40,15 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 20:45Z. Running in the background: `sh build/m1-run.sh` on a claimed Pi (claim m1, log build/m1-run.log, then m1-red.log, m2-red.log, p1-green.log), the simfix resume
-  (build/simfix-resume.log), CI 51833812778 on 11b01f78 (build/ci-11b01f78.log). (c1) WRITTEN, NOT YET BUILT**
+- **NOW, 2026-12-25 19:35Z.** Develop CI 51833812778 on 11b01f78 GREEN. OWED: the reply to the coordinating
+  session on its admin-interface ruling, which timed out twice on its socket; resend: "the dannan::admin kit
+  depends on no host name or origin: never reads Host, no Location or redirect, fixed relative routes, opaque
+  tokens with <service> scopes and no iss or aud URL, Origin read only for CORS against operator-configured
+  ApiOptions::cors_origins (api.cpp:778-780, empty by default, Vary: Origin), sign-on reads the client address and
+  the scheme only; no admin app or UI, so nothing to change". Order of builds once cores come: (p1) result, then
+  (c1) (expected green), (u1) red then tip, (s1).
+- Running in the background: `sh build/m1-run.sh` on a claimed Pi (claim m1, log build/m1-run.log, then m1-red.log, m2-red.log, p1-green.log), the simfix resume
+  (build/simfix-resume.log). (c1) WRITTEN, NOT YET BUILT**
   on feature/acceptor-clock (build/wt-c1, pushed): 7beee092 the statement in agreement.h's class doc ("an
   acceptor's votes never depend on its node's clocks") with RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes
   (two nodes, node 1's TxnClock throws ClockOutOfBounds: its own transaction refused, node 0's change and
