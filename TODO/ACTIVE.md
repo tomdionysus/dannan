@@ -358,6 +358,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   ACCEPTED by the coordinating session: http_static_site_test.cpp:272's premise restated against a reserved assets
   prefix (the test stays), named in the commit and the 0.17.0 notes since it alters StaticSite for every site.
   The reds run once (c) is accepted, with no cores taken from 0.16.0.
+  Draft 6 (with the coordinating session for acceptance) adds: on the kit's admin site a file is served only under a
+  reserved name (assets/, the module's prefix), every other path under the base answers the page even if a file of
+  that name exists (a StaticSite option; other sites keep looking files up); health, ready and session stay
+  reserved under every base (404 there), health and ready served at the listener's root only.
   (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
   a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
   view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
