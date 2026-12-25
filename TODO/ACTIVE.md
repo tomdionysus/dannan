@@ -40,7 +40,17 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 19:30Z. (p1) M1 WRITTEN, NOT YET BUILT.** feature/lone-genesis-recover (build/wt-lone), pushed:
+- **NOW, 2026-12-25 20:10Z. (p1) M1 AND M2 WRITTEN, NOT YET BUILT; waiting in the claim queue (wait name m1).**
+  M2 on the same branch: 1eee650d the reds (RosterKeeper.AFoundingPassesOverAMemberStillRecoveringAndItFoundsNothing;
+  node_test's held-back test now asserts the proposal kept and the mark set, the ruled design, and the two recovery
+  tests assert the mark cleared), e51bb1e8 the fix (roster.h roster_recovering_advert "dannan.roster.recovering";
+  Candidate::recovering; found() passes a marked member over, naming it, and a marked self founds nothing; node.cpp
+  always advertises the proposal, sets the mark while the store recovers, clears it once recovered; founding.md).
+  NEXT: once granted, `sh build/m1-run.sh <address>` (M1 red, M2 red, then the tip with the named tests; logs
+  build/m1-red.log, m2-red.log, p1-green.log), release, send the coordinating session the result and the M1 rule
+  correction, then the (p1) gate (merge develop first), CHANGELOG entries, rec.py 'p1', land, tell Dagda. Also
+  done this period: Manannan's HTTPS-trust question answered (intended since 0.15.0; docs/upgrading.md fixed,
+  11b01f78; CI 51833812778 followed). Earlier, 19:30Z: (p1) M1 WRITTEN, NOT YET BUILT. feature/lone-genesis-recover (build/wt-lone), pushed:
   dcdc5e7c the reds (agree_caspaxos_test.cpp, TEST(CatchUp, ...): the count for 2 to 5 nodes with odd sizes
   unchanged, refusals it can spare, a competitor below, above every majority, and above during the read for 2, 3 and
   4 nodes, a node that kept its promises), with Attempt::catching_up() a stub that only checks its arguments;
