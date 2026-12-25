@@ -450,6 +450,65 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     contract::Lock lock(founding);
     return genesis.nodes.empty();
   }
+  // Books `task` on the owner's schedule and keeps its Cancel until it runs or is taken back, so the
+  // agreement's end takes back every wait it left (0.16.0): a deadline, a retry, a sweep's. Once that
+  // end has come, nothing more is booked. The Cancel given takes back this one.
+  contract::Cancel schedule(std::chrono::milliseconds after, std::function<void()> task) {
+    uint64_t id = 0;
+    {
+      contract::Lock lock(waits_mutex);
+      if (waits_closed) return [] {};
+      id = ++wait_ids;
+      waits.emplace(id, contract::Cancel{});
+    }
+    auto cancel = schedule_port(after, [weak = weak_from_this(), id, task = std::move(task)] {
+      if (const auto owner = weak.lock()) owner->forget_wait(id);
+      task();
+    });
+    bool kept = false;
+    {
+      contract::Lock lock(waits_mutex);
+      if (const auto at = waits.find(id); at != waits.end()) {
+        at->second = cancel;
+        kept = true;
+      }
+    }
+    // Taken back by the end while it was booked: taken back here, outside the lock.
+    if (!kept && cancel) cancel();
+    return [weak = weak_from_this(), id] {
+      if (const auto owner = weak.lock()) owner->take_back(id);
+    };
+  }
+  void take_back(uint64_t id) {
+    contract::Cancel cancel;
+    {
+      contract::Lock lock(waits_mutex);
+      if (auto taken = waits.extract(id)) cancel = std::move(taken.mapped());
+    }
+    if (cancel) cancel();
+  }
+  void take_back_all() {
+    std::map<uint64_t, contract::Cancel> taken;
+    {
+      contract::Lock lock(waits_mutex);
+      waits_closed = true;
+      taken.swap(waits);
+    }
+    for (auto& [_, cancel] : taken)
+      if (cancel) cancel();
+  }
+  void forget_wait(uint64_t id) {
+    std::map<uint64_t, contract::Cancel>::node_type gone;
+    contract::Lock lock(waits_mutex);
+    gone = waits.extract(id);
+  }
+  // The waits booked and not yet run or taken back. Lock order: nothing is taken under it, and a Cancel
+  // is called only outside it.
+  contract::Mutex waits_mutex;
+  std::map<uint64_t, contract::Cancel> waits DANNAN_GUARDED_BY(waits_mutex);
+  uint64_t wait_ids DANNAN_GUARDED_BY(waits_mutex) = 0;
+  bool waits_closed DANNAN_GUARDED_BY(waits_mutex) = false;
+
   Call call;
   Advertises advertises;
   const contract::TimeSource* time;
@@ -459,7 +518,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   const crypto::Hash* hash = nullptr;
   // Each served store goes through it; empty: served as given.
   Wrap wrap;
-  Schedule schedule;
+  // The owner's schedule; booked through schedule(), never directly.
+  Schedule schedule_port;
   Publish publish;
   Adverts adverts;
   // Each space's slot bitmap, as last published. Held across the publish, so two keeps never
@@ -1706,13 +1766,14 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     return std::min(core->tuning.first_round * (int64_t{1} << doublings), left());
   }
 
-  // What the deadline's wait holds: the run until it finishes, then nothing. The schedule cannot be cancelled and its wait
-  // lives until the deadline (a timer, or a simulation's event), so a wait owning the run would keep every finished run, its
-  // change and its caller's functions a deadline long; one holding it weakly would let go a run nothing else holds, one whose
-  // peers' questions were dropped, before the deadline could answer it (0.16.0). Touched on the strand only. The wait alone
-  // owns it: a run owning it too would own itself, and outlive a node that stops with its waits unrun.
+  // What the deadline's wait holds: the run until it finishes, then nothing, and the wait taken back then (0.16.0). One
+  // holding the run weakly would let go a run nothing else holds, one whose peers' questions were dropped, before the
+  // deadline could answer it. Touched on the strand only, which it keeps, so the wait holds the Watch and nothing else.
+  // The wait alone owns it: a run owning it too would own itself, and outlive a node that stops with its waits unrun.
   struct Watch {
     std::shared_ptr<Run> run;
+    asio::strand<asio::any_io_executor> strand;
+    contract::Cancel cancel;
   };
   std::weak_ptr<Watch> watch;
 
@@ -1721,12 +1782,13 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     const auto remaining = std::max(std::chrono::ceil<std::chrono::milliseconds>(deadline - core->time->now()), std::chrono::milliseconds(0));
     auto waiting = watch.lock();
     if (!waiting) {
-      waiting = std::make_shared<Watch>();
+      waiting = std::make_shared<Watch>(Watch{nullptr, strand, {}});
       watch = waiting;
     }
     waiting->run = shared_from_this();
-    core->schedule(remaining, [held = std::move(waiting), on = strand] {
-      asio::post(on, [held] {
+    auto& cancel = waiting->cancel;
+    cancel = core->schedule(remaining, [held = waiting] {
+      asio::post(held->strand, [held] {
         const auto self = held->run;
         if (!self || self->finished) return;
         if (self->late()) return self->fail(self->attempt ? self->attempt->why() : std::string(), true);
@@ -1735,9 +1797,14 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     });
   }
 
-  // A finished run is let go by its wait, in a turn of its own, so nothing of it is on the stack when it goes.
+  // A finished run is let go by its wait, in a turn of its own, so nothing of it is on the stack when it goes, and the
+  // wait is taken back.
   void let_watch_go() {
-    if (auto waiting = watch.lock()) asio::post(strand, [held = std::move(waiting)] { held->run.reset(); });
+    if (auto waiting = watch.lock())
+      asio::post(strand, [held = std::move(waiting)] {
+        held->run.reset();
+        if (const auto cancel = std::exchange(held->cancel, nullptr)) cancel();
+      });
   }
 
   // The owner's change and its reduction run within `step`: what one throws fails its change and
@@ -2348,10 +2415,11 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
   _core->hash = hash;
   _core->wrap = std::move(wrap);
   // The default: a wait on the time source, which a stepped source in a test moves without a real wait.
-  _core->schedule = schedule ? std::move(schedule) : Schedule([executor = _core->executor, time](std::chrono::milliseconds after, std::function<void()> task) {
-    const auto wait = contract::TimeWait::start(executor, *time, time->now() + after, std::move(task));
-    return contract::Cancel([wait] { wait->cancel(); });
-  });
+  _core->schedule_port =
+      schedule ? std::move(schedule) : Schedule([executor = _core->executor, time](std::chrono::milliseconds after, std::function<void()> task) {
+        const auto wait = contract::TimeWait::start(executor, *time, time->now() + after, std::move(task));
+        return contract::Cancel([wait] { wait->cancel(); });
+      });
   contract::WriteLock lock(_core->forwarding);
   _core->forwarded = [this](std::string space, ReplicaSet set, Slot slot, RegisterOp op, std::chrono::milliseconds deadline, net::Progress moving,
                             std::function<void(Outcome)> done) {
@@ -2399,6 +2467,9 @@ Agreement::~Agreement() {
     contract::WriteLock lock(_core->lifetime);
     _core->closed = true;
   }
+  // Last, every wait still booked is taken back, and what it held let go (0.16.0): none could reach the
+  // owner now, and none is left on the owner's schedule.
+  _core->take_back_all();
 }
 
 Agreement::Table Agreement::table() const { return {_core->table.slots, _core->current_genesis()}; }
@@ -5029,6 +5100,7 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
   // by the wait alone. Touched on `steps` only.
   struct Watch {
     std::shared_ptr<Sweeping> sweep;
+    contract::Cancel cancel;
   };
   std::weak_ptr<Watch> watch;
 
@@ -5037,7 +5109,8 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     auto watching = std::make_shared<Watch>();
     watch = watching;
     watching->sweep = shared_from_this();
-    core->schedule(left(), [held = std::move(watching), on = steps] {
+    auto& cancel = watching->cancel;
+    cancel = core->schedule(left(), [held = watching, on = steps] {
       asio::post(on, [held] {
         if (const auto self = held->sweep) self->stop("the deadline passed");
       });
@@ -5050,7 +5123,11 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     asio::post(executor, [done = std::move(done), out = out] { done(out); });
     done = nullptr;
     // Let go in a turn of its own, so nothing of the sweep is on the stack when it goes.
-    if (auto watching = watch.lock()) asio::post(steps, [held = std::move(watching)] { held->sweep.reset(); });
+    if (auto watching = watch.lock())
+      asio::post(steps, [held = std::move(watching)] {
+        held->sweep.reset();
+        if (const auto cancel = std::exchange(held->cancel, nullptr)) cancel();
+      });
   }
   void stop(const std::string& why) {
     out.why = why + (forgetting ? " forgetting cleared names" : "") + " at slot " + std::to_string(slot) + (out.why.empty() ? "" : "; before it, " + out.why);
