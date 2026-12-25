@@ -40,10 +40,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25.** Order now: (g3) [TSan green running], (g4) [green, waits on (g3)], (g6) [red and cause], (g5)
-  [reds then code], then parts 6, 3, 2, 4, 5, 7. Waiting on nobody but the runs. Running: the (g3) TSan green on
-  a claimed Pi (log build/g3-tsan-green.log; scp /root/dannan-wt-chain2/g3-tsan-green.log back, release claim
-  "main"); hosted CI for fcc17a4e (build/ci-fcc17a4e.log; 6f20af22's passed). Answered 2026-12-25, no work asked:
+- **NOW, 2026-12-25 14:00Z.** Order now: (g3) [gate running], (g4) [green, waits on (g3)], (g6) [red and cause], (g5)
+  [reds then code], then parts 6, 3, 2, 4, 5, 7. Waiting on nobody but the runs. (g3)'s TSan green passed 50 of
+  50, no report (build/g3-tsan-green-full.log), reported to the coordinating session. Running: (g3)'s one gate on
+  a claimed Pi, develop's tip 04e43248 merged in as 86f0fbc5 (build/g3-gate.log; write the passed count to
+  build/g3-gate-count.txt, then land with ../land.sh feature/cancel-schedule ../g3-msg.txt g3; rec.py entry and
+  message are written). Hosted CI for fcc17a4e passed. Answered 2026-12-25, no work asked:
   Dagda's L2 questions on using a slot's serving set as a head space's holder set (read yes but a hint; no
   set-change notice for a slot not served; catch_up does not gate the move and on_slots names no old set; one
   member at a time via the space's own Wanted; size and capability per space). Should Dagda ask for on_slots to
