@@ -427,6 +427,9 @@ inline constexpr std::chrono::milliseconds promise_life{10000};
 /// before its restart is past promise_life; a tenth more, for clocks that do not run at one rate.
 /// Whoever recovers by catch_up() alone owes the same wait, from the restart.
 inline constexpr std::chrono::milliseconds recovery_wait = promise_life + promise_life / 10;
+/// The deadline to give Agreement::recover() for reads that each take up to `step`: recovery_wait, then
+/// `step`. Derived here so that no caller's deadline falls within the wait, where recover() refuses it.
+constexpr std::chrono::milliseconds recovery_deadline(std::chrono::milliseconds step) { return recovery_wait + step; }
 
 /// The runtime's pacing and bounds (0.13.0, the audit: the caller's, these defaults as before).
 /// None of it is on the wire, so nodes of one cluster may differ.

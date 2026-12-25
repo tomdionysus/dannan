@@ -1915,6 +1915,20 @@ TEST(Recovery, AnAgreementDestroyedInTheWaitEndsIt) {
   EXPECT_NE(out->why.find("the node is stopping"), std::string::npos) << out->why;
 }
 
+// The derived deadline is past the wait by the step, and a recovery given it is not refused for it.
+TEST(Recovery, TheDerivedDeadlineLeavesTheStepAfterTheWait) {
+  static_assert(recovery_deadline(std::chrono::milliseconds(0)) == recovery_wait);
+  EXPECT_EQ(recovery_deadline(10000ms) - recovery_wait, 10000ms);
+  World world(60);
+  Cluster cluster(world, 3, NetworkFaults{});
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, 2, into, recovery_deadline(10000ms));
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(cluster.store(2).ready());
+}
+
 // A deadline the wait alone would use up is refused at once, saying how long the wait is.
 TEST(Recovery, ADeadlineWithinTheWaitIsToldAtOnce) {
   World world(59);
