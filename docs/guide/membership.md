@@ -12,6 +12,20 @@ with its seeds and the peers it knows; each merges what it is sent, the newer re
 change to a node's own record (a new advert, say) can also be pushed straight to every peer
 (dannan::Nodes::advertise with a deadline), for a hosted system that must know its peers hold it.
 
+Which copy wins. A record carries the wall time its node last changed it (`seen_unix_ms`). Between
+gossiped copies the newer one wins. A record from the node itself, its handshake or a push on its own
+connection, wins whatever the stamps: gossip carries no signature, so a copy stamped far ahead, by a
+member forging it or by a node whose clock once ran fast, could otherwise pin the node's address, adverts
+and failure domain until the node's own wall caught up. For the same reason a gossiped stamp, and a stamp
+loaded from the roster file, is held to the node's own wall plus `RosterLimits::stamp_tolerance` (a
+minute by default, in `NodeConfig::roster_limits`). The trade: a handshake's copy older than gossip
+already held is taken, until the next exchange carries the newer copy, one heartbeat; and a node whose wall
+runs further ahead of a peer's than the tolerance has its stamps held back to the peer's, so two of its
+changes reaching that peer within one millisecond of the peer's wall keep the first until the next. In
+certificate mode a node's id is pinned at the handshake, so a wrong address isolates a node and never
+impersonates it; in key mode every key holder is trusted with every record. Owner-signed records are on
+the 0.17.0 list.
+
 A node is **active** while it has been heard of within `dead_after` (thirty seconds), directly or by
 gossip. One not heard of for that long leaves the active roster but is still known; one not heard of
 for `forget_after` (thirty days) is forgotten. A roster watch (dannan::Nodes::watch) tells each silence longer
