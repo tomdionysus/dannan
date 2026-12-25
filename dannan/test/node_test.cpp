@@ -3672,7 +3672,12 @@ TEST(Node, AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer) {
         return b.context().nodes().self().adverts.contains(placement::roster_space) &&
                std::none_of(held.begin(), held.end(), [](const auto& space) { return space.space == placement::roster_space; });
       },
-      30s));
+      30s))
+      << [&] {
+           std::string out;
+           for (const auto& space : b.context().diagnostics().held_spaces) out += space.space + ": " + space.why + "; ";
+           return out;
+         }();
   EXPECT_TRUE(b.context().diagnostics().recovered_alone.empty());
   const auto read = roster_of(b, io);
   ASSERT_TRUE(read.done) << read.why;

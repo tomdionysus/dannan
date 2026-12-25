@@ -1929,6 +1929,25 @@ TEST(Recovery, TheDerivedDeadlineLeavesTheStepAfterTheWait) {
   EXPECT_TRUE(cluster.store(2).ready());
 }
 
+// A wiped node of a set of two recovers from its one peer (0.16.0, a lone-genesis pair): every majority it was in held
+// that peer, so the peer alone tells it everything that counted.
+TEST(Recovery, AWipedNodeOfTwoRecoversFromItsOnePeer) {
+  World world(62);
+  Cluster cluster(world, 2, NetworkFaults{});
+  const auto name = numbered(7);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, name, reply("kept")).committed);
+  cluster.crash(1);
+  cluster.restart(1, true, false);
+  ASSERT_FALSE(cluster.store(1).ready());
+  Recovered into;
+  const auto out = recovered(world, cluster, 1, into, recovery_deadline(10000ms));
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(cluster.store(1).ready());
+  const auto found = into.registers.find({Slot{0}, name});
+  ASSERT_NE(found, into.registers.end());
+  EXPECT_EQ(found->second.first, reply("kept"));
+}
+
 // A deadline the wait alone would use up is refused at once, saying how long the wait is.
 TEST(Recovery, ADeadlineWithinTheWaitIsToldAtOnce) {
   World world(59);
