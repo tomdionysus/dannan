@@ -405,7 +405,9 @@ struct DANNAN_API Diagnostics {
   contract::HlcStats hlc;
   /// A served space the served-spaces gate holds back from voting (0.16.0, placement/served_gate.h), and why.
   struct HeldSpace {
+    /// The space's name.
     std::string space;
+    /// Why it is held: not yet named and acknowledged, or recovering after a restore.
     std::string why;
   };
   /// Every served space held back now: one not yet named and acknowledged, or one recovering after a restore.
