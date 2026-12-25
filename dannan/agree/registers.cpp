@@ -275,7 +275,8 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
     const auto call = of(shared, op.name, deadline, std::move(executor), std::move(done));
     if (!call) return;
     call->moving = std::move(moving);
-    if (!(op.kind == RegisterOp::Kind::forget ? call->forgetting() : call->changing(fn_of(op)))) return;
+    const bool forgets = op.kind == RegisterOp::Kind::forget || op.kind == RegisterOp::Kind::forget_if_absent;
+    if (!(forgets ? call->forgetting() : call->changing(fn_of(op)))) return;
     if (forwards) call->op = std::move(op);
     call->start();
   }
@@ -1104,6 +1105,11 @@ void Registers::read(Name name, std::chrono::milliseconds deadline, asio::any_io
 }
 
 void Registers::forget(Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+  const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
+  if (call && call->forgetting()) call->start();
+}
+
+void Registers::forget_if_absent(Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
   const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
   if (call && call->forgetting()) call->start();
 }

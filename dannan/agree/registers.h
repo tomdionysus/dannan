@@ -49,6 +49,9 @@ struct DANNAN_API RegisterOp {
     compare_and_set = 3,
     /// The name is deleted (Registers::forget).
     forget = 4,
+    /// The name is deleted if it holds no value now (Registers::forget_if_absent, 0.16.0); otherwise declined,
+    /// with the value that stands as Outcome::values. Safe to try again: it never deletes a value.
+    forget_if_absent = 5,
   };
   /// What it does.
   Kind kind = Kind::set;
@@ -69,6 +72,8 @@ struct DANNAN_API RegisterOp {
   }
   /// The name is deleted.
   static RegisterOp forget(Name name) { return {Kind::forget, std::move(name), std::nullopt, std::nullopt}; }
+  /// The name is deleted if it holds no value.
+  static RegisterOp forget_if_absent(Name name) { return {Kind::forget_if_absent, std::move(name), std::nullopt, std::nullopt}; }
 };
 
 /// A page of one slot's names (Registers::names, 0.16.0): what was proven, and by whom.
@@ -212,6 +217,11 @@ class DANNAN_API Registers {
   void read(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// Deletes `name` (Agreement::forget).
   void forget(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+  /// Deletes `name` only if it holds no value (0.16.0): a name cleared, and written again by another before
+  /// this is decided, keeps what was written, and the call declines with it as Outcome::values. To free a
+  /// name once nothing holds it: clear it, then this, which never takes a value written between. A
+  /// transaction's lock declines it as it does forget(). Safe to try again.
+  void forget_if_absent(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
 
   /// Makes `op` (0.16.0): here, as change() or forget() would, on a node in the slot's set; from a node
   /// outside it, forwarded to a member, which makes it as its own call and answers the whole Outcome.
@@ -219,8 +229,9 @@ class DANNAN_API Registers {
   /// old to know forwarding) is passed for the next, whatever the operation. One that goes silent is passed
   /// only for a compare-and-set, which applied twice declines; a set, a clear or a forget whose member
   /// goes silent is told `unknown` (it may have taken effect, once), as a member's own call is when its
-  /// round goes silent, since another member would apply it again over any write between. A caller that
-  /// must retry safely uses compare_and_set. With no member that would make it, the caller is told
+  /// round goes silent, since another member would apply it again over any write between. A conditional
+  /// forget is passed as a compare-and-set is: applied twice, it still deletes no value. A caller that
+  /// must retry safely uses compare_and_set or forget_if_absent. With no member that would make it, the caller is told
   /// Outcome::serving, as change() is.
   void apply(RegisterOp op, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
 
