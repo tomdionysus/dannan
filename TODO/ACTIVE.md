@@ -41,7 +41,7 @@ questions when you need to. Commit and push as required.").** Everything before 
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
 - **NOW, 2026-12-25 14:35Z.** Order: (g3) LANDED, (g4) [gate RUNNING on a claimed Pi, claim name g6-red,
-  build/g4-gate.log], (p1) lone-genesis recover [reds committed 39a20570, agree mend written, node level next, below], (g6) [red written; run on the same
+  build/g4-gate.log], (p1) lone-genesis recover [reds 39a20570, WIP a16b83dd unbuilt, below], (g6) [red written; run on the same
   claim after (g4)'s gate: develop via REMOTE=wt-chain2 tree build/wt-g6, then 0.14.2 tree build/wt-g6-0142],
   (g5) [reds then code; the agreement class added], then parts 6, 3 (with the founders fix), 2, 4, 5, 7. Hosted
   CI: develop run 51799279190 (211b448b, carries (g3)) being followed (build/ci-211b448b.log). (g4) next: gate on a claimed Pi from wt-g4, write build/g4-gate-count.txt,
@@ -74,17 +74,29 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   first vote restarts as a kept id and must recover (a lone new node states RecoverOptions{alone}), with its own
   test; (2) the docs say where the identity lives relative to the state directory, and what each loss (whole wipe,
   roster directory only, one space) does.
-  IN PROGRESS: worktree build/wt-lone, branch feature/lone-genesis-recover. Reds COMMITTED and pushed, 39a20570
-  (stub RecoverOptions ignored; snapshot worktree build/lone-red at that commit), in agree_registers_test.cpp
-  beside AClusterOfOneRecoversAtOnce (which now states the option): AWipedClusterOfOneRefusesWithoutTheStatement,
-  AWipedLoneGenesisNodeHearingNobodyDoesNotVote, ...RecoversOnceItsPeersAreHeard, ...FoundsNothingAlone,
-  TheAloneStatementIsRefusedWhereAnotherMemberIsKnown. Not yet run red: run filter 'Recovery.*' on a claimed Pi
-  from build/lone-red. Agree-layer mend WRITTEN, uncommitted in wt-lone (Recovery::another() replaces alone();
-  stated_alone set from the option; begin() refuses naming the other node; "nobody" finishes with nobody()).
-  Next: the node level: RecoverOptions from a NodeConfig operator statement, WARN and Status once; the roster
-  store's readiness from the identity write (find where node identity is created and persisted); the forced node
-  reds (kept id, lost roster directory: no roster vote, no roster of itself; crash between id creation and first
-  vote); docs/guide (the act, where identity lives, each kind of loss); CHANGELOG "Changed"; gate; rec.py p1.
+  RULED further 2026-12-25 (the coordinating session) on this session's findings that init-custody creates the id
+  before the first start (supervise/node_program.cpp:403) and that every 0.15.0 node upgrades with no roster
+  directory: the mark is state/roster-kept beside node-id (node-id cannot take a field: a 0.15.0 reader refuses
+  anything past the id, so a rollback would not start; say so in the commit). Absent: the id never served the roster,
+  an empty store votes at once; present with the store empty: lost, it recovers. The gap (mark and roster directory
+  lost together, node-id kept) is documented with the kinds of loss. Forced tests, red first: a whole 0.15.0 cluster
+  upgraded together founds its roster; a custody node's first start votes at once; a kept id with a lost roster
+  directory recovers; a crash after the mark and before the first vote recovers (a lone node states alone). (c): the
+  roster proposal advert only once the roster store is ready; forced case held recovering, not counted, then counted.
+  This session marks before the store's FIRST KEEP, not at its open (told to the coordinating session? NOT YET: tell
+  it): a Node built and destroyed unstarted (every node test does it to learn its id) opens the store and answered
+  nothing; marking before the first append is as safe, since nothing is answered before that append syncs.
+  IN PROGRESS: build/wt-lone, feature/lone-genesis-recover. 39a20570 the agree reds (snapshot build/lone-red; NOT
+  YET RUN RED: run 'Recovery.*' from build/lone-red on the g6-red claim after (g4)'s gate, then on the mend; send
+  both with commits to the coordinating session). a16b83dd WIP, unbuilt: agree mend (Recovery::another(),
+  stated_alone, "nobody" a named failure); FileStoreOptions::before_first_keep; identity::roster_kept and
+  mark_roster_kept; NodeConfig::agreement_recover_alone; Node::_roster_store, recover_roster() (retry, WARN and
+  Diagnostics::recovered_alone once recovered alone, roster in held_spaces while held), the proposal advert only
+  once ready. NEXT: agreement_tuning has no recovery_deadline or recovery_retry yet (node.cpp recover_roster uses
+  them): find the served gate's values or add them; the config key cluster.agree.recover_alone in
+  config/node_settings.cpp; the node reds (above, plus a lone kept id without the statement holds and with it
+  recovers and founds), red first; docs/guide (the act, where the id lives, each kind of loss, the gap); CHANGELOG
+  "Changed"; unit tests for before_first_keep and roster_kept; gate; rec.py p1; land; tell Dagda.
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
@@ -1388,6 +1400,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-25, the roster mark is a file beside node-id, written before the first keep (the coordinating session,
+  and this session on the timing).** node-id cannot take a field without stopping a node rolled back to 0.15.0;
+  "this start created the id" fails custody and the 0.15.0 upgrade. Marked at the first keep, not the open, since an
+  unstarted node opens the store and answers nothing.
 
 - **2026-12-25, the roster store's readiness follows the identity, not emptiness (the coordinating session).** A
   node that kept its id and lost its roster directory voted in the roster space from nothing (ready_if_empty,
