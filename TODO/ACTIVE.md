@@ -40,14 +40,17 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 21:35Z.** The claimed Pi dropped off TWICE today, both times in a TSan run (20:14Z, and about
-  21:30Z after the TSan build had passed, during the suite); a note is on the board, the claim released. Simfix:
-  ASan+UBSan GREEN 3240 of 3240, TSan build GREEN, TSan suite NOT YET RUN. Queued (wait simfix-tsan2, --only on the
-  other three Pis, 2 cores): the simfix TSan on a fresh tree there (TREE=wt-chain2 SAN=thread bash
-  ../gate-resume.sh <address> from build/wt-simfix; it builds TSan from scratch), then `sh build/m1-run.sh
-  <address>` for (p1) (NO RESULT YET), then (c1), the (u1) red and tip, (s1). Develop CI for the docs and plan pushes
-  (first run 51845769834) to be checked. (5d) and (5e) are 0.17.0, all ruled, nothing built before the 0.16.0 tag;
-  (5e) leads 0.17.0 since Anghammarad 0.2.0, Louhi's release and Aonbharr's first install wait on it.
+- **NOW, 2026-12-25 21:50Z.** Develop CI RED: run 51845769834 (2ecc110b, docs only), tsan (x86-64) only, a race in
+  the TEST SessionRoom.AWriteThatMakesRoomTellsTheRefusedSender (net_session_test.cpp:1688): HeldNews is destroyed
+  while the io thread's write completion (session.cpp:508) still pushes the third write into it; the test ends
+  without draining. The coordinating session agreed and set three conditions: (1) a forced red under TSan on a
+  claimed Pi, once, no timing luck; (2) green by waiting on a condition until the third write is held, then
+  releasing it, no sleeps; (3) look over the other SessionRoom tests for the same missing drain and report. Own
+  branch fix/session-room-drain; report the hash, both runs, and whether 51846950300 went red too. Simfix: ASan+UBSan
+  GREEN 3240 of 3240; the TSan suite is running DETACHED on the claimed Pi (claim simfix-tsan2, timeout 9000 s,
+  poll bvvvyzxxn, log build/simfix-tsan3.log) after two ssh-cut runs. Then `sh build/m1-run.sh <address>` for (p1)
+  (NO RESULT YET), then (c1), the (u1) red and tip, (s1). (5d) and (5e) are 0.17.0, all ruled, nothing built before
+  the 0.16.0 tag; (5e) leads 0.17.0 since Anghammarad 0.2.0, Louhi's release and Aonbharr's first install wait on it.
 - (c1) WRITTEN, NOT YET BUILT**
   on feature/acceptor-clock (build/wt-c1, pushed): 7beee092 the statement in agreement.h's class doc ("an
   acceptor's votes never depend on its node's clocks") with RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes
