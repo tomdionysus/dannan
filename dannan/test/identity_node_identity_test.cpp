@@ -99,6 +99,24 @@ TEST(NodeIdentity, LoadingAnIdMakesNothing) {
   EXPECT_THROW(load_node_id(state, files), std::runtime_error);
 }
 
+// The roster mark (0.16.0): absent until made, a file of its own beside node-id so a 0.15.0 reader of node-id still
+// starts, made once and kept; node-id is untouched by it.
+TEST(NodeIdentity, TheRosterMarkIsAFileOfItsOwnBesideTheId) {
+  test::TempDir dir;
+  storage::PosixFileSystem files;
+  crypto::openssl::SystemEntropy entropy;
+  const auto state = dir.path() / "state";
+  EXPECT_FALSE(roster_kept(state, files)) << "a missing state directory is unmarked, not an error";
+  const auto made = load_or_create_node_id(state, files, entropy);
+  EXPECT_FALSE(roster_kept(state, files));
+  mark_roster_kept(state, files);
+  EXPECT_TRUE(roster_kept(state, files));
+  EXPECT_TRUE(std::filesystem::exists(state / "roster-kept"));
+  mark_roster_kept(state, files);
+  EXPECT_TRUE(roster_kept(state, files));
+  EXPECT_EQ(load_node_id(state, files), made);
+}
+
 // One process per state path: a second lock is refused while the first is
 // held, and granted once it is released.
 TEST(StateLock, OneHolderAtATime) {

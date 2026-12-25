@@ -94,6 +94,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.path_class` | `public`, `punchable` or `relay_only`; none: classified |
 | `cluster.punch_ms`, `cluster.reprobe_ms` | a punch's window; the reprobe while incapable |
 | `cluster.agree.notice_inline` | bytes a commit notice carries inline (4096), up to the ceiling |
+| `cluster.agree.recover_alone` | the operator's statement that no other node can have counted this node's promises (off): a cluster of one that lost its roster store, founded again by this act; refused where another node is known; logged at WARN and shown in Status ([the guide](guide/losing-state.md)) |
 | `cluster.agree.notice_ceiling` | the most a notice carries inline, sent or taken (16384); alike on every node |
 | `cluster.agree.first_round_ms`, `.round_doublings` | an attempt's first wait for answers (250), doubled attempt by attempt up to this many times (16, at most 30) |
 | `cluster.agree.retry_jitter_ms` | the ceiling on a retry's random pause (50); 0: 1 ms, unjittered |

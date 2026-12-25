@@ -280,6 +280,46 @@ TEST_F(FileStoreTest, ACutLastRecordIsDroppedAndTheStoreStillVotes) {
   EXPECT_EQ(value_of(*store, 0, "c"), bytes("z"));
 }
 
+// before_first_keep (0.16.0, the roster mark): called once, before the store's first record is written, so whatever
+// it marks is durable before any keep is answered; a refused keep writes nothing and does not call it.
+TEST_F(FileStoreTest, TheFirstKeepIsMarkedOnceBeforeItIsWritten) {
+  int calls = 0;
+  size_t log_then = 0;
+  FileStoreOptions options;
+  options.directory = directory;
+  options.codec = appending();
+  options.before_first_keep = [&] {
+    ++calls;
+    try {
+      log_then = read("log").size();
+    } catch (const std::exception&) {
+      log_then = 0;
+    }
+  };
+  auto store = std::make_unique<FileStore>(io.get_executor(), disk, std::move(options));
+  EXPECT_FALSE(keep(*store, 0, held_of({{name("a"), delta(3, 2, "zz")}})).kept);  // refused: the base is not held
+  EXPECT_EQ(calls, 0) << "a refused keep binds nothing, so it needs no mark";
+  ASSERT_TRUE(keep(*store, 0, held_of({{name("a"), whole(1, "x")}})).kept);
+  EXPECT_EQ(calls, 1);
+  EXPECT_EQ(log_then, 0u) << "the mark came after a record was written";
+  ASSERT_TRUE(keep(*store, 0, held_of({{name("b"), whole(2, "y")}})).kept);
+  EXPECT_EQ(calls, 1);
+}
+
+// A mark that cannot be made: the keep is not kept, nothing is written, and the store votes no more.
+TEST_F(FileStoreTest, AFirstKeepThatCannotBeMarkedIsNotKept) {
+  FileStoreOptions options;
+  options.directory = directory;
+  options.before_first_keep = [] { throw std::runtime_error("no room"); };
+  auto store = std::make_unique<FileStore>(io.get_executor(), disk, std::move(options));
+  EXPECT_FALSE(keep(*store, 0, held_of({{name("a"), whole(1, "x")}})).kept);
+  EXPECT_FALSE(store->ready());
+  store.reset();
+  disk.crash();
+  store = open(false);
+  EXPECT_FALSE(value_of(*store, 0, "a").has_value());
+}
+
 TEST_F(FileStoreTest, AFailedSyncAnswersNotKeptAndTheStoreStopsVoting) {
   auto store = open();
   ASSERT_TRUE(keep(*store, 0, held_of({{name("a"), whole(1, "x")}})).kept);

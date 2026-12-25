@@ -3512,6 +3512,105 @@ TEST(Node, ARestartedNodeKeepsTheRosterAsItWas) {
   again.stop();
 }
 
+// The roster mark (0.16.0, the lone-genesis mend): a node built and never started, as an id made before the first
+// start is (init-custody, a 0.15.0 node upgraded), answered nothing and leaves no mark; its first start votes at once
+// and founds, and the mark is on disk once it has kept anything.
+TEST(Node, ANodeNeverStartedLeavesNoRosterMarkAndItsFirstStartVotesAtOnce) {
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  EXPECT_FALSE(std::filesystem::exists(dir.path() / "n" / "roster-kept")) << "a node that answered nothing is marked";
+  Node node(io.context, io.root.ports(), cfg);
+  node.start();
+  ASSERT_TRUE(eventually([&] { return node.context().diagnostics().roster_step == "done"; }, 30s)) << node.context().diagnostics().roster_why;
+  EXPECT_TRUE(std::filesystem::exists(dir.path() / "n" / "roster-kept"));
+  EXPECT_TRUE(node.context().diagnostics().recovered_alone.empty());
+  node.stop();
+}
+
+// A kept id whose roster directory was lost (0.16.0): the store under it answered before, so it must not vote from
+// nothing. It is held back, saying why, and its roster proposal is not advertised, so it is no candidate for the
+// founding; alone in its genesis set it hears nobody, and without the operator's statement it waits.
+TEST(Node, AKeptIdThatLostItsRosterDirectoryIsHeldBackAndNotCounted) {
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    ASSERT_TRUE(eventually([&] { return node.context().diagnostics().roster_step == "done"; }, 30s)) << node.context().diagnostics().roster_why;
+    node.stop();
+  }
+  std::filesystem::remove_all(dir.path() / "n" / "agreement" / "roster");
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  const auto held = [&] {
+    for (const auto& space : again.context().diagnostics().held_spaces)
+      if (space.space == placement::roster_space) return space.why;
+    return std::string{};
+  };
+  ASSERT_TRUE(eventually([&] { return held().find("RecoverOptions::alone") != std::string::npos; }, 30s)) << held();
+  EXPECT_FALSE(again.context().nodes().self().adverts.contains(placement::roster_space)) << "a node recovering is counted for the founding";
+  EXPECT_NE(again.context().diagnostics().roster_step, "done");
+  EXPECT_TRUE(again.context().diagnostics().recovered_alone.empty());
+  again.stop();
+}
+
+// The same, with the operator's statement (cluster.agree.recover_alone): the cluster of one is founded again by that
+// act. It recovers, votes, advertises its proposal and founds the roster; Status shows the statement.
+TEST(Node, AKeptIdThatLostItsRosterDirectoryRecoversAloneOnTheOperatorsStatement) {
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    ASSERT_TRUE(eventually([&] { return node.context().diagnostics().roster_step == "done"; }, 30s)) << node.context().diagnostics().roster_why;
+    node.stop();
+  }
+  std::filesystem::remove_all(dir.path() / "n" / "agreement" / "roster");
+  cfg.agreement_recover_alone = true;
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  ASSERT_TRUE(eventually([&] { return again.context().diagnostics().roster_step == "done"; }, 30s)) << again.context().diagnostics().roster_why;
+  EXPECT_TRUE(again.context().nodes().self().adverts.contains(placement::roster_space));
+  EXPECT_NE(again.context().diagnostics().recovered_alone.find("no other node can have counted its promises"), std::string::npos)
+      << again.context().diagnostics().recovered_alone;
+  for (const auto& space : again.context().diagnostics().held_spaces) EXPECT_NE(space.space, placement::roster_space) << space.why;
+  again.stop();
+}
+
+// A crash after the mark and before the first vote: the mark is there and the store empty, so it recovers, and a lone
+// node holds until its operator states it is alone.
+TEST(Node, ACrashAfterTheRosterMarkAndBeforeTheFirstVoteRecovers) {
+  Io io;
+  test::TempDir dir;
+  storage::PosixFileSystem fs;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  identity::mark_roster_kept(dir.path() / "n", fs);
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    const auto held = [&] {
+      for (const auto& space : node.context().diagnostics().held_spaces)
+        if (space.space == placement::roster_space) return true;
+      return false;
+    };
+    ASSERT_TRUE(eventually(held, 30s));
+    EXPECT_NE(node.context().diagnostics().roster_step, "done");
+    node.stop();
+  }
+  cfg.agreement_recover_alone = true;
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  ASSERT_TRUE(eventually([&] { return again.context().diagnostics().roster_step == "done"; }, 30s)) << again.context().diagnostics().roster_why;
+  again.stop();
+}
+
 // Agreement across the cluster (0.9.0): founded on A alone, the genesis, and grown to A and
 // B by a transfer; a change on both nodes' acceptors commits on both, and the other node's
 // strict read sees it; a node that does not advertise the space's capability is refused by
