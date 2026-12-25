@@ -378,6 +378,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   awaiting the coordinating session's confirmation: on routes that mark it, in the admin kit's Api, a captured decoded
   parameter matching ^~+(|\.|\.\.)$ loses one leading "~"; red: "~","~.","~..","~~","~~." give "",".","..","~","~.",
   and "~bob","~foo.","~~x" unchanged; an unmarked route gets all unchanged.
+  Route order refined (Tir Admin): the site is last of all, after other tails too (the router's last place); red: site
+  added first, then /v1/{path...}, GET /v1/nope answers the catch-all's 404. J (Hearth, not yet ruled by the
+  coordinating session): a GET route conditioned on named media types in Accept (q > 0, profile matched when named;
+  */* and none do not fit), the rest falling to the page; the router sets Vary: Accept on both answers (and 304s).
+  Answered: fits 0.17.0, in http::Router.
   (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
   a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
   view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
