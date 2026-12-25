@@ -51,7 +51,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
   placed from the agreed roster at a sequence named in the founding request (genesis only before a roster),
-  behind a capability; else 0.17.0 with a documented limit. Dagda waits on neither. Answered 2026-12-25, no work asked:
+  behind a capability; else 0.17.0 with a documented limit. Dagda waits on neither. RULED 2026-12-25 by the
+  coordinating session: 0.16.0, folded into part 3; not a documented limit (breaks the 2026-12-24 order).
+  Conditions: (1) red first on current code, a cluster with a majority of its genesis set retired cannot found a
+  new space, then green; (2) forced: acceptors at different roster sequences, one refuses naming its sequence, the
+  founding retries and succeeds once they agree; (3) forced: a 0.15 peer without the capability advert gets the
+  genesis path only while no roster is founded, and is refused, never misplaced, once one is; (4) the wire step
+  behind the capability, in the NOTICE and changelog; (5) the paper amended for version 0 of an unrecorded slot. Answered 2026-12-25, no work asked:
   Dagda's L2 questions on using a slot's serving set as a head space's holder set (read yes but a hint; no
   set-change notice for a slot not served; catch_up does not gate the move and on_slots names no old set; one
   member at a time via the space's own Wanted; size and capability per space). Should Dagda ask for on_slots to
@@ -1424,6 +1430,10 @@ once they are on apt.
 
 ## Decisions
 
+- **The founders hole is fixed in 0.16.0, in placement part 3 (the coordinating session, 2026-12-25).** A slot no
+  acceptor has recorded takes version 0 from the agreed roster at a sequence named in the founding request, the
+  genesis set only before a roster is founded. Reason: founders special for ever break "No node special, no
+  (permanent) role special" (2026-12-24), so it cannot ship as a documented limit.
 - **The v1 key bridges stay through 0.16.x (the coordinating session for Dagda, 2026-12-25).** derive_local_v1,
   crypto::Suite::kdf_v1 and identity::cluster_key_v1 were to go in 0.16.0; they stay, for reading existing state
   only, until Dagda's v20 re-seal. They were still on develop, so nothing is restored. Reason: removing them would
