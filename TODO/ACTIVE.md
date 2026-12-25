@@ -55,7 +55,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   lines every retry (placement/roster_driver.cpp:83, placement/served_gate.cpp:132), each ending in an empty reason
   (agree/registers.cpp:363, no member asked), and neither says "not founded". Fix: each line once and again only
   when its reason changes; name the unfounded state; never end a reason empty. Red first. After (c1), before (g6);
-  tell Louhi (uds:/tmp/cc-socks/42863.sock) when landed.
+  tell Louhi (uds:/tmp/cc-socks/42863.sock) when landed. WRITTEN, NOT YET BUILT on feature/unfounded-quiet
+  (build/wt-u1, pushed): 6d38e2de the reds (RosterDriver.AStepNotDoneForTheSameReasonIsSaidOnce,
+  ServedGate.AReadThatFailsForTheSameReasonIsSaidOnce, SimFounding.AnUnfoundedNodeSaysItIsNotYetFounded),
+  671a61ca the fix (driver and gate say a reason once per change; registers.cpp names a slot with no member;
+  founding.md, CHANGELOG). Build: red at 6d38e2de, then the tip, with RosterDriver.*:ServedGate.*:SimFounding.*.
   (p1) M1 AND M2 WRITTEN, RUNNING (m1-run.sh above).
   M2 on the same branch: 1eee650d the reds (RosterKeeper.AFoundingPassesOverAMemberStillRecoveringAndItFoundsNothing;
   node_test's held-back test now asserts the proposal kept and the mark set, the ruled design, and the two recovery
