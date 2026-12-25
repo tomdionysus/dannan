@@ -71,6 +71,9 @@ class DANNAN_API RosterKeeper {
     identity::NodeId id;
     /// Its `roster_space` advert's value; none where it publishes none, or one that is not a proposal.
     std::optional<Proposal> proposal;
+    /// Its record carries roster_recovering_advert: it recovers its roster store from its peers, advertising its
+    /// proposal so they serve it the space, and is no candidate for a founding until the mark is gone.
+    bool recovering = false;
   };
   /// The members a founding must hear from: every active member, this node among them or not. Called on a call's
   /// executor; must not wait.
