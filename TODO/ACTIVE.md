@@ -134,7 +134,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   the Release red on build/g4-red (Registers.*Conditional*), then the green on wt-g4 (Registers.*, RegistersTxn.*,
   Notices.*), logs build/g4-red.log and g4-green.log. Then at the develop merge add kind 5 to (g3)'s NOTICE beside Time::after;
   gate, rec.py 'g4', land.
-  (g5) ASKED OF THE MAINTAINER, 2026-12-25: Dagda's ask, background work under user load (the maintainer's ruling
+  (g5) IN 0.16.0, after (g4), before part 6 (the maintainer, 2026-12-25: "Dannan 0.16.0"; Decisions). Dagda's ask, background work under user load (the maintainer's ruling
   to Dagda: a reserved share for background work, never zero; all of an idle node; rising with the backlog to
   about half). Read on develop, all three holes are real: RequestScheduler::data_loop (scheduler.cpp:450) serves
   the foreground queue whenever it is not empty, so loader and speculative work starve under a steady
@@ -142,8 +142,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   WorkerPoolConfig::reserve {1, 1, 0, 0} keeps nothing for loader or speculative. Not yet read: the retained-memory
   ledger, the buffer pool, a link's send order by class. Dagda 0.9.0 waits on the release that carries it. DutyShare::set_weights
   was asked and then withdrawn by Dagda (its repair runs on one time budget of its own); not built, as no caller
-  needs it. Recommended to the coordinating
-  session: 0.16.0 after (g4), before part 6 (placement's own self-repair needs the share); the maintainer decides.
+  needs it. Shape as proposed: never-zero floors for loader and speculative in the scheduler and the worker pool;
+  all of an idle node; a live share setter, defaults 10% rising to 50%, both options; per-class figures. Memory and
+  link floors too (his rule: "10% CPU/bandwidth/memory/time"). Red first, step-forced. NEXT: read the ledger, the
+  buffer pool and the per-class send order, then the reds on feature/fair-shares.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
@@ -1368,6 +1370,11 @@ once they are on apt.
 
 ## Decisions
 
+- **Fair shares for background work go into 0.16.0 as (g5), after (g4), before part 6 (the maintainer, 2026-12-25,
+  through the coordinating session: "Dannan 0.16.0").** Reason: under a steady foreground the scheduler, the class
+  gates and the worker pool give loader and speculative work nothing, and placement's own self-repair runs there;
+  the rule is 10% of CPU, bandwidth, memory and time kept for background work, all of an idle node, up to about
+  half with a backlog. API additions only.
 - **A forwarded conditional forget passes a silent member, as a compare-and-set does (2026-12-25, the
   coordinating session; (g4)).** Made twice it declines over any value written between, so it can bury nothing;
   proven by a step-forced case, not argued.
