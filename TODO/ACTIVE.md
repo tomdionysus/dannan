@@ -52,7 +52,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   194849e0 on the branch: the test now prints the held reason, and Recovery.AWipedNodeOfTwoRecoversFromItsOnePeer
   (sim, stepped) is the red; run it first, then report to the coordinating session with a recommendation before any
   fix (the design question: catch-up's read counting this node as it installs at the ballot). (s1) red written on
-  feature/served-recover-deadline (6f1b6048, build/wt-served), branched from (p1). Earlier, 16:20Z: Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
+  feature/served-recover-deadline (6f1b6048, build/wt-served), branched from (p1). (c1) PLACED IN 0.16.0, after (s1)
+  (the coordinating session for Mimir, 17:50Z): agreement.h states that an acceptor's votes never depend on its wall
+  clock, with a stepped test (out of bounds, and issuing() false: it still promises and accepts, and a peer's change
+  commits on it); no behaviour change, does not hold the tag. Earlier, 16:20Z: Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
   clean, build/g4-gate-count.txt; lands after the whole-suite sanitizer runs are green via land.sh with
   build/g4-msg.txt (written) and rec.py 'g4', tell Ath], (p1) lone-genesis recover [reds all seen (Recovery 5 of 5,
   node and unit 8 of 8 on the stubs); the first mend run had 4 failures, causes found and mended in 6cfbc76f:
