@@ -40,12 +40,18 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 14:00Z.** Order now: (g3) [gate running], (g4) [green, waits on (g3)], (g6) [red and cause], (g5)
-  [reds then code], then parts 6, 3, 2, 4, 5, 7. Waiting on nobody but the runs. (g3)'s TSan green passed 50 of
-  50, no report (build/g3-tsan-green-full.log), reported to the coordinating session. Running: (g3)'s one gate on
-  a claimed Pi, develop's tip 04e43248 merged in as 86f0fbc5 (build/g3-gate.log; write the passed count to
-  build/g3-gate-count.txt, then land with ../land.sh feature/cancel-schedule ../g3-msg.txt g3; rec.py entry and
-  message are written). Hosted CI for fcc17a4e passed. Answered 2026-12-25, no work asked:
+- **NOW, 2026-12-25 15:00Z.** Order: (g3) [gate running], (g4) [green, waits on (g3)], (g6) [red written,
+  to run], (g5) [reds then code; the agreement class added], then parts 6, 3, 2, 4, 5, 7. Running: (g3)'s one gate
+  on a claimed Pi, develop's tip 04e43248 merged in as 86f0fbc5 (build/g3-gate.log; write the passed count to
+  build/g3-gate-count.txt, then from wt-develop `bash ../land.sh feature/cancel-schedule ../g3-msg.txt g3`; the
+  rec.py entry and message are written; release the claim). Then the (g6) test on develop (REMOTE=wt-chain2) and
+  on 0.14.2 (build/wt-g6-0142, its own remote tree) for the bar. OPEN with the coordinating session: (p0) below,
+  the founders hole. Hosted CI: fcc17a4e passed; later develop commits are plan-only (CI skips TODO/** and *.md).
+  (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
+  Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
+  after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
+  placed from the agreed roster at a sequence named in the founding request (genesis only before a roster),
+  behind a capability; else 0.17.0 with a documented limit. Dagda waits on neither. Answered 2026-12-25, no work asked:
   Dagda's L2 questions on using a slot's serving set as a head space's holder set (read yes but a hint; no
   set-change notice for a slot not served; catch_up does not gate the move and on_slots names no old set; one
   member at a time via the space's own Wanted; size and capability per space). Should Dagda ask for on_slots to
