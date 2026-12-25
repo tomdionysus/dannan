@@ -1,5 +1,11 @@
 # Unreleased
 
+- Added, as Ath asked: `agree::Registers::forget_if_absent(name, ...)` and `agree::RegisterOp::forget_if_absent(name)`
+  (kind 5 on the forward's wire), a forget that deletes the name only when it holds no value, and otherwise
+  declines with the value that stands in `Outcome::values`. A lock released by a clear and then a forget could
+  have the plain forget bury a lock another node took between the two; the conditional forget leaves it. Made
+  twice it deletes no value, so a forwarded one moves on from a silent member as a compare-and-set does. A
+  transaction's lock declines it as it does `forget`. See docs/guide/transactions.md.
 - Fixed, Dagda's finding: a gossiped node record carries no signature and the roster kept the copy with the
   highest stamp, so a member, or a node whose clock once ran ahead, could pin another node's record (its address,
   adverts and failure domain) with a far-future stamp until the owner's wall passed it, and the roster file kept
