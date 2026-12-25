@@ -40,13 +40,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 20:40Z.** the claimed Pi went DOWN about 20:14Z (no ssh, no board node) mid-run: the simfix
-  resume got ASan+UBSan GREEN (3240 of 3240) but lost TSan; the (p1) run lost all three steps (M1 red cut during
-  its build, M2 red and the tip never connected): NO (p1) RESULT YET. Both claims there were cut. Queued (one wait,
-  name simfix-tsan, 2 cores on any other Pi): FIRST the simfix TSan alone (SAN=tsan, gate-resume.sh
-  <address>; a fresh tree there builds from scratch), then `sh build/m1-run.sh <address>` for (p1), then (c1), the
-  (u1) red and tip, (s1). The admin-kit reply to the coordinating session was received ("the kit is clear").
-  (5d) APPROVED for 0.17.0 by the maintainer (below); no code before 0.16.0 is done.
+- **NOW, 2026-12-25 21:35Z.** The claimed Pi dropped off TWICE today, both times in a TSan run (20:14Z, and about
+  21:30Z after the TSan build had passed, during the suite); a note is on the board, the claim released. Simfix:
+  ASan+UBSan GREEN 3240 of 3240, TSan build GREEN, TSan suite NOT YET RUN. Queued (wait simfix-tsan2, --only on the
+  other three Pis, 2 cores): the simfix TSan on a fresh tree there (TREE=wt-chain2 SAN=thread bash
+  ../gate-resume.sh <address> from build/wt-simfix; it builds TSan from scratch), then `sh build/m1-run.sh
+  <address>` for (p1) (NO RESULT YET), then (c1), the (u1) red and tip, (s1). Develop CI for the docs and plan pushes
+  (first run 51845769834) to be checked. (5d) and (5e) are 0.17.0, all ruled, nothing built before the 0.16.0 tag;
+  (5e) leads 0.17.0 since Anghammarad 0.2.0, Louhi's release and Aonbharr's first install wait on it.
 - (c1) WRITTEN, NOT YET BUILT**
   on feature/acceptor-clock (build/wt-c1, pushed): 7beee092 the statement in agreement.h's class doc ("an
   acceptor's votes never depend on its node's clocks") with RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes
