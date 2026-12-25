@@ -65,15 +65,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   with the schedule. Owed: one changelog NOTICE naming every changed signature. Branch state (5333bcd0): the
   signatures changed everywhere (contract::Cancel, contract::Schedule; Agreement's default schedule is now a
   TimeWait; NodeConfig, WorkerPoolConfig, Time::after, Node::after return the cancel; test fakes return one;
-  test/fixtures/hand_schedule.h keeps live entries); reds written for TimeWait (cancel after fire, drop at cancel,
-  teardown after the io context) and Completion (finish cancels its deadline). Next: the WorkerPool reds (live
-  entries after stop; a turn held in step while stop runs, TSan), the Agreement reds (no pending entry after an
-  early finish; stop cancels a retry), build and see them red on a claimed Pi, then the code (TimeWait keeps fn until
-  the posted task runs it; Completion keeps and calls the cancel outside any lock; WorkerPool cancels outside its
-  lock and stop waits for a turn in step, not from inside one), docs, NOTICE, gate, land. Seams found: contract/time_wait.{h,cpp} (fire() posts fn; cancel after is too late),
-  contract/completion.h:40,158, agreement.h:610 (uses in agreement.cpp, founding, roster_driver, served_gate,
-  admission), node.h:322 and node.cpp:1890 (Node::after), context.h:567, sched/worker_pool. Next: the TimeWait and
-  WorkerPool reds, then the rest, red first.
+  test/fixtures/hand_schedule.h keeps live entries); reds written, not yet built: TimeWait (cancel after fire, drop
+  at cancel, teardown after the io context, an ASan red), Completion (finish cancels its deadline), WorkerPool (stop
+  takes back its booked turn; stop waits for a turn held in step, a TSan red; a task may stop its own pool). Next:
+  the Agreement reds (no pending entry after an early finish; stop cancels a retry), build and see them red on a
+  claimed Pi, then the code (TimeWait keeps fn until the posted task runs it; Completion keeps and calls the cancel
+  outside any lock; WorkerPool cancels outside its lock and stop waits for a turn in step, not from inside one;
+  Agreement keeps its run, retry and sweep cancels), docs (TimeWait header, context.h), the NOTICE, gate, land.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
