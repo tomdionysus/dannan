@@ -289,6 +289,10 @@ TEST(StaticSite, ADottedDeepPathOnRefreshAnswersTheShell) {
   EXPECT_EQ(site.ask("/ui/zones/example.com.").body(), "<html>home</html>");
   EXPECT_EQ(site.ask("/ui/zones/0%2F25.2.0.192.in-addr.arpa.").body(), "<html>home</html>");
   EXPECT_EQ(site.ask("/ui/assets%2Fgone.3f2a.js").body(), "<html>home</html>");
+  // A screen path with a trailing slash answers the shell, with no redirect.
+  const auto slashed = site.ask("/ui/zones/example.com./");
+  EXPECT_EQ(slashed.result(), Status::ok);
+  EXPECT_EQ(slashed.body(), "<html>home</html>");
   EXPECT_EQ(site.ask("/ui/assets/gone.3f2a.js").result(), Status::not_found);
 }
 
