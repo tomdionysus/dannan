@@ -3514,12 +3514,24 @@ void Agreement::catch_up(std::string space, Slot slot, std::vector<Name> names, 
 
 void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                             uint64_t version, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
-  const auto set = ReplicaSet::of(replicas, version);
-  // This node's store refuses to vote while catching up, so the read commits on a majority
-  // of the others; what committed is installed here at its ballot, and the slot recorded as
-  // served by the set, which the committed read proves.
-  any_change_on(
-      core, space, slot, names, replicas, version, identity_change(), {}, deadline, executor,
+  check_slot(slot, core->table);
+  const auto set = ReplicaSet::of(std::move(replicas), version);
+  // This node's store refuses to vote while catching up, so it is asked nothing, and the read commits on size - majority
+  // + 1 of the others (Attempt::catching_up(), where the argument is: those others meet every majority of the set, so
+  // nothing that committed is missed, and the read's ballot is above every promise they hold). A majority of the set
+  // for an odd size, as before 0.16.0; one fewer for an even size, so a wiped node of two recovers from its one peer.
+  // Nothing of this node's own is counted, so a store that kept its promises catches up by the same rule. Alone in
+  // its set it has no other to read from, and the read is refused at once by its own store, as before. No fast path:
+  // a read before a restart says nothing of what the others hold now. What committed is installed here at its ballot,
+  // and the slot recorded as served by the set, which the committed read proves.
+  const bool others = set.nodes.size() > 1 && set.contains(core->self);
+  auto make = [set, slot, names, others, self = core->self, genesis = core->current_genesis()](Ballot ballot) {
+    Attempt attempt(set, slot, ballot, names, identity_change(), {}, genesis);
+    if (others) attempt.catching_up(self);
+    return attempt;
+  };
+  auto run = std::make_shared<Run>(
+      core, space, slot, std::move(make), core->time->now() + deadline, std::move(executor),
       [core, space, slot, names, set, done = std::move(done)](Outcome outcome) mutable {
         const auto served = core->find(space);
         if (!outcome.committed || !served) return done(std::move(outcome));
@@ -3571,8 +3583,10 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
                     done(std::move(outcome));
                   });
             });
-      },
-      true, {}, 0);
+      });
+  run->finish_moves = true;
+  run->raise = 0;
+  Run::start(run);
 }
 
 namespace {
