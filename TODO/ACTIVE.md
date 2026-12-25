@@ -51,6 +51,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (c1): build and run RegistersTxn.*, tell Mimir and the coordinating session, gate, land. (s1) WRITTEN, NOT YET
   BUILT on feature/served-recover-deadline (build/wt-served, pushed): 616915f1 the unit red, 4965f6d9 the fix
   (derived once in ServedGate::recover_space), 663a70b3 the header line, the node red 6f1b6048; build after (p1).
+  **(u1) ADDED, the maintainer 2026-12-25 ("Fix in 0.16.0"), from Louhi:** an unfounded node logs two INFO
+  lines every retry (placement/roster_driver.cpp:83, placement/served_gate.cpp:132), each ending in an empty reason
+  (agree/registers.cpp:363, no member asked), and neither says "not founded". Fix: each line once and again only
+  when its reason changes; name the unfounded state; never end a reason empty. Red first. After (c1), before (g6);
+  tell Louhi (uds:/tmp/cc-socks/42863.sock) when landed.
   (p1) M1 AND M2 WRITTEN, RUNNING (m1-run.sh above).
   M2 on the same branch: 1eee650d the reds (RosterKeeper.AFoundingPassesOverAMemberStillRecoveringAndItFoundsNothing;
   node_test's held-back test now asserts the proposal kept and the mark set, the ruled design, and the two recovery
