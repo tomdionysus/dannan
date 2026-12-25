@@ -42,8 +42,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 
 - **NOW, 2026-12-25 15:50Z.** Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
   clean, build/g4-gate-count.txt; lands after the whole-suite sanitizer runs are green, then rec.py 'g4' (red
-  snapshots g4-red, g4-red3), tell Ath], (p1) lone-genesis recover [red and mend runs RUNNING on a claimed Pi,
-  claim p1-reds], (g6) [red written; runs after the sanitizer gate: develop via REMOTE=wt-chain2 tree
+  snapshots g4-red, g4-red3; the entry is in build/rec.py), tell Ath], (p1) lone-genesis recover [RUNS DONE, claim
+  released: reds all seen, build/p1-red-agree.log 5 of 5 Recovery reds, build/p1-red-node.log 8 of 8 node and unit
+  reds on build/lone-red2's stubs; mend build/p1-mend.log 74 passed, 4 failed: Recovery.AWipedLoneGenesisNode
+  HearingNobodyDoesNotVote (agree_registers_test.cpp:3647, the "nobody" reason lacks "RecoverOptions::alone"),
+  Node.AKeptIdThatLostItsRosterDirectoryIsHeldBackAndNotCounted (node_test.cpp:3554, the held reason lacks it
+  too), NodeSettings.EachKey... (94 keys, the test says 93: raise it), Node.AKeptIdThatLostItsRosterDirectory
+  RecoversFromItsPeer (B stays "this acceptor is catching up" for 30 s: the roster recover from the peer never
+  completes; to be found). Mend those on wt-lone, run the four plus the filter once, then the gate], (g6) [red written; runs after the sanitizer gate: develop via REMOTE=wt-chain2 tree
   build/wt-g6, then 0.14.2 tree build/wt-g6-0142], (g5), then parts 6, 3 (with the founders fix), 2, 4, 5, 7.
   HOSTED CI RED on develop 211b448b (run 51799279190): asan on both arches, LeakSanitizer at exit in
   SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound. (g3)'s in-flight call is answered "the node is stopping"
