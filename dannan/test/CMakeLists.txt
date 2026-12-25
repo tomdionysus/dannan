@@ -57,6 +57,7 @@ add_executable(dannan_tests
   identity_key_custody_test.cpp
   identity_node_identity_test.cpp
   identity_password_test.cpp
+  identity_served_spaces_test.cpp
   identity_sealed_counters_test.cpp
   identity_random_id_test.cpp
   identity_secure_memory_test.cpp
@@ -94,7 +95,11 @@ add_executable(dannan_tests
   membership_clock_offsets_test.cpp
   membership_stamp_test.cpp
   membership_test.cpp
+  placement_roster_driver_test.cpp
+  placement_roster_keeper_test.cpp
+  placement_served_gate_test.cpp
   placement_test.cpp
+  placement_roster_test.cpp
   reach_paths_test.cpp
   reach_test.cpp
   reach_upnp_test.cpp

@@ -456,6 +456,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   sched::RetainedMemoryLedger* memory = nullptr;
   // Makes the revisions of prefix guards; null: none is served.
   const crypto::Hash* hash = nullptr;
+  // Each served store goes through it; empty: served as given.
+  Wrap wrap;
   Schedule schedule;
   Publish publish;
   Adverts adverts;
@@ -2327,7 +2329,7 @@ Unanswered refused_by(const net::Refusal& refusal) {
 
 Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
                      const contract::TimeSource* time, Schedule schedule, Publish publish, Adverts adverts, Tuning tuning, Unknown unknown,
-                     sched::RetainedMemoryLedger* memory, const crypto::Hash* hash)
+                     sched::RetainedMemoryLedger* memory, const crypto::Hash* hash, Wrap wrap)
     : _core(std::make_shared<Core>()) {
   if (table.slots == 0 || table.slots > max_slots) throw std::invalid_argument("a slot table holds 1 to 8192 slots");
   if (tuning.first_round.count() <= 0) throw std::invalid_argument("an agreement's first round must be positive");
@@ -2356,6 +2358,7 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
   _core->time = time;
   _core->memory = memory;
   _core->hash = hash;
+  _core->wrap = std::move(wrap);
   _core->schedule = schedule ? std::move(schedule) : Schedule([executor = _core->executor, time](std::chrono::milliseconds after, std::function<void()> task) {
     after_on(executor, time, time->now() + after, std::move(task));
   });
@@ -2474,6 +2477,17 @@ void Agreement::serve(std::string space, std::string capability, std::shared_ptr
   if (served->options.anti_entropy.count() > 0 && !notices) throw std::invalid_argument("anti-entropy repairs what notices tell: it needs on_committed");
   const auto interval = served->options.anti_entropy;
   if (interval.count() > 0) served->entropy = std::make_shared<Entropy>(_core->table.slots);
+  if (_core->wrap) {
+    // Refused before the wrap: a duplicate must not reach the gate, which would hold a second store for a space whose
+    // first still votes.
+    {
+      contract::Lock lock(_core->mutex);
+      if (_core->spaces.contains(space)) throw std::invalid_argument("the space " + space + " is already served");
+    }
+    store = _core->wrap(space, std::move(store));
+    if (!store) throw std::invalid_argument("the wrap of " + space + "'s store gave none");
+    served->store = store;
+  }
   {
     contract::Lock lock(_core->mutex);
     if (!_core->spaces.emplace(space, std::move(served)).second) throw std::invalid_argument("the space " + space + " is already served");
