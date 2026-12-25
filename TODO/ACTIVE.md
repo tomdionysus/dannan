@@ -61,7 +61,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   safe from any thread, after the task ran and twice; once cancelled the task never runs and what it holds is
   dropped. The consumer list from the code went to the coordinating session 2026-12-25 (Dagda, Kvasir,
   Aonbharr, Mimir, Louhi, Lir, Anghammarad, Ath; none in Lugh, Manannan, Hearth, AthenaSIP, Fintan), which tells
-  them. Owed: one changelog NOTICE naming every changed signature. TimeWait reds written (uncommitted on the branch). Seams found: contract/time_wait.{h,cpp} (fire() posts fn; cancel after is too late),
+  them. The method is dannan::Time::after (context.h; "Context::after" was a misnaming), ruled to change
+  with the schedule. Owed: one changelog NOTICE naming every changed signature. Branch state (5333bcd0): the
+  signatures changed everywhere (contract::Cancel, contract::Schedule; Agreement's default schedule is now a
+  TimeWait; NodeConfig, WorkerPoolConfig, Time::after, Node::after return the cancel; test fakes return one;
+  test/fixtures/hand_schedule.h keeps live entries); reds written for TimeWait (cancel after fire, drop at cancel,
+  teardown after the io context) and Completion (finish cancels its deadline). Next: the WorkerPool reds (live
+  entries after stop; a turn held in step while stop runs, TSan), the Agreement reds (no pending entry after an
+  early finish; stop cancels a retry), build and see them red on a claimed Pi, then the code (TimeWait keeps fn until
+  the posted task runs it; Completion keeps and calls the cancel outside any lock; WorkerPool cancels outside its
+  lock and stop waits for a turn in step, not from inside one), docs, NOTICE, gate, land. Seams found: contract/time_wait.{h,cpp} (fire() posts fn; cancel after is too late),
   contract/completion.h:40,158, agreement.h:610 (uses in agreement.cpp, founding, roster_driver, served_gate,
   admission), node.h:322 and node.cpp:1890 (Node::after), context.h:567, sched/worker_pool. Next: the TimeWait and
   WorkerPool reds, then the rest, red first.
