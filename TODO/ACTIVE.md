@@ -68,7 +68,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   feature/served-recover-deadline (6f1b6048, build/wt-served), branched from (p1). (c1) PLACED IN 0.16.0, after (s1)
   (the coordinating session for Mimir, 17:50Z): agreement.h states that an acceptor's votes never depend on its wall
   clock, with a stepped test (out of bounds, and issuing() false: it still promises and accepts, and a peer's change
-  commits on it); no behaviour change, does not hold the tag. Earlier, 16:20Z: Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
+  commits on it); no behaviour change, does not hold the tag. Same branch, separate commit (the coordinating
+  session, 18:15Z, from Kvasir's bus error on 92b859af, its fault and mended): ~Agreement (agreement.h:684, "Ends
+  every call in flight") gains the contract that take_back_all() (agreement.cpp:2521) posts each call's ending to
+  the caller's executor, run after the destructor returns, so the caller stops or drains that executor, or keeps
+  what its completions capture alive, before destroying what they reach; the same in the 0.16.0 changelog's
+  upgrade notes and docs/upgrading.md. A debug-build check was asked to be considered: view to give with the (p1)
+  report: Dannan cannot see the lifetimes of a caller's captures (the bad reads are in the caller's callbacks), and
+  ASan on hosted CI finds it, so none is proposed. Earlier, 16:20Z: Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
   clean, build/g4-gate-count.txt; lands after the whole-suite sanitizer runs are green via land.sh with
   build/g4-msg.txt (written) and rec.py 'g4', tell Ath], (p1) lone-genesis recover [reds all seen (Recovery 5 of 5,
   node and unit 8 of 8 on the stubs); the first mend run had 4 failures, causes found and mended in 6cfbc76f:
