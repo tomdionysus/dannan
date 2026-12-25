@@ -274,6 +274,19 @@ TEST(StaticSite, ImmutableAssetsAndASinglePageAppsFallback) {
   EXPECT_EQ(site.ask("/elsewhere").result(), Status::not_found);
 }
 
+// 0.17.0 (5e), the maintainer's routing ruling: a refresh or hard link on any screen path answers the shell, a
+// path whose last name carries a dot (a table orders.v2, a host name) included; only a missing file under the
+// assets prefix is 404. Red on develop: the fallback took only a path with no extension.
+TEST(StaticSite, ADottedDeepPathOnRefreshAnswersTheShell) {
+  StaticSiteOptions options;
+  options.immutable_prefix = "/assets/";
+  options.spa_fallback = true;
+  Site site(options, "/ui");
+  EXPECT_EQ(site.ask("/ui/tables/orders.v2").body(), "<html>home</html>");
+  EXPECT_EQ(site.ask("/ui/hosts/db1.example.org/status").body(), "<html>home</html>");
+  EXPECT_EQ(site.ask("/ui/assets/gone.3f2a.js").result(), Status::not_found);
+}
+
 TEST(StaticSite, ItsBoundsAreHeldAtLoad) {
   test::TempDir dir;
   storage::PosixFileSystem disk;
