@@ -31,6 +31,8 @@ struct RosterDriver::Shared : std::enable_shared_from_this<Shared> {
   // -1 before start(), then the step under way, k_steps.size() once all are done.
   int _step DANNAN_GUARDED_BY(_mutex) = -1;
   std::string _why DANNAN_GUARDED_BY(_mutex);
+  // Whether _why has been said: a reason said once is not said again at every try (0.16.0).
+  bool _said DANNAN_GUARDED_BY(_mutex) = false;
 
   const RosterDriverPorts::Call& call(int step) const { return step == 0 ? _ports.found : step == 1 ? _ports.join : _ports.place; }
 
@@ -64,15 +66,19 @@ struct RosterDriver::Shared : std::enable_shared_from_this<Shared> {
 
   void finished(int step, const RosterOutcome& outcome) {
     bool next = false;
+    bool say = false;
     {
       contract::Lock lock(_mutex);
       if (step != _step) return;
       if (outcome.done) {
         _why.clear();
+        _said = false;
         ++_step;
         next = _step < static_cast<int>(k_steps.size());
       } else {
+        say = !_said || outcome.why != _why;
         _why = outcome.why;
+        _said = true;
       }
     }
     if (outcome.done) {
@@ -80,7 +86,7 @@ struct RosterDriver::Shared : std::enable_shared_from_this<Shared> {
       if (next) later();
       return;
     }
-    if (_ports.log) _ports.log->info(std::string("roster: ") + k_steps[step] + " not done, tried again: " + outcome.why);
+    if (say && _ports.log) _ports.log->info(std::string("roster: ") + k_steps[step] + " not done, tried again: " + outcome.why);
     _ports.schedule(_ports.retry, [weak = weak_from_this()] {
       if (const auto self = weak.lock()) self->later();
     });
