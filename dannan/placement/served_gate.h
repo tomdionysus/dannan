@@ -48,7 +48,7 @@ struct DANNAN_API ServedGatePorts {
   std::function<void(const std::string&, std::chrono::milliseconds, boost::asio::any_io_executor, std::function<void(agree::Outcome)>)> recover;
   /// Runs a task once a wait has passed (Agreement::Schedule): the wait before a step that failed is tried again.
   agree::Agreement::Schedule schedule;
-  /// Each step's deadline.
+  /// Each step's deadline; a recovery's is agree::recovery_deadline() of it, the recovery's wait for adverts added.
   std::chrono::milliseconds deadline{std::chrono::seconds(10)};
   /// The wait before a failed step is tried again.
   std::chrono::milliseconds retry{std::chrono::seconds(1)};
