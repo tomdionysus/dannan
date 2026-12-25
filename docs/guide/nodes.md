@@ -74,7 +74,8 @@ every revocation through the same port, and a cluster is one algorithm: a CA or 
 is refused. Revocations are signed under a new label from 0.15.0, so one made by an earlier
 `dannan-ca` is refused; revoke again with the new one. A hosted system that sealed data under a
 node-local key re-seals it once: `derive_local_v1(label)` gives the key 0.14 derived (HKDF-SHA256),
-`derive_local(label)` the new one. `derive_local_v1` goes in 0.16.0.
+`derive_local(label)` the new one. `derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`
+stay through 0.16.x, for reading existing state until it is re-sealed.
 
 Why both: the cluster key is one file to copy and nothing to run, right for a small cluster of
 machines one person owns. Certificates let one node be removed without changing every other node's
