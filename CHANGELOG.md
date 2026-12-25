@@ -1,5 +1,9 @@
 # Unreleased
 
+- Stated (no behaviour change, the coordinating session for Kvasir): `~Agreement` posts each call's ending to the
+  caller's executor, run after the destructor returns, so its owner stops or drains that executor, or keeps what
+  the completions capture alive, before destroying it. Not checked: Dannan cannot see a caller's captures, and
+  AddressSanitizer finds the fault. See docs/upgrading.md.
 - NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
   A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
   `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and
