@@ -3611,6 +3611,76 @@ TEST(Node, ACrashAfterTheRosterMarkAndBeforeTheFirstVoteRecovers) {
   again.stop();
 }
 
+// A 0.15.0 cluster upgraded together (0.16.0, the lone-genesis mend): each node's id is there and its roster
+// directory and mark are not, so neither may be held for recovery: both vote at once and found the roster together.
+TEST(Node, AClusterUpgradedTogetherFromBeforeTheRosterMarkFoundsItsRoster) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  auto a_config = config(dir.path() / "a", key);
+  auto b_config = config(dir.path() / "b", key);
+  a_config.agreement_genesis = {Node(io.context, io.root.ports(), a_config).context().identity().id(),
+                                Node(io.context, io.root.ports(), b_config).context().identity().id()};
+  b_config.agreement_genesis = a_config.agreement_genesis;
+  Node a(io.context, io.root.ports(), a_config);
+  a.start();
+  b_config.bootstrap = {{"127.0.0.1", a.port()}};
+  Node b(io.context, io.root.ports(), b_config);
+  b.start();
+  ASSERT_TRUE(eventually([&] { return a.context().diagnostics().roster_step == "done" && b.context().diagnostics().roster_step == "done"; }, 30s))
+      << a.context().diagnostics().roster_why << "; " << b.context().diagnostics().roster_why;
+  const auto read = roster_of(a, io);
+  ASSERT_TRUE(read.done && read.roster) << read.why;
+  EXPECT_TRUE(read.roster->find(a_config.agreement_genesis[0]));
+  EXPECT_TRUE(read.roster->find(a_config.agreement_genesis[1]));
+  EXPECT_TRUE(std::filesystem::exists(dir.path() / "a" / "roster-kept"));
+  EXPECT_TRUE(std::filesystem::exists(dir.path() / "b" / "roster-kept"));
+  b.stop();
+  a.stop();
+}
+
+// A kept id that lost its roster directory in a cluster of two (0.16.0): held back while it recovers from its peer,
+// with no statement needed, then votes again; the roster is as it was.
+TEST(Node, AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  auto a_config = config(dir.path() / "a", key);
+  auto b_config = config(dir.path() / "b", key);
+  a_config.agreement_genesis = {Node(io.context, io.root.ports(), a_config).context().identity().id(),
+                                Node(io.context, io.root.ports(), b_config).context().identity().id()};
+  b_config.agreement_genesis = a_config.agreement_genesis;
+  Node a(io.context, io.root.ports(), a_config);
+  a.start();
+  b_config.bootstrap = {{"127.0.0.1", a.port()}};
+  std::optional<placement::Roster> first;
+  {
+    Node b(io.context, io.root.ports(), b_config);
+    b.start();
+    ASSERT_TRUE(eventually([&] { return a.context().diagnostics().roster_step == "done" && b.context().diagnostics().roster_step == "done"; }, 30s))
+        << a.context().diagnostics().roster_why << "; " << b.context().diagnostics().roster_why;
+    first = roster_of(a, io).roster;
+    ASSERT_TRUE(first);
+    b.stop();
+  }
+  std::filesystem::remove_all(dir.path() / "b" / "agreement" / "roster");
+  Node b(io.context, io.root.ports(), b_config);
+  b.start();
+  ASSERT_TRUE(eventually(
+      [&] {
+        const auto held = b.context().diagnostics().held_spaces;
+        return b.context().nodes().self().adverts.contains(placement::roster_space) &&
+               std::none_of(held.begin(), held.end(), [](const auto& space) { return space.space == placement::roster_space; });
+      },
+      30s));
+  EXPECT_TRUE(b.context().diagnostics().recovered_alone.empty());
+  const auto read = roster_of(b, io);
+  ASSERT_TRUE(read.done) << read.why;
+  EXPECT_EQ(read.roster, first);
+  b.stop();
+  a.stop();
+}
+
 // Agreement across the cluster (0.9.0): founded on A alone, the genesis, and grown to A and
 // B by a transfer; a change on both nodes' acceptors commits on both, and the other node's
 // strict read sees it; a node that does not advertise the space's capability is refused by

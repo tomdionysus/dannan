@@ -19,6 +19,25 @@
   `Agreement` is destroyed now ends at once, not committed, with "the node is stopping" as its reason. Before, it
   stayed unanswered until its deadline passed and then ended as not committed within the deadline. A change whose
   run is let go unanswered, its executor destroyed before it ran again, answers the same on the caller's executor.
+- Changed, as the coordinating session ruled on Dagda's finding: a node that lost its agreement state no longer
+  votes from nothing. Before, `Agreement::recover` that heard from no other node, or found no slot advert, took
+  the node for a cluster of one and finished, so a wiped node alone in its genesis set inside a larger cluster
+  voted from an empty store; and a node that kept its id and lost `state/agreement/roster` served the roster space
+  ready at once. Now a recovery that can ask no other node fails, naming why, and a cluster of one that lost its
+  store is founded again only by the explicit act: `Agreement::recover(..., RecoverOptions{.alone = true})`, which
+  a node makes when its operator sets the new `cluster.agree.recover_alone` (`NodeConfig::agreement_recover_alone`).
+  It is refused where the genesis set or a slot advert heard names another node, and the refusal names that node.
+  Used, it is logged at WARN naming the node and the operator's statement, and Status shows it
+  (`Diagnostics::recovered_alone`). A node marks `state/roster-kept`, durably, before its roster store's first
+  keep. With the mark present and the roster store empty, the node holds the roster space back (listed in
+  `Diagnostics::held_spaces`), recovers it, and only then votes and advertises its roster proposal, so it is not
+  counted for the roster's founding while recovering. With no mark (a new id, an id made by `init-custody` before
+  its first start, a node upgraded from 0.15.0) an empty roster store votes at once, as before. The mark is a file
+  of its own because a 0.15.0 node reads `node-id` as the id alone, so a rollback still starts. Test setup: the
+  test `Recovery.AClusterOfOneRecoversAtOnce` now passes the option, and a new test beside it asserts the refusal
+  without it. New: `agree::RecoverOptions`, `FileStoreOptions::before_first_keep`, `identity::roster_kept` and
+  `identity::mark_roster_kept`. See docs/guide/founding.md, "Losing state, and recovering alone".
+  is not stopped;
 - Changed: `Identity::derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`, announced as
   going in 0.16.0, stay through 0.16.x, so a hosted store can still open state sealed under them until it has
   re-sealed. They are for reading existing state only.
