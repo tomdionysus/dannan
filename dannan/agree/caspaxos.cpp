@@ -750,6 +750,8 @@ void Attempt::catching_up(const identity::NodeId& self) {
   if (!_prepare.set.contains(self)) throw std::invalid_argument("a catching-up node is one of the set");
   if (_prepare.set.nodes.size() < 2) throw std::invalid_argument("a catching-up node alone in its set has no other to read from");
   if (!_heard.empty() || _accept) throw std::invalid_argument("an attempt catches up from before its first answer");
+  _catching_up = self;
+  std::erase(_recipients, self);
 }
 
 size_t Attempt::needed(const ReplicaSet& set) const {

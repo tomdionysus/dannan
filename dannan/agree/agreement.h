@@ -918,8 +918,11 @@ class DANNAN_API Agreement {
   void forget(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
               std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// For a store that restarted without its state (the design's restart rule): a strict read of
-  /// `names` at a majority of the other replicas, installed into this node's store for `space` at the
-  /// committing ballot, with the slot recorded as served by `replicas`. The store says ready() once
+  /// `names` at size - majority + 1 of the other replicas, installed into this node's store for `space` at the
+  /// committing ballot, with the slot recorded as served by `replicas`. That is a majority of the set from the
+  /// others for an odd size, and one fewer for an even size, so a node of two recovers from its one peer (0.16.0;
+  /// before, a majority of the set from the others, which two could never give): those others meet every majority
+  /// of the set, so nothing committed is missed (Attempt::catching_up()). A node alone in its set is refused at once. The store says ready() once
   /// every name it serves has caught up, by this or by its own transfer.
   ///
   /// The store must not be voting on `names` while the call runs, as one catching up is not: the
