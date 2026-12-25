@@ -157,6 +157,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   [floor, bound]); defaults loader 10%, speculative 10%, bound 50%; per-class turn and byte deficits, ledger floor,
   gate set_share, reclaimable buffer-pool lease, figures. Asked: largest not sum; floors per class or one 10%.
   NEXT: its yes, then the reds on feature/fair-shares off develop after (g3) lands.
+  (5b) 0.17.0 candidate, a consumer's report (Dagda, 2026-12-25, not blocking): the simulator drops a call to a
+  node that is down and never fails it, where the real transport fails it; a caller with no deadline of its own
+  waits for good. Dagda proved it in its own fixture (red ce4160fd3, green 7d7e700c2 on its branch) and wraps it.
+  To do: a red in Dannan's own sim tests first, then the maintainer's yes before any change.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
