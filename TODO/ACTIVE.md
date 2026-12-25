@@ -157,6 +157,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   [floor, bound]); defaults loader 10%, speculative 10%, bound 50%; per-class turn and byte deficits, ledger floor,
   gate set_share, reclaimable buffer-pool lease, figures. Asked: largest not sum; floors per class or one 10%.
   NEXT: its yes, then the reds on feature/fair-shares off develop after (g3) lands.
+  (g6) 0.16.0 CHECK, a consumer's report (Ilmarinen, 2026-12-25; log ../ilmarinen/build/scratch/diag-world.log):
+  on develop's simulated nodes a 2.7 s split leaves the three nodes not all knowing one another for ~27 s after the
+  heal; passes on 0.14.2. Reading: exchanges sent as the split began are lost, and the membership pass ends only
+  when its last exchange is over (node.cpp:2058), so it holds the next pass for exchange_budget (30 s); nothing
+  after the heal starts one sooner. Possibly a regression from the parallel pass (ed1a740, after 0.15.0). To do
+  before 0.16.0: a red in Dannan's sim tests (split shorter than the budget, heal, time to full mutual knowledge,
+  0.14.2's figure as the bar), find the cause by evidence, then report to the coordinating session before fixing.
+  Touches (5b): the simulator drops a call silently where a real session fails when it breaks.
   (5b) 0.17.0 candidate, a consumer's report (Dagda, 2026-12-25, not blocking): the simulator drops a call to a
   node that is down and never fails it, where the real transport fails it; a caller with no deadline of its own
   waits for good. Dagda proved it in its own fixture (red ce4160fd3, green 7d7e700c2 on its branch) and wraps it.
