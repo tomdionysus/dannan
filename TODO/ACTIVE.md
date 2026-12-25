@@ -332,6 +332,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   node that is down and never fails it, where the real transport fails it; a caller with no deadline of its own
   waits for good. Dagda proved it in its own fixture (red ce4160fd3, green 7d7e700c2 on its branch) and wraps it.
   To do: a red in Dannan's own sim tests first, then the maintainer's yes before any change.
+  (5d) 0.17.0 candidate, the maintainer's yes needed (Lir via the coordinating session, 2026-12-25, plan only, no
+  code before 0.16.0 is done): the admin kit's password sessions (PasswordSignOn) are known only to the node that
+  gave them, so behind a name any member answers, sign-on breaks. Proposed and sent: a sealed session token (subject,
+  scopes, expiry, session id) under a key derived from the cluster secret through the crypto ports, verified by any
+  member with no storage; sign-off through a small agreed register of revoked ids until expiry; failure counting
+  stays per node, stated. A kit API change, so 0.17.0.
   (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
   a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
   view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
