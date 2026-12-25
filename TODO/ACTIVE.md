@@ -40,8 +40,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 14:35Z.** Order: (g3) LANDED, (g4) [gate RUNNING on a claimed Pi, claim name g6-red,
-  build/g4-gate.log], (p1) lone-genesis recover [reds 39a20570, WIP a16b83dd unbuilt, below], (g6) [red written; run on the same
+- **NOW, 2026-12-25 15:10Z.** Order: (g3) LANDED, (g4) [gate RUNNING on a claimed Pi, claim name g6-red,
+  build/g4-gate.log], (p1) lone-genesis recover [reds 39a20570, WIP a16b83dd plus uncommitted, unbuilt, below], (g6) [red written; run on the same
   claim after (g4)'s gate: develop via REMOTE=wt-chain2 tree build/wt-g6, then 0.14.2 tree build/wt-g6-0142],
   (g5) [reds then code; the agreement class added], then parts 6, 3 (with the founders fix), 2, 4, 5, 7. Hosted
   CI: develop run 51799279190 (211b448b, carries (g3)) being followed (build/ci-211b448b.log). (g4) next: gate on a claimed Pi from wt-g4, write build/g4-gate-count.txt,
@@ -83,20 +83,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   upgraded together founds its roster; a custody node's first start votes at once; a kept id with a lost roster
   directory recovers; a crash after the mark and before the first vote recovers (a lone node states alone). (c): the
   roster proposal advert only once the roster store is ready; forced case held recovering, not counted, then counted.
-  This session marks before the store's FIRST KEEP, not at its open (told to the coordinating session? NOT YET: tell
-  it): a Node built and destroyed unstarted (every node test does it to learn its id) opens the store and answered
-  nothing; marking before the first append is as safe, since nothing is answered before that append syncs.
+  Marking before the store's FIRST KEEP, not at its open: ACCEPTED by the coordinating session 2026-12-25, on
+  conditions: the commit states the invariant "no promise or vote leaves this node before the mark is durable",
+  names each answer the roster space gives without a keep (refusals, reads, repeated promises) and why it binds
+  nothing, verified in the acceptor code; the mark is fsynced with its directory (durable_replace_file). New forced
+  case: a Node built and destroyed unstarted leaves no mark, and its next start votes at once.
   IN PROGRESS: build/wt-lone, feature/lone-genesis-recover. 39a20570 the agree reds (snapshot build/lone-red; NOT
   YET RUN RED: run 'Recovery.*' from build/lone-red on the g6-red claim after (g4)'s gate, then on the mend; send
-  both with commits to the coordinating session). a16b83dd WIP, unbuilt: agree mend (Recovery::another(),
-  stated_alone, "nobody" a named failure); FileStoreOptions::before_first_keep; identity::roster_kept and
-  mark_roster_kept; NodeConfig::agreement_recover_alone; Node::_roster_store, recover_roster() (retry, WARN and
-  Diagnostics::recovered_alone once recovered alone, roster in held_spaces while held), the proposal advert only
-  once ready. NEXT: agreement_tuning has no recovery_deadline or recovery_retry yet (node.cpp recover_roster uses
-  them): find the served gate's values or add them; the config key cluster.agree.recover_alone in
-  config/node_settings.cpp; the node reds (above, plus a lone kept id without the statement holds and with it
-  recovers and founds), red first; docs/guide (the act, where the id lives, each kind of loss, the gap); CHANGELOG
-  "Changed"; unit tests for before_first_keep and roster_kept; gate; rec.py p1; land; tell Dagda.
+  both with commits to the coordinating session). a16b83dd WIP plus uncommitted, unbuilt: agree mend
+  (Recovery::another(), stated_alone, "nobody" a named failure); FileStoreOptions::before_first_keep;
+  identity::roster_kept and mark_roster_kept; NodeConfig::agreement_recover_alone and the key
+  cluster.agree.recover_alone (config test, docs/config.md); Node::_roster_store, recover_roster() on the served
+  gate's deadline and retry; docs/guide/founding.md "Losing state, and recovering alone"; four node reds in
+  node_test.cpp (unstarted leaves no mark; kept id lost roster held and not counted; with the statement recovers;
+  crash after the mark recovers). NEXT: build on a claim and fix compile errors (names in the node reds unverified);
+  unit tests for before_first_keep and roster_kept; the 0.15.0-upgrade and custody first-start reds; verify the
+  keep-before-answer invariant; CHANGELOG "Changed"; reds then mend; gate; rec.py p1; land; tell Dagda.
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
