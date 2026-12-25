@@ -53,7 +53,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (g2) the owner's record: landed 48846a24 (record 9d41c730), gate 3226 of 3226, docs clean (COMPLETED.md). The
   narrower rule, ruled 2026-12-25 after "direct wins" failed the advert watch: newer stamp wins, or the owner's
   direct record when the held stamp is ahead of the wall; stamps clamped to wall plus stamp_tolerance. Follow CI.
-  NEXT: (g3), the cancellable schedule, red first, every forced case below.
+  (g3) IN PROGRESS, feature/cancel-schedule (build/wt-g3, off develop afe6d28a). Scope widened, ruled by the
+  coordinating session 2026-12-25: one type, contract::Cancel = std::function<void()>, and contract::Schedule
+  returns it; Agreement::Schedule, NodeConfig::schedule and WorkerPoolConfig::schedule become contract::Schedule;
+  Completion cancels its booked deadline on answer (forced: no live entry after finish()); Context::after returns
+  contract::Cancel (no [[nodiscard]]; a simulation's Context honours it). Every provider: the cancel is never empty,
+  safe from any thread, after the task ran and twice; once cancelled the task never runs and what it holds is
+  dropped. Owed: the consumer list from the code (Completion::start with a schedule, Context::after implementers
+  and callers, the three config fields) to the coordinating session, which tells them; one changelog NOTICE naming
+  every changed signature. Seams found: contract/time_wait.{h,cpp} (fire() posts fn; cancel after is too late),
+  contract/completion.h:40,158, agreement.h:610 (uses in agreement.cpp, founding, roster_driver, served_gate,
+  admission), node.h:322 and node.cpp:1890 (Node::after), context.h:567, sched/worker_pool. Next: the TimeWait and
+  WorkerPool reds, then the rest, red first.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
@@ -1287,6 +1298,16 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The owner's record (2026-12-25, the coordinating session; Dagda's finding).** The newer stamp wins, or the
+  owner's direct record where the held stamp is ahead of this wall; stamps are clamped to the wall plus
+  RosterLimits::stamp_tolerance on observe and load. Why not "direct wins whatever the stamps": a handshake carries
+  self() as of its start, so a late one undid newer gossip (the advert watch saw a value go back). Bounded
+  exception: an owner whose clock runs ahead within the tolerance, until this wall passes the held stamp.
+- **One schedule shape (2026-12-25, the coordinating session).** contract::Schedule returns contract::Cancel and is
+  the only schedule type in the stack; Context::after returns it. Why: a schedule that keeps a closure past the
+  thing it serves (the strand after its io_context, Kvasir's crash) is one class of hole; two shapes would leave one
+  of them untested.
 
 - **The served-spaces record (2026-12-24, with the coordinating session and Dagda; Hearth's question).** An
   agreement space first served on a running cluster finds no node with a freshly drawn id, so no replica could vote
