@@ -1,5 +1,18 @@
 # Unreleased
 
+- NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
+  A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
+  `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and
+  `agree::Agreement::Schedule`, `NodeConfig::schedule` and `sched::WorkerPoolConfig::schedule` are that type. The
+  hosted clock port's `dannan::Time::after` returns the Cancel (not `[[nodiscard]]`; it may be dropped), so an
+  implementation of `Time` changes its signature, and a void function that returned `time.after(...)` drops the
+  `return`. Every provider's Cancel is never empty, safe from any thread, after the task ran and twice; once
+  called the task never runs and what it held is let go. A schedule of a program's own returns one (`[] {}`
+  where nothing can be taken back). Used: `contract::Completion` takes back its deadline when answered; a
+  `sched::WorkerPool` on a schedule takes back its turn at `stop()`, which waits for a turn already running
+  unless called from inside it; an `Agreement` takes back a change's or a sweep's deadline when it ends and every
+  wait it still holds when it is destroyed. `contract::TimeWait::cancel()` now takes the task back even after the
+  wait fired and before the executor ran it. No wire change. See docs/upgrading.md.
 - Fixed, Dagda's finding: a gossiped node record carries no signature and the roster kept the copy with the
   highest stamp, so a member, or a node whose clock once ran ahead, could pin another node's record (its address,
   adverts and failure domain) with a far-future stamp until the owner's wall passed it, and the roster file kept
