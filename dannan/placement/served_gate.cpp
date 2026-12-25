@@ -139,7 +139,9 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
   }
 
   void recover_space(const std::string& space) {
-    _ports.recover(space, _ports.deadline, _ports.executor, [weak = weak_from_this(), space](agree::Outcome outcome) {
+    // The step's own deadline after the recovery's wait for adverts (agree::recovery_deadline), or a recovery that
+    // waits out the wait has no time left to hear a peer.
+    _ports.recover(space, agree::recovery_deadline(_ports.deadline), _ports.executor, [weak = weak_from_this(), space](agree::Outcome outcome) {
       const auto self = weak.lock();
       if (!self) return;
       self->later([space, outcome = std::move(outcome)](Shared& gate) { gate.on_recovered(space, outcome); });
