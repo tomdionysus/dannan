@@ -62,38 +62,27 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   dropped. The consumer list from the code went to the coordinating session 2026-12-25 (Dagda, Kvasir,
   Aonbharr, Mimir, Louhi, Lir, Anghammarad, Ath; none in Lugh, Manannan, Hearth, AthenaSIP, Fintan), which tells
   them. The method is dannan::Time::after (context.h; "Context::after" was a misnaming), ruled to change
-  with the schedule. Owed: one changelog NOTICE naming every changed signature. Branch state (5333bcd0): the
-  signatures changed everywhere (contract::Cancel, contract::Schedule; Agreement's default schedule is now a
-  TimeWait; NodeConfig, WorkerPoolConfig, Time::after, Node::after return the cancel; test fakes return one;
-  test/fixtures/hand_schedule.h keeps live entries). Reds at 11d380b4 (snapshot build/g3-red, to build with
-  REMOTE=wt-chain2): TimeWait (cancel after fire, drop at cancel, teardown after the io context, ASan), Completion
-  (finish cancels its deadline), WorkerPool (stop takes back its turn; stop waits for a turn in step, TSan; a task
-  may stop its own pool), Agreement (CancelledWaits.*: a change ended early takes back its deadline; a destroyed
-  agreement takes back every wait). Code at 3f12865c, not yet built: TimeWait keeps fn until its posted task runs;
-  Completion keeps the Cancel under a mutex, calls it outside; WorkerPool keeps _turn, stop() cancels outside the
-  lock and waits on _stepping unless thread_local stepping_pool is this (ioc_check exception added); Agreement's
-  Core::schedule registers every wait (take_back, take_back_all at the end of ~Agreement), the run's and sweep's
-  Watch keep their Cancel and let_watch_go/tell call it. NOTICE and docs/upgrading.md at c728229a. Next, on
-  a claimed Pi (queued, reserved 02:41Z): build g3-red, run TimeWait.*:Completion.*:WorkerPool.*:CancelledWaits.* and
-  see them red; then build wt-g3 and see them green with the named suites (Agreement, Registers, Node, Sim*);
-  TSan/ASan runs of the two sanitizer reds; then gate once, rec.py key 'g3', land, counts to the coordinating
-  session, follow CI, tell it the shape is final.
+  with the schedule. Branch (pushed): 5333bcd0 signatures and fakes, 11d380b4 the reds, 3f12865c the code,
+  c728229a the changelog NOTICE and docs/upgrading.md. Uncommitted in wt-g3 (compile fixes to the signature change,
+  also put in the red snapshot build/g3-red): agreement.h includes contract/completion.h; three more test fakes
+  (agree_prefix_read_cost, agree_store_page, agree_run_release) return a no-op cancel. Reds SEEN on a claimed Pi,
+  2026-12-25, each failing for its reason: CancelledWaits.AChangeEndedEarlyTakesBackItsDeadline ("the change's
+  deadline is still booked"), CancelledWaits.AnAgreementDestroyedTakesBackEveryWait ("a wait outlived its
+  agreement"), Completion.AFinishCancelsItsBookedDeadline (live 1, cancelled 0),
+  WorkerPool.OnAScheduleAStopTakesBackItsBookedTurn (live 1). Still owed: the TimeWait reds (the filter matched no
+  TimeWait test; find their suite name), and IocCheck: 5333bcd0 removed agreement.cpp's real-timer wait, so its
+  'real timer' exception is unused and comes off the list in wt-g3. Next: green on wt-g3 with the named suites
+  (Agreement, Registers, Node, Sim*, PlacementRosterDriver*, PlacementServedGate*, ContractCompletion*, IocCheck);
+  the ASan red (a wait outliving its io context) and the TSan red
+  (WorkerPool.OnAScheduleAStopWaitsForATurnAlreadyRunning) on sanitizer builds; gate once after merging develop's
+  tip, rec.py key 'g3', land, counts to the coordinating session (which asked that every red be behavioural, not a
+  compile failure: they are), follow CI, tell it the shape is final.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
   (5) 0.17.0 candidate, a consumer's ask (AthenaSIP, 2026-12-24, not blocking): dannan::config reads toggles only in
   lower case; YAML 1.2's core schema also takes True/TRUE/False/FALSE. Put to the maintainer at 0.17.0 planning;
   AthenaSIP keeps a migration-note line meanwhile.
-  (g2) the ruling, 2026-12-24, after part 1's gate and before part 6, each piece red first on
-  Fakes: Dagda's finding, gossiped NodeRecords carry no signature and Membership::observe keeps the highest stamp, so a
-  member (or a node whose clock once ran ahead) can pin another's record (address, adverts, failure domain) with a far
-  future stamp until the owner's wall passes it, persisted too. Certificate mode pins ids at the handshake (a wrong
-  address isolates, never impersonates); key mode trusts every key holder anyway. Step 1, in 0.16.0: (a) the owner's
-  direct record (handshake, or a push whose id is the sender's) wins whatever the stamps; (b) a gossiped stamp is
-  clamped to the injected wall plus a named, bounded tolerance, on observe and on loading the persisted roster, with
-  the trade in the docs; (c) forced cases: a forged far-future record clamped and replaced at the owner's next direct
-  contact, a persisted near-u64 stamp loads clamped (clears stuck stamps at upgrade), the handshake-versus-newer-gossip
-  order pinned with its bound in the test. The changelog names the finding and its effect plainly.
   (g3) RULED by the coordinating session 2026-12-24, in 0.16.0 after (g2), before part 6, red first. Kvasir's finding:
   Run::arm_watch's closure (agreement.cpp:1727) captures the run's strand by value, so a schedule that keeps closures
   past the io context destroys a strand after its io_context (the teardown crash). Mend: the closure holds only the
