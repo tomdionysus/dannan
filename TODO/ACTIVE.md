@@ -370,6 +370,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   method but GET or HEAD on a screen path is 405 (both now reds, 482054d8); the manifest's "entry" and "password"
   without a leading slash (the console refuses the old form from its 0.2.0): docs/guide/admin.md's "/session"
   example changes with the kit's 0.17.0 change. The one reference: tir-admin build/designs/admin-base.md.
+  Later rulings (the coordinating session): one base per listener (no list of mounts); a registered route always
+  answers before the fallback, a catch-all included: NOT met today (the router takes the first fitting route in
+  registration order, server.cpp:85-116; StaticSite is a tail route), so the fallback ranks last, with its own red;
+  user apps follow the same rule (the maintainer), so base, filled page and reserved names are StaticSite options,
+  the admin site one user. Open with the coordinating session: the "~" escape (answered: admin Api, marked routes)
+  and "metrics" reserved (no objection).
   (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
   a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
   view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
