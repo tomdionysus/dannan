@@ -40,19 +40,18 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 20:30Z. Running in the background: the claim wait m1 (build/m1-wait.log, then
-  `sh build/m1-run.sh <address>`), the simfix resume (build/simfix-resume.log), CI 51833812778 on 11b01f78
-  (build/ci-11b01f78.log). (s1) WRITTEN, NOT YET BUILT** on feature/served-recover-deadline (build/wt-served,
-  pushed): 616915f1 the unit red (ServedGate.ARestoredSpaceRecoversWithinTheDerivedDeadline), 4965f6d9 the fix
-  (ServedGate::recover_space passes agree::recovery_deadline(ports.deadline); node.cpp's port passes it through,
-  so it is derived once), 663a70b3 the header line; with the node red 6f1b6048. Build after (p1): that branch
-  sits on (p1). **(c1) NEXT, not begun in code:** finding: the Agreement takes no wall clock (only the steady
-  clock for its schedule) and the acceptor reads no HlcClock; the test planned is in the sim (fixtures/sim/agreement.h
-  Cluster), two nodes both in the set, one whose Registers' TxnClock::now throws ClockOutOfBounds (issuing()
-  false): a change from the other commits, which needs its vote. A node-level test that sets out_of_bounds is
-  racy (health_step re-sets it from probes each pass) and is not used. Branch feature/acceptor-clock off develop,
-  the Kvasir contract its own commit.
-  (p1) M1 AND M2 WRITTEN, NOT YET BUILT; waiting in the claim queue (wait name m1).
+- **NOW, 2026-12-25 20:45Z. Running in the background: `sh build/m1-run.sh` on a claimed Pi (claim m1, log build/m1-run.log, then m1-red.log, m2-red.log, p1-green.log), the simfix resume
+  (build/simfix-resume.log), CI 51833812778 on 11b01f78 (build/ci-11b01f78.log). (c1) WRITTEN, NOT YET BUILT**
+  on feature/acceptor-clock (build/wt-c1, pushed): 7beee092 the statement in agreement.h's class doc ("an
+  acceptor's votes never depend on its node's clocks") with RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes
+  (two nodes, node 1's TxnClock throws ClockOutOfBounds: its own transaction refused, node 0's change and
+  transaction commit on its vote); 10977432 the Kvasir destruction contract (~Agreement doc, CHANGELOG,
+  docs/upgrading.md 0.16.0 program section), no debug check as ruled; 016a6e08 the changelog line. It states
+  behaviour already there, so the test is expected green, not red: its build waits for cores after (p1). NEXT for
+  (c1): build and run RegistersTxn.*, tell Mimir and the coordinating session, gate, land. (s1) WRITTEN, NOT YET
+  BUILT on feature/served-recover-deadline (build/wt-served, pushed): 616915f1 the unit red, 4965f6d9 the fix
+  (derived once in ServedGate::recover_space), 663a70b3 the header line, the node red 6f1b6048; build after (p1).
+  (p1) M1 AND M2 WRITTEN, RUNNING (m1-run.sh above).
   M2 on the same branch: 1eee650d the reds (RosterKeeper.AFoundingPassesOverAMemberStillRecoveringAndItFoundsNothing;
   node_test's held-back test now asserts the proposal kept and the mark set, the ruled design, and the two recovery
   tests assert the mark cleared), e51bb1e8 the fix (roster.h roster_recovering_advert "dannan.roster.recovering";
