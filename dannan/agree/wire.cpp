@@ -917,7 +917,7 @@ ForwardMessage decode_forward(std::span<const uint8_t> bytes) {
   out.set = get_set(in);
   out.slot = in.u32();
   const auto kind = in.u8();
-  if (kind < 1 || kind > 4) throw DecodeError("a register operation of kind " + std::to_string(kind));
+  if (kind < 1 || kind > 5) throw DecodeError("a register operation of kind " + std::to_string(kind));
   out.op.kind = static_cast<RegisterOp::Kind>(kind);
   out.op.name = in.bytes(max_name);
   out.op.expected = get_value(in);

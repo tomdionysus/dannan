@@ -149,8 +149,8 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   `net::SessionOptions` gain `answer_progress`. A transport of a program's own that holds a deferred answer may tell
   its caller the same way, or leave it at 0 and behave as 0.15 did.
 - Register forwarding ([guide/transactions.md](guide/transactions.md)): `agree::Registers::apply(op, ...)` makes
-  an `agree::RegisterOp` (set, clear, compare-and-set, forget) here, or from a node outside the slot's set
-  forwards it to a member. A compare-and-set moves on to the next member when one goes silent; a set, a clear
+  an `agree::RegisterOp` (set, clear, compare-and-set, forget, and the conditional forget `forget_if_absent`) here, or from a node outside the slot's set
+  forwards it to a member. A compare-and-set or a conditional forget moves on to the next member when one goes silent; a set, a clear
   or a forget is answered `unknown` instead, so a caller that must retry safely uses compare-and-set. `change`,
   `read` and `forget` are still refused outside the set, with `Outcome::serving`. `agree::Unanswered` gains
   `refused`, set when the peer answered with a refusal rather than going silent; a peer-call port of a
