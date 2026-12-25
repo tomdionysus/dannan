@@ -40,7 +40,26 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 18:05Z. RUNNING, two claims, one Pi each (scripts in build/, logs beside them):**
+- **NOW, 2026-12-25 18:40Z. (p1) RULED (the coordinating session): M1 then M2, red first, on
+  feature/lone-genesis-recover (build/wt-lone, tip 194849e0).** p1-why run (claim released): both reds failed as
+  diagnosed, and both guards GREEN on develop without (p1), 2 of 2.
+  M1 (proven red, Recovery.AWipedNodeOfTwoRecoversFromItsOnePeer: "not committed within the deadline: this acceptor
+  is catching up"): the catch-up read (catch_up_on, agreement.cpp:3515; the count at caspaxos.cpp:752 Attempt::enough)
+  commits on enough() = min(others, n - majority + 1) of the others (the pager's count, agreement.cpp:3758), counting
+  this node's own yes. CONDITIONS: (a) the safety argument written into the agreement doc beside the code: every
+  committed value is seen because those others meet every majority this node can have been in; its own yes is sound
+  because a wiped node holds no promise it must keep, and the read's ballot is above every promise among the others
+  it reached. (b) Forced cases, each run once, beside the red: a competing proposer during catch-up at a lower and at
+  a higher ballot, for sets of 2, 3 and 4; and a node catching up but NOT wiped (its store kept promises, see the
+  comment at agreement.cpp:3540): it must not count itself, or the doc says why the rule is only for a wiped node and
+  how the code tells the two apart. (c) A test showing the counts for 3 and 5 nodes unchanged (and 4: 2 of 3 others).
+  M2 (node red: "slot 0: 0 of the 1 replicas needed answered for its names"): the peer refuses names pages from a
+  sender without the space's capability (agreement.cpp:1423; node.cpp:861-863 reads members' adverts), and (p1)
+  holds the roster advert back while recovering (node.cpp:943). FIX AS RECOMMENDED: the capability advert is always
+  set; a separate "recovering" mark, read by the founding and the roster driver to pass the node over. The permission
+  check is not weakened. Red first: the node test (now prints the held reason) plus a unit test on the founding's
+  candidate reading. Then the (p1) gate, rec.py 'p1', land, tell Dagda; then (s1), then (c1) with the Kvasir contract
+  (ACCEPTED: its own commit, no debug check). Earlier, 18:05Z: RUNNING, two claims, one Pi each (scripts in build/, logs beside them):**
   (i) simfix resume on bc557624 (build/gate-resume.sh, claim simfix-san, until 21:59Z): bc557624's two tests named
   in release, then whole-suite ASan+UBSan and TSan, then docs; build/simfix-resume.log ends "exit N". Green: squash
   1bd1710f+bc557624 onto develop (build/simfix-msg.txt), push, follow CI, counts (release 3240 from the cut gate,
