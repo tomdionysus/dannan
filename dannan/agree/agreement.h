@@ -580,6 +580,12 @@ struct DANNAN_API TxnOutcome {
 /// uses this, and builds no consensus of its own. Every call takes a deadline, an executor and a
 /// `done` posted to it once; every call may be made from any thread.
 ///
+/// An acceptor's votes never depend on its node's clocks (0.16.0, stated for Mimir): an Agreement is given no wall
+/// clock, its steady clock times only its own waits and deadlines, and its acceptor reads no hybrid stamp. A node
+/// whose clock is out of bounds, or whose HlcClock::issuing() is false, still promises and accepts, so its peers'
+/// changes commit on its vote; what it cannot do is stamp, so its own transactions are refused at their beginning
+/// (TxnClock).
+///
 /// @code
 /// auto& agreement = context.agreement();
 /// agreement.serve("mine", "mine", std::make_shared<agree::MemoryStore>(executor, true));  // on every serving node

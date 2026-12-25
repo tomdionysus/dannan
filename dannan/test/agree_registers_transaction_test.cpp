@@ -19,6 +19,7 @@
 #include "dannan/agree/registers.h"
 #include "dannan/agree/transaction.h"
 #include "dannan/agree/wire.h"
+#include "dannan/contract/hlc.h"
 #include "dannan/net/routes.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 
@@ -236,6 +237,28 @@ TEST(RegistersTxn, OnlyAClockJudgesAnExpiry) {
   EXPECT_EQ(t.raw(0, a), bytes("old a"));
   t.quiet();
   EXPECT_FALSE(left.held());
+}
+
+// An acceptor's votes never depend on its node's clocks (0.16.0, stated in agreement.h): an Agreement is given no
+// wall clock, and its acceptor reads no hybrid stamp. In a set of two, where every commit needs both, node 1 issues no
+// stamp (its facade's clock throws as HlcClock::now() does while out of bounds, or while issuing() is false). Its
+// own transaction is refused at its beginning, and still node 0's change and node 0's transaction commit on its vote,
+// and node 1 reads them.
+TEST(RegistersTxn, AnAcceptorThatIssuesNoStampStillVotes) {
+  Bench t(311, 2);
+  Registers stopped(t.cluster.agreement(1), Cluster::space, t.cluster.time(),
+                    TxnClock{[]() -> uint64_t { throw contract::ClockOutOfBounds("this node's clock is out of bounds against its peers"); }, 60'000});
+  const auto own = t.transact(stopped, {a}).first;
+  EXPECT_FALSE(own.committed);
+  auto peer = t.on(0);
+  const auto changed = t.change(peer, a);
+  ASSERT_TRUE(changed.committed) << changed.why;
+  const auto [txn, resolved] = t.transact(peer, {a, b});
+  ASSERT_TRUE(txn.committed) << txn.why << "; " << resolved;
+  const auto seen = t.read(stopped, a);
+  ASSERT_TRUE(seen.committed) << seen.why;
+  EXPECT_EQ(seen.values.at(0), bytes("++"));
+  EXPECT_EQ(t.read(stopped, b).values.at(0), bytes("+"));
 }
 
 // Work under way keeps an Agreement's state past its end: a call made after that says the node's has ended,
