@@ -362,6 +362,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   reserved name (assets/, the module's prefix), every other path under the base answers the page even if a file of
   that name exists (a StaticSite option; other sites keep looking files up); health, ready and session stay
   reserved under every base (404 there), health and ready served at the listener's root only.
+  DESIGN (c) ACCEPTED by the coordinating session (draft 6 plus: 405 for other methods on a screen path, a named end
+  for the slash-form manifest, %2F shown on the trial before relied on). The kit's part is 0.17.0, after the 0.16.0
+  tag; the reds on feature/spa-dotted-path run first. Item 7: on admin pages nothing outside the reserved names
+  answers a file; StaticSite keeps file lookup as an option for other sites.
   (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
   a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
   view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
