@@ -40,15 +40,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 19:35Z.** Develop CI 51833812778 on 11b01f78 GREEN. OWED: the reply to the coordinating
-  session on its admin-interface ruling, which timed out twice on its socket; resend: "the dannan::admin kit
-  depends on no host name or origin: never reads Host, no Location or redirect, fixed relative routes, opaque
-  tokens with <service> scopes and no iss or aud URL, Origin read only for CORS against operator-configured
-  ApiOptions::cors_origins (api.cpp:778-780, empty by default, Vary: Origin), sign-on reads the client address and
-  the scheme only; no admin app or UI, so nothing to change". Order of builds once cores come: (p1) result, then
-  (c1) (expected green), (u1) red then tip, (s1).
-- Running in the background: `sh build/m1-run.sh` on a claimed Pi (claim m1, log build/m1-run.log, then m1-red.log, m2-red.log, p1-green.log), the simfix resume
-  (build/simfix-resume.log). (c1) WRITTEN, NOT YET BUILT**
+- **NOW, 2026-12-25 20:40Z.** corvus-jupiter went DOWN about 20:14Z (no ssh, no board node) mid-run: the simfix
+  resume got ASan+UBSan GREEN (3240 of 3240) but lost TSan; the (p1) run lost all three steps (M1 red cut during
+  its build, M2 red and the tip never connected): NO (p1) RESULT YET. Both claims there were cut. Queued (one wait,
+  name simfix-tsan, 2 cores on saturn, neptune or mars): FIRST the simfix TSan alone (SAN=tsan, gate-resume.sh
+  <address>; a fresh tree there builds from scratch), then `sh build/m1-run.sh <address>` for (p1), then (c1), the
+  (u1) red and tip, (s1). The admin-kit reply to the coordinating session was received ("the kit is clear").
+  (5d) APPROVED for 0.17.0 by the maintainer (below); no code before 0.16.0 is done.
+- (c1) WRITTEN, NOT YET BUILT**
   on feature/acceptor-clock (build/wt-c1, pushed): 7beee092 the statement in agreement.h's class doc ("an
   acceptor's votes never depend on its node's clocks") with RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes
   (two nodes, node 1's TxnClock throws ClockOutOfBounds: its own transaction refused, node 0's change and
@@ -332,7 +331,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   node that is down and never fails it, where the real transport fails it; a caller with no deadline of its own
   waits for good. Dagda proved it in its own fixture (red ce4160fd3, green 7d7e700c2 on its branch) and wraps it.
   To do: a red in Dannan's own sim tests first, then the maintainer's yes before any change.
-  (5d) 0.17.0 candidate, the maintainer's yes needed (Lir via the coordinating session, 2026-12-25, plan only, no
+  (5d) 0.17.0, APPROVED by the maintainer 2026-12-25 ("Yes, in 0.17.0", relayed by the coordinating session) (Lir via the coordinating session, 2026-12-25, plan only, no
   code before 0.16.0 is done): the admin kit's password sessions (PasswordSignOn) are known only to the node that
   gave them, so behind a name any member answers, sign-on breaks. Proposed and sent: a sealed session token (subject,
   scopes, expiry, session id) under a key derived from the cluster secret through the crypto ports, verified by any
@@ -1566,6 +1565,11 @@ once they are on apt.
   states that an acceptor's votes never depend on its wall clock, with a stepped test; its own branch after (s1).
   Why: true on develop already (the acceptor paths read no clock, HLC or readiness), Mimir's write path rests on it,
   and a stated contract with a test keeps it true; no behaviour change, so it cannot hold the tag.
+- **(5d) cluster-wide admin-kit sessions go in 0.17.0 (the maintainer, 2026-12-25, "Yes, in 0.17.0", relayed by
+  the coordinating session).** Sealed sessions any member verifies (a post-quantum key derived from the cluster
+  secret, behind the crypto ports), a revocation register in a Dannan space, lockout per node and stated, and the
+  POST /session 403 by the corrected Origin rule. Why: password sign-on breaks behind a name any member answers; it
+  changes the kit's API, so not in a patch, and nothing is built before 0.16.0 is done.
 - **One claim-board wait at a time (the coordinating session, 2026-12-25).** A second wait under another --name
   replaces the first (a board fault, for board 0.8.0). Why: until that is fixed, a second wait silently drops the
   first.
