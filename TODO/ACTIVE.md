@@ -45,6 +45,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (g5) [reds then code; the agreement class added], then parts 6, 3 (with the founders fix), 2, 4, 5, 7. Hosted
   CI: 92b859af ((g3)) being followed. (g4) next: gate on a claimed Pi from wt-g4, write build/g4-gate-count.txt,
   add rec.py key g4 (guard and red snapshots g4-red, g4-red3), land, tell Ath the final shape.
+  (p1) PLACED IN 0.16.0 by the coordinating session 2026-12-25, Dagda's find (Manannan's): a wiped node alone in
+  its genesis set, inside a larger cluster, finishes recover() alone and votes from an empty store.
+  Recovery::alone() (agreement.cpp:3794) counts an empty advert map as alone; SlotPager's "nobody" (3638) is
+  taken as nothing to catch up (3827). The same hole one level down: a wiped node can compare-and-set a roster
+  of only itself on the genesis-served roster register. View sent before code (alone() only on a founded
+  roster held durably naming this node alone; "nobody" a failure with its reason; a node still recovering is not
+  counted for the upgrade founding; four reds on stepped time); proposed its own branch
+  feature/lone-genesis-recover after (g4)'s gate, part 3 building on it. Waits on the coordinating session's
+  word on the place.
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
