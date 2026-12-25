@@ -40,10 +40,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 20:40Z.** corvus-jupiter went DOWN about 20:14Z (no ssh, no board node) mid-run: the simfix
+- **NOW, 2026-12-25 20:40Z.** the claimed Pi went DOWN about 20:14Z (no ssh, no board node) mid-run: the simfix
   resume got ASan+UBSan GREEN (3240 of 3240) but lost TSan; the (p1) run lost all three steps (M1 red cut during
   its build, M2 red and the tip never connected): NO (p1) RESULT YET. Both claims there were cut. Queued (one wait,
-  name simfix-tsan, 2 cores on saturn, neptune or mars): FIRST the simfix TSan alone (SAN=tsan, gate-resume.sh
+  name simfix-tsan, 2 cores on any other Pi): FIRST the simfix TSan alone (SAN=tsan, gate-resume.sh
   <address>; a fresh tree there builds from scratch), then `sh build/m1-run.sh <address>` for (p1), then (c1), the
   (u1) red and tip, (s1). The admin-kit reply to the coordinating session was received ("the kit is clear").
   (5d) APPROVED for 0.17.0 by the maintainer (below); no code before 0.16.0 is done.
@@ -345,6 +345,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   absent Origin (programs); "https://" + Host whatever the listener's scheme; "http://" + Host only where plain
   sign-on is already allowed; any origin in cors_origins; refuse the rest with 403. The TLS-ending front case is
   in the tests, red first.
+  (5e) 0.17.0, admin routing (the maintainer's ruling 2026-12-25, relayed by the coordinating session: real paths,
+  no hash or query routes, the base injected, refresh and hard links work, no exceptions). Tir Admin and the library
+  bring ONE design for how the shell is given its base; the kit's side was sent to Tir Admin (a configured base; the
+  shell page for every path under it that is not an asset or an API route, spa_fallback; the base written into one
+  placeholder in index.html at serve time, no-cache with an ETag over the written bytes). Nothing built before the
+  coordinating session accepts the design. The manifest-base rule was withdrawn, so the guide keeps "/session".
   (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
   a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
   view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
