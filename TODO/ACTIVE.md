@@ -95,8 +95,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   figures, printed to stderr for now, go to the coordinating session, then the print goes); (ii) ~Run answers an
   unfinished run "the node is stopping" on the caller's executor: forced case
   CancelledWaits.AnEndWhoseExecutorNeverRunsAgainStillEndsTheWaitingCall (Ending fixture now answers on its own
-  io context and owns the agreement's by unique_ptr). Red copy build/g3-red2 (~Run a no-op) building on a claimed
-  Pi for that case's red; then the wide named run on wt-g3, then sanitizers. The
+  io context and owns the agreement's by unique_ptr). Condition-2 red SEEN 2026-12-25 on build/g3-red2 (~Run a
+  no-op): agree_registers_test.cpp:3184 "the call never ended". Wide named run on wt-g3 (Agreement, Registers,
+  Simulation, SimNodes, CancelledWaits, TimeWait, Completion, ContractCompletion, WorkerPool, IocCheck, Node,
+  Placement, Invariants, CounterCheck, SeedSending, FormerMember, GivingWay): 513 of 513. Measured after-end
+  counts over 2087 crashes in 698 clusters: 0 in all but two, 2 and 1 at most; OneThatGoes: 1 brought forward
+  at the end, 2 after, idle in 1 step. max_after_end tightened to 16, the figure stated in its comment; the
+  stderr prints removed. Committed ac311b9f, pushed. NEXT: the sanitizer runs on a claimed Pi (build/san-run.sh,
+  SAN=address|thread): ASan red of TimeWait.AWaitOutlivingItsIoContextIsLetGoCleanly on build/g3-red (running),
+  then CancelledWaits.* and the destroy cases under ASan on wt-g3; TSan red of WorkerPool.OnAScheduleAStopWaitsFor
+  ATurnAlreadyRunning on build/g3-red, then the same set under TSan. Then report to the coordinating session
+  (condition-2 red, the bound and its figures). The
   conditions, each a forced case: (1) a call so ended answers with the agreement or node gone as its reason, never a
   deadline: assert it in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds and one sim crash case; (2) a
   brought-forward task touches only the closed core: CancelledWaits and the destroy cases under ASan once, and TSan;
