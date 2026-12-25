@@ -40,17 +40,25 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 15:50Z.** Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
-  clean, build/g4-gate-count.txt; lands after the whole-suite sanitizer runs are green, then rec.py 'g4' (red
-  snapshots g4-red, g4-red3; the entry is in build/rec.py), tell Ath], (p1) lone-genesis recover [RUNS DONE, claim
-  released: reds all seen, build/p1-red-agree.log 5 of 5 Recovery reds, build/p1-red-node.log 8 of 8 node and unit
-  reds on build/lone-red2's stubs; mend build/p1-mend.log 74 passed, 4 failed: Recovery.AWipedLoneGenesisNode
-  HearingNobodyDoesNotVote (agree_registers_test.cpp:3647, the "nobody" reason lacks "RecoverOptions::alone"),
-  Node.AKeptIdThatLostItsRosterDirectoryIsHeldBackAndNotCounted (node_test.cpp:3554, the held reason lacks it
-  too), NodeSettings.EachKey... (94 keys, the test says 93: raise it), Node.AKeptIdThatLostItsRosterDirectory
-  RecoversFromItsPeer (B stays "this acceptor is catching up" for 30 s: the roster recover from the peer never
-  completes; to be found). Mend those on wt-lone, run the four plus the filter once, then the gate], (g6) [red written; runs after the sanitizer gate: develop via REMOTE=wt-chain2 tree
-  build/wt-g6, then 0.14.2 tree build/wt-g6-0142], (g5), then parts 6, 3 (with the founders fix), 2, 4, 5, 7.
+- **NOW, 2026-12-25 16:20Z.** Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
+  clean, build/g4-gate-count.txt; lands after the whole-suite sanitizer runs are green via land.sh with
+  build/g4-msg.txt (written) and rec.py 'g4', tell Ath], (p1) lone-genesis recover [reds all seen (Recovery 5 of 5,
+  node and unit 8 of 8 on the stubs); the first mend run had 4 failures, causes found and mended in 6cfbc76f:
+  recover_roster's deadline was 10 s against recovery_wait's 11 s (both node timeouts); the hearing-nobody test
+  withdrew live peers' adverts, which they republish (1 and 2 now stopped first); NodeSettings count 94. 2ad905f7:
+  agree::recovery_deadline(step) derives the deadline in one place, with its test (the coordinating session's ask);
+  the refusal by name already has Recovery.ADeadlineWithinTheWaitIsToldAtOnce. RUNNING on a claimed Pi (claim
+  p1-mend2, build/p1-pair.sh): the named filter on wt-lone (build/p1-mend2.log), then the two guards on develop
+  without (p1) in build/lone-guard (build/p1-guard.log; must be green there). Then the gate, rec.py 'p1', land
+  with build/p1-invariant.txt in the message, tell Dagda], (s1) served-gate recover deadline [the coordinating
+  session's ruling: own branch straight after (p1), node-level red first: ServedGate::recover_space gives
+  Agreement::recover ServedGatePorts::deadline (10 s), always within recovery_wait, so a space registered when
+  the gate finds a restore never recovers and is held for good. Only reached when the space is served before the
+  gate's read (ARestoredStateDirectoryRecoversBeforeItsSpacesVote serves after start, so it never meets it). Red:
+  two nodes sharing "test", B's served-spaces record restored, "test" served on B before start. Fix with
+  recovery_deadline; the only other caller is recover_roster. Not in 0.15.0, so no Fixed entry], (g6) [red
+  written; develop via REMOTE=wt-chain2 tree build/wt-g6, then 0.14.2 tree build/wt-g6-0142], (g5), then parts 6,
+  3 (with the founders fix), 2, 4, 5, 7. Hosted 51806413916 on develop 3fa74943: GREEN, every job.
   HOSTED CI RED on develop 211b448b (run 51799279190): asan on both arches, LeakSanitizer at exit in
   SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound. (g3)'s in-flight call is answered "the node is stopping"
   during ~SimNodes, and the test's `out` was declared after `nodes`. Test defect; approved fix on
@@ -58,8 +66,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - 3fa74943 on develop (audit of every sim_*_test.cpp and node_test.cpp: 8 sim_nodes tests and 4 helpers, the
     sim_return and sim_hold Beds, 11 node_test tests, the founding test via shared_ptr; CHANGELOG and
     upgrading.md say a pending completion runs during the Agreement's destruction). It went on before any build;
-    the coordinating session: squash only after a green build and gate, and if hosted 51806413916 is red, revert
-    3fa74943 at once and mend on the branch.
+    the coordinating session: squash only after a green build and gate. Hosted 51806413916 on it: green.
   - On the branch, NOT LANDED: 1bd1710f (holders left below their node made safe: began by value, the map's value
     by value, b_started above Io, ARestart's meeting armed after its last early return); bc557624 (two failure
     paths end instead of hanging: Time.AfterAndA's opener and ARestart's let-go guard after the node).
@@ -226,7 +233,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
   view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
   vote, the caller's deadline kept); one class per batch; a caller's change meeting a pending marked batch on one
-  name promotes that batch to control (priority inheritance) rather than overtaking it. Mimir's side: its
+  name promotes that batch to control (priority inheritance) rather than overtaking it. Mimir's point for the
+  design: promotion moves the whole batch, so a caller can wait behind every other name in it; promoting only
+  the touched names' work fits only if one vote per batch allows it. Mimir's side: its
   build/designs/write-path-rethink.md sections 4.4 and 6 (g), not yet approved by the maintainer.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
@@ -1436,6 +1445,13 @@ once they are on apt.
 
 ## Decisions
 
+- 2026-12-25, the coordinating session on (p1)'s mend: a recovery's deadline is derived in one place,
+  `agree::recovery_deadline(step)` = recovery_wait plus the step, never two constants that can drift apart; a
+  deadline within the wait is refused at once by name (it already was, with its test). Why: recover_roster and
+  the served gate each gave recover() a 10 s step deadline against an 11 s wait, so neither could ever commit.
+  Every caller of Agreement::recover is listed and fixed in the served-gate branch, red first.
+- 2026-12-25, the coordinating session: a guard meant to pass on the old code is shown green on the old code
+  (develop without the change, the change's own assertions removed), not only red on the stubs.
 - **2026-12-25, squash only after a green build and gate; a failing test never hangs (the coordinating
   session).** 3fa74943 went onto develop before it had compiled anywhere; nothing lands before its build and gate
   are green, and a red develop is reverted at once and mended on the branch. A test's early return must end the
