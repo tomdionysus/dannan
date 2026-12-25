@@ -19,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "dannan/contract/completion.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/contract/unique_function.h"
@@ -58,7 +59,8 @@ struct DANNAN_API WorkerPoolConfig {
   // NodeConfig::schedule). Set, the pool starts no threads: each pick and each task is one
   // event of the schedule, one at a time, as `threads` workers would take them, the next booked
   // at once while work waits or when a background class's rest ends. Empty: threads.
-  std::function<void(std::chrono::milliseconds after, std::function<void()> task)> schedule;
+  // Its contract::Cancel (0.16.0) takes a booked turn back at stop().
+  contract::Schedule schedule;
 };
 
 // Supervised threads running tasks by work class (P4): control, foreground,
@@ -127,7 +129,9 @@ class DANNAN_API WorkerPool {
   // Starts the threads; tasks submitted before wait for it.
   void start();
   // Refuses what comes next, ends every queued task as stopped, and joins the
-  // threads once the running tasks return. Waits on them.
+  // threads once the running tasks return. Waits on them. On a schedule it takes
+  // back the turn it booked and waits for a turn already running (0.16.0), unless
+  // called from inside that turn's task, which does not wait for itself.
   void stop();
 
   // Queues `task` under `context`'s class. Never waits. `done`, if given, is posted
@@ -181,8 +185,11 @@ class DANNAN_API WorkerPool {
   size_t _running DANNAN_GUARDED_BY(_mutex) = 0;
   bool _started DANNAN_GUARDED_BY(_mutex) = false;
   bool _stopping DANNAN_GUARDED_BY(_mutex) = false;
-  // With a schedule: a turn is booked and not yet run.
+  // With a schedule: a turn is booked and not yet run, and the schedule's Cancel for it.
   bool _booked DANNAN_GUARDED_BY(_mutex) = false;
+  contract::Cancel _turn DANNAN_GUARDED_BY(_mutex);
+  // With a schedule: turns inside step(), which stop() waits out (told on _wake).
+  size_t _stepping DANNAN_GUARDED_BY(_mutex) = 0;
   // With a schedule: false once the pool is gone, so a turn booked before does nothing.
   std::shared_ptr<std::atomic<bool>> _alive = std::make_shared<std::atomic<bool>>(true);
   std::vector<std::jthread> _workers;

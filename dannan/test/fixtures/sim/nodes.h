@@ -621,7 +621,7 @@ class SimNodes {
     out.telemetry_interval = std::chrono::milliseconds(500);
     out.connect_timeout = std::chrono::milliseconds(1000);
     out.version = "0.9.0-sim";
-    out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) { _world.after(static_cast<uint64_t>(after.count()), std::move(task)); };
+    out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) { return _world.schedule_cancel(after, std::move(task)); };
     out.transport = _network.transport_for(i);
     // The gates' CPU fixed, as the worker pool's is on a schedule: a real reading would make
     // each run its own.

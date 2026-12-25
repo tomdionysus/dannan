@@ -319,7 +319,8 @@ struct DANNAN_API NodeConfig {
   /// starts no loop threads: each loop's step runs from it on the io context, the next booked when
   /// one ends, and Time::after() and agreement's waits go through it too, so a world run on one
   /// thread orders all of them. Empty: the loops are threads, as always.
-  std::function<void(std::chrono::milliseconds after, std::function<void()> task)> schedule;
+  /// Returns the task's contract::Cancel (0.16.0), with the contract's guarantees.
+  contract::Schedule schedule;
   /// Draws the ids fresh on each start (the durability epoch, telemetry's boot id), which seed
   /// agreement's backoff among others: the simulation harness draws them from its seed so a run
   /// replays exactly. Empty: random.
@@ -596,7 +597,8 @@ class DANNAN_API Node final : public Context {
   void scheduled_roster();
   void scheduled_connectivity(std::shared_ptr<ConnectivityState> state);
   // Runs `task` on the io context once `delay` has passed: through the schedule if there is one.
-  void after(std::chrono::milliseconds delay, std::function<void()> task);
+  // Returns what takes it back, never empty.
+  contract::Cancel after(std::chrono::milliseconds delay, std::function<void()> task);
   // Writes the counters' noted advances; a failure is said and tried again.
   void flush_counters();
   void serve_refreshes();

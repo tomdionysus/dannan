@@ -2123,6 +2123,8 @@ struct Alone {
   struct Waiting {
     std::chrono::milliseconds after{};
     std::function<void()> task;
+    // Set by the cancel the schedule handed back.
+    std::shared_ptr<bool> cancelled = std::make_shared<bool>(false);
   };
   boost::asio::io_context io;
   test::SteppedTime time;
@@ -2140,8 +2142,11 @@ struct Alone {
               asked.push_back({to, type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done)});
             },
             [](const identity::NodeId&, const std::string&) { return true; }, &time,
-            [this](std::chrono::milliseconds after, std::function<void()> task) { waiting.push_back({after, std::move(task)}); }, {}, std::move(adverts),
-            tuning) {
+            [this](std::chrono::milliseconds after, std::function<void()> task) {
+              waiting.push_back({after, std::move(task)});
+              return contract::Cancel([cancelled = waiting.back().cancelled] { *cancelled = true; });
+            },
+            {}, std::move(adverts), tuning) {
     agreement.serve("alone", "alone", store);
   }
   // Whoever is asked is waited for far longer than a promise lives.
@@ -2154,13 +2159,21 @@ struct Alone {
     io.restart();
     io.poll();
   }
-  // The wait asked for last is over.
+  // The wait asked for last is over; one cancelled runs nothing, as the contract says.
   void wake() {
     ASSERT_FALSE(waiting.empty());
     const auto task = std::move(waiting.back().task);
+    const bool cancelled = *waiting.back().cancelled;
     waiting.pop_back();
-    task();
+    if (!cancelled) task();
     settle();
+  }
+  // The waits booked and neither run nor cancelled.
+  std::vector<std::shared_ptr<bool>> live() const {
+    std::vector<std::shared_ptr<bool>> out;
+    for (const auto& each : waiting)
+      if (!*each.cancelled) out.push_back(each.cancelled);
+    return out;
   }
   size_t count(net::MessageType type) const {
     return static_cast<size_t>(std::count_if(asked.begin(), asked.end(), [type](const Asked& each) { return each.type == type; }));
@@ -2921,8 +2934,11 @@ struct Holder {
         [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
            std::function<void(std::optional<net::Bytes>, Unanswered)>) {},
         [](const identity::NodeId&, const std::string&) { return true; }, &time,
-        [this](std::chrono::milliseconds after, std::function<void()> task) { waiting.push_back({after, std::move(task)}); }, Agreement::Publish{},
-        Agreement::Adverts{}, tuning, Agreement::Unknown{}, memory ? &*memory : nullptr);
+        [this](std::chrono::milliseconds after, std::function<void()> task) {
+          waiting.push_back({after, std::move(task)});
+          return contract::Cancel([] {});
+        },
+        Agreement::Publish{}, Agreement::Adverts{}, tuning, Agreement::Unknown{}, memory ? &*memory : nullptr);
     agreement->serve("alone", "alone", whole ? std::static_pointer_cast<AcceptorStore>(counted) : store);
     write();
   }
@@ -3219,6 +3235,147 @@ TEST(PromiseLife, ARecoveryReadsNothingUntilItIsPast) {
   alone.wake();
   ASSERT_EQ(alone.asked.size(), 1u);
   EXPECT_EQ(alone.asked[0].type, net::message::agree_names);
+}
+
+// A change that ends before its deadline takes back the wait it booked for it (0.16.0, the
+// coordinating session's ruling): nothing it held stays booked once it has told its outcome.
+TEST(CancelledWaits, AChangeEndedEarlyTakesBackItsDeadline) {
+  Proposing proposing(5000ms);
+  ASSERT_FALSE(proposing.live().empty());
+  proposing.promise();
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 3u);
+  for (const size_t i : {3u, 4u}) proposing.answer(i, encode(AcceptAnswer{}));
+  ASSERT_TRUE(proposing.out);
+  ASSERT_TRUE(proposing.out->committed) << proposing.out->why;
+  for (const auto& each : proposing.waiting) EXPECT_FALSE(each.after == 5000ms && !*each.cancelled) << "the change's deadline is still booked";
+}
+
+// An agreement destroyed takes back every wait it booked: a change's deadline, a retry and a sweep
+// (0.16.0, the coordinating session's ruling), so nothing of it is left on the schedule.
+TEST(CancelledWaits, AnAgreementDestroyedTakesBackEveryWait) {
+  auto proposing = std::make_unique<Proposing>(5000ms);
+  const auto live = proposing->live();
+  ASSERT_FALSE(live.empty());
+  proposing.reset();
+  for (const auto& each : live) EXPECT_TRUE(*each) << "a wait outlived its agreement";
+}
+
+// An agreement that can go while its io context and its schedule stay: the schedule keeps every task, a
+// cancelled one too, so a fire already on its way when the cancel came can be played (0.16.0).
+struct Ending {
+  // The caller's executor, apart from the agreement's, so the agreement's may go first.
+  boost::asio::io_context answers;
+  std::unique_ptr<boost::asio::io_context> context = std::make_unique<boost::asio::io_context>();
+  boost::asio::io_context& io = *context;
+  test::SteppedTime time;
+  std::vector<Alone::Asked> asked;
+  std::vector<Alone::Waiting> waiting;
+  std::shared_ptr<MemoryStore> store = std::make_shared<MemoryStore>(io.get_executor(), true);
+  std::optional<Outcome> out;
+  std::unique_ptr<Agreement> agreement{new Agreement(
+      io.get_executor(), node(1), node(9), Agreement::Table{1, ReplicaSet::of({node(2), node(3), node(4)}, 0)},
+      [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds,
+             net::Progress,
+             std::function<void(std::optional<net::Bytes>, Unanswered)> done) { asked.push_back({to, type, std::move(payload), deadline, std::move(done)}); },
+      [](const identity::NodeId&, const std::string&) { return true; }, &time,
+      [this](std::chrono::milliseconds after, std::function<void()> task) {
+        waiting.push_back({after, std::move(task)});
+        return contract::Cancel([cancelled = waiting.back().cancelled] { *cancelled = true; });
+      },
+      {}, {}, Alone::patient())};
+
+  // A change waiting on promises that never come, its deadline booked.
+  Ending() {
+    agreement->serve("alone", "alone", store);
+    agreement->change(
+        "alone", 0, {numbered(0)}, {node(2), node(3), node(4)}, 0, [](std::span<const std::optional<Bytes>>) { return Changed{{reply("v")}, {}}; }, {}, 5000ms,
+        answers.get_executor(), [this](Outcome outcome) { out = std::move(outcome); });
+    settle();
+  }
+  ~Ending() {
+    agreement.reset();
+    for (auto& each : asked) each.done = {};
+  }
+  // Handlers run until none is left; how many ran.
+  size_t settle() {
+    size_t ran = 0;
+    for (auto* each : {&io, &answers}) {
+      each->restart();
+      ran += each->poll();
+    }
+    return ran;
+  }
+  // The booked waits fire, each as a schedule that let it go on its way would: a cancelled one too.
+  void fire_all() {
+    auto now = std::move(waiting);
+    waiting.clear();
+    for (auto& each : now)
+      if (each.task) std::exchange(each.task, {})();
+    waiting.insert(waiting.begin(), std::make_move_iterator(now.begin()), std::make_move_iterator(now.end()));
+  }
+};
+
+// The executor stopped first, then the agreement gone: the call waiting still ends, once the executor
+// runs again, as stopped and never as its deadline passing (0.16.0). The waits are brought forward,
+// posted to the executor, and run when it does.
+TEST(CancelledWaits, AnEndWithItsExecutorStoppedStillEndsTheWaitingCall) {
+  Ending e;
+  ASSERT_FALSE(e.out);
+  ASSERT_FALSE(e.waiting.empty());
+  e.io.stop();
+  e.agreement.reset();
+  EXPECT_FALSE(e.out) << "ended inline, not posted";
+  e.settle();
+  ASSERT_TRUE(e.out);
+  EXPECT_FALSE(e.out->committed);
+  EXPECT_NE(e.out->why.find("stopping"), std::string::npos) << e.out->why;
+  EXPECT_EQ(e.out->why.find("deadline"), std::string::npos) << e.out->why;
+  for (const auto& each : e.waiting) EXPECT_TRUE(*each.cancelled) << "a wait stayed on the schedule";
+}
+
+// The executor stopped, the agreement gone, then the executor destroyed without running again: the call
+// waiting still ends, as stopped, its run answering as it is let go with the task that held it (0.16.0).
+// The network lets go of its calls first, as a node's does as it stops.
+TEST(CancelledWaits, AnEndWhoseExecutorNeverRunsAgainStillEndsTheWaitingCall) {
+  Ending e;
+  ASSERT_FALSE(e.out);
+  e.io.stop();
+  e.agreement.reset();
+  e.asked.clear();
+  e.context.reset();
+  EXPECT_FALSE(e.out) << "answered inline, not posted";
+  e.answers.restart();
+  e.answers.poll();
+  ASSERT_TRUE(e.out) << "the call never ended";
+  EXPECT_FALSE(e.out->committed);
+  EXPECT_NE(e.out->why.find("stopping"), std::string::npos) << e.out->why;
+  EXPECT_EQ(e.out->why.find("deadline"), std::string::npos) << e.out->why;
+}
+
+// At most once, the fire first: a wait whose own fire took it from the book is not brought forward
+// again at the end (neither cancelled nor posted), and the end's posted tasks are only those still booked.
+TEST(CancelledWaits, AWaitFiredBeforeTheEndIsNotBroughtForwardAgain) {
+  Ending e;
+  const auto fired = e.waiting.size();
+  ASSERT_GT(fired, 0u);
+  e.fire_all();
+  e.agreement.reset();
+  for (size_t i = 0; i < fired; ++i) EXPECT_FALSE(*e.waiting[i].cancelled) << "wait " << i << " was taken twice";
+  e.settle();
+  ASSERT_TRUE(e.out);
+  EXPECT_NE(e.out->why.find("stopping"), std::string::npos) << e.out->why;
+}
+
+// At most once, the end first: a fire still on its way when the end took the wait finds nothing to run.
+TEST(CancelledWaits, AFireArrivingAfterTheEndRunsNothing) {
+  Ending e;
+  ASSERT_FALSE(e.waiting.empty());
+  e.agreement.reset();
+  e.settle();
+  ASSERT_TRUE(e.out);
+  EXPECT_NE(e.out->why.find("stopping"), std::string::npos) << e.out->why;
+  e.fire_all();
+  EXPECT_EQ(e.settle(), 0u) << "a task ran twice";
 }
 
 Change appending(std::string_view text) {
