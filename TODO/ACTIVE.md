@@ -40,13 +40,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 15:00Z.** Order: (g3) [gate running], (g4) [green, waits on (g3)], (g6) [red written,
-  to run], (g5) [reds then code; the agreement class added], then parts 6, 3, 2, 4, 5, 7. Running: (g3)'s one gate
-  on a claimed Pi, develop's tip 04e43248 merged in as 86f0fbc5 (build/g3-gate.log; write the passed count to
-  build/g3-gate-count.txt, then from wt-develop `bash ../land.sh feature/cancel-schedule ../g3-msg.txt g3`; the
-  rec.py entry and message are written; release the claim). Then the (g6) test on develop (REMOTE=wt-chain2) and
-  on 0.14.2 (build/wt-g6-0142, its own remote tree) for the bar. OPEN with the coordinating session: (p0) below,
-  the founders hole. Hosted CI: fcc17a4e passed; later develop commits are plan-only (CI skips TODO/** and *.md).
+- **NOW, 2026-12-25 15:30Z.** Order: (g3) LANDED, (g4) [develop merged in as 0ff6f151 with the kind-5 NOTICE,
+  gate next], (g6) [red written; waiting in the claim-board queue (name g6-red) to run it on develop and on 0.14.2],
+  (g5) [reds then code; the agreement class added], then parts 6, 3 (with the founders fix), 2, 4, 5, 7. Hosted
+  CI: 92b859af ((g3)) being followed. (g4) next: gate on a claimed Pi from wt-g4, write build/g4-gate-count.txt,
+  add rec.py key g4 (guard and red snapshots g4-red, g4-red3), land, tell Ath the final shape.
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
@@ -74,71 +72,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (g2) the owner's record: landed 48846a24 (record 9d41c730), gate 3226 of 3226, docs clean (COMPLETED.md). The
   narrower rule, ruled 2026-12-25 after "direct wins" failed the advert watch: newer stamp wins, or the owner's
   direct record when the held stamp is ahead of the wall; stamps clamped to wall plus stamp_tolerance. Follow CI.
-  (g3) IN PROGRESS, feature/cancel-schedule (build/wt-g3, off develop afe6d28a). Scope widened, ruled by the
-  coordinating session 2026-12-25: one type, contract::Cancel = std::function<void()>, and contract::Schedule
-  returns it; Agreement::Schedule, NodeConfig::schedule and WorkerPoolConfig::schedule become contract::Schedule;
-  Completion cancels its booked deadline on answer (forced: no live entry after finish()); Context::after returns
-  contract::Cancel (no [[nodiscard]]; a simulation's Context honours it). Every provider: the cancel is never empty,
-  safe from any thread, after the task ran and twice; once cancelled the task never runs and what it holds is
-  dropped. The consumer list from the code went to the coordinating session 2026-12-25 (Dagda, Kvasir,
-  Aonbharr, Mimir, Louhi, Lir, Anghammarad, Ath; none in Lugh, Manannan, Hearth, AthenaSIP, Fintan), which tells
-  them. The method is dannan::Time::after (context.h; "Context::after" was a misnaming), ruled to change
-  with the schedule. Branch (pushed): 5333bcd0 signatures and fakes, 11d380b4 the reds, 3f12865c the code,
-  c728229a the changelog NOTICE and docs/upgrading.md. Uncommitted in wt-g3 (compile fixes to the signature change,
-  also put in the red snapshot build/g3-red): agreement.h includes contract/completion.h; three more test fakes
-  (agree_prefix_read_cost, agree_store_page, agree_run_release) return a no-op cancel. Reds SEEN on a claimed Pi,
-  2026-12-25, each failing for its reason: CancelledWaits.AChangeEndedEarlyTakesBackItsDeadline ("the change's
-  deadline is still booked"), CancelledWaits.AnAgreementDestroyedTakesBackEveryWait ("a wait outlived its
-  agreement"), Completion.AFinishCancelsItsBookedDeadline (live 1, cancelled 0),
-  WorkerPool.OnAScheduleAStopTakesBackItsBookedTurn (live 1), TimeWait.ACancelAfterTheFireBeforeTheExecutorRuns...
-  (ran after cancel), TimeWait.ACancelDropsWhatTheTaskHeldAtOnce (still held). WorkerPool.OnAScheduleAStopWaitsFor
-  ATurnAlreadyRunning is the TSan red (plain build: undefined behaviour, it hung; its told-wait race fixed with a work
-  guard and run_one_for, accepted); OnAScheduleATaskMayStopItsOwnPool is a guard, green on the old code (record it
-  so). IocCheck: agreement.cpp's 'real timer' exception removed (unused since 5333bcd0). First green: 12 failures
-  (Agreement, RegistersTxn, Simulation, SimNodes): calls that end after their agreement has gone end through their
-  booked wait firing on the closed core, and take_back_all dropped them. RULED (the coordinating session,
-  2026-12-25): bring-forward, never drop. Core's book now keeps each wait's task with its Cancel; whichever takes it
-  out first runs or drops it (at most once); take_back_all cancels each wait and posts its task to the core's
-  executor; nothing is booked after the end. Uncommitted in wt-g3, with: Core::stopped(); the run's watch ends a
-  run on a closed core as "the node is stopping", not timed out; the fixture Ending and three forced cases
-  (CancelledWaits.AnEndWithItsExecutorStoppedStillEndsTheWaitingCall, AWaitFiredBeforeTheEndIsNotBroughtForwardAgain,
-  AFireArrivingAfterTheEndRunsNothing); the stopping reason asserted in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds
-  and Agreement.OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem. Rerun 2026-12-25 03:50Z: 134 passed, 3 failed:
-  those two (the call never ends: a waiting change's end is not yet brought forward on that path) and
-  RegistersTxn.AFacadeSaysItsAgreementHasEndedWhileWorkIsUnderWay (under_way still true after the end). Found: a
-  wait booked after the end was dropped (a brought-forward lock wait's look, its read's run watch and retry). Fixed
-  and ACCEPTED by the coordinating session 2026-12-25: (a) a wait asked for after the end is posted at once, never
-  dropped; (b) AFacadeSays... now asserts the work under way ends as stopped (changelog "Changed" entry and
-  docs/upgrading.md, beside the NOTICE, which now says bring-forward). Its further conditions, done uncommitted in
-  wt-g3: (i) Agreement::brought_forward() reads at_end and after_end counts; the sim Cluster keeps each crashed
-  agreement's reader and on destruction expects after_end <= max_after_end (64: watch, one retry, a lock wait's
-  look per call in flight); OneThatGoes and ACallWaiting also step to idle within 100000 steps (the measured
-  figures, printed to stderr for now, go to the coordinating session, then the print goes); (ii) ~Run answers an
-  unfinished run "the node is stopping" on the caller's executor: forced case
-  CancelledWaits.AnEndWhoseExecutorNeverRunsAgainStillEndsTheWaitingCall (Ending fixture now answers on its own
-  io context and owns the agreement's by unique_ptr). Condition-2 red SEEN 2026-12-25 on build/g3-red2 (~Run a
-  no-op): agree_registers_test.cpp:3184 "the call never ended". Wide named run on wt-g3 (Agreement, Registers,
-  Simulation, SimNodes, CancelledWaits, TimeWait, Completion, ContractCompletion, WorkerPool, IocCheck, Node,
-  Placement, Invariants, CounterCheck, SeedSending, FormerMember, GivingWay): 513 of 513. Measured after-end
-  counts over 2087 crashes in 698 clusters: 0 in all but two, 2 and 1 at most; OneThatGoes: 1 brought forward
-  at the end, 2 after, idle in 1 step. max_after_end tightened to 16, the figure stated in its comment; the
-  stderr prints removed. Committed ac311b9f, pushed. NEXT: the sanitizer runs on a claimed Pi (build/san-run.sh,
-  SAN=address|thread). ASan, 2026-12-25: TimeWait.AWaitOutlivingItsIoContextIsLetGoCleanly passed under ASan on
-  build/g3-red: NOT a red (the branch changes time_wait.cpp only for a cancel after the fire; this test fires
-  nothing). It is a guard, green on the old code, named so in the record beside OnAScheduleATaskMayStopItsOwnPool.
-  ASan plus UBSan on wt-g3: 50 of 50, no report (CancelledWaits.*, TimeWait*, Completion*, ContractCompletion*,
-  WorkerPool*, the three destroy cases). Reported; the coordinating session's verdict: conditions 1 to 3 met.
-  TSan red SEEN 2026-12-25 12:25Z on build/g3-red: WorkerPool.OnAScheduleAStopWaitsForATurnAlreadyRunning,
-  heap-use-after-free, the turn still in WorkerPool::run (worker_pool.cpp:285) locking the pool's mutex after the
-  test freed the pool (sched_worker_pool_test.cpp:445); full report build/g3-tsan-red-full.log. NEXT: the same
-  50-test set under TSan on wt-g3 (same claim), then report, merge develop's tip, gate once. The
-  conditions, each a forced case: (1) a call so ended answers with the agreement or node gone as its reason, never a
-  deadline: assert it in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds and one sim crash case; (2) a
-  brought-forward task touches only the closed core: CancelledWaits and the destroy cases under ASan once, and TSan;
-  (3) executor stopped first, then the agreement destroyed: the waiting call still ends (say which: the posted task
-  runs when the executor runs again); (4) at most once: the fire taken by the book, then the end, the task runs
-  once (and the reverse); (5) name the guard as a guard. Then: the sanitizer runs, gate once after merging develop's
-  tip, rec.py key 'g3', land, counts to the coordinating session, follow CI, tell it the shape is final.
+  (g3) the cancellable schedule: LANDED 92b859af (record 211b448b), gate 3240 of 3240, docs clean, TSan and
+  ASan plus UBSan 50 of 50 (COMPLETED.md). Hosted CI for 92b859af followed (build/ci-92b859af.log).
   (g4) Ath's conditional forget, 0.16.0, after (g3) (the maintainer, 2026-12-25; Decisions): Registers can forget
   a name only when it holds no value, answering declined otherwise; RegisterOp carries it for apply(). Own branch,
   red first (a clear, another node's change, then the conditional forget declines and the value stays), gate,
@@ -212,22 +147,6 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (5) 0.17.0 candidate, a consumer's ask (AthenaSIP, 2026-12-24, not blocking): dannan::config reads toggles only in
   lower case; YAML 1.2's core schema also takes True/TRUE/False/FALSE. Put to the maintainer at 0.17.0 planning;
   AthenaSIP keeps a migration-note line meanwhile.
-  (g3) RULED by the coordinating session 2026-12-24, in 0.16.0 after (g2), before part 6, red first. Kvasir's finding:
-  Run::arm_watch's closure (agreement.cpp:1727) captures the run's strand by value, so a schedule that keeps closures
-  past the io context destroys a strand after its io_context (the teardown crash). Mend: the closure holds only the
-  Watch and takes the strand from the run when it fires; Agreement::Schedule and NodeConfig::schedule return a cancel
-  function, always (no empty "cannot cancel": 0.16.0 breaks the API anyway and an optional path would go untested);
-  a run cancels its wait at finish, stop() cancels every wait, retries and sweeps likewise; Node::after returns
-  TimeWait's cancel. TimeWait::cancel() must also mean "never runs": today fire() posts the task and a cancel before
-  it runs is too late; the posted task checks the cancel under the same guard. Forced reds: no pending entry after an
-  early finish; a clock destroyed after the io context clean under ASan, TimeWait's own executor and strand included;
-  stop() cancels a retry; fire then cancel before the executor runs, the task never runs. Consumers told by the
-  coordinating session: Kvasir (its schedule, LedgerCommits::send), Dagda (sim_nodes.h:341). WorkerPoolConfig::schedule
-  (Aonbharr's tests pass one): same rule; show from the code that the pool drains what it booked at stop and holds no
-  io object, or give it the cancel shape with a teardown red: it takes the shape (the booked turn outlives stop();
-  the alive flag is check-then-use across threads). The coordinating session's two points: never call the consumer's
-  cancel under the pool's lock (take the handle, unlock, cancel); stop() waits for a turn already inside step(),
-  forced with a turn held there while stop() runs, clean under TSan. The changelog names the API change.
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
