@@ -81,7 +81,7 @@ struct Alone {
                          std::function<void(std::optional<net::Bytes>, Unanswered)>) {},
                       [](const identity::NodeId&, const std::string&) { return true; },
                       &time,
-                      [](std::chrono::milliseconds, std::function<void()>) {},
+                      [](std::chrono::milliseconds, std::function<void()>) { return contract::Cancel([] {}); },
                       {},
                       {},
                       {},

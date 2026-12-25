@@ -26,6 +26,16 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- A schedule returns a `contract::Cancel` (`std::function<void()>`) that takes the task back. Changed:
+  `contract::Schedule`, `agree::Agreement::Schedule`, `NodeConfig::schedule`, `sched::WorkerPoolConfig::schedule`
+  and `dannan::Time::after`. A schedule or a `Time` of a program's own returns one: the provider's own cancel, or
+  `[] {}` where nothing can be taken back. It must be safe from any thread, after the task ran and twice, and once
+  called the task must never run. A void function that ended `return time.after(...);` drops the `return`. A
+  `WorkerPool` on a schedule now waits in `stop()` for a turn already running, except from inside that turn.
+- A call still in flight when its `agree::Agreement` is destroyed ends at once, not committed, with "the node is
+  stopping" as its reason, where before it waited out its deadline. A caller that told an agreement's end from a
+  deadline by the reason's wording reads it here. `Agreement::brought_forward()` is new.
+
 - The admin kit gains a password sign-on ([guide/admin.md](guide/admin.md)): `dannan/admin/sign_on.h`, with
   `admin::PasswordSignOn`, `admin::FirstOf`, `admin::UserStore`, `admin::users_from` and `admin::make_user`, and
   `dannan-admin user`. Nothing changes for a service that does not use it: no route is added and no configuration
