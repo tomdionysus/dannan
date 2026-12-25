@@ -31,10 +31,10 @@ constexpr uint64_t steps = 2'000'000;
 // by the network, as a pass books the next only once its exchanges are over.
 struct Bed {
   World world;
-  SimNodes nodes;
   std::vector<RosterChange> roster;
   std::vector<RosterChange> neighbour;  // the same of node 1
   std::vector<std::optional<net::Bytes>> role;
+  SimNodes nodes;
   size_t hold = 0;
   bool silent = false;
 

@@ -19,6 +19,9 @@
   `Agreement` is destroyed now ends at once, not committed, with "the node is stopping" as its reason. Before, it
   stayed unanswered until its deadline passed and then ended as not committed within the deadline. A change whose
   run is let go unanswered, its executor destroyed before it ran again, answers the same on the caller's executor.
+  The completion is posted while the `Agreement` is being destroyed and runs on the caller's executor, so it can
+  run inside the owner's own teardown: whatever it touches (a captured reference, an object it writes) must
+  outlive the `Agreement`. A test declares a callback's target before the node or fixture that owns the agreement.
 - Changed: `Identity::derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`, announced as
   going in 0.16.0, stay through 0.16.x, so a hosted store can still open state sealed under them until it has
   re-sealed. They are for reading existing state only.

@@ -1310,8 +1310,8 @@ TEST(Node, ACorruptPersistedFileIsSaidAndSurvived) {
 // P4: the node's worker pool runs with the node, and a hosted system's own pool
 // runs beside it on the node's gates, its threads under the node's supervision.
 TEST(Node, TheNodesPoolRunsWithItAndAHostedPoolBesideIt) {
-  Pair pair;
   std::atomic<int> ran{0};
+  Pair pair;
   ASSERT_TRUE(pair.a->context().workers().submit(sched::WorkContext(FrameType::foreground), [&](sched::WorkerPool::Turn&) { ++ran; }).accepted);
   sched::WorkerPoolConfig own;
   own.threads = 1;
@@ -1465,11 +1465,11 @@ TEST(Node, TheContextGivesTheTimeSourceAndExecutor) {
   struct Fixed final : contract::TimeSource {
     contract::TimePoint now() const noexcept override { return contract::TimePoint(1h); }
   } fixed;
+  std::promise<void> ran;
   Pair pair({}, {}, false, {.time = &fixed});
   auto& time = pair.b->context().time();
   EXPECT_EQ(&time.source(), &fixed);
   EXPECT_EQ(time.source().now(), contract::TimePoint(1h));
-  std::promise<void> ran;
   boost::asio::post(time.executor(), [&] { ran.set_value(); });
   EXPECT_EQ(ran.get_future().wait_for(5s), std::future_status::ready);
 }
@@ -1875,6 +1875,8 @@ TEST(Node, ANodeCertifiedAsNodeZeroIsRefused) {
 // node closes the revoked node out everywhere within a heartbeat, and it
 // cannot come back.
 TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
+  std::mutex told_mutex;
+  std::vector<identity::NodeId> told;
   Io io;
   test::TempDir dir;
   const SuiteCa ca(io.crypto.suite(), a_minute_ago());
@@ -1891,8 +1893,6 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   const auto c_id = c.context().identity().id();
   // C's hosted system is told of each revocation newly held, whichever node it was given to (0.13.0,
   // Dagda's lease-bound secrets).
-  std::mutex told_mutex;
-  std::vector<identity::NodeId> told;
   const auto watch = c.context().identity().watch_revocations(io.context.get_executor(), [&](identity::Revocation revoked) {
     std::lock_guard lock(told_mutex);
     told.push_back(revoked.node);
@@ -2031,13 +2031,13 @@ constexpr net::MessageType news_type = net::message_type("test/news");
 // and stops; an unbound type answers 501; unbinding waits for calls in
 // flight on it.
 TEST(Node, RoutesBindAndUnbindWhileRunning) {
+  test::Gate gate;
   Pair pair({}, [](Node& a) { a.context().routes().add({"test/echo", net::Lanes::control, net::Frames::control_only, false}); });
   pair.b->start();
   const auto a = pair.a->context().nodes().self();
   auto outcome = pair.b->context().routes().call_and_wait(a, echo_type, {1}, FrameType::control, 5s);
   ASSERT_TRUE(outcome.reply);
   EXPECT_EQ(net::refusal_of(*outcome.reply)->status, 501);
-  test::Gate gate;
   test::GateOpener opener(gate);
   pair.a->context().routes().bind(echo_type, [&](const membership::NodeRecord&, FrameType, const net::Message& request) {
     gate.enter_and_wait();
@@ -2197,6 +2197,8 @@ TEST(Node, AnAdvertWatchTellsOneKeysChangesAtItsRate) {
 // and publishes only there; notify and stream arrive, a stream in order and
 // numbered, and bulk is acknowledged.
 TEST(Node, ChannelsReachSubscribersAcrossTheCluster) {
+  std::mutex mutex;
+  std::vector<net::ChannelMessage> got;
   Pair pair;
   pair.b->start();
   const auto b = pair.b->context().identity().id();
@@ -2206,8 +2208,6 @@ TEST(Node, ChannelsReachSubscribersAcrossTheCluster) {
     node->context().channels().open("seq", net::Delivery::stream);
     node->context().channels().open("bulk", net::Delivery::bulk);
   }
-  std::mutex mutex;
-  std::vector<net::ChannelMessage> got;
   const auto strand = asio::make_strand(pair.io.context);
   const auto record = [&](net::ChannelMessage m) {
     std::lock_guard lock(mutex);
@@ -2376,9 +2376,9 @@ TEST(Node, APeersDrainIsHeardAsItsVoteGivenUp) {
 // advert; a restart is a new incarnation), and leave once it has been
 // silent for dead_after.
 TEST(Node, AWatcherHearsTheRosterChange) {
-  Pair pair;
   std::mutex mutex;
   std::vector<RosterChange> heard;
+  Pair pair;
   const auto strand = asio::make_strand(pair.io.context);
   pair.a->context().nodes().watch(strand, [&](RosterChange change) {
     std::lock_guard lock(mutex);
@@ -2940,6 +2940,8 @@ TEST(Time, AfterAndACallsDeadlineFollowTheInjectedTime) {
   test::Gate gate;
   test::GateOpener opener(gate);
   test::SteppedTime time;
+  std::atomic<bool> fired{false};
+  std::promise<net::CallOutcome> answered;
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
@@ -2953,11 +2955,9 @@ TEST(Time, AfterAndACallsDeadlineFollowTheInjectedTime) {
                              return net::Handled::processed({net::message::ok, {}, {}});
                            });
   b.start();
-  std::atomic<bool> fired{false};
   a.context().time().after(1h, [&] { fired = true; });
   std::this_thread::sleep_for(50ms);
   EXPECT_FALSE(fired.load());
-  std::promise<net::CallOutcome> answered;
   auto future = answered.get_future();
   a.context().routes().call(b.context().nodes().self(), held, {}, sched::FrameType::control, 2h, io.context.get_executor(),
                             [&](net::CallOutcome outcome) { answered.set_value(std::move(outcome)); });
@@ -3104,6 +3104,7 @@ class MeetingAead final : public crypto::Aead {
 TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
   constexpr net::MessageType news = net::message_type("test/news");
   constexpr net::MessageType held = net::message_type("test/held");
+  std::promise<net::CallOutcome> waiting;
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
@@ -3152,7 +3153,6 @@ TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
   const auto b_id = b.context().identity().id();
   ASSERT_TRUE(eventually([&] { return knows(b, a_id) && knows(*a, b_id); }));
 
-  std::promise<net::CallOutcome> waiting;
   auto failed = waiting.get_future();
   std::thread stopping;
   std::promise<void> met;
@@ -3322,6 +3322,7 @@ class HeldKeepStore final : public agree::AcceptorStore {
 // ASan report on 0.9.2: a keep posted as the node stopped ran after it, and the slot advert it
 // published wrote into the node's freed roster). Under ASan this is the use-after-free itself.
 TEST(Node, AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt) {
+  std::atomic<size_t> ran{0};
   Pair pair({}, {}, true);
   auto store = std::make_shared<HeldKeepStore>();
   pair.a->context().agreement().serve("test", "test", store);
@@ -3331,7 +3332,6 @@ TEST(Node, AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt) {
   pair.b.reset();
   pair.a->stop();
   pair.a.reset();
-  std::atomic<size_t> ran{0};
   const auto held = store->release(pair.io.context, ran);
   EXPECT_GT(held, 0u);
   // Each completion runs to its end, reaching nothing of the node it was for.
@@ -3682,6 +3682,7 @@ using test::HandSchedule;
 // membership pass a heartbeat after it ends; Time::after() books through it too, and fires
 // only when the schedule runs it. After a stop, what was booked does nothing.
 TEST(Node, WithAScheduleItsLoopsAndTimersRunWhenTheScheduleRunsThem) {
+  std::atomic<bool> fired{false};
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
@@ -3696,7 +3697,6 @@ TEST(Node, WithAScheduleItsLoopsAndTimersRunWhenTheScheduleRunsThem) {
   ASSERT_TRUE(eventually([&] { return knows(b, a.context().identity().id()); }));
   ASSERT_TRUE(eventually([&] { return schedule.booked(b_config.heartbeat); }));
   // A timer through the context is the schedule's.
-  std::atomic<bool> fired{false};
   b.context().time().after(1234ms, [&] { fired = true; });
   ASSERT_TRUE(schedule.booked(1234ms));
   EXPECT_FALSE(fired.load());
@@ -3715,6 +3715,8 @@ TEST(Node, WithAScheduleItsLoopsAndTimersRunWhenTheScheduleRunsThem) {
 // step writing while its node was destroyed, the step having passed its check before the stop).
 // A step held running on an io thread keeps stop() from returning until it ends.
 TEST(Node, AStopWaitsForAScheduledStepAlreadyRunning) {
+  std::promise<void> running;
+  std::atomic<bool> ended{false};
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
@@ -3723,10 +3725,8 @@ TEST(Node, AStopWaitsForAScheduledStepAlreadyRunning) {
   b_config.schedule = schedule.schedule();
   Node b(io.context, io.root.ports(), b_config);
   b.start();
-  std::promise<void> running;
   std::promise<void> release;
   auto released = release.get_future().share();
-  std::atomic<bool> ended{false};
   b.context().time().after(4321ms, [&running, released, &ended] {
     running.set_value();
     released.wait();
