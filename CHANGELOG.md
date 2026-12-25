@@ -1,5 +1,13 @@
 # Unreleased
 
+- Fixed, Dagda's finding: a gossiped node record carries no signature and the roster kept the copy with the
+  highest stamp, so a member, or a node whose clock once ran ahead, could pin another node's record (its address,
+  adverts and failure domain) with a far-future stamp until the owner's wall passed it, and the roster file kept
+  it across restarts. Now the owner's own record, from its handshake or a push on its own connection, wins
+  whatever the stamps, and a gossiped or persisted stamp is held to the wall plus the new
+  `membership::RosterLimits::stamp_tolerance` (one minute). A roster file holding such a stamp loads clamped. The
+  trade: a handshake's copy older than gossip already held is taken until the next exchange carries the newer
+  one, one heartbeat. No wire change. See docs/guide/membership.md.
 - Added `agree::FileStore` (TODO/2026-12-24-placement.md, part 0): a durable acceptor store over the file system
   port, a log synced before every keep is answered, a snapshot past `snapshot_after`, read back at start so a
   restarted node votes at once. A cut last record is dropped; a corrupt one with more after it, or a corrupt

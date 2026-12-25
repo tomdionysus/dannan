@@ -58,7 +58,14 @@ struct DANNAN_API RosterLimits {
   uint64_t max_bytes = 16ull * 1024 * 1024;
   // What a record is held to: this node's own by the setters, and every record the roster file
   // holds (the same on every node of a cluster; net::Credentials carries it to the handshake).
-  RecordLimits records;
+  RecordLimits records;  // How far ahead of this node's wall a record's stamp is taken; a stamp past it, gossiped or
+  // loaded from the roster file, is held at the wall plus this. A record stamped far ahead,
+  // by a forger or by a node whose clock once ran fast, would otherwise outrank the owner's
+  // own records until the owner's wall passed it (Dagda's finding). The trade: a node whose
+  // wall runs further ahead than this has its gossiped stamps held back to the receiver's, so
+  // two of its changes gossiped within one millisecond of the receiver's wall keep the first.
+  // The owner's own record, direct, wins whatever its stamp.
+  std::chrono::milliseconds stamp_tolerance{std::chrono::minutes(1)};
 };
 
 /// An active node, and which of its arrivals it is here by. The number is new each time the node is
@@ -113,8 +120,11 @@ class DANNAN_API Membership {
   bool inbound_capable(const identity::NodeId& id) const;
 
   // A record heard of: from the node's own authenticated connection
-  // (`direct`) or from gossip. The newer record (by seen_unix_ms) wins; a
-  // direct observation of an older one refreshes liveness only. Gossip counts
+  // (`direct`) or from gossip. Its stamp is held to the wall plus
+  // RosterLimits::stamp_tolerance. Between gossiped copies the newer (by
+  // seen_unix_ms) wins; the owner's direct record wins whatever the stamps,
+  // so a handshake's copy older than gossip already held is taken until the
+  // next gossip carrying the newer one. Gossip counts
   // the node as heard when it last spoke for itself (its record's stamp, on
   // this node's wall, never later than now), so a node dead for hours is not
   // made active by a relay; it assumes the walls agree to well within
