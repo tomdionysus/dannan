@@ -40,17 +40,18 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 21:50Z.** Develop CI RED: run 51845769834 (2ecc110b, docs only), tsan (x86-64) only, a race in
-  the TEST SessionRoom.AWriteThatMakesRoomTellsTheRefusedSender (net_session_test.cpp:1688): HeldNews is destroyed
-  while the io thread's write completion (session.cpp:508) still pushes the third write into it; the test ends
-  without draining. The coordinating session agreed and set three conditions: (1) a forced red under TSan on a
-  claimed Pi, once, no timing luck; (2) green by waiting on a condition until the third write is held, then
-  releasing it, no sleeps; (3) look over the other SessionRoom tests for the same missing drain and report. Own
-  branch fix/session-room-drain; report the hash, both runs, and whether 51846950300 went red too. Simfix: ASan+UBSan
-  GREEN 3240 of 3240; the TSan suite is running DETACHED on the claimed Pi (claim simfix-tsan2, timeout 9000 s,
-  poll bvvvyzxxn, log build/simfix-tsan3.log) after two ssh-cut runs. Then `sh build/m1-run.sh <address>` for (p1)
-  (NO RESULT YET), then (c1), the (u1) red and tip, (s1). (5d) and (5e) are 0.17.0, all ruled, nothing built before
-  the 0.16.0 tag; (5e) leads 0.17.0 since Anghammarad 0.2.0, Louhi's release and Aonbharr's first install wait on it.
+- **NOW, 2026-12-25 22:30Z.** (1) Develop CI RED, run 51845769834, tsan x86-64 only: a race in the TEST
+  SessionRoom.AWriteThatMakesRoomTellsTheRefusedSender. Fix on fix/session-room-drain (build/wt-drain, pushed): red
+  af310603 (a gate forces the third write to reach the hold after the test ends), green d366d548 (await on a
+  condition, then release). Accepted as designed by the coordinating session; it lands only after both runs:
+  build/drain-remote.sh is copied to the claimed Pi with drain-red.cpp and drain-green.cpp; run it there in
+  /root/dannan-wt-chain2 (same net/ and test file as develop) once the simfix TSan suite ends, then report both runs
+  and how 51846950300 ended (watch bgef0m26t, log build/ci-51846950300.log). Sweep: the other SessionRoom tests are
+  clear. (2) Simfix TSan suite running DETACHED on the claimed Pi (claim simfix-tsan2, poll bvvvyzxxn, log
+  build/simfix-tsan3.log). Then simfix squash, (g4), (p1) via `sh build/m1-run.sh <address>`, (c1), (u1) now with
+  the event wait (Decisions), (s1). (3) Founding answered to the coordinating session, Dagda, Mimir and Aonbharr;
+  the maintainer's three rulings are under Decisions, two points still open there. The founding guide gets the
+  two-clusters sentence with (u1).
 - (c1) WRITTEN, NOT YET BUILT**
   on feature/acceptor-clock (build/wt-c1, pushed): 7beee092 the statement in agreement.h's class doc ("an
   acceptor's votes never depend on its node's clocks") with RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes
@@ -1607,6 +1608,19 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Who founds, the split guard, and (u1)'s wait (the maintainer, 2026-12-25, by AskUserQuestion).** (1) "Hosts decide":
+  Dannan never calls Founding::found() by itself and gets no admin route for it; a host founds by one explicit act.
+  (2) "No, document it": no majority-of-members() guard on the act in 0.16.0; docs/guide/founding.md states plainly
+  that two sides each past dead_after can found two clusters. (3) (u1) grows: while unfounded, the roster driver
+  and the served gate wait on the founding record's adoption (an event), no timer; the timed retry only once
+  founded. Reason: the host knows when its whole set is present; a guard was judged not worth it for 0.16.0; a
+  timer that cannot succeed until an event is the real fault (Aonbharr, from the trial's 403 lines in 7 minutes).
+  OPEN, sent to the maintainer through the coordinating session: (a) a configured node answering found_fetch with
+  a record built from its set (a joiner with no genesis into a configured cluster adopts nothing today, founding.cpp:
+  862-866, 403; the placement paper's line 180 claim is wrong for that case); (b) part 3's majority grants naming
+  the roster version, a grant at an older version refused (Dagda's members() reading, confirmed: node.cpp:273 reads
+  the local AgreedRoster, fed only by joins seen and local retire/stand_down).
 
 - **The acceptor-clock contract in 0.16.0 (the coordinating session, 2026-12-25 18:00Z, for Mimir).** agreement.h
   states that an acceptor's votes never depend on its wall clock, with a stepped test; its own branch after (s1).
