@@ -25,11 +25,17 @@
 #include <set>
 #include <thread>
 
+#include "dannan/agree/registers.h"
+#include "dannan/contract/time_source.h"
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/clock_ceiling.h"
 #include "dannan/identity/durable_file.h"
 #include "dannan/identity/node_identity.h"
+#include "dannan/identity/served_spaces.h"
+#include "dannan/placement/roster.h"
+#include "dannan/placement/roster_keeper.h"
 #include "dannan/storage/faulting_file_system.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/environment.h"
@@ -3329,6 +3335,180 @@ TEST(Node, AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt) {
   EXPECT_GT(held, 0u);
   // Each completion runs to its end, reaching nothing of the node it was for.
   EXPECT_TRUE(eventually([&] { return ran.load() == held; }));
+}
+
+// The placement paper, sections 1 and 9 (0.16.0): every node serves the roster's space on a FileStore
+// under its state directory, to proposers advertising dannan.roster, and advertises it itself. What
+// is agreed there is on disk: a node restarted on the same state reads it back.
+TEST(Node, ServesTheRosterSpaceOnDiskAndAdvertisesIt) {
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  const auto self = cfg.agreement_genesis.front();
+  const auto slot = agree::slot_of(agree::Name{'r'}, cfg.agreement_slots);
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    EXPECT_TRUE(std::filesystem::is_directory(dir.path() / "n" / "agreement" / "roster"));
+    EXPECT_TRUE(eventually([&] { return node.context().nodes().self().adverts.contains(placement::roster_space); }));
+    EXPECT_THROW(node.context().agreement().serve(placement::roster_space, placement::roster_space, std::make_shared<MemoryStore>()), std::invalid_argument);
+    const auto founded =
+        told_within([&](auto done) { node.context().agreement().found(placement::roster_space, 10s, io.context.get_executor(), std::move(done)); });
+    ASSERT_TRUE(founded.committed) << founded.why;
+    const auto written = told_within([&](auto done) {
+      node.context().agreement().change(
+          placement::roster_space, slot, {agree::Name{'r'}}, {self}, 0,
+          [](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{agree::Bytes{'v', '1'}}, {}}; }, {}, 10s, io.context.get_executor(),
+          std::move(done));
+    });
+    ASSERT_TRUE(written.committed) << written.why;
+    node.stop();
+  }
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  const auto read = told_within([&](auto done) {
+    again.context().agreement().read(placement::roster_space, slot, {agree::Name{'r'}}, {self}, 0, {}, 10s, io.context.get_executor(), std::move(done));
+  });
+  ASSERT_TRUE(read.committed) << read.why;
+  ASSERT_TRUE(read.values[0]);
+  EXPECT_EQ(*read.values[0], (agree::Bytes{'v', '1'}));
+  again.stop();
+}
+
+// The served-spaces gate on a node (0.16.0, the placement paper, part 1): a space served for the first time is named in
+// the node's record, durably, and its sequence acknowledged in the roster space before the store votes; the space is
+// fresh only until then, and stays named across a restart. Diagnostics name a space held back.
+TEST(Node, AServedSpaceIsNamedAndAcknowledgedBeforeItVotes) {
+  Io io;
+  test::TempDir dir;
+  storage::PosixFileSystem fs;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  const auto self = cfg.agreement_genesis.front();
+  const auto acknowledged = [&](Node& node) {
+    const auto name = placement::served_name(self);
+    const auto read = told_within([&](auto done) {
+      node.context().agreement().read(placement::roster_space, 0, {name}, {self}, 0, {}, 10s, io.context.get_executor(), std::move(done));
+    });
+    return read.committed && read.values.size() == 1 && read.values[0].has_value();
+  };
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    EXPECT_TRUE(node.context().fresh("test"));
+    node.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+    ASSERT_TRUE(eventually([&] {
+      const auto record = identity::load_served_spaces(dir.path() / "n", fs);
+      return record && record->names("test") && record->sequence == 1;
+    }));
+    EXPECT_FALSE(node.context().fresh("test"));
+    EXPECT_TRUE(node.context().fresh("other"));
+    EXPECT_TRUE(eventually([&] { return node.context().diagnostics().held_spaces.empty(); }));
+    EXPECT_TRUE(acknowledged(node));
+    const auto founded = told_within([&](auto done) { node.context().agreement().found("test", 10s, io.context.get_executor(), std::move(done)); });
+    EXPECT_TRUE(founded.committed) << founded.why;
+    node.stop();
+  }
+  Node again(io.context, io.root.ports(), cfg);
+  EXPECT_FALSE(again.context().fresh("test"));
+}
+
+// A state directory restored from before a space was named (0.16.0, part 1): its record's sequence is lower than the
+// one agreed for the node, so the gate holds the space back until it has recovered, takes the agreed sequence back,
+// and only then names the space again under a higher sequence. Nothing it says before then is a vote.
+TEST(Node, ARestoredStateDirectoryRecoversBeforeItsSpacesVote) {
+  Io io;
+  test::TempDir dir;
+  storage::PosixFileSystem fs;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  const auto before = identity::load_served_spaces(dir.path() / "n", fs);
+  ASSERT_TRUE(before);
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    node.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+    ASSERT_TRUE(eventually([&] {
+      const auto record = identity::load_served_spaces(dir.path() / "n", fs);
+      return record && record->names("test") && node.context().diagnostics().held_spaces.empty();
+    }));
+    node.stop();
+  }
+  // The record as it was before the space was named: what a restore from an older copy brings back.
+  identity::store_served_spaces(dir.path() / "n", *before, fs);
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  again.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+  // Recovered, the agreed sequence (1) taken back, then the space named again: 2.
+  EXPECT_TRUE(eventually([&] {
+    const auto record = identity::load_served_spaces(dir.path() / "n", fs);
+    return record && record->names("test") && record->sequence == 2 && again.context().diagnostics().held_spaces.empty();
+  }));
+  again.stop();
+}
+
+// The roster as agreed, read through a keeper of the test's own over `node`'s agreement; nothing read past the bound.
+placement::RosterOutcome roster_of(Node& node, Io& io) {
+  const contract::SteadyTimeSource steady;
+  agree::Registers registers(node.context().agreement(), placement::roster_space, &steady, agree::TxnClock{}, placement::roster_slot);
+  placement::RosterKeeper keeper(node.context().agreement(), registers, placement::roster_space, node.context().identity().id(), placement::Proposal{},
+                                 [] { return std::vector<placement::RosterKeeper::Candidate>{}; });
+  auto told = std::make_shared<std::promise<placement::RosterOutcome>>();
+  keeper.read(10s, io.context.get_executor(), [told](placement::RosterOutcome out) { told->set_value(std::move(out)); });
+  auto future = told->get_future();
+  if (future.wait_for(30s) != std::future_status::ready) return {};
+  return future.get();
+}
+
+// The roster driver on a node (0.16.0, the placement paper, sections 1 and 9): with A the genesis and B started later,
+// the roster is founded and B joins it, both nodes' drivers ending done; both read the one roster with both members,
+// and once done it is left as it is.
+TEST(Node, TheRosterIsFoundedAndJoinedByTheNodesThemselves) {
+  Pair pair({}, {}, true);
+  pair.b->start();
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  const auto both = [&](const placement::RosterOutcome& out) { return out.done && out.roster && out.roster->find(a) && out.roster->find(b); };
+  ASSERT_TRUE(eventually([&] { return pair.a->context().diagnostics().roster_step == "done" && pair.b->context().diagnostics().roster_step == "done"; }, 30s))
+      << pair.a->context().diagnostics().roster_step << " " << pair.a->context().diagnostics().roster_why << "; " << pair.b->context().diagnostics().roster_step
+      << " " << pair.b->context().diagnostics().roster_why;
+  EXPECT_TRUE(pair.a->context().diagnostics().roster_why.empty());
+  const auto on_a = roster_of(*pair.a, pair.io);
+  ASSERT_TRUE(both(on_a)) << on_a.why;
+  const auto on_b = roster_of(*pair.b, pair.io);
+  ASSERT_TRUE(both(on_b)) << on_b.why;
+  EXPECT_EQ(on_a.roster, on_b.roster);
+  EXPECT_EQ(roster_of(*pair.a, pair.io).roster, on_a.roster);
+}
+
+// A node restarted on its state finds each step already done: the roster stands at the version it had, itself a member.
+TEST(Node, ARestartedNodeKeepsTheRosterAsItWas) {
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  const auto self = cfg.agreement_genesis.front();
+  std::optional<placement::Roster> first;
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    EXPECT_EQ(node.context().diagnostics().roster_step, "idle");
+    node.start();
+    ASSERT_TRUE(eventually([&] { return node.context().diagnostics().roster_step == "done"; }, 30s)) << node.context().diagnostics().roster_why;
+    const auto read = roster_of(node, io);
+    ASSERT_TRUE(read.done && read.roster) << read.why;
+    ASSERT_TRUE(read.roster->find(self));
+    EXPECT_GE(read.roster->version, 1u);
+    first = read.roster;
+    node.stop();
+  }
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  ASSERT_TRUE(eventually([&] { return again.context().diagnostics().roster_step == "done"; }, 30s)) << again.context().diagnostics().roster_why;
+  const auto read = roster_of(again, io);
+  ASSERT_TRUE(read.done) << read.why;
+  EXPECT_EQ(read.roster, first);
+  again.stop();
 }
 
 // Agreement across the cluster (0.9.0): founded on A alone, the genesis, and grown to A and
