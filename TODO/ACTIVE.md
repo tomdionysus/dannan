@@ -337,7 +337,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   gave them, so behind a name any member answers, sign-on breaks. Proposed and sent: a sealed session token (subject,
   scopes, expiry, session id) under a key derived from the cluster secret through the crypto ports, verified by any
   member with no storage; sign-off through a small agreed register of revoked ids until expiry; failure counting
-  stays per node, stated. A kit API change, so 0.17.0.
+  stays per node, stated in the admin guide. A kit API change, so 0.17.0. Notes from the coordinating session:
+  sealing and revocation behind the crypto and store ports; no token field on any page. Also in (5d): POST /session
+  checks no Origin on the server today (only JSON-only plus the cors_origins preflight, api.cpp:795, sign_on.cpp:574);
+  add a 403 for an Origin present that is neither the request's own scheme and Host nor in cors_origins.
   (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
   a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
   view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
