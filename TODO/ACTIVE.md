@@ -1381,6 +1381,10 @@ once they are on apt.
 
 ## Decisions
 
+- **Law 2 carries the maintainer's new wording (2026-12-25, "Carry it as written", through the coordinating
+  session; 6f20af22).** Foreground goes first to a point: a share of CPU, bandwidth, memory and time is always kept
+  for loader and speculative work, all of an idle node, rising with the backlog to a bound; the shares are options
+  with documented defaults, never zero. Reason: background work must happen; (g5) is its code.
 - **Fair shares for background work go into 0.16.0 as (g5), after (g4), before part 6 (the maintainer, 2026-12-25,
   through the coordinating session: "Dannan 0.16.0").** Reason: under a steady foreground the scheduler, the class
   gates and the worker pool give loader and speculative work nothing, and placement's own self-repair runs there;
