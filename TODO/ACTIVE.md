@@ -40,7 +40,19 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 16:20Z.** Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
+- **NOW, 2026-12-25 17:50Z.** The 17:2xZ security sweep cut every ssh session (sshd tightened on the build Pis;
+  live nodes now drop inbound by default, so any new listening port goes to the coordinating session first). Cut: the
+  simfix gate (release 3240 of 3240 PASSED; ASan was running, its log ends mid-test, no error), and the (p1) guard
+  run (still compiling, stopped as unclaimed). Resume script build/gate-resume.sh (sanitizers and docs only, plus an
+  optional named filter for bc557624), waiting for the claimed Pi that holds the warm ASan tree (wait simfix-san; the board holds one wait a session, so
+  a second wait replaced the first). (p1) mend run (65 of 66): ONE RED, Node.AKeptIdThatLostItsRosterDirectory-
+  RecoversFromItsPeer, 30 s, its roster reads "this acceptor is catching up". Mechanism suspected, not yet proven:
+  in a set of two, catch_up_on's committed read needs a majority of the set (2) while the catching-up node refuses
+  to vote, so a wiped node of two never catches up; the pager's enough() already asks only n - majority + 1 others.
+  194849e0 on the branch: the test now prints the held reason, and Recovery.AWipedNodeOfTwoRecoversFromItsOnePeer
+  (sim, stepped) is the red; run it first, then report to the coordinating session with a recommendation before any
+  fix (the design question: catch-up's read counting this node as it installs at the ballot). (s1) red written on
+  feature/served-recover-deadline (6f1b6048, build/wt-served), branched from (p1). Earlier, 16:20Z: Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
   clean, build/g4-gate-count.txt; lands after the whole-suite sanitizer runs are green via land.sh with
   build/g4-msg.txt (written) and rec.py 'g4', tell Ath], (p1) lone-genesis recover [reds all seen (Recovery 5 of 5,
   node and unit 8 of 8 on the stubs); the first mend run had 4 failures, causes found and mended in 6cfbc76f:
