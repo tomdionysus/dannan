@@ -289,6 +289,10 @@ TEST(StaticSite, ADottedDeepPathOnRefreshAnswersTheShell) {
   EXPECT_EQ(site.ask("/ui/zones/example.com.").body(), "<html>home</html>");
   EXPECT_EQ(site.ask("/ui/zones/0%2F25.2.0.192.in-addr.arpa.").body(), "<html>home</html>");
   EXPECT_EQ(site.ask("/ui/assets%2Fgone.3f2a.js").body(), "<html>home</html>");
+  // Only "." and ".." are special: "..." (the DNS root zone, as Manannan spells it) is an ordinary name.
+  EXPECT_EQ(site.ask("/ui/zones/...").body(), "<html>home</html>");
+  // A method other than GET or HEAD on a screen path is 405, never the page.
+  EXPECT_EQ(site.ask("/ui/zones/example.com.", "Content-Length: 0\r\n", "POST").result(), Status::method_not_allowed);
   // A screen path with a trailing slash answers the shell, with no redirect.
   const auto slashed = site.ask("/ui/zones/example.com./");
   EXPECT_EQ(slashed.result(), Status::ok);
