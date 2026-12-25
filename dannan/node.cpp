@@ -1938,7 +1938,7 @@ void Node::recover_roster() {
   if (!gate->load()) return;
   const auto alone = _config.agreement_recover_alone;
   _agreement->recover(
-      placement::roster_space, _config.agreement_tuning.recovery_deadline, _io.get_executor(), {},
+      placement::roster_space, placement::ServedGatePorts{}.deadline, _io.get_executor(), {},
       [this, gate, alone](agree::Outcome out) {
         gate_of(gate).run([&] {
           if (!out.committed) {
@@ -1946,7 +1946,7 @@ void Node::recover_roster() {
               contract::Lock lock(_roster_store_mutex);
               _roster_store_why = "the roster space's store was lost under this node's kept id and has not recovered: " + out.why;
             }
-            after(_config.agreement_tuning.recovery_retry, [this] { recover_roster(); });
+            after(placement::ServedGatePorts{}.retry, [this] { recover_roster(); });
             return;
           }
           {

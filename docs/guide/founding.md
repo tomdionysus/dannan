@@ -84,6 +84,40 @@ bad record with more after it, or a bad snapshot, is state lost: it is said at E
 what it read but is not ready until `caught_up()`. An empty directory votes only when `ready_if_empty` says so. A
 failed write or sync answers the keep as not kept and stops the store voting until it is opened again, since what
 the disk holds is then unknown. A second `FileStore` on one directory, in any process, is refused by the lock.
+`FileStoreOptions::before_first_keep`, when given, is called once before the store's first record is written, so a
+caller can mark durably that the store has answered before any answer leaves it.
+
+## Losing state, and recovering alone (0.16.0)
+
+A node's state directory holds its id (`node-id`), the mark `roster-kept` beside it, and agreement's stores under
+`agreement/`, the roster's in `agreement/roster`. The mark is written durably before the roster store's first keep,
+so a node whose id has answered in the roster space always has it. It is a file of its own, not a field of
+`node-id`, because a 0.15.0 node reads `node-id` as the id alone and would refuse to start after a rollback.
+
+What each loss does:
+
+- **The whole state directory.** The node starts with a new id, which has answered nothing anywhere: it votes at
+  once, and the others see a new member. Its old id is retired as any departed node's is.
+- **The roster directory alone, the id and its mark kept.** The roster store is empty under an id that has
+  answered: it must not vote from nothing. The node holds the roster space back (Status lists it among the held
+  spaces, with why), recovers it from its peers with `Agreement::recover`, and only then votes and advertises its
+  roster proposal, so a node still recovering is never counted for the roster's founding.
+- **One served space's directory.** The served-spaces gate holds that space back and recovers it, as for a restore.
+- **The mark and the roster directory together, `node-id` kept.** This looks like an id's first start, and the
+  roster store votes at once. It takes deleting two named things by hand; delete the whole state directory instead.
+
+A node built and never started opens its stores but answers nothing, so it leaves no mark, and its first start
+votes at once. A node that crashed after the mark and before its first vote recovers on its next start.
+
+A recovery that can ask no other node fails, naming why: a node that lost its state cannot know by itself that it
+is alone, since another node may hold what it promised. A cluster of one that lost its roster store is founded
+again only by an explicit act: `Agreement::recover(..., RecoverOptions{.alone = true})`, which a node makes when its
+operator sets `cluster.agree.recover_alone` ([configuration](../config.md)). It is the operator's statement that no
+other node can have counted this node's promises. It is refused where the genesis set or a slot advert heard names
+another node, and the refusal names that node. Used, it is logged at WARN naming the node and the statement, and
+Status shows it (`Diagnostics::recovered_alone`). It is never a default: before 0.16.0 a recovery that heard from
+nobody was taken for a cluster of one, and a wiped node alone in its genesis set inside a larger cluster voted from
+nothing.
 
 ## Where to read on
 
