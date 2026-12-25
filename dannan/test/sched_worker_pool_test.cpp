@@ -445,8 +445,13 @@ TEST(WorkerPool, OnAScheduleAStopWaitsForATurnAlreadyRunning) {
     pool.reset();
   });
   // stop() has told the queued task: it is past the telling, at the wait for the turn if it waits.
-  told.run_one();
-  EXPECT_EQ(queued_end.get_future().get(), WorkerPool::End::stopped);
+  // The guard keeps run_one_for waiting for the telling, which may not be posted yet.
+  auto guard = boost::asio::make_work_guard(told);
+  told.run_one_for(10s);
+  guard.reset();
+  auto end = queued_end.get_future();
+  // Not an ASSERT: the threads are joined below whatever happens.
+  EXPECT_TRUE(end.wait_for(0s) == std::future_status::ready && end.get() == WorkerPool::End::stopped);
   held.open();
   turn.join();
   stopper.join();

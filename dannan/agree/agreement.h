@@ -26,6 +26,7 @@
 #include "dannan/agree/operations.h"
 #include "dannan/agree/transaction.h"
 #include "dannan/agree/txn_step.h"
+#include "dannan/contract/completion.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/crypto/ports.h"
@@ -685,6 +686,19 @@ class DANNAN_API Agreement {
   Agreement(const Agreement&) = delete;
   /// Not copyable.
   Agreement& operator=(const Agreement&) = delete;
+
+  /// What an agreement's end brought forward (0.16.0): the waits it took back and posted, and the
+  /// waits asked for after it, each posted as it was asked. A count after the end that keeps growing
+  /// is a path that books again on a closed core without looking.
+  struct BroughtForward {
+    /// Waits still booked at the end, taken back and posted.
+    uint64_t at_end = 0;
+    /// Waits asked for after the end, posted as asked.
+    uint64_t after_end = 0;
+  };
+  /// Reads the counts, from any thread, before the end and after it: the reader outlives the
+  /// agreement. Waits on nothing.
+  std::function<BroughtForward()> brought_forward() const;
 
   /// Serves `space`'s acceptors on this node from `store`, to proposers advertising `capability`
   /// (only the owner's nodes vote or write).

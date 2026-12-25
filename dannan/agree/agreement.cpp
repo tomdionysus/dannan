@@ -450,62 +450,96 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     contract::Lock lock(founding);
     return genesis.nodes.empty();
   }
-  // Books `task` on the owner's schedule and keeps its Cancel until it runs or is taken back, so the
-  // agreement's end takes back every wait it left (0.16.0): a deadline, a retry, a sweep's. Once that
-  // end has come, nothing more is booked. The Cancel given takes back this one.
+  // Books `task` on the owner's schedule and keeps it, with its Cancel, until it runs or is taken back
+  // (0.16.0): a deadline, a retry, a sweep's. Whichever takes it out of the book first runs it or drops
+  // it, so it runs at most once. The agreement's end takes every wait off the owner's schedule and
+  // posts its task to the executor at once: a call still waiting ends then, as it would have when its
+  // wait fired, the core being closed. Once that end has come, nothing more is booked: a wait asked for
+  // after it, by a task so brought forward or a call begun on the closed core, is brought forward as it
+  // is asked, never dropped, so the call it serves still ends. The Cancel given takes back this one, its
+  // task never run.
+  // What the end brought forward, shared with every reader so it outlives the core (brought_forward()).
+  struct EndCounts {
+    std::atomic<uint64_t> at_end{0};
+    std::atomic<uint64_t> after_end{0};
+  };
+  const std::shared_ptr<EndCounts> end_counts = std::make_shared<EndCounts>();
   contract::Cancel schedule(std::chrono::milliseconds after, std::function<void()> task) {
     uint64_t id = 0;
     {
       contract::Lock lock(waits_mutex);
-      if (waits_closed) return [] {};
-      id = ++wait_ids;
-      waits.emplace(id, contract::Cancel{});
+      if (!waits_closed) {
+        id = ++wait_ids;
+        waits.emplace(id, Wait{std::move(task), {}});
+      }
     }
-    auto cancel = schedule_port(after, [weak = weak_from_this(), id, task = std::move(task)] {
-      if (const auto owner = weak.lock()) owner->forget_wait(id);
-      task();
+    if (id == 0) {
+      end_counts->after_end.fetch_add(1, std::memory_order_relaxed);
+      asio::post(executor, std::move(task));
+      return [] {};
+    }
+    auto cancel = schedule_port(after, [weak = weak_from_this(), id] {
+      const auto owner = weak.lock();
+      if (!owner) return;
+      if (auto fired = owner->take_task(id)) fired();
     });
     bool kept = false;
     {
       contract::Lock lock(waits_mutex);
       if (const auto at = waits.find(id); at != waits.end()) {
-        at->second = cancel;
+        at->second.cancel = cancel;
         kept = true;
       }
     }
-    // Taken back by the end while it was booked: taken back here, outside the lock.
+    // Taken out by the end while it was booked: off the schedule here, outside the lock.
     if (!kept && cancel) cancel();
     return [weak = weak_from_this(), id] {
       if (const auto owner = weak.lock()) owner->take_back(id);
     };
   }
   void take_back(uint64_t id) {
-    contract::Cancel cancel;
+    std::map<uint64_t, Wait>::node_type taken;
     {
       contract::Lock lock(waits_mutex);
-      if (auto taken = waits.extract(id)) cancel = std::move(taken.mapped());
+      taken = waits.extract(id);
     }
-    if (cancel) cancel();
+    if (taken && taken.mapped().cancel) taken.mapped().cancel();
   }
   void take_back_all() {
-    std::map<uint64_t, contract::Cancel> taken;
+    std::map<uint64_t, Wait> taken;
     {
       contract::Lock lock(waits_mutex);
       waits_closed = true;
       taken.swap(waits);
     }
-    for (auto& [_, cancel] : taken)
-      if (cancel) cancel();
+    for (auto& [_, wait] : taken) {
+      if (wait.cancel) wait.cancel();
+      end_counts->at_end.fetch_add(1, std::memory_order_relaxed);
+      asio::post(executor, std::move(wait.task));
+    }
   }
-  void forget_wait(uint64_t id) {
-    std::map<uint64_t, contract::Cancel>::node_type gone;
-    contract::Lock lock(waits_mutex);
-    gone = waits.extract(id);
+  // Whether the owner has gone: a wait brought forward by its end finds it so.
+  bool stopped() const {
+    contract::ReadLock lock(lifetime);
+    return closed;
+  }
+  // The task of a wait that fired, out of the book; empty if it was taken back first.
+  std::function<void()> take_task(uint64_t id) {
+    std::map<uint64_t, Wait>::node_type taken;
+    {
+      contract::Lock lock(waits_mutex);
+      taken = waits.extract(id);
+    }
+    return taken ? std::move(taken.mapped().task) : std::function<void()>{};
   }
   // The waits booked and not yet run or taken back. Lock order: nothing is taken under it, and a Cancel
-  // is called only outside it.
+  // or a task is called, and a task let go, only outside it.
+  struct Wait {
+    std::function<void()> task;
+    contract::Cancel cancel;
+  };
   contract::Mutex waits_mutex;
-  std::map<uint64_t, contract::Cancel> waits DANNAN_GUARDED_BY(waits_mutex);
+  std::map<uint64_t, Wait> waits DANNAN_GUARDED_BY(waits_mutex);
   uint64_t wait_ids DANNAN_GUARDED_BY(waits_mutex) = 0;
   bool waits_closed DANNAN_GUARDED_BY(waits_mutex) = false;
 
@@ -1617,6 +1651,19 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   // Makes the run's own attempt under a ballot.
   using Make = std::function<Attempt(Ballot)>;
 
+  // A run let go unanswered ends as stopped (0.16.0): one whose wait, brought forward by its agreement's
+  // end, was destroyed with an executor that never ran again. The answer goes to the caller's executor.
+  ~Run() {
+    if (finished || !done) return;
+    Outcome out = evidence();
+    out.why = "the node is stopping";
+    try {
+      asio::post(reply, [done = std::move(done), out = std::move(out)] { done(out); });
+    } catch (...) {
+      // Nothing to answer with: the caller's executor cannot take it.
+    }
+  }
+
   std::shared_ptr<Core> core;
   asio::strand<asio::any_io_executor> strand;
   std::string space;
@@ -1791,6 +1838,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       asio::post(held->strand, [held] {
         const auto self = held->run;
         if (!self || self->finished) return;
+        // Brought forward by the agreement's end (0.16.0): the run ends as stopped, never as timed out.
+        if (self->core->stopped()) return self->fail("the node is stopping", false);
         if (self->late()) return self->fail(self->attempt ? self->attempt->why() : std::string(), true);
         self->arm_watch();
       });
@@ -2475,6 +2524,12 @@ Agreement::~Agreement() {
 Agreement::Table Agreement::table() const { return {_core->table.slots, _core->current_genesis()}; }
 
 uint64_t Agreement::fingerprint() const { return _core->current_fingerprint(); }
+
+std::function<Agreement::BroughtForward()> Agreement::brought_forward() const {
+  return [counts = _core->end_counts] {
+    return BroughtForward{counts->at_end.load(std::memory_order_relaxed), counts->after_end.load(std::memory_order_relaxed)};
+  };
+}
 
 void Agreement::adopt(ReplicaSet genesis, uint64_t fingerprint) {
   if (genesis.nodes.empty()) throw std::invalid_argument("an adopted genesis set names at least one node");

@@ -32,6 +32,9 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   `[] {}` where nothing can be taken back. It must be safe from any thread, after the task ran and twice, and once
   called the task must never run. A void function that ended `return time.after(...);` drops the `return`. A
   `WorkerPool` on a schedule now waits in `stop()` for a turn already running, except from inside that turn.
+- A call still in flight when its `agree::Agreement` is destroyed ends at once, not committed, with "the node is
+  stopping" as its reason, where before it waited out its deadline. A caller that told an agreement's end from a
+  deadline by the reason's wording reads it here. `Agreement::brought_forward()` is new.
 
 - The admin kit gains a password sign-on ([guide/admin.md](guide/admin.md)): `dannan/admin/sign_on.h`, with
   `admin::PasswordSignOn`, `admin::FirstOf`, `admin::UserStore`, `admin::users_from` and `admin::make_user`, and
