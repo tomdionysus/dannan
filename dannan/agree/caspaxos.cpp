@@ -745,12 +745,24 @@ bool Attempt::counted(const identity::NodeId& from) {
   return true;
 }
 
+void Attempt::catching_up(const identity::NodeId& self) {
+  if (_prepare.to) throw std::invalid_argument("a transfer is no catching-up read");
+  if (!_prepare.set.contains(self)) throw std::invalid_argument("a catching-up node is one of the set");
+  if (_prepare.set.nodes.size() < 2) throw std::invalid_argument("a catching-up node alone in its set has no other to read from");
+  if (!_heard.empty() || _accept) throw std::invalid_argument("an attempt catches up from before its first answer");
+}
+
+size_t Attempt::needed(const ReplicaSet& set) const {
+  if (_catching_up && set.contains(*_catching_up)) return set.nodes.size() - set.majority() + 1;
+  return set.majority();
+}
+
 bool Attempt::enough(const std::vector<identity::NodeId>& nodes) const {
   const auto count = [&nodes](const ReplicaSet& set) {
     return static_cast<size_t>(std::count_if(nodes.begin(), nodes.end(), [&set](const identity::NodeId& node) { return set.contains(node); }));
   };
-  if (count(_prepare.set) < _prepare.set.majority()) return false;
-  return !_prepare.to || count(*_prepare.to) >= _prepare.to->majority();
+  if (count(_prepare.set) < needed(_prepare.set)) return false;
+  return !_prepare.to || count(*_prepare.to) >= needed(*_prepare.to);
 }
 
 void Attempt::refuse(const identity::NodeId& from, const Refusal& refusal) {
@@ -783,7 +795,11 @@ void Attempt::refuse(const identity::NodeId& from, const Refusal& refusal) {
   const auto refusers = [this](const ReplicaSet& set) {
     return static_cast<size_t>(std::count_if(_refusers.begin(), _refusers.end(), [&set](const identity::NodeId& node) { return set.contains(node); }));
   };
-  const auto lost = [&refusers](const ReplicaSet& set) { return refusers(set) > set.nodes.size() - set.majority(); };
+  // Of those asked: a catching-up node is not.
+  const auto lost = [this, &refusers](const ReplicaSet& set) {
+    const auto asked = set.nodes.size() - (_catching_up && set.contains(*_catching_up) ? 1 : 0);
+    return refusers(set) > asked - needed(set);
+  };
   if (lost(_prepare.set) || (_prepare.to && lost(*_prepare.to))) {
     if (_pending_elsewhere && _pending_count == _refusers.size()) _serving = _pending_elsewhere;
     _phase = Phase::refused;
