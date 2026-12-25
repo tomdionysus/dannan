@@ -59,9 +59,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   Completion cancels its booked deadline on answer (forced: no live entry after finish()); Context::after returns
   contract::Cancel (no [[nodiscard]]; a simulation's Context honours it). Every provider: the cancel is never empty,
   safe from any thread, after the task ran and twice; once cancelled the task never runs and what it holds is
-  dropped. Owed: the consumer list from the code (Completion::start with a schedule, Context::after implementers
-  and callers, the three config fields) to the coordinating session, which tells them; one changelog NOTICE naming
-  every changed signature. Seams found: contract/time_wait.{h,cpp} (fire() posts fn; cancel after is too late),
+  dropped. The consumer list from the code went to the coordinating session 2026-12-25 (Dagda, Kvasir,
+  Aonbharr, Mimir, Louhi, Lir, Anghammarad, Ath; none in Lugh, Manannan, Hearth, AthenaSIP, Fintan), which tells
+  them. Owed: one changelog NOTICE naming every changed signature. TimeWait reds written (uncommitted on the branch). Seams found: contract/time_wait.{h,cpp} (fire() posts fn; cancel after is too late),
   contract/completion.h:40,158, agreement.h:610 (uses in agreement.cpp, founding, roster_driver, served_gate,
   admission), node.h:322 and node.cpp:1890 (Node::after), context.h:567, sched/worker_pool. Next: the TimeWait and
   WorkerPool reds, then the rest, red first.
