@@ -40,10 +40,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 15:30Z.** Order: (g3) LANDED, (g4) [develop merged in as 0ff6f151 with the kind-5 NOTICE,
-  gate next], (g6) [red written; waiting in the claim-board queue (name g6-red) to run it on develop and on 0.14.2],
+- **NOW, 2026-12-25 16:00Z.** Order: (g3) LANDED, (g4) [gate RUNNING on a claimed Pi, claim name g6-red,
+  build/g4-gate.log], (p1) lone-genesis recover [reds being written, below], (g6) [red written; run on the same
+  claim after (g4)'s gate: develop via REMOTE=wt-chain2 tree build/wt-g6, then 0.14.2 tree build/wt-g6-0142],
   (g5) [reds then code; the agreement class added], then parts 6, 3 (with the founders fix), 2, 4, 5, 7. Hosted
-  CI: 92b859af ((g3)) being followed. (g4) next: gate on a claimed Pi from wt-g4, write build/g4-gate-count.txt,
+  CI: develop run 51799279190 (211b448b, carries (g3)) being followed (build/ci-211b448b.log). (g4) next: gate on a claimed Pi from wt-g4, write build/g4-gate-count.txt,
   add rec.py key g4 (guard and red snapshots g4-red, g4-red3), land, tell Ath the final shape.
   (p1) PLACED IN 0.16.0 by the coordinating session 2026-12-25, Dagda's find (Manannan's): a wiped node alone in
   its genesis set, inside a larger cluster, finishes recover() alone and votes from an empty store.
@@ -57,6 +58,25 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   first, (c) with its own forced case; feature/lone-genesis-recover after (g4)'s gate, before (g6); part 3 builds
   on it. Additions: the refusal's reason names the explicit act that founds again a one-node cluster that lost its
   store, documented in docs/guide; the changelog states it under "Changed". Tell Dagda when it lands.
+  RULED further 2026-12-25 (the coordinating session, "yes to both"): (1) after a whole-node wipe recovery is never
+  alone (the roster is a register in the same acceptor store); the explicit act is a caller option,
+  Agreement::recover(..., RecoverOptions{alone = true}), never a default, refused where the roster as learned (the
+  genesis set, the slot adverts heard) names another member; (2) Recovery.AClusterOfOneRecoversAtOnce keeps its name
+  and assertion, its setup gains the option, a new red beside it asserts the refusal without it; the setup change
+  goes in the changelog with the behaviour change, and the test commit says why. Condition: using the option logs at
+  WARN, naming the node and its statement that no other node can have counted its promises, and Status shows it once.
+  IN PROGRESS: worktree build/wt-lone, branch feature/lone-genesis-recover off develop 5c2a91a7; reds being written
+  in agree_registers_test.cpp beside the Recovery tests (recovered() helper ~1705, AClusterOfOne ~3591), the stub
+  API in the red commit. Reds planned: R1 AWipedLoneGenesisNodeHearingNobodyDoesNotVote (Cluster(world,3,{},true,1),
+  every slot written then moved onto {0,1,2}, node 0 crashed, 1 and 2's slot adverts withdrawn, restart wiped not
+  ready, cut off: not committed, why names RecoverOptions::alone, not ready); R2 ...RecoversOnceItsPeersAreHeard
+  (refused, then unblocked and adverts set back {0x0F}: commits with every register, a change commits); R3
+  ...FoundsNothingAlone (after the refusal a change from node 0 on the genesis set does not commit: the roster
+  hole at agree level); R4 AWipedClusterOfOneRefusesWithoutTheStatement; R5 TheAloneStatementIsRefusedWhereAnother
+  MemberIsKnown (why names the member); AClusterOfOne gains the option. Code: alone() only with the option, and then
+  the old check; "nobody" a failure naming the option; node.cpp: the option from NodeConfig (an operator statement),
+  WARN and Status once; (c) at node level: check whether the roster driver's found() can run before the served
+  gate's recovery (node.cpp ~905-990; the roster space store is not wrapped, ready_if_empty at node.cpp:908).
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
