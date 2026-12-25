@@ -265,10 +265,10 @@ void Membership::observe(NodeRecord record, bool direct) {
       const bool association_changed = known.record.host != record.host || known.record.port != record.port ||
                                        known.record.failure_domain != record.failure_domain || known.record.capabilities != record.capabilities ||
                                        known.record.path_class != record.path_class;
-      // Gossip may carry a stamp no owner gave (a forger's, or a fast clock's): the owner's
-      // own record wins whatever the stamps. A handshake's copy that gossip had superseded is
-      // taken, until the next gossip of the newer copy.
-      const bool newer = direct || record.seen_unix_ms > known.record.seen_unix_ms;
+      // The newer stamp wins. A stamp ahead of this wall no owner gave yet (a forger's, held at
+      // the wall plus the tolerance, or a fast clock's): the owner's own record replaces it. A
+      // handshake's copy older than honest gossip held is not taken, so nothing goes back.
+      const bool newer = record.seen_unix_ms > known.record.seen_unix_ms || (direct && known.record.seen_unix_ms > wall);
       if (newer) {
         known.record = std::move(record);
         known.seen = std::max(known.seen, spoke);
