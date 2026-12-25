@@ -383,6 +383,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   coordinating session): a GET route conditioned on named media types in Accept (q > 0, profile matched when named;
   */* and none do not fit), the rest falling to the page; the router sets Vary: Accept on both answers (and 304s).
   Answered: fits 0.17.0, in http::Router.
+  ALL RULED (the coordinating session, relayed by Tir Admin): the narrower "~" form accepted on marked routes; J
+  accepted with a red for each answer, Vary: Accept on every answer at such an address, 304s included; "metrics"
+  reserved; the site last of all. The reference is now tir-admin docs/admin-base.md; items 7 and 2 are Dannan's.
+  WAITING on Dannan 0.17.0 and the library (the maintainer, relayed): Anghammarad 0.2.0, Louhi's release on Dagda
+  0.9.0, Aonbharr's first install. So (5e) leads 0.17.0, straight after the 0.16.0 tag.
   (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
   a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
   view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
