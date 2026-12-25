@@ -1424,6 +1424,11 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-25, squash only after a green build and gate; a failing test never hangs (the coordinating
+  session).** 3fa74943 went onto develop before it had compiled anywhere; nothing lands before its build and gate
+  are green, and a red develop is reverted at once and mended on the branch. A test's early return must end the
+  test: whatever releases a held handler (a gate's opener, a promise's guard) is declared after the node, so it
+  runs before the node's stop waits. A holder below its node is the same hazard as one declared after it.
 - **2026-12-25, a local sanitizer run covers the whole suite (the coordinating session).** (g3)'s ASan+UBSan 50/50
   ran a chosen filter, so a leak in a SimNodes test it left out reached develop and hosted asan found it. A
   sanitizer gate run is the whole dannan_tests, configured and run as tools/ci.sh asan and tsan are
