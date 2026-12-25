@@ -40,7 +40,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 15:45Z.** Order: (g3) LANDED, (g4) [gate RUNNING on a claimed Pi, claim name g6-red,
+- **NOW, 2026-12-25 16:05Z.** Order: (g3) LANDED, (g4) [gate RUNNING on a claimed Pi, claim name g6-red,
   build/g4-gate.log], (p1) lone-genesis recover [code and tests written, below; red and mend runs RUNNING],
   (g6) [red written; run on the g6-red claim after (g4)'s gate: develop via REMOTE=wt-chain2 tree build/wt-g6,
   then 0.14.2 tree build/wt-g6-0142], (g5), then parts 6, 3 (with the founders fix), 2, 4, 5, 7.
@@ -48,9 +48,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   3240 tests passed, LeakSanitizer at exit, 69 bytes in SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound
   (sim_nodes_test.cpp:538). Cause: (g3)'s in-flight call answered "the node is stopping" during ~SimNodes; the
   test's `out` (565) is declared after `nodes` (540), so the callback moves an Outcome into dead storage. Test
-  defect. REPORTED to the coordinating session with the proposed fix (declare `out` before `nodes`, on
-  fix/sim-outcome-lifetime, hosted asan as proof); WAITING on its answer before any fix. Many sim tests declare
-  an outcome after their SimNodes; only this one leaked (its call is still in flight at the end).
+  defect. APPROVED by the coordinating session 15:50Z: fix on fix/sim-outcome-lifetime (worktree
+  build/wt-simfix), `out` before `nodes`, and audit every sim_*_test.cpp and node_test.cpp for a callback target
+  declared after the SimNodes or Node it waits on, fixing each (AUDIT RUNNING); hosted asan is the proof (red now,
+  green after). Two additions: (1) why the local ASan+UBSan 50/50 on (g3) missed it. FOUND: same ASAN_OPTIONS
+  and LSan on as hosted, and the run reached exit; it ran a chosen 50-test filter that left out the SimNodes
+  tests, so the leaking test never ran. Mended: build/gate-remote.sh takes SAN="address thread" and runs each over
+  the WHOLE suite exactly as tools/ci.sh asan and tsan do (gate-on.sh passes SAN). (2) the (g3) NOTICE must say
+  plainly that a pending callback runs during the Agreement's destruction, so the caller's state must outlive it;
+  check CHANGELOG and docs/upgrading.md, add if missing.
   (g4) next: gate on a claimed Pi from wt-g4, write build/g4-gate-count.txt,
   add rec.py key g4 (guard and red snapshots g4-red, g4-red3), land, tell Ath the final shape.
   (p1) PLACED IN 0.16.0 by the coordinating session 2026-12-25, Dagda's find (Manannan's): a wiped node alone in
@@ -1414,6 +1420,11 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-25, a local sanitizer run covers the whole suite (the coordinating session).** (g3)'s ASan+UBSan 50/50
+  ran a chosen filter, so a leak in a SimNodes test it left out reached develop and hosted asan found it. A
+  sanitizer gate run is the whole dannan_tests, configured and run as tools/ci.sh asan and tsan are
+  (build/gate-remote.sh, SAN=); a filter is for hunting, never for a gate. Test callbacks' targets are declared
+  before the fixture whose destruction can run them.
 - **2026-12-25, the roster mark is a file beside node-id, written before the first keep (the coordinating session,
   and this session on the timing).** node-id cannot take a field without stopping a node rolled back to 0.15.0;
   "this start created the id" fails custody and the 0.15.0 upgrade. Marked at the first keep, not the open, since an
