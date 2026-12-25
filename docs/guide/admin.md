@@ -180,7 +180,8 @@ verifier that calls out, and one this node does not hold is 401 without anyone e
 Any other credential goes to the entries that own no prefix, in order: the first that resolves
 answers; if none does and one failed, the answer is 503, never 401.
 
-A manifest may tell the page where to sign on with the optional field `"password": "/session"`.
+A manifest may tell the page where to sign on with the optional field `"password": "session"`, resolved against
+the service's base (the manifest's address less `.well-known/tir-admin.json`). The older `"/session"` is still taken.
 The manifest is the service's own object, so the service adds the field.
 
 ### The route
