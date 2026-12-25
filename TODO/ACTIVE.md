@@ -41,7 +41,13 @@ questions when you need to. Commit and push as required.").** Everything before 
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
 - **NOW, 2026-12-25.** Order now: (g3) [TSan green running], (g4) [green, waits on (g3)], (g6) [red and cause], (g5)
-  [reds then code], then parts 6, 3, 2, 4, 5, 7. Waiting on nobody but the runs. Earlier, 2026-12-24 18:00Z: The maintainer's go on placement code ("Go, part 0 first", through the coordinating
+  [reds then code], then parts 6, 3, 2, 4, 5, 7. Waiting on nobody but the runs. Running: the (g3) TSan green on
+  a claimed Pi (log build/g3-tsan-green.log; scp /root/dannan-wt-chain2/g3-tsan-green.log back, release claim
+  "main"); hosted CI for fcc17a4e (build/ci-fcc17a4e.log; 6f20af22's passed). Answered 2026-12-25, no work asked:
+  Dagda's L2 questions on using a slot's serving set as a head space's holder set (read yes but a hint; no
+  set-change notice for a slot not served; catch_up does not gate the move and on_slots names no old set; one
+  member at a time via the space's own Wanted; size and capability per space). Should Dagda ask for on_slots to
+  carry the old set and versions (part 3, unbuilt), it goes to the coordinating session as an ask. Earlier, 2026-12-24 18:00Z: The maintainer's go on placement code ("Go, part 0 first", through the coordinating
   session): build in the paper's order 0, 1, 6, 3, 2, 4, 5, 7, each part its own feature branch, red first, gate on
   a claimed Pi, squash onto develop, counts to the coordinating session per part. No nested domain levels. Nothing
   tagged: 0.16.0 waits for all eight parts and his fresh yes.
