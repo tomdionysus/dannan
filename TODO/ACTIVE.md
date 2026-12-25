@@ -40,7 +40,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25.** Order now: (g2), (g3), then parts 6, 3, 2, 4, 5, 7. Earlier, 2026-12-24 18:00Z: The maintainer's go on placement code ("Go, part 0 first", through the coordinating
+- **NOW, 2026-12-25.** Order now: (g3), then parts 6, 3, 2, 4, 5, 7. Earlier, 2026-12-24 18:00Z: The maintainer's go on placement code ("Go, part 0 first", through the coordinating
   session): build in the paper's order 0, 1, 6, 3, 2, 4, 5, 7, each part its own feature branch, red first, gate on
   a claimed Pi, squash onto develop, counts to the coordinating session per part. No nested domain levels. Nothing
   tagged: 0.16.0 waits for all eight parts and his fresh yes.
@@ -50,15 +50,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (3) Part 1, the agreed roster: landed f6613660 (record 5846b586), gate 3222 of 3222; docs failed on two undocumented
   HeldSpace fields, documented in 085c3ae5, docs step alone clean, no test rerun (COMPLETED.md). The admin stream
   race before it landed 79a043bd, AdminApi.* 63 of 63. Follow part 1's hosted CI.
-  (g2) HELD on the coordinating session's ruling, feature/owner-record (build/wt-g2, develop merged in 1323b9c0).
-  Red a91741e6 seen on a Pi: the three tests failed on behaviour (the far-future stamp held unclamped, the forged host
-  kept), the other 30 Membership tests passed. Code ac5b302d (stamp_limit, the clamp in observe() and load(), "direct
-  wins"): Membership.* green, but Node.AnAdvertWatchTellsOneKeysChangesAtItsRate failed (count 4 for 3,
-  node_test.cpp:2173), green in part 1's gate. Reasoned mechanism, not yet forced: a handshake carries self() as of
-  its start, so "direct wins whatever the stamps" lets a late handshake undo newer gossip, and the watch sees the
-  value go back. Asked 2026-12-25 00:40Z: the narrower rule `newer = stamp > held || (direct && held > wall)`, with
-  the clamp as ruled (recommended), or keep (a) and change the watch test. Still owed after the ruling: the
-  changelog line that RosterLimits grows a field; the gate; land with rec.py key 'g2'.
+  (g2) the owner's record: landed 48846a24 (record 9d41c730), gate 3226 of 3226, docs clean (COMPLETED.md). The
+  narrower rule, ruled 2026-12-25 after "direct wins" failed the advert watch: newer stamp wins, or the owner's
+  direct record when the held stamp is ahead of the wall; stamps clamped to wall plus stamp_tolerance. Follow CI.
+  NEXT: (g3), the cancellable schedule, red first, every forced case below.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
