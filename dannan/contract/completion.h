@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 
@@ -160,12 +161,19 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   }
 
   /// Starts the deadline on the caller's injected time (Context::time().after(), a simulation's
-  /// schedule), so a test's stepped clock decides it.
+  /// schedule), so a test's stepped clock decides it. The answer takes the deadline back with the
+  /// schedule's Cancel (0.16.0), so nothing of it stays booked once the caller is answered.
   static std::shared_ptr<Completion> start(Deadline deadline, Executor executor, Done<T> done, std::function<T()> late, const Schedule& schedule) {
     std::shared_ptr<Completion> completion(new Completion(std::move(executor), std::move(done), std::move(late)));
-    schedule(deadline, [weak = std::weak_ptr<Completion>(completion)] {
+    auto cancel = schedule(deadline, [weak = std::weak_ptr<Completion>(completion)] {
       if (const auto self = weak.lock()) self->answer_late();
     });
+    {
+      std::lock_guard lock(completion->_cancel_mutex);
+      // Answered while the schedule booked it: taken back here, outside the lock.
+      if (!completion->_answered.load()) completion->_cancel = std::move(cancel);
+    }
+    if (cancel) cancel();
     return completion;
   }
 
@@ -185,7 +193,14 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   }
 
   void answer(T value) {
-    if (_answered.exchange(true)) return;
+    Cancel cancel;
+    {
+      std::lock_guard lock(_cancel_mutex);
+      if (_answered.exchange(true)) return;
+      cancel = std::move(_cancel);
+    }
+    // The deadline taken back outside the lock: a provider's cancel may take a lock of its own.
+    if (cancel) cancel();
     boost::asio::post(_executor, [done = std::move(_done), value = std::move(value)]() mutable { done(std::move(value)); });
     // Cancelled on the executor, never on this thread, so a deadline and an answer on two
     // threads never touch the timer at once.
@@ -197,6 +212,10 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   Done<T> _done;
   std::function<T()> _late;
   std::atomic<bool> _answered{false};
+  // The scheduled deadline's Cancel, kept until the answer takes it. Set under the mutex with the answer, so
+  // one is never kept after the answer has looked.
+  std::mutex _cancel_mutex;
+  Cancel _cancel;
 };
 
 /// Posts `value` to `done` on `executor`: an answer known at once still never arrives inline.
