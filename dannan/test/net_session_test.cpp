@@ -1653,12 +1653,18 @@ TEST(Session, AHandlerThatClosesItsSessionByReplyingOutlivesTheClose) {
 }
 
 // The dialler's writes of news_for_test, each held at its end until the test lets it go; others go on.
+// From the write numbered `late_from` (counted from 0), a write reaches the hold only once the test opens `late`.
 struct HeldNews {
   std::mutex mutex;
   std::vector<std::function<void()>> held;
+  std::atomic<size_t> written{0};
+  std::atomic<size_t> late_from{SIZE_MAX};
+  std::promise<void> late;
+  std::shared_future<void> late_opened = late.get_future().share();
   std::function<void(MessageType, std::function<void()>)> hook() {
     return [this](MessageType type, std::function<void()> go) {
       if (type != news_for_test) return go();
+      if (written++ >= late_from) late_opened.wait();
       std::lock_guard lock(mutex);
       held.push_back(std::move(go));
     };
@@ -1700,8 +1706,11 @@ TEST(SessionRoom, AWriteThatMakesRoomTellsTheRefusedSender) {
   news.release();
   ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the write that made room did not tell the refused sender";
   EXPECT_TRUE(told.get());
+  // The taken write reaches the hold only after the test has come to its end: the end must wait for it.
+  news.late_from = 1;
   EXPECT_NO_THROW(pair.dialler->notify({news_for_test, Bytes(10, 2), {}}, FrameType::control, io.context.get_executor()));
   news.release();
+  news.late.set_value();
 }
 
 // A sender waiting for room hears the session close: false, so it stops waiting.
