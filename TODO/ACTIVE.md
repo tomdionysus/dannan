@@ -53,7 +53,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   roster held durably naming this node alone; "nobody" a failure with its reason; a node still recovering is not
   counted for the upgrade founding; four reds on stepped time); proposed its own branch
   feature/lone-genesis-recover after (g4)'s gate, part 3 building on it. Waits on the coordinating session's
-  word on the place.
+  RULED 2026-12-25 (the coordinating session): accepted as set out, (a) to (c), the four reds each seen failing
+  first, (c) with its own forced case; feature/lone-genesis-recover after (g4)'s gate, before (g6); part 3 builds
+  on it. Additions: the refusal's reason names the explicit act that founds again a one-node cluster that lost its
+  store, documented in docs/guide; the changelog states it under "Changed". Tell Dagda when it lands.
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
