@@ -40,7 +40,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25.** Order now: (g3), then parts 6, 3, 2, 4, 5, 7. Earlier, 2026-12-24 18:00Z: The maintainer's go on placement code ("Go, part 0 first", through the coordinating
+- **NOW, 2026-12-25.** Order now: (g3), (g4), (g5) if the maintainer puts it in 0.16.0, then parts 6, 3, 2, 4, 5, 7. Earlier, 2026-12-24 18:00Z: The maintainer's go on placement code ("Go, part 0 first", through the coordinating
   session): build in the paper's order 0, 1, 6, 3, 2, 4, 5, 7, each part its own feature branch, red first, gate on
   a claimed Pi, squash onto develop, counts to the coordinating session per part. No nested domain levels. Nothing
   tagged: 0.16.0 waits for all eight parts and his fresh yes.
@@ -107,9 +107,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   nothing). It is a guard, green on the old code, named so in the record beside OnAScheduleATaskMayStopItsOwnPool.
   ASan plus UBSan on wt-g3: 50 of 50, no report (CancelledWaits.*, TimeWait*, Completion*, ContractCompletion*,
   WorkerPool*, the three destroy cases). Reported; the coordinating session's verdict: conditions 1 to 3 met.
-  RUNNING 2026-12-25: the TSan build from scratch on a claimed Pi (two cores), red of WorkerPool.OnAScheduleAStopWaitsFor
-  ATurnAlreadyRunning on build/g3-red first (log build/g3-tsan-red.log), then the same 50-test set under TSan on
-  wt-g3. Then report, merge develop's tip, gate once. The
+  TSan red SEEN 2026-12-25 12:25Z on build/g3-red: WorkerPool.OnAScheduleAStopWaitsForATurnAlreadyRunning,
+  heap-use-after-free, the turn still in WorkerPool::run (worker_pool.cpp:285) locking the pool's mutex after the
+  test freed the pool (sched_worker_pool_test.cpp:445); full report build/g3-tsan-red-full.log. NEXT: the same
+  50-test set under TSan on wt-g3 (same claim), then report, merge develop's tip, gate once. The
   conditions, each a forced case: (1) a call so ended answers with the agreement or node gone as its reason, never a
   deadline: assert it in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds and one sim crash case; (2) a
   brought-forward task touches only the closed core: CancelledWaits and the destroy cases under ASan once, and TSan;
@@ -129,8 +130,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   made as plain forget), a4fbb64e the code and docs (CHANGELOG, guide/transactions.md, upgrading.md), 2281bebc the
   coordinating session's extra case ARepeatedConditionalForgetDeclinesOverAValueWrittenAfterTheFirst (node 0's
   first round tuned to 20 s, the repeat held while member 3 writes). Shape accepted, Ath told. Red snapshot
-  build/g4-red (stub plus all six tests). NEXT: two cores (claim-board wait --name g4, in the queue), the Release
-  red on build/g4-red, the green on wt-g4; at the develop merge add kind 5 to (g3)'s NOTICE beside Time::after;
+  build/g4-red (stub plus all six tests). RUNNING 2026-12-25 on a claimed Pi (claim g4, its own remote directory):
+  the Release red on build/g4-red (Registers.*Conditional*), then the green on wt-g4 (Registers.*, RegistersTxn.*,
+  Notices.*), logs build/g4-red.log and g4-green.log. Then at the develop merge add kind 5 to (g3)'s NOTICE beside Time::after;
   gate, rec.py 'g4', land.
   (g5) ASKED OF THE MAINTAINER, 2026-12-25: Dagda's ask, background work under user load (the maintainer's ruling
   to Dagda: a reserved share for background work, never zero; all of an idle node; rising with the backlog to
