@@ -40,7 +40,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25.** Order now: (g3), (g4), (g5) if the maintainer puts it in 0.16.0, then parts 6, 3, 2, 4, 5, 7. Earlier, 2026-12-24 18:00Z: The maintainer's go on placement code ("Go, part 0 first", through the coordinating
+- **NOW, 2026-12-25.** Order now: (g3) [TSan green running], (g4) [green, waits on (g3)], (g6) [red and cause], (g5)
+  [reds then code], then parts 6, 3, 2, 4, 5, 7. Waiting on nobody but the runs. Earlier, 2026-12-24 18:00Z: The maintainer's go on placement code ("Go, part 0 first", through the coordinating
   session): build in the paper's order 0, 1, 6, 3, 2, 4, 5, 7, each part its own feature branch, red first, gate on
   a claimed Pi, squash onto develop, counts to the coordinating session per part. No nested domain levels. Nothing
   tagged: 0.16.0 waits for all eight parts and his fresh yes.
@@ -156,7 +157,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   sched::Shares, demand(WorkClass, name) handles raising a node-wide share (largest demand wins, clamped to
   [floor, bound]); defaults loader 10%, speculative 10%, bound 50%; per-class turn and byte deficits, ledger floor,
   gate set_share, reclaimable buffer-pool lease, figures. Asked: largest not sum; floors per class or one 10%.
-  NEXT: its yes, then the reds on feature/fair-shares off develop after (g3) lands.
+  ACCEPTED by the coordinating session 2026-12-25: largest demand, not sum; floors per class, loader 10% and
+  speculative 10% each (the law gives the loader "a reserved share of its own"), bound 50% for the two together;
+  each a documented ShareConfig option, zero refused. The docs' worked example is Dagda's rise driven through a
+  Demand: to the bound at once while any object is on its last copy, else with the fraction below copy count.
+  NEXT: the reds on feature/fair-shares off develop after (g3) lands; code after (g6)'s report.
   (g6) 0.16.0 CHECK, a consumer's report (Ilmarinen, 2026-12-25; log ../ilmarinen/build/scratch/diag-world.log):
   on develop's simulated nodes a 2.7 s split leaves the three nodes not all knowing one another for ~27 s after the
   heal; passes on 0.14.2. Reading: exchanges sent as the split began are lost, and the membership pass ends only
@@ -164,8 +169,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   after the heal starts one sooner. Possibly a regression from the parallel pass (ed1a740, after 0.15.0). To do
   before 0.16.0: a red in Dannan's sim tests (split shorter than the budget, heal, time to full mutual knowledge,
   0.14.2's figure as the bar), find the cause by evidence, then report to the coordinating session before fixing.
+  ACCEPTED by the coordinating session 2026-12-25, placed after (g4) and before (g5)'s code.
   Touches (5b): the simulator drops a call silently where a real session fails when it breaks.
-  (5b) 0.17.0 candidate, a consumer's report (Dagda, 2026-12-25, not blocking): the simulator drops a call to a
+  (5b) ON THE 0.17.0 LIST (the coordinating session, 2026-12-25), a consumer's report (Dagda, 2026-12-25, not blocking): the simulator drops a call to a
   node that is down and never fails it, where the real transport fails it; a caller with no deadline of its own
   waits for good. Dagda proved it in its own fixture (red ce4160fd3, green 7d7e700c2 on its branch) and wraps it.
   To do: a red in Dannan's own sim tests first, then the maintainer's yes before any change.
@@ -1393,6 +1399,17 @@ once they are on apt.
 
 ## Decisions
 
+- **The v1 key bridges stay through 0.16.x (the coordinating session for Dagda, 2026-12-25).** derive_local_v1,
+  crypto::Suite::kdf_v1 and identity::cluster_key_v1 were to go in 0.16.0; they stay, for reading existing state
+  only, until Dagda's v20 re-seal. They were still on develop, so nothing is restored. Reason: removing them would
+  strand state sealed under them. It fits P0: the order keeps existing code, and these derive (HKDF-SHA256) for
+  re-sealing only, never for anything new.
+- **(g5)'s design accepted (the coordinating session, 2026-12-25).** Largest demand wins, not the sum, so one
+  consumer cannot stack shares; floors per class, loader 10% and speculative 10%, with a 50% bound for the two
+  together so callers keep at least half under backlog; zero refused. Reason: law 2 gives the loader a share of its
+  own, and the maintainer's "up to about 50%".
+- **(g6) is a 0.16.0 check, after (g4), before (g5)'s code; (5b) goes to 0.17.0 (the coordinating session,
+  2026-12-25).** Reason: (g6) may be a regression since 0.14.2; (5b) blocks nobody.
 - **Law 2 carries the maintainer's new wording (2026-12-25, "Carry it as written", through the coordinating
   session; 6f20af22).** Foreground goes first to a point: a share of CPU, bandwidth, memory and time is always kept
   for loader and speculative work, all of an idle node, rising with the backlog to a bound; the shares are options
@@ -3030,7 +3047,8 @@ These are not reopened without asking. Each has its reason.
     makes a new node key. A 0.15.0 node never opens v1.
 - **Node-local keys move to HKDF-SHA384, and consumers re-seal** (the maintainer, 2026-12-07:
   "SHA-384, consumers re-seal").
-  - The hosted Identity offers `derive_local_v1(label)` for 0.15.x only. It goes in 0.16.0.
+  - The hosted Identity offers `derive_local_v1(label)`. Kept through 0.16.x with kdf_v1 and cluster_key_v1
+    (Decisions, 2026-12-25), read-only use until Dagda's v20 re-seal.
   - **The custody upgrade moves 0.14 revocations aside** (the maintainer, 2026-12-07). It renames
     `<state>/identity/revocations` to `revocations.v1`. Why: the old CA's revocations cover no
     certificate that survives (c), and the store stays strict, so a file it cannot verify still

@@ -446,7 +446,7 @@ class DANNAN_API Identity {
   virtual identity::Secret derive_local(std::string_view label) const = 0;
   /// The key derive_local() gave under a version 1 custody (HKDF-SHA256, 0.14 and before), from
   /// the same seal root: for re-sealing what was sealed under it, once, after the custody upgrade.
-  /// 0.15.x only; it goes in 0.16.0.
+  /// Kept through 0.16.x, read-only use for existing state, until hosted stores have re-sealed.
   /// @throws std::logic_error without custody.
   virtual identity::Secret derive_local_v1(std::string_view label) const = 0;
   /// A node-local counter that only goes up, sealed beside custody: node-local rollback's first

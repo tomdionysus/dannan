@@ -1,5 +1,8 @@
 # Unreleased
 
+- Changed: `Identity::derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`, announced as
+  going in 0.16.0, stay through 0.16.x, so a hosted store can still open state sealed under them until it has
+  re-sealed. They are for reading existing state only.
 - Fixed, Dagda's finding: a gossiped node record carries no signature and the roster kept the copy with the
   highest stamp, so a member, or a node whose clock once ran ahead, could pin another node's record (its address,
   adverts and failure domain) with a far-future stamp until the owner's wall passed it, and the roster file kept
