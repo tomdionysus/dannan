@@ -573,6 +573,14 @@ struct DANNAN_API TxnOutcome {
   std::vector<identity::NodeId> silent{};
 };
 
+/// A recovery's caller's choices (Agreement::recover).
+struct DANNAN_API RecoverOptions {
+  /// The caller states that no other node can have counted a promise of this one: a cluster of one that lost its
+  /// store, founded again by this act. Refused where the genesis set or a slot advert heard names another node. Off,
+  /// a recovery that hears from no other node fails, saying so; it is never taken for alone.
+  bool alone = false;
+};
+
 /// Leaderless per-key agreement over the cluster, as Context::agreement().
 ///
 /// Each space a hosted system serves is divided into slots (slot_of()), each served by a replica set
@@ -1185,7 +1193,7 @@ class DANNAN_API Agreement {
   /// deadline for the whole; an Agreement destroyed meanwhile ends it, not committed.
   /// @throws std::invalid_argument for a space this node does not serve.
   void recover(std::string space, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Recovered on_register,
-               std::function<void(Outcome)> done);
+               std::function<void(Outcome)> done, RecoverOptions options = {});
 
   /// A peer's agreement request (prepare, accept, purge or settle), answered through `answer`, later.
   /// The node routes them here.
