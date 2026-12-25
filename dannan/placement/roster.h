@@ -28,6 +28,10 @@ namespace dannan::placement {
 
 /// The space the roster is kept in, and the advert a node publishes once it can serve and write it.
 inline constexpr const char* roster_space = "dannan.roster";
+/// The mark a node's record carries while it recovers the roster space's store, lost under its kept id, from its
+/// peers: one byte, 1, cleared once it has recovered. Its roster_space advert stays set meanwhile, so its peers serve
+/// it the space; a founding passes it over (RosterKeeper::Candidate::recovering).
+inline constexpr const char* roster_recovering_advert = "dannan.roster.recovering";
 /// The longest failure domain a roster entry carries, as a node record's advert value may be.
 inline constexpr size_t max_roster_domain = 1024;
 /// The most members a roster holds: a value of about 60 bytes each stays small data every node reads.

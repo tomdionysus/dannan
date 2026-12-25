@@ -3530,8 +3530,9 @@ TEST(Node, ANodeNeverStartedLeavesNoRosterMarkAndItsFirstStartVotesAtOnce) {
 }
 
 // A kept id whose roster directory was lost (0.16.0): the store under it answered before, so it must not vote from
-// nothing. It is held back, saying why, and its roster proposal is not advertised, so it is no candidate for the
-// founding; alone in its genesis set it hears nobody, and without the operator's statement it waits.
+// nothing. It is held back, saying why, and its record carries the recovering mark beside its roster proposal (the
+// (p1) ruling, M2: the proposal stays so its peers serve it the space; the mark keeps it from being counted for the
+// founding); alone in its genesis set it hears nobody, and without the operator's statement it waits.
 TEST(Node, AKeptIdThatLostItsRosterDirectoryIsHeldBackAndNotCounted) {
   Io io;
   test::TempDir dir;
@@ -3552,7 +3553,8 @@ TEST(Node, AKeptIdThatLostItsRosterDirectoryIsHeldBackAndNotCounted) {
     return std::string{};
   };
   ASSERT_TRUE(eventually([&] { return held().find("RecoverOptions::alone") != std::string::npos; }, 30s)) << held();
-  EXPECT_FALSE(again.context().nodes().self().adverts.contains(placement::roster_space)) << "a node recovering is counted for the founding";
+  EXPECT_TRUE(again.context().nodes().self().adverts.contains(placement::roster_recovering_advert)) << "a node recovering is counted for the founding";
+  EXPECT_TRUE(again.context().nodes().self().adverts.contains(placement::roster_space)) << "a node recovering is refused the space by its peers";
   EXPECT_NE(again.context().diagnostics().roster_step, "done");
   EXPECT_TRUE(again.context().diagnostics().recovered_alone.empty());
   again.stop();
@@ -3577,6 +3579,7 @@ TEST(Node, AKeptIdThatLostItsRosterDirectoryRecoversAloneOnTheOperatorsStatement
   again.start();
   ASSERT_TRUE(eventually([&] { return again.context().diagnostics().roster_step == "done"; }, 30s)) << again.context().diagnostics().roster_why;
   EXPECT_TRUE(again.context().nodes().self().adverts.contains(placement::roster_space));
+  EXPECT_FALSE(again.context().nodes().self().adverts.contains(placement::roster_recovering_advert));
   EXPECT_NE(again.context().diagnostics().recovered_alone.find("no other node can have counted its promises"), std::string::npos)
       << again.context().diagnostics().recovered_alone;
   for (const auto& space : again.context().diagnostics().held_spaces) EXPECT_NE(space.space, placement::roster_space) << space.why;
@@ -3669,7 +3672,8 @@ TEST(Node, AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer) {
   ASSERT_TRUE(eventually(
       [&] {
         const auto held = b.context().diagnostics().held_spaces;
-        return b.context().nodes().self().adverts.contains(placement::roster_space) &&
+        const auto& adverts = b.context().nodes().self().adverts;
+        return adverts.contains(placement::roster_space) && !adverts.contains(placement::roster_recovering_advert) &&
                std::none_of(held.begin(), held.end(), [](const auto& space) { return space.space == placement::roster_space; });
       },
       30s))

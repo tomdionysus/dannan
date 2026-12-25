@@ -128,11 +128,14 @@ struct Keepers {
   World world{11};
   Cluster cluster;
   std::vector<std::optional<Proposal>> advertised;
+  // Whose record carries the recovering mark (roster_recovering_advert).
+  std::vector<bool> recovering;
   std::vector<std::unique_ptr<agree::Registers>> registers;
   std::vector<std::unique_ptr<RosterKeeper>> keepers;
 
   explicit Keepers(size_t size, size_t genesis = 0, RosterKeeper::Options options = {}) : cluster(world, size, NetworkFaults{}, true, genesis) {
     for (size_t i = 0; i < size; ++i) advertised.push_back(proposal(i));
+    recovering.assign(size, false);
     for (size_t i = 0; i < size; ++i) keep(i, options);
   }
   static Proposal proposal(size_t i) { return Proposal{10 + i, WeightSource::measured, "rack-" + std::to_string(i % 2)}; }
@@ -148,7 +151,7 @@ struct Keepers {
   size_t seen = 0;
   std::vector<RosterKeeper::Candidate> candidates() const {
     std::vector<RosterKeeper::Candidate> out;
-    for (size_t i = 0; i < (seen ? seen : cluster.size()); ++i) out.push_back({cluster.id(i), advertised[i]});
+    for (size_t i = 0; i < (seen ? seen : cluster.size()); ++i) out.push_back({cluster.id(i), advertised[i], recovering[i]});
     return out;
   }
   template <class Call>
@@ -217,6 +220,31 @@ TEST(RosterKeeper, AFoundingWaitsForEveryMemberToProposeItself) {
   EXPECT_FALSE(keepers.read(0).roster);
   keepers.advertised[2] = Keepers::proposal(2);
   EXPECT_TRUE(keepers.found(0).changed);
+}
+
+// A member still recovering its roster store advertises its proposal (its peers serve it the space) and the recovering
+// mark beside it: a founding passes it over and waits, naming it, and the recovering node founds nothing itself (the
+// (p1) ruling, M2). Once the mark is gone the founding writes every member.
+TEST(RosterKeeper, AFoundingPassesOverAMemberStillRecoveringAndItFoundsNothing) {
+  Keepers keepers(3);
+  keepers.recovering[2] = true;
+  const auto other = keepers.found(0);
+  EXPECT_FALSE(other.done);
+  EXPECT_FALSE(other.changed);
+  EXPECT_NE(other.why.find(identity::to_string(keepers.cluster.id(2))), std::string::npos) << other.why;
+  EXPECT_NE(other.why.find("recovering"), std::string::npos) << other.why;
+  EXPECT_FALSE(keepers.read(0).roster);
+  const auto itself = keepers.found(2);
+  EXPECT_FALSE(itself.done);
+  EXPECT_FALSE(itself.changed);
+  EXPECT_NE(itself.why.find("recovering"), std::string::npos) << itself.why;
+  EXPECT_FALSE(keepers.read(1).roster);
+  keepers.recovering[2] = false;
+  const auto after = keepers.found(2);
+  ASSERT_TRUE(after.done) << after.why;
+  EXPECT_TRUE(after.changed);
+  ASSERT_TRUE(after.roster);
+  EXPECT_EQ(after.roster->members.size(), 3u);
 }
 
 // The founder writes itself with its own proposal though its membership does not list it yet.
