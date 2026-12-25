@@ -5811,7 +5811,7 @@ void Agreement::start_repair(const std::shared_ptr<Core>& core, const std::strin
 }
 
 void Agreement::recover(std::string space, std::chrono::milliseconds deadline, asio::any_io_executor executor, Recovered on_register,
-                        std::function<void(Outcome)> done) {
+                        std::function<void(Outcome)> done, RecoverOptions) {
   if (!_core->find(space)) throw std::invalid_argument("recover() needs the space served on this node: " + space);
   auto recovery = std::make_shared<Recovery>();
   recovery->core = _core;
