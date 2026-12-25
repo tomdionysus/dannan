@@ -283,6 +283,13 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   `demand_step_up`; and the OpenAPI fields `RouteOptions::parameters`, `request_body`, `responses`, `item_schema` and
   `ApiOptions::schemas`.
 
+**Destroying an Agreement, or the node that owns it.** `~Agreement` ends every call in flight by posting each
+call's ending to the executor its caller passed, so those endings run after the destructor has returned. A program
+that destroys one stops or drains those executors first, or keeps alive whatever its completions capture: a
+completion that runs after what it reaches is gone reads freed memory. Nothing in Dannan can see what a
+caller's completions capture, so nothing checks it; AddressSanitizer finds it. This was so before 0.16.0 and is
+stated now (`agree::Agreement::~Agreement`).
+
 ## To 0.15.0: every node restarts together
 
 0.15.0 speaks wire version 3 alone, and 0.14 and earlier do not speak it. A node of one refuses a node of

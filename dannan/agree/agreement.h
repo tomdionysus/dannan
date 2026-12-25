@@ -686,7 +686,11 @@ class DANNAN_API Agreement {
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
             const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {}, Unknown unknown = {},
             sched::RetainedMemoryLedger* memory = nullptr, const crypto::Hash* hash = nullptr, Wrap wrap = {});
-  /// Ends every call in flight.
+  /// Ends every call in flight. Each call's ending is posted to the executor its caller passed (the executor rule),
+  /// and so runs after this destructor has returned (0.16.0, the contract stated for Kvasir). Before destroying an
+  /// Agreement, its owner stops or drains those executors, or keeps alive whatever the calls' completions capture:
+  /// a completion that runs after what it reaches is gone reads freed memory. Dannan cannot see what a caller's
+  /// completions capture, so nothing here checks it; AddressSanitizer finds it.
   ~Agreement();
   /// Not copyable.
   Agreement(const Agreement&) = delete;
