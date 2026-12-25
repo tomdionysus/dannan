@@ -50,12 +50,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (3) Part 1, the agreed roster: landed f6613660 (record 5846b586), gate 3222 of 3222; docs failed on two undocumented
   HeldSpace fields, documented in 085c3ae5, docs step alone clean, no test rerun (COMPLETED.md). The admin stream
   race before it landed 79a043bd, AdminApi.* 63 of 63. Follow part 1's hosted CI.
-  (g2) IN PROGRESS on feature/owner-record (build/wt-g2, off develop before part 1; merge develop in): tests written
-  (membership_test.cpp: TheNewerGossipWinsAndTheOwnersDirectRecordAlways, the old TheNewerRecordWinsAndDirectOnly-
-  Refreshes rewritten to the ruled order, count unchanged; AForgedFarFutureRecordIsClampedAndTheOwnerReplacesIt;
-  APersistedFarFutureStampLoadsClamped), RosterLimits::stamp_tolerance (one minute) in the header, docs/guide/
-  membership.md and the changelog written. The code is held in build/g2-cpp.py (stamp_limit, the clamp in observe()
-  and load(), direct wins) until the red is seen on a Pi. Then green Membership.*, gate, land.
+  (g2) HELD on the coordinating session's ruling, feature/owner-record (build/wt-g2, develop merged in 1323b9c0).
+  Red a91741e6 seen on a Pi: the three tests failed on behaviour (the far-future stamp held unclamped, the forged host
+  kept), the other 30 Membership tests passed. Code ac5b302d (stamp_limit, the clamp in observe() and load(), "direct
+  wins"): Membership.* green, but Node.AnAdvertWatchTellsOneKeysChangesAtItsRate failed (count 4 for 3,
+  node_test.cpp:2173), green in part 1's gate. Reasoned mechanism, not yet forced: a handshake carries self() as of
+  its start, so "direct wins whatever the stamps" lets a late handshake undo newer gossip, and the watch sees the
+  value go back. Asked 2026-12-25 00:40Z: the narrower rule `newer = stamp > held || (direct && held > wall)`, with
+  the clamp as ruled (recommended), or keep (a) and change the watch test. Still owed after the ruling: the
+  changelog line that RosterLimits grows a field; the gate; land with rec.py key 'g2'.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
