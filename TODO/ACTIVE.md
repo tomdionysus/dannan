@@ -40,32 +40,29 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 15:15Z.** Order: (g3) LANDED, (g4) [gate RUNNING on a claimed Pi, claim name g6-red,
-  build/g4-gate.log], (p1) lone-genesis recover [code and tests written, below; red and mend runs RUNNING],
-  (g6) [red written; run on the g6-red claim after (g4)'s gate: develop via REMOTE=wt-chain2 tree build/wt-g6,
-  then 0.14.2 tree build/wt-g6-0142], (g5), then parts 6, 3 (with the founders fix), 2, 4, 5, 7.
-  HOSTED CI RED on develop 211b448b (run 51799279190; log build/ci-211b448b-failed.log): asan on both arches, all
-  3240 tests passed, LeakSanitizer at exit, 69 bytes in SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound
-  (sim_nodes_test.cpp:538). Cause: (g3)'s in-flight call answered "the node is stopping" during ~SimNodes; the
-  test's `out` (565) is declared after `nodes` (540), so the callback moves an Outcome into dead storage. Test
-  defect. APPROVED by the coordinating session 15:50Z: fix on fix/sim-outcome-lifetime (worktree
-  build/wt-simfix), `out` before `nodes`, and audit every sim_*_test.cpp and node_test.cpp for a callback target
-  declared after the SimNodes or Node it waits on, fixing each. LANDED 3fa74943 (audit: 8 sim_nodes tests and 4
-  helpers, the sim_return and sim_hold Beds, 11 node_test tests, the founding test via shared_ptr); hosted run
-  51806413916 following, it is the proof. The coordinating session, 15:35Z: (1) squash only after a green build
-  and gate, never before; if 51806413916 is red, revert 3fa74943 on develop at once and mend on the branch. (2) the
-  holders left below their node made safe too: 1bd1710f on the branch, NOT LANDED (began by value, the map's value
-  by value, b_started above Io, ARestart's meeting armed after its last early return). (3) the (g3) record
-  corrected (filtered runs); whole-suite ASan+UBSan and TSan on develop before (g4) lands. RUNNING: gate of the
-  branch (develop plus 1bd1710f) with SAN="address thread" on the g6-red claim, build/simfix-gate.log.
-  (g4) GATE PASSED 3246 of 3246, docs clean (build/g4-gate-count.txt); lands after the sanitizer runs. Two additions: (1) why the local ASan+UBSan 50/50 on (g3) missed it. FOUND: same ASAN_OPTIONS
-  and LSan on as hosted, and the run reached exit; it ran a chosen 50-test filter that left out the SimNodes
-  tests, so the leaking test never ran. Mended: build/gate-remote.sh takes SAN="address thread" and runs each over
-  the WHOLE suite exactly as tools/ci.sh asan and tsan do (gate-on.sh passes SAN). (2) the (g3) NOTICE must say
-  plainly that a pending callback runs during the Agreement's destruction, so the caller's state must outlive it;
-  added to CHANGELOG and docs/upgrading.md.
-  (g4) next: gate on a claimed Pi from wt-g4, write build/g4-gate-count.txt,
-  add rec.py key g4 (guard and red snapshots g4-red, g4-red3), land, tell Ath the final shape.
+- **NOW, 2026-12-25 15:50Z.** Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
+  clean, build/g4-gate-count.txt; lands after the whole-suite sanitizer runs are green, then rec.py 'g4' (red
+  snapshots g4-red, g4-red3), tell Ath], (p1) lone-genesis recover [red and mend runs RUNNING on a claimed Pi,
+  claim p1-reds], (g6) [red written; runs after the sanitizer gate: develop via REMOTE=wt-chain2 tree
+  build/wt-g6, then 0.14.2 tree build/wt-g6-0142], (g5), then parts 6, 3 (with the founders fix), 2, 4, 5, 7.
+  HOSTED CI RED on develop 211b448b (run 51799279190): asan on both arches, LeakSanitizer at exit in
+  SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound. (g3)'s in-flight call is answered "the node is stopping"
+  during ~SimNodes, and the test's `out` was declared after `nodes`. Test defect; approved fix on
+  fix/sim-outcome-lifetime (build/wt-simfix):
+  - 3fa74943 on develop (audit of every sim_*_test.cpp and node_test.cpp: 8 sim_nodes tests and 4 helpers, the
+    sim_return and sim_hold Beds, 11 node_test tests, the founding test via shared_ptr; CHANGELOG and
+    upgrading.md say a pending completion runs during the Agreement's destruction). It went on before any build;
+    the coordinating session: squash only after a green build and gate, and if hosted 51806413916 is red, revert
+    3fa74943 at once and mend on the branch.
+  - On the branch, NOT LANDED: 1bd1710f (holders left below their node made safe: began by value, the map's value
+    by value, b_started above Io, ARestart's meeting armed after its last early return); bc557624 (two failure
+    paths end instead of hanging: Time.AfterAndA's opener and ARestart's let-go guard after the node).
+  - RUNNING: gate of the branch at 1bd1710f with SAN="address thread" (release suite, whole-suite ASan+UBSan and
+    TSan, docs) on the g6-red claim, build/simfix-gate.log. Then bc557624 once: its two tests named, same claim.
+    Counts to the coordinating session; squash 1bd1710f and bc557624 after.
+  - Why the local (g3) ASan 50/50 missed it: same ASAN_OPTIONS and LSan as hosted, the run reached exit, but it
+    was a chosen 50-test filter without the SimNodes tests. build/gate-remote.sh now runs SAN= over the whole
+    suite as tools/ci.sh does. The (g3) record in COMPLETED.md is corrected.
   (p1) PLACED IN 0.16.0 by the coordinating session 2026-12-25, Dagda's find (Manannan's): a wiped node alone in
   its genesis set, inside a larger cluster, finishes recover() alone and votes from an empty store.
   Recovery::alone() (agreement.cpp:3794) counts an empty advert map as alone; SlotPager's "nobody" (3638) is
