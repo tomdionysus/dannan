@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/contract/completion.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 
@@ -94,6 +95,12 @@ class World {
     const Event event(now_ms() + ms, _sequence++);
     _events.emplace(event, std::move(task));
     return event;
+  }
+  // The same as a contract::Schedule's (0.16.0): the cancel takes the event out, from any thread,
+  // after it ran and twice. The world outlives what holds it.
+  contract::Cancel schedule_cancel(std::chrono::milliseconds after, std::function<void()> task) {
+    const auto event = schedule(static_cast<uint64_t>(after.count()), std::move(task));
+    return [this, event] { cancel(event); };
   }
   // Takes an event out, its task never run; one that has run, or Event(), is nothing to take.
   void cancel(const Event& event) noexcept {

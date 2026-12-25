@@ -388,7 +388,10 @@ struct Founding::Core : std::enable_shared_from_this<Core> {
   }
 
   void after(std::chrono::milliseconds wait, std::function<void()> task) {
-    if (ports.schedule) return ports.schedule(wait, std::move(task));
+    if (ports.schedule) {
+      (void)ports.schedule(wait, std::move(task));
+      return;
+    }
     after_on(ports.executor, ports.time, ports.time->now() + wait, std::move(task));
   }
 

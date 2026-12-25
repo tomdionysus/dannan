@@ -57,6 +57,56 @@ TEST(TimeWait, OnAWatchingSourceNothingIsArmedUntilTimeReachesIt) {
   EXPECT_EQ(fired, 1);
 }
 
+// A cancel after the wait fired, before the executor ran its task, still means the task never runs
+// (0.16.0, the coordinating session's ruling on Kvasir's finding), and what the task held is let go
+// at the cancel, not when the executor gets round to it.
+TEST(TimeWait, ACancelAfterTheFireBeforeTheExecutorRunsMeansTheTaskNeverRuns) {
+  boost::asio::io_context io;
+  test::SteppedTime time;
+  int fired = 0;
+  auto held = std::make_shared<int>(0);
+  const auto wait = TimeWait::start(io.get_executor(), time, time.now() + 1s, [&fired, held] { ++fired; });
+  held.reset();
+  time.advance(1s);
+  EXPECT_TRUE(wait->over());
+  wait->cancel();
+  io.run();
+  EXPECT_EQ(fired, 0);
+}
+
+// What a cancelled task held is dropped at the cancel, even when the fire's post is still queued.
+TEST(TimeWait, ACancelDropsWhatTheTaskHeldAtOnce) {
+  boost::asio::io_context io;
+  test::SteppedTime time;
+  auto held = std::make_shared<int>(0);
+  const std::weak_ptr<int> watch = held;
+  const auto wait = TimeWait::start(io.get_executor(), time, time.now() + 1s, [held] { (void)held; });
+  held.reset();
+  time.advance(1s);
+  wait->cancel();
+  EXPECT_TRUE(watch.expired());
+  io.run();
+}
+
+// A wait still pending when its io_context is destroyed, on a source destroyed after it, is let go
+// with the io_context or with the source, and touches neither once it is gone (clean under ASan): a
+// polling wait's strand and timer, a watching wait's executor and its watch.
+TEST(TimeWait, AWaitOutlivingItsIoContextIsLetGoCleanly) {
+  struct Polled final : TimeSource {
+    std::atomic<Clock::rep> at{Clock::now().time_since_epoch().count()};
+    TimePoint now() const noexcept override { return TimePoint(Clock::duration(at.load())); }
+  };
+  test::SteppedTime watching;
+  Polled polling;
+  {
+    boost::asio::io_context io;
+    (void)TimeWait::start(io.get_executor(), watching, watching.now() + 1s, [] {});
+    (void)TimeWait::start(io.get_executor(), polling, polling.now() + 1s, [] {});
+    io.poll();
+  }
+  // The sources go after the io context, the watching one still holding its wait.
+}
+
 TEST(TimeWait, AThousandWaitsOnAFrozenClockArmNothing) {
   boost::asio::io_context io;
   test::SteppedTime time;

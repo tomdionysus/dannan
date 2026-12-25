@@ -27,7 +27,7 @@ namespace dannan::contract {
 /// Runs a task once a TimeSource's time reaches a point (0.12.0).
 ///
 /// The task is posted to the executor given, never run inline, and not at all if the wait is
-/// cancelled first. On a source that says when it moves (TimeSource::watch, as test::SteppedTime
+/// cancelled before the executor runs it, even after the wait has fired (0.16.0). On a source that says when it moves (TimeSource::watch, as test::SteppedTime
 /// does) no timer is armed: a move that reaches the point fires the wait, and a move that does not
 /// posts nothing, so a frozen test clock with thousands of waits costs nothing. Any other source
 /// keeps one steady timer that looks again every TimeSource::wake_within; the real clock's answer
@@ -68,8 +68,9 @@ class DANNAN_API TimeWait : public std::enable_shared_from_this<TimeWait> {
   /// Not copyable.
   TimeWait& operator=(const TimeWait&) = delete;
 
-  /// Cancels the wait: its task is not run if it has not begun. Cancelling one that has fired, or
-  /// cancelling twice, does nothing. Waits on nothing.
+  /// Cancels the wait: its task is not run if it has not begun, even when the wait has fired and its
+  /// post is still queued (0.16.0), and what the task held is let go at once. Cancelling one whose
+  /// task has run, or cancelling twice, does nothing more. Waits on nothing.
   void cancel();
   /// Ends the wait now, as if its time had come, whatever the source does (0.16.0): the task is
   /// posted, unless the wait is already over, and a timer it polled by is let go. What a waiter's

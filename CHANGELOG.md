@@ -1,5 +1,24 @@
 # Unreleased
 
+- NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
+  A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
+  `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and
+  `agree::Agreement::Schedule`, `NodeConfig::schedule` and `sched::WorkerPoolConfig::schedule` are that type. The
+  hosted clock port's `dannan::Time::after` returns the Cancel (not `[[nodiscard]]`; it may be dropped), so an
+  implementation of `Time` changes its signature, and a void function that returned `time.after(...)` drops the
+  `return`. Every provider's Cancel is never empty, safe from any thread, after the task ran and twice; once
+  called the task never runs and what it held is let go. A schedule of a program's own returns one (`[] {}`
+  where nothing can be taken back). Used: `contract::Completion` takes back its deadline when answered; a
+  `sched::WorkerPool` on a schedule takes back its turn at `stop()`, which waits for a turn already running
+  unless called from inside it; an `Agreement` takes back a change's or a sweep's deadline when it ends, and when
+  it is destroyed takes every wait it still holds off the schedule and brings it forward instead, posting its task
+  to the agreement's executor at once (a wait asked for after that is posted as it is asked, never booked);
+  `Agreement::brought_forward()` reads how many it brought forward. `contract::TimeWait::cancel()` now takes the
+  task back even after the wait fired and before the executor ran it. No wire change. See docs/upgrading.md.
+- Changed, as the coordinating session ruled with the cancellable schedule: a call still in flight when its
+  `Agreement` is destroyed now ends at once, not committed, with "the node is stopping" as its reason. Before, it
+  stayed unanswered until its deadline passed and then ended as not committed within the deadline. A change whose
+  run is let go unanswered, its executor destroyed before it ran again, answers the same on the caller's executor.
 - Changed: `Identity::derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`, announced as
   going in 0.16.0, stay through 0.16.x, so a hosted store can still open state sealed under them until it has
   re-sealed. They are for reading existing state only.

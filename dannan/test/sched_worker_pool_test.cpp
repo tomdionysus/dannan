@@ -28,6 +28,7 @@
 #include "dannan/sched/cpu_pacing.h"
 #include "dannan/sched/worker_pool.h"
 #include "dannan/test/fixtures/gate.h"
+#include "dannan/test/fixtures/hand_schedule.h"
 #include "dannan/test/fixtures/stepped_time.h"
 
 namespace {
@@ -362,7 +363,10 @@ TEST(WorkerPool, RunsByClassControlFirst) {
 TEST(WorkerPool, OnAScheduleRunsOneTaskATurnByClassWithNoThreads) {
   std::vector<std::function<void()>> turns;
   auto config = one_thread();
-  config.schedule = [&](std::chrono::milliseconds, std::function<void()> turn) { turns.push_back(std::move(turn)); };
+  config.schedule = [&](std::chrono::milliseconds, std::function<void()> turn) {
+    turns.push_back(std::move(turn));
+    return contract::Cancel([] {});
+  };
   ClassGates gates(&real_time);
   WorkerPool pool(config, gates, &real_time);
   std::vector<std::string> order;
@@ -387,6 +391,92 @@ TEST(WorkerPool, OnAScheduleRunsOneTaskATurnByClassWithNoThreads) {
   pool.stop();
   turns.front()();
   EXPECT_EQ(order.back(), "speculative");
+}
+
+// On a schedule, stop() takes back the turn it booked (0.16.0, the coordinating session's ruling):
+// none of its entries stays live once it has stopped, whether booked at start or by a submit.
+TEST(WorkerPool, OnAScheduleAStopTakesBackItsBookedTurn) {
+  test::HandSchedule schedule;
+  auto config = one_thread();
+  config.schedule = schedule.schedule();
+  ClassGates gates(&real_time);
+  WorkerPool pool(config, gates, &real_time);
+  pool.start();
+  ASSERT_EQ(schedule.live(), 1u);
+  EXPECT_EQ(schedule.run(), 1u);
+  ASSERT_TRUE(pool.submit(of(FrameType::control), [](WorkerPool::Turn&) {}).accepted);
+  ASSERT_EQ(schedule.live(), 1u);
+  pool.stop();
+  EXPECT_EQ(schedule.live(), 0u);
+}
+
+// On a schedule, stop() waits for a turn already inside step(), so the pool may be destroyed as soon
+// as it returns (0.16.0, the coordinating session's ruling). Forced: the turn is held in its task
+// while stop() runs on another thread, which destroys the pool when stop() returns; the turn, let go
+// once stop() has told the queued task, must find the pool whole. Without the wait, TSan and ASan
+// see the turn's tail on a destroyed pool, and the task sees stop() returned.
+TEST(WorkerPool, OnAScheduleAStopWaitsForATurnAlreadyRunning) {
+  test::HandSchedule schedule;
+  auto config = one_thread();
+  config.schedule = schedule.schedule();
+  ClassGates gates(&real_time);
+  auto pool = std::make_unique<WorkerPool>(config, gates, &real_time);
+  test::Gate held;
+  std::atomic<bool> stop_returned{false};
+  std::atomic<bool> seen_returned{false};
+  ASSERT_TRUE(pool->submit(of(FrameType::control),
+                           [&](WorkerPool::Turn&) {
+                             held.enter_and_wait();
+                             seen_returned = stop_returned.load();
+                           })
+                  .accepted);
+  boost::asio::io_context told;
+  std::promise<WorkerPool::End> queued_end;
+  ASSERT_TRUE(
+      pool->submit(
+              of(FrameType::foreground), [](WorkerPool::Turn&) {}, told.get_executor(), [&](WorkerPool::Ended ended) { queued_end.set_value(ended.how); })
+          .accepted);
+  pool->start();
+  std::thread turn([&] { schedule.run_one(); });
+  ASSERT_TRUE(held.wait_for_entries(1));
+  std::thread stopper([&] {
+    pool->stop();
+    stop_returned = true;
+    pool.reset();
+  });
+  // stop() has told the queued task: it is past the telling, at the wait for the turn if it waits.
+  // The guard keeps run_one_for waiting for the telling, which may not be posted yet.
+  auto guard = boost::asio::make_work_guard(told);
+  told.run_one_for(10s);
+  guard.reset();
+  auto end = queued_end.get_future();
+  // Not an ASSERT: the threads are joined below whatever happens.
+  EXPECT_TRUE(end.wait_for(0s) == std::future_status::ready && end.get() == WorkerPool::End::stopped);
+  held.open();
+  turn.join();
+  stopper.join();
+  EXPECT_FALSE(seen_returned.load());
+  EXPECT_EQ(schedule.live(), 0u);
+}
+
+// A task that stops its own pool from inside its turn does not wait for itself.
+TEST(WorkerPool, OnAScheduleATaskMayStopItsOwnPool) {
+  test::HandSchedule schedule;
+  auto config = one_thread();
+  config.schedule = schedule.schedule();
+  ClassGates gates(&real_time);
+  WorkerPool pool(config, gates, &real_time);
+  bool ran = false;
+  ASSERT_TRUE(pool.submit(of(FrameType::control),
+                          [&](WorkerPool::Turn&) {
+                            pool.stop();
+                            ran = true;
+                          })
+                  .accepted);
+  pool.start();
+  EXPECT_TRUE(schedule.run_one());
+  EXPECT_TRUE(ran);
+  EXPECT_EQ(schedule.live(), 0u);
 }
 
 // A full queue refuses at once and says so; a stopped pool refuses as stopped.

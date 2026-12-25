@@ -2922,7 +2922,8 @@ class HoldingStore final : public agree::AcceptorStore {
 };
 
 // An Agreement that goes while one request waits on its store and another is queued behind it
-// lets go of everything: the space, its store, and each change, which still ends by its deadline
+// lets go of everything: the space, its store, and each change, which still ends, at once and as
+// stopped, its deadline's wait brought forward by the end (0.16.0), never as its deadline passing
 // (Mimir's LeakSanitizer report on 0.9.2: the core, a space's queue and the store's completion
 // held one another).
 TEST(Agreement, OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem) {
@@ -2938,7 +2939,7 @@ TEST(Agreement, OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem) {
       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
          std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
       [](const identity::NodeId&, const std::string&) { return true; }, &time,
-      [&world](std::chrono::milliseconds after, std::function<void()> task) { world.after(static_cast<uint64_t>(after.count()), std::move(task)); });
+      [&world](std::chrono::milliseconds after, std::function<void()> task) { return world.schedule_cancel(after, std::move(task)); });
   agreement->serve("held", "held", store);
 
   std::vector<std::optional<agree::Outcome>> outcomes(2);
@@ -2951,12 +2952,21 @@ TEST(Agreement, OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem) {
   }
   ASSERT_TRUE(world.run_until([&] { return store->held.size() == 1; }, 10'000));
 
+  const auto ended = agreement->brought_forward();
   agreement.reset();
   ASSERT_TRUE(world.run_until([&] { return outcomes[0] && outcomes[1]; }, 2'000'000));
   EXPECT_FALSE(outcomes[0]->committed);
   EXPECT_FALSE(outcomes[1]->committed);
-  while (world.step()) {
+  for (const auto& outcome : outcomes) {
+    EXPECT_NE(outcome->why.find("stopping"), std::string::npos) << outcome->why;
+    EXPECT_EQ(outcome->why.find("deadline"), std::string::npos) << outcome->why;
   }
+  // The world goes idle, and the end brought forward only the few waits its calls had booked (0.16.0):
+  // nothing books again and again on what is left.
+  uint64_t steps = 0;
+  while (steps < 100'000 && world.step()) ++steps;
+  EXPECT_LT(steps, 100'000u) << "the world never went idle";
+  EXPECT_LE(ended().after_end, test::sim::Cluster::max_after_end);
   // The store still holds its completion; only the test's own reference keeps it.
   store.reset();
   EXPECT_TRUE(store_alive.expired()) << "the store is held past its Agreement";
@@ -2993,7 +3003,7 @@ TEST(Agreement, ServesEachStoreThroughItsWrap) {
       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
          std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
       [](const identity::NodeId&, const std::string&) { return true; }, &time,
-      [&world](std::chrono::milliseconds after, std::function<void()> task) { world.after(static_cast<uint64_t>(after.count()), std::move(task)); },
+      [&world](std::chrono::milliseconds after, std::function<void()> task) { return world.schedule_cancel(after, std::move(task)); },
       agree::Agreement::Publish{}, agree::Agreement::Adverts{}, agree::Agreement::Tuning{}, agree::Agreement::Unknown{}, nullptr, nullptr,
       [&wrapped, open](const std::string& space, std::shared_ptr<agree::AcceptorStore> store) -> std::shared_ptr<agree::AcceptorStore> {
         wrapped.push_back(space);
@@ -3058,7 +3068,7 @@ TEST(Agreement, AKeepCompletedAfterItsAgreementHasGoneReachesNothingOfTheOwners)
       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
          std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
       [](const identity::NodeId&, const std::string&) { return true; }, &time,
-      [&world](std::chrono::milliseconds after, std::function<void()> task) { world.after(static_cast<uint64_t>(after.count()), std::move(task)); },
+      [&world](std::chrono::milliseconds after, std::function<void()> task) { return world.schedule_cancel(after, std::move(task)); },
       [&published](const std::string&, std::optional<net::Bytes>) { ++published; },
       [](const std::string&) { return std::vector<std::pair<identity::NodeId, net::Bytes>>{}; });
   agreement->serve("slow", "slow", store);
@@ -3102,9 +3112,9 @@ TEST(Agreement, ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts) {
          std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
       [](const identity::NodeId&, const std::string&) { return true; }, &time,
       [&world, &waiting, deadline](std::chrono::milliseconds after, std::function<void()> task) {
-        if (after >= deadline) return world.after(static_cast<uint64_t>(after.count()), std::move(task));
+        if (after >= deadline) return world.schedule_cancel(after, std::move(task));
         ++waiting;
-        world.after(static_cast<uint64_t>(after.count()), [&waiting, task = std::move(task)] {
+        return world.schedule_cancel(after, [&waiting, task = std::move(task)] {
           --waiting;
           task();
         });

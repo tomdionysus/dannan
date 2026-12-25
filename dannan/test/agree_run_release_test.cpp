@@ -66,7 +66,10 @@ struct OneNode {
                       },
                       [](const identity::NodeId&, const std::string&) { return true; },
                       &time,
-                      [this](std::chrono::milliseconds, std::function<void()> task) { waits.push_back(std::move(task)); }};
+                      [this](std::chrono::milliseconds, std::function<void()> task) {
+                        waits.push_back(std::move(task));
+                        return contract::Cancel([] {});
+                      }};
   Registers registers{agreement, "s", &time, TxnClock{}, slot_of, '/'};
 };
 
