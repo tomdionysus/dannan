@@ -35,9 +35,15 @@ using Deadline = std::chrono::milliseconds;
 template <typename T>
 using Done = std::function<void(T)>;
 
-/// Runs `task` once `after` has passed on the caller's injected time: Context::time().after(), or a
-/// simulation's schedule. A task that fires after its Completion is gone does nothing.
-using Schedule = std::function<void(std::chrono::milliseconds after, std::function<void()> task)>;
+/// Takes back a task a Schedule booked (0.16.0). Every provider's is never empty, safe from any
+/// thread, after the task ran and twice; once it is called the task never runs, and what the task
+/// held is let go. Waits on nothing.
+using Cancel = std::function<void()>;
+
+/// Runs `task` once `after` has passed on the caller's injected time: Time::after(), or a
+/// simulation's schedule. Returns the Cancel for it (0.16.0; before, nothing), which may be dropped.
+/// A task that fires after its Completion is gone does nothing.
+using Schedule = std::function<Cancel(std::chrono::milliseconds after, std::function<void()> task)>;
 
 /// Why an operation did not happen (TODO/2026-11-20-stack-plan.md, item 13, agreed by Lugh, Louhi,
 /// Dagda, Kvasir and Mimir).

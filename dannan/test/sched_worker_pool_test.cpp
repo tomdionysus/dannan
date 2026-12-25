@@ -362,7 +362,10 @@ TEST(WorkerPool, RunsByClassControlFirst) {
 TEST(WorkerPool, OnAScheduleRunsOneTaskATurnByClassWithNoThreads) {
   std::vector<std::function<void()>> turns;
   auto config = one_thread();
-  config.schedule = [&](std::chrono::milliseconds, std::function<void()> turn) { turns.push_back(std::move(turn)); };
+  config.schedule = [&](std::chrono::milliseconds, std::function<void()> turn) {
+    turns.push_back(std::move(turn));
+    return contract::Cancel([] {});
+  };
   ClassGates gates(&real_time);
   WorkerPool pool(config, gates, &real_time);
   std::vector<std::string> order;

@@ -564,7 +564,9 @@ class DANNAN_API Time {
   /// handlers must not block.
   virtual boost::asio::any_io_executor executor() const = 0;
   /// Posts `fn` to the node's executor after `delay` of the node's time. Waits on nothing.
-  virtual void after(std::chrono::milliseconds delay, std::function<void()> fn) = 0;
+  /// @return what takes it back (contract::Cancel, 0.16.0; before, nothing): never empty, safe from
+  /// any thread, after `fn` ran and twice; once called, `fn` never runs and is let go. May be dropped.
+  virtual contract::Cancel after(std::chrono::milliseconds delay, std::function<void()> fn) = 0;
   /// The node's wall time widened by the bound its clock is held to against its peers
   /// (NodeConfig::clock_offset_bound): the true time lies within it while the cluster's clocks do.
   /// Nothing while this node's clock is out of bounds, when it issues no hybrid-clock stamp either,

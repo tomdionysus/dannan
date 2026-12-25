@@ -1975,8 +1975,11 @@ struct Alone {
               asked.push_back({to, type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done)});
             },
             [](const identity::NodeId&, const std::string&) { return true; }, &time,
-            [this](std::chrono::milliseconds after, std::function<void()> task) { waiting.push_back({after, std::move(task)}); }, {}, std::move(adverts),
-            tuning) {
+            [this](std::chrono::milliseconds after, std::function<void()> task) {
+              waiting.push_back({after, std::move(task)});
+              return contract::Cancel([] {});
+            },
+            {}, std::move(adverts), tuning) {
     agreement.serve("alone", "alone", store);
   }
   // Whoever is asked is waited for far longer than a promise lives.
@@ -2756,8 +2759,11 @@ struct Holder {
         [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
            std::function<void(std::optional<net::Bytes>, Unanswered)>) {},
         [](const identity::NodeId&, const std::string&) { return true; }, &time,
-        [this](std::chrono::milliseconds after, std::function<void()> task) { waiting.push_back({after, std::move(task)}); }, Agreement::Publish{},
-        Agreement::Adverts{}, tuning, Agreement::Unknown{}, memory ? &*memory : nullptr);
+        [this](std::chrono::milliseconds after, std::function<void()> task) {
+          waiting.push_back({after, std::move(task)});
+          return contract::Cancel([] {});
+        },
+        Agreement::Publish{}, Agreement::Adverts{}, tuning, Agreement::Unknown{}, memory ? &*memory : nullptr);
     agreement->serve("alone", "alone", whole ? std::static_pointer_cast<AcceptorStore>(counted) : store);
     write();
   }
