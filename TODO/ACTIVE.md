@@ -65,13 +65,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   with the schedule. Owed: one changelog NOTICE naming every changed signature. Branch state (5333bcd0): the
   signatures changed everywhere (contract::Cancel, contract::Schedule; Agreement's default schedule is now a
   TimeWait; NodeConfig, WorkerPoolConfig, Time::after, Node::after return the cancel; test fakes return one;
-  test/fixtures/hand_schedule.h keeps live entries); reds written, not yet built: TimeWait (cancel after fire, drop
-  at cancel, teardown after the io context, an ASan red), Completion (finish cancels its deadline), WorkerPool (stop
-  takes back its booked turn; stop waits for a turn held in step, a TSan red; a task may stop its own pool). Next:
-  the Agreement reds (no pending entry after an early finish; stop cancels a retry), build and see them red on a
-  claimed Pi, then the code (TimeWait keeps fn until the posted task runs it; Completion keeps and calls the cancel
-  outside any lock; WorkerPool cancels outside its lock and stop waits for a turn in step, not from inside one;
-  Agreement keeps its run, retry and sweep cancels), docs (TimeWait header, context.h), the NOTICE, gate, land.
+  test/fixtures/hand_schedule.h keeps live entries). Reds at 11d380b4 (snapshot build/g3-red, to build with
+  REMOTE=wt-chain2): TimeWait (cancel after fire, drop at cancel, teardown after the io context, ASan), Completion
+  (finish cancels its deadline), WorkerPool (stop takes back its turn; stop waits for a turn in step, TSan; a task
+  may stop its own pool), Agreement (CancelledWaits.*: a change ended early takes back its deadline; a destroyed
+  agreement takes back every wait). Code at 3f12865c, not yet built: TimeWait keeps fn until its posted task runs;
+  Completion keeps the Cancel under a mutex, calls it outside; WorkerPool keeps _turn, stop() cancels outside the
+  lock and waits on _stepping unless thread_local stepping_pool is this (ioc_check exception added); Agreement's
+  Core::schedule registers every wait (take_back, take_back_all at the end of ~Agreement), the run's and sweep's
+  Watch keep their Cancel and let_watch_go/tell call it. NOTICE and docs/upgrading.md at c728229a. Next, on
+  a claimed Pi (queued, reserved 02:41Z): build g3-red, run TimeWait.*:Completion.*:WorkerPool.*:CancelledWaits.* and
+  see them red; then build wt-g3 and see them green with the named suites (Agreement, Registers, Node, Sim*);
+  TSan/ASan runs of the two sanitizer reds; then gate once, rec.py key 'g3', land, counts to the coordinating
+  session, follow CI, tell it the shape is final.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
