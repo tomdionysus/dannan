@@ -84,8 +84,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   AFireArrivingAfterTheEndRunsNothing); the stopping reason asserted in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds
   and Agreement.OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem. Rerun 2026-12-25 03:50Z: 134 passed, 3 failed:
   those two (the call never ends: a waiting change's end is not yet brought forward on that path) and
-  RegistersTxn.AFacadeSaysItsAgreementHasEndedWhileWorkIsUnderWay (under_way still true after the end). Next: find
-  why those calls do not end, fix, rerun. The
+  RegistersTxn.AFacadeSaysItsAgreementHasEndedWhileWorkIsUnderWay (under_way still true after the end). Found: a
+  wait booked after the end was dropped (a brought-forward lock wait's look, its read's run watch and retry). Fixed
+  and ACCEPTED by the coordinating session 2026-12-25: (a) a wait asked for after the end is posted at once, never
+  dropped; (b) AFacadeSays... now asserts the work under way ends as stopped (changelog "Changed" entry and
+  docs/upgrading.md, beside the NOTICE, which now says bring-forward). Its further conditions, done uncommitted in
+  wt-g3: (i) Agreement::brought_forward() reads at_end and after_end counts; the sim Cluster keeps each crashed
+  agreement's reader and on destruction expects after_end <= max_after_end (64: watch, one retry, a lock wait's
+  look per call in flight); OneThatGoes and ACallWaiting also step to idle within 100000 steps (the measured
+  figures, printed to stderr for now, go to the coordinating session, then the print goes); (ii) ~Run answers an
+  unfinished run "the node is stopping" on the caller's executor: forced case
+  CancelledWaits.AnEndWhoseExecutorNeverRunsAgainStillEndsTheWaitingCall (Ending fixture now answers on its own
+  io context and owns the agreement's by unique_ptr). Red copy build/g3-red2 (~Run a no-op) building on a claimed
+  Pi for that case's red; then the wide named run on wt-g3, then sanitizers. The
   conditions, each a forced case: (1) a call so ended answers with the agreement or node gone as its reason, never a
   deadline: assert it in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds and one sim crash case; (2) a
   brought-forward task touches only the closed core: CancelledWaits and the destroy cases under ASan once, and TSan;
@@ -1319,7 +1330,10 @@ once they are on apt.
 
 - **An agreement's end brings its waits forward (2026-12-25, the coordinating session; (g3)).** At ~Agreement
   every wait still booked is taken off the owner's schedule and its task posted to the core's executor at once,
-  never dropped; nothing is booked after. Why: calls waiting when a node goes end through their wait firing on the
+  never dropped; a wait asked for after the end is posted as asked (accepted 2026-12-25, replacing "refused after
+  the end": a brought-forward lock wait books again, and dropping that left calls unended); a run let go unanswered
+  answers "the node is stopping" on the caller's executor; brought_forward() counts both kinds, and the sim cluster
+  bounds the count after the end so a path that books on a closed core without looking fails a test. Why: calls waiting when a node goes end through their wait firing on the
   closed core (RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds, the simulations' crashes), so dropping them was a
   loss of function; bringing them forward ends those calls sooner and leaves nothing on the owner's schedule. The
   core's book arbitrates, so a task runs at most once.
