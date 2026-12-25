@@ -40,7 +40,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25.** Order now: (g3), then parts 6, 3, 2, 4, 5, 7. Earlier, 2026-12-24 18:00Z: The maintainer's go on placement code ("Go, part 0 first", through the coordinating
+- **NOW, 2026-12-25.** Order now: (g3) [TSan green running], (g4) [green, waits on (g3)], (g6) [red and cause], (g5)
+  [reds then code], then parts 6, 3, 2, 4, 5, 7. Waiting on nobody but the runs. Running: the (g3) TSan green on
+  a claimed Pi (log build/g3-tsan-green.log; scp /root/dannan-wt-chain2/g3-tsan-green.log back, release claim
+  "main"); hosted CI for fcc17a4e (build/ci-fcc17a4e.log; 6f20af22's passed). Answered 2026-12-25, no work asked:
+  Dagda's L2 questions on using a slot's serving set as a head space's holder set (read yes but a hint; no
+  set-change notice for a slot not served; catch_up does not gate the move and on_slots names no old set; one
+  member at a time via the space's own Wanted; size and capability per space). Should Dagda ask for on_slots to
+  carry the old set and versions (part 3, unbuilt), it goes to the coordinating session as an ask. Earlier, 2026-12-24 18:00Z: The maintainer's go on placement code ("Go, part 0 first", through the coordinating
   session): build in the paper's order 0, 1, 6, 3, 2, 4, 5, 7, each part its own feature branch, red first, gate on
   a claimed Pi, squash onto develop, counts to the coordinating session per part. No nested domain levels. Nothing
   tagged: 0.16.0 waits for all eight parts and his fresh yes.
@@ -53,23 +60,133 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (g2) the owner's record: landed 48846a24 (record 9d41c730), gate 3226 of 3226, docs clean (COMPLETED.md). The
   narrower rule, ruled 2026-12-25 after "direct wins" failed the advert watch: newer stamp wins, or the owner's
   direct record when the held stamp is ahead of the wall; stamps clamped to wall plus stamp_tolerance. Follow CI.
-  NEXT: (g3), the cancellable schedule, red first, every forced case below.
+  (g3) IN PROGRESS, feature/cancel-schedule (build/wt-g3, off develop afe6d28a). Scope widened, ruled by the
+  coordinating session 2026-12-25: one type, contract::Cancel = std::function<void()>, and contract::Schedule
+  returns it; Agreement::Schedule, NodeConfig::schedule and WorkerPoolConfig::schedule become contract::Schedule;
+  Completion cancels its booked deadline on answer (forced: no live entry after finish()); Context::after returns
+  contract::Cancel (no [[nodiscard]]; a simulation's Context honours it). Every provider: the cancel is never empty,
+  safe from any thread, after the task ran and twice; once cancelled the task never runs and what it holds is
+  dropped. The consumer list from the code went to the coordinating session 2026-12-25 (Dagda, Kvasir,
+  Aonbharr, Mimir, Louhi, Lir, Anghammarad, Ath; none in Lugh, Manannan, Hearth, AthenaSIP, Fintan), which tells
+  them. The method is dannan::Time::after (context.h; "Context::after" was a misnaming), ruled to change
+  with the schedule. Branch (pushed): 5333bcd0 signatures and fakes, 11d380b4 the reds, 3f12865c the code,
+  c728229a the changelog NOTICE and docs/upgrading.md. Uncommitted in wt-g3 (compile fixes to the signature change,
+  also put in the red snapshot build/g3-red): agreement.h includes contract/completion.h; three more test fakes
+  (agree_prefix_read_cost, agree_store_page, agree_run_release) return a no-op cancel. Reds SEEN on a claimed Pi,
+  2026-12-25, each failing for its reason: CancelledWaits.AChangeEndedEarlyTakesBackItsDeadline ("the change's
+  deadline is still booked"), CancelledWaits.AnAgreementDestroyedTakesBackEveryWait ("a wait outlived its
+  agreement"), Completion.AFinishCancelsItsBookedDeadline (live 1, cancelled 0),
+  WorkerPool.OnAScheduleAStopTakesBackItsBookedTurn (live 1), TimeWait.ACancelAfterTheFireBeforeTheExecutorRuns...
+  (ran after cancel), TimeWait.ACancelDropsWhatTheTaskHeldAtOnce (still held). WorkerPool.OnAScheduleAStopWaitsFor
+  ATurnAlreadyRunning is the TSan red (plain build: undefined behaviour, it hung; its told-wait race fixed with a work
+  guard and run_one_for, accepted); OnAScheduleATaskMayStopItsOwnPool is a guard, green on the old code (record it
+  so). IocCheck: agreement.cpp's 'real timer' exception removed (unused since 5333bcd0). First green: 12 failures
+  (Agreement, RegistersTxn, Simulation, SimNodes): calls that end after their agreement has gone end through their
+  booked wait firing on the closed core, and take_back_all dropped them. RULED (the coordinating session,
+  2026-12-25): bring-forward, never drop. Core's book now keeps each wait's task with its Cancel; whichever takes it
+  out first runs or drops it (at most once); take_back_all cancels each wait and posts its task to the core's
+  executor; nothing is booked after the end. Uncommitted in wt-g3, with: Core::stopped(); the run's watch ends a
+  run on a closed core as "the node is stopping", not timed out; the fixture Ending and three forced cases
+  (CancelledWaits.AnEndWithItsExecutorStoppedStillEndsTheWaitingCall, AWaitFiredBeforeTheEndIsNotBroughtForwardAgain,
+  AFireArrivingAfterTheEndRunsNothing); the stopping reason asserted in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds
+  and Agreement.OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem. Rerun 2026-12-25 03:50Z: 134 passed, 3 failed:
+  those two (the call never ends: a waiting change's end is not yet brought forward on that path) and
+  RegistersTxn.AFacadeSaysItsAgreementHasEndedWhileWorkIsUnderWay (under_way still true after the end). Found: a
+  wait booked after the end was dropped (a brought-forward lock wait's look, its read's run watch and retry). Fixed
+  and ACCEPTED by the coordinating session 2026-12-25: (a) a wait asked for after the end is posted at once, never
+  dropped; (b) AFacadeSays... now asserts the work under way ends as stopped (changelog "Changed" entry and
+  docs/upgrading.md, beside the NOTICE, which now says bring-forward). Its further conditions, done uncommitted in
+  wt-g3: (i) Agreement::brought_forward() reads at_end and after_end counts; the sim Cluster keeps each crashed
+  agreement's reader and on destruction expects after_end <= max_after_end (64: watch, one retry, a lock wait's
+  look per call in flight); OneThatGoes and ACallWaiting also step to idle within 100000 steps (the measured
+  figures, printed to stderr for now, go to the coordinating session, then the print goes); (ii) ~Run answers an
+  unfinished run "the node is stopping" on the caller's executor: forced case
+  CancelledWaits.AnEndWhoseExecutorNeverRunsAgainStillEndsTheWaitingCall (Ending fixture now answers on its own
+  io context and owns the agreement's by unique_ptr). Condition-2 red SEEN 2026-12-25 on build/g3-red2 (~Run a
+  no-op): agree_registers_test.cpp:3184 "the call never ended". Wide named run on wt-g3 (Agreement, Registers,
+  Simulation, SimNodes, CancelledWaits, TimeWait, Completion, ContractCompletion, WorkerPool, IocCheck, Node,
+  Placement, Invariants, CounterCheck, SeedSending, FormerMember, GivingWay): 513 of 513. Measured after-end
+  counts over 2087 crashes in 698 clusters: 0 in all but two, 2 and 1 at most; OneThatGoes: 1 brought forward
+  at the end, 2 after, idle in 1 step. max_after_end tightened to 16, the figure stated in its comment; the
+  stderr prints removed. Committed ac311b9f, pushed. NEXT: the sanitizer runs on a claimed Pi (build/san-run.sh,
+  SAN=address|thread). ASan, 2026-12-25: TimeWait.AWaitOutlivingItsIoContextIsLetGoCleanly passed under ASan on
+  build/g3-red: NOT a red (the branch changes time_wait.cpp only for a cancel after the fire; this test fires
+  nothing). It is a guard, green on the old code, named so in the record beside OnAScheduleATaskMayStopItsOwnPool.
+  ASan plus UBSan on wt-g3: 50 of 50, no report (CancelledWaits.*, TimeWait*, Completion*, ContractCompletion*,
+  WorkerPool*, the three destroy cases). Reported; the coordinating session's verdict: conditions 1 to 3 met.
+  TSan red SEEN 2026-12-25 12:25Z on build/g3-red: WorkerPool.OnAScheduleAStopWaitsForATurnAlreadyRunning,
+  heap-use-after-free, the turn still in WorkerPool::run (worker_pool.cpp:285) locking the pool's mutex after the
+  test freed the pool (sched_worker_pool_test.cpp:445); full report build/g3-tsan-red-full.log. NEXT: the same
+  50-test set under TSan on wt-g3 (same claim), then report, merge develop's tip, gate once. The
+  conditions, each a forced case: (1) a call so ended answers with the agreement or node gone as its reason, never a
+  deadline: assert it in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds and one sim crash case; (2) a
+  brought-forward task touches only the closed core: CancelledWaits and the destroy cases under ASan once, and TSan;
+  (3) executor stopped first, then the agreement destroyed: the waiting call still ends (say which: the posted task
+  runs when the executor runs again); (4) at most once: the fire taken by the book, then the end, the task runs
+  once (and the reverse); (5) name the guard as a guard. Then: the sanitizer runs, gate once after merging develop's
+  tip, rec.py key 'g3', land, counts to the coordinating session, follow CI, tell it the shape is final.
+  (g4) Ath's conditional forget, 0.16.0, after (g3) (the maintainer, 2026-12-25; Decisions): Registers can forget
+  a name only when it holds no value, answering declined otherwise; RegisterOp carries it for apply(). Own branch,
+  red first (a clear, another node's change, then the conditional forget declines and the value stays), gate,
+  squash. Tell Ath the final shape before it lands. Worktree build/wt-g4, branch feature/conditional-forget off
+  develop 08d0ed3d. The coordinating session's conditions: the red is the clear-then-forget burying a lock another
+  node took in between, forced by step, not timing; the decline answers with evidence (the value held as
+  Outcome::values), never a bare false. Shape in hand: RegisterOp::Kind::forget_if_absent = 5 with its static,
+  Registers::forget_if_absent(), forget_on's only_absent passed; the forward codec (decode_forward) takes kind 5,
+  with no value and no expected. Branch (pushed): 2ac168d7 the reds (registers, forward, codec; the code a stub
+  made as plain forget), a4fbb64e the code and docs (CHANGELOG, guide/transactions.md, upgrading.md), 2281bebc the
+  coordinating session's extra case ARepeatedConditionalForgetDeclinesOverAValueWrittenAfterTheFirst (node 0's
+  first round tuned to 20 s, the repeat held while member 3 writes). Shape accepted, Ath told. Red snapshot
+  build/g4-red (stub plus all six tests). Reds SEEN 2026-12-25 (build/g4-red-full.log): five fail on the stub for
+  their reasons, the guard passes; ARepeated... failed in its setup there (no silent-member pass), so a second
+  snapshot build/g4-red3 (the pass, an unconditional forget) shows it at its point: the repeat commits over "w"
+  (agree_registers_test.cpp:1313). Green on wt-g4: Registers.*, RegistersTxn.*, Notices.* 63 of 63. Then at the develop merge add kind 5 to (g3)'s NOTICE beside Time::after;
+  gate, rec.py 'g4', land.
+  (g5) IN 0.16.0, after (g4), before part 6 (the maintainer, 2026-12-25: "Dannan 0.16.0"; Decisions). Dagda's ask, background work under user load (the maintainer's ruling
+  to Dagda: a reserved share for background work, never zero; all of an idle node; rising with the backlog to
+  about half). Read on develop, all three holes are real: RequestScheduler::data_loop (scheduler.cpp:450) serves
+  the foreground queue whenever it is not empty, so loader and speculative work starve under a steady
+  foreground; class_gate.h's weights (95/5) are fixed at construction (only set_contended changes at run time);
+  WorkerPoolConfig::reserve {1, 1, 0, 0} keeps nothing for loader or speculative. Not yet read: the retained-memory
+  ledger, the buffer pool, a link's send order by class. Dagda 0.9.0 waits on the release that carries it. DutyShare::set_weights
+  was asked and then withdrawn by Dagda (its repair runs on one time budget of its own); not built, as no caller
+  needs it. Shape as proposed: never-zero floors for loader and speculative in the scheduler and the worker pool;
+  all of an idle node; a live share setter, defaults 10% rising to 50%, both options; per-class figures. Memory and
+  link floors too (his rule: "10% CPU/bandwidth/memory/time"). Red first, step-forced. Read 2026-12-25, both holes real: (memory) RetainedMemoryLedger
+  (retained_memory.h:102) lets foreground use everything but control's reserve, so loader and speculative hold
+  nothing under a full foreground; (link) OutboundQueue::next (outbound.cpp:138) sends the most urgent class
+  first, so loader and speculative frames never leave while foreground frames queue. Control stays strict (law 1);
+  the floor is between foreground and the two lower classes. The buffer pool (buffer_pool.cpp:62) charges its idle
+  cached buffers as speculative and not reclaimable: under a floor they must not fill it (reclaimable, or kept
+  out of the floor's count). Design SENT to the coordinating session 2026-12-25, with the consumer shape it asked for
+  (Ath, Ilmarinen, Louhi, Hearth run their own background work through the shares): Context::shares() ->
+  sched::Shares, demand(WorkClass, name) handles raising a node-wide share (largest demand wins, clamped to
+  [floor, bound]); defaults loader 10%, speculative 10%, bound 50%; per-class turn and byte deficits, ledger floor,
+  gate set_share, reclaimable buffer-pool lease, figures. Asked: largest not sum; floors per class or one 10%.
+  ACCEPTED by the coordinating session 2026-12-25: largest demand, not sum; floors per class, loader 10% and
+  speculative 10% each (the law gives the loader "a reserved share of its own"), bound 50% for the two together;
+  each a documented ShareConfig option, zero refused. The docs' worked example is Dagda's rise driven through a
+  Demand: to the bound at once while any object is on its last copy, else with the fraction below copy count.
+  NEXT: the reds on feature/fair-shares off develop after (g3) lands; code after (g6)'s report.
+  (g6) 0.16.0 CHECK, a consumer's report (Ilmarinen, 2026-12-25; log ../ilmarinen/build/scratch/diag-world.log):
+  on develop's simulated nodes a 2.7 s split leaves the three nodes not all knowing one another for ~27 s after the
+  heal; passes on 0.14.2. Reading: exchanges sent as the split began are lost, and the membership pass ends only
+  when its last exchange is over (node.cpp:2058), so it holds the next pass for exchange_budget (30 s); nothing
+  after the heal starts one sooner. Possibly a regression from the parallel pass (ed1a740, after 0.15.0). To do
+  before 0.16.0: a red in Dannan's sim tests (split shorter than the budget, heal, time to full mutual knowledge,
+  0.14.2's figure as the bar), find the cause by evidence, then report to the coordinating session before fixing.
+  ACCEPTED by the coordinating session 2026-12-25, placed after (g4) and before (g5)'s code.
+  Touches (5b): the simulator drops a call silently where a real session fails when it breaks.
+  (5b) ON THE 0.17.0 LIST (the coordinating session, 2026-12-25), a consumer's report (Dagda, 2026-12-25, not blocking): the simulator drops a call to a
+  node that is down and never fails it, where the real transport fails it; a caller with no deadline of its own
+  waits for good. Dagda proved it in its own fixture (red ce4160fd3, green 7d7e700c2 on its branch) and wraps it.
+  To do: a red in Dannan's own sim tests first, then the maintainer's yes before any change.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
   (5) 0.17.0 candidate, a consumer's ask (AthenaSIP, 2026-12-24, not blocking): dannan::config reads toggles only in
   lower case; YAML 1.2's core schema also takes True/TRUE/False/FALSE. Put to the maintainer at 0.17.0 planning;
   AthenaSIP keeps a migration-note line meanwhile.
-  (g2) the ruling, 2026-12-24, after part 1's gate and before part 6, each piece red first on
-  Fakes: Dagda's finding, gossiped NodeRecords carry no signature and Membership::observe keeps the highest stamp, so a
-  member (or a node whose clock once ran ahead) can pin another's record (address, adverts, failure domain) with a far
-  future stamp until the owner's wall passes it, persisted too. Certificate mode pins ids at the handshake (a wrong
-  address isolates, never impersonates); key mode trusts every key holder anyway. Step 1, in 0.16.0: (a) the owner's
-  direct record (handshake, or a push whose id is the sender's) wins whatever the stamps; (b) a gossiped stamp is
-  clamped to the injected wall plus a named, bounded tolerance, on observe and on loading the persisted roster, with
-  the trade in the docs; (c) forced cases: a forged far-future record clamped and replaced at the owner's next direct
-  contact, a persisted near-u64 stamp loads clamped (clears stuck stamps at upgrade), the handshake-versus-newer-gossip
-  order pinned with its bound in the test. The changelog names the finding and its effect plainly.
   (g3) RULED by the coordinating session 2026-12-24, in 0.16.0 after (g2), before part 6, red first. Kvasir's finding:
   Run::arm_watch's closure (agreement.cpp:1727) captures the run's strand by value, so a schedule that keeps closures
   past the io context destroys a strand after its io_context (the teardown crash). Mend: the closure holds only the
@@ -1287,6 +1404,54 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The v1 key bridges stay through 0.16.x (the coordinating session for Dagda, 2026-12-25).** derive_local_v1,
+  crypto::Suite::kdf_v1 and identity::cluster_key_v1 were to go in 0.16.0; they stay, for reading existing state
+  only, until Dagda's v20 re-seal. They were still on develop, so nothing is restored. Reason: removing them would
+  strand state sealed under them. It fits P0: the order keeps existing code, and these derive (HKDF-SHA256) for
+  re-sealing only, never for anything new.
+- **(g5)'s design accepted (the coordinating session, 2026-12-25).** Largest demand wins, not the sum, so one
+  consumer cannot stack shares; floors per class, loader 10% and speculative 10%, with a 50% bound for the two
+  together so callers keep at least half under backlog; zero refused. Reason: law 2 gives the loader a share of its
+  own, and the maintainer's "up to about 50%".
+- **(g6) is a 0.16.0 check, after (g4), before (g5)'s code; (5b) goes to 0.17.0 (the coordinating session,
+  2026-12-25).** Reason: (g6) may be a regression since 0.14.2; (5b) blocks nobody.
+- **Law 2 carries the maintainer's new wording (2026-12-25, "Carry it as written", through the coordinating
+  session; 6f20af22).** Foreground goes first to a point: a share of CPU, bandwidth, memory and time is always kept
+  for loader and speculative work, all of an idle node, rising with the backlog to a bound; the shares are options
+  with documented defaults, never zero. Reason: background work must happen; (g5) is its code.
+- **Fair shares for background work go into 0.16.0 as (g5), after (g4), before part 6 (the maintainer, 2026-12-25,
+  through the coordinating session: "Dannan 0.16.0").** Reason: under a steady foreground the scheduler, the class
+  gates and the worker pool give loader and speculative work nothing, and placement's own self-repair runs there;
+  the rule is 10% of CPU, bandwidth, memory and time kept for background work, all of an idle node, up to about
+  half with a backlog. API additions only.
+- **A forwarded conditional forget passes a silent member, as a compare-and-set does (2026-12-25, the
+  coordinating session; (g4)).** Made twice it declines over any value written between, so it can bury nothing;
+  proven by a step-forced case, not argued.
+- **Ath's conditional forget goes into 0.16.0 (2026-12-25, the maintainer by AskUserQuestion; Ath's ask).** The
+  hole, by reading: Registers::forget passes forget_on's only_absent false, so it buries a live value unless it is
+  a transaction's intent; a clear-then-forget can delete a lock another node took in between. only_absent's two
+  callers collect transaction records only, so there was no other way in. Exposed through Registers and RegisterOp,
+  after (g3), red first.
+
+- **An agreement's end brings its waits forward (2026-12-25, the coordinating session; (g3)).** At ~Agreement
+  every wait still booked is taken off the owner's schedule and its task posted to the core's executor at once,
+  never dropped; a wait asked for after the end is posted as asked (accepted 2026-12-25, replacing "refused after
+  the end": a brought-forward lock wait books again, and dropping that left calls unended); a run let go unanswered
+  answers "the node is stopping" on the caller's executor; brought_forward() counts both kinds, and the sim cluster
+  bounds the count after the end so a path that books on a closed core without looking fails a test. Why: calls waiting when a node goes end through their wait firing on the
+  closed core (RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds, the simulations' crashes), so dropping them was a
+  loss of function; bringing them forward ends those calls sooner and leaves nothing on the owner's schedule. The
+  core's book arbitrates, so a task runs at most once.
+- **The owner's record (2026-12-25, the coordinating session; Dagda's finding).** The newer stamp wins, or the
+  owner's direct record where the held stamp is ahead of this wall; stamps are clamped to the wall plus
+  RosterLimits::stamp_tolerance on observe and load. Why not "direct wins whatever the stamps": a handshake carries
+  self() as of its start, so a late one undid newer gossip (the advert watch saw a value go back). Bounded
+  exception: an owner whose clock runs ahead within the tolerance, until this wall passes the held stamp.
+- **One schedule shape (2026-12-25, the coordinating session).** contract::Schedule returns contract::Cancel and is
+  the only schedule type in the stack; Context::after returns it. Why: a schedule that keeps a closure past the
+  thing it serves (the strand after its io_context, Kvasir's crash) is one class of hole; two shapes would leave one
+  of them untested.
 
 - **The served-spaces record (2026-12-24, with the coordinating session and Dagda; Hearth's question).** An
   agreement space first served on a running cluster finds no node with a freshly drawn id, so no replica could vote
@@ -2888,7 +3053,8 @@ These are not reopened without asking. Each has its reason.
     makes a new node key. A 0.15.0 node never opens v1.
 - **Node-local keys move to HKDF-SHA384, and consumers re-seal** (the maintainer, 2026-12-07:
   "SHA-384, consumers re-seal").
-  - The hosted Identity offers `derive_local_v1(label)` for 0.15.x only. It goes in 0.16.0.
+  - The hosted Identity offers `derive_local_v1(label)`. Kept through 0.16.x with kdf_v1 and cluster_key_v1
+    (Decisions, 2026-12-25), read-only use until Dagda's v20 re-seal.
   - **The custody upgrade moves 0.14 revocations aside** (the maintainer, 2026-12-07). It renames
     `<state>/identity/revocations` to `revocations.v1`. Why: the old CA's revocations cover no
     certificate that survives (c), and the store stays strict, so a file it cannot verify still

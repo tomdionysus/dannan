@@ -14,8 +14,9 @@ discipline it follows.
 ## The principle behind the laws
 
 Dannan is built for the people who use and run what is hosted on it. A person waiting on a hosted
-system, and an operator looking after the cluster, are never kept waiting on Dannan's own work:
-telemetry, repair, gossip, re-probing and a slow peer's backlog give way to them. A node that
+system, and an operator looking after the cluster, come before Dannan's own work, which is
+nonetheless never left undone: telemetry, repair, gossip, re-probing and a slow peer's backlog give
+way to them, down to their reserved share and no further. A node that
 cannot be reached, a session that breaks and a peer that falls silent are told to the hosted system
 as facts, never hidden as a guess.
 
@@ -122,8 +123,9 @@ reads that one class (`sched::WorkClass`). None keeps its own notion of which wo
 - **Loader** is durable work that must finish but need not finish first: a store's replication, a
   transfer somebody asked for, a joiner catching up.
 - **Speculative** is everything nobody is waiting for: telemetry, gossip, repair, anti-entropy,
-  diagnostics. Nobody waits for it, but it may not be starved without bound where its absence
-  would let state degrade (law 4).
+  diagnostics. Nobody waits for it, but it must happen: none of it is switched off or starved
+  because the node is busy (law 2). Repair, anti-entropy, placement's self-repair, re-probing a
+  lost path and the roster's convergence are all owed progress (law 4).
 
 A request's class is the class of answering it; the work it starts has its own. What work may wait
 on is said beside its class: control may wait on its own state device and locks, never on the
@@ -140,8 +142,14 @@ more.
    data perfectly while failing to answer a ping has broken this law, and its peers will record it
    as dead.
 2. **Thou Shalt Not Make The Foreground Wait. And no caller may make another caller wait.**
-   Foreground work goes before loader and speculative work at every queue it meets, on this node
-   and on the peer. The second clause is not a footnote: protecting the foreground as a class is
+   Foreground work has priority over everything but control, at every queue it meets, on this
+   node and on the peer, to a point. Maintenance and background work must happen: a share of the
+   node's CPU, bandwidth, memory and time is always reserved for it, an idle node gives it all of
+   them, and its share rises as its backlog grows, up to a bound, whatever the caller is doing. The
+   loader has a reserved share of its own. Within what is left the foreground comes first, and
+   loader and speculative work may cost a caller no more than their shares. The shares are options
+   with documented defaults, not part of the law; none of them may be zero. The second clause is
+   not a footnote: protecting the foreground as a class is
    only half of the law. One peer must not take a class's whole allowance
    (`ServerLimits::max_deferred_per_peer`), one caller must not exhaust a shared budget so another
    cannot start (keyed limits), and one slow peer must not hold every other caller to its pace: a
@@ -152,7 +160,7 @@ more.
    memory budget, the CPU. It is paced for real limits (memory, a peer's credit, a gate's CPU
    target when one is set), never by an artificial quiet period or the mere existence of other
    loader work. Its second clause makes it subordinate to law 2: loader work yields to the
-   foreground rather than negotiating with it.
+   foreground rather than negotiating with it, down to its reserved share and no further.
 4. **Thou Shalt Not Shoot Thyself In The Foot.** No operation, code path or subsystem may leave a
    node or the cluster in a state it cannot recover from on its own. It is different in kind from
    the three above: laws 1 to 3 decide who goes first, this one decides what may not be done **at
@@ -188,8 +196,10 @@ control > foreground >> loader > speculative
 
 Capacity is work-conserving where safe, but a lower class may hold only a bounded amount of
 non-pre-emptible work when a higher class arrives: a frame already on the wire finishes, and the
-next one chosen is the higher class's. The loader's share must still prove continued progress under
-sustained foreground load.
+next one chosen is the higher class's. The loader's share and the speculative share must each prove
+continued progress under sustained foreground load, for every kind of work in the class: replication,
+transfers and catch-up; repair, anti-entropy, placement's self-repair, telemetry and gossip alike. A
+gate that waits for the node to be quiet breaks this.
 
 ## Self-healing disciplines
 
@@ -254,6 +264,9 @@ Any material change is reviewed against these questions, beside the gates in `CO
 - Can a foreground call wait on unrelated bookkeeping, on another caller's budget, or on another
   caller's slow peer? (Law 2.)
 - Is loader work held back by anything but the foreground or a real limit? (Law 3.)
+- Can any loader or speculative work be switched off, given a zero share or starved because the
+  node is busy? Does an idle node give background work everything, and does its share rise with
+  its backlog? (Laws 2 and 4.)
 - If this goes wrong on a node nobody can reach, does it come back on its own? Can anything
   acknowledged be lost? Can a node fall out of the cluster and stay out? (Law 4.)
 - Is any retry, queue, buffer, cache, recovery loop or wait unbounded, or bounded below one unit

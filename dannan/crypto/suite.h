@@ -61,8 +61,8 @@ struct DANNAN_API Suite {
   /// What every TLS context is given.
   TlsAlgorithms tls;
   /// HKDF-SHA256, what a version 1 custody derived node-local keys with: for a hosted system
-  /// re-sealing under the new derivation (Context's derive_local_v1()), and nothing else. 0.15.x
-  /// only; it goes in 0.16.0.
+  /// re-sealing under the new derivation (Context's derive_local_v1()), and nothing else. Kept
+  /// through 0.16.x, read-only use for existing state until hosted stores have re-sealed.
   const Kdf& kdf_v1;
 };
 
