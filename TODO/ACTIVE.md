@@ -138,9 +138,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   the foreground queue whenever it is not empty, so loader and speculative work starve under a steady
   foreground; class_gate.h's weights (95/5) are fixed at construction (only set_contended changes at run time);
   WorkerPoolConfig::reserve {1, 1, 0, 0} keeps nothing for loader or speculative. Not yet read: the retained-memory
-  ledger, the buffer pool, a link's send order by class. Dagda 0.9.0 waits on the release that carries it. Also promised to
-  Dagda for (g5): DutyShare::set_weights(fg, bg, now), thread-safe, a raise shortening a running rest (recomputed
-  from that burst's active time at the new ratio), a cut from the next burst. Recommended to the coordinating
+  ledger, the buffer pool, a link's send order by class. Dagda 0.9.0 waits on the release that carries it. DutyShare::set_weights
+  was asked and then withdrawn by Dagda (its repair runs on one time budget of its own); not built, as no caller
+  needs it. Recommended to the coordinating
   session: 0.16.0 after (g4), before part 6 (placement's own self-repair needs the share); the maintainer decides.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
