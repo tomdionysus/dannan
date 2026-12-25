@@ -2938,7 +2938,6 @@ TEST(StateLock, ASecondNodeOnOneStatePathIsRefused) {
 TEST(Time, AfterAndACallsDeadlineFollowTheInjectedTime) {
   constexpr net::MessageType held = net::message_type("test/held");
   test::Gate gate;
-  test::GateOpener opener(gate);
   test::SteppedTime time;
   std::atomic<bool> fired{false};
   std::promise<net::CallOutcome> answered;
@@ -2949,6 +2948,7 @@ TEST(Time, AfterAndACallsDeadlineFollowTheInjectedTime) {
   Node a(io.context, io.root.ports({.time = &time}), a_config);
   a.start();
   Node b(io.context, io.root.ports(), config(dir.path() / "b", key));
+  test::GateOpener opener(gate);  // After b: an early return opens the gate before b's stop waits for the held call.
   b.context().routes().add({"test/held", net::Lanes::control, net::Frames::control_only, false},
                            [&](const membership::NodeRecord&, sched::FrameType, const net::Message&) {
                              gate.enter_and_wait();
@@ -3114,6 +3114,16 @@ TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
   const auto released = let_go.get_future().share();
   std::promise<void> holding;
   Node b(io.context, io.root.ports(), config(dir.path() / "b", key));
+  // After b: an early return lets the held call go before b's stop waits for it.
+  struct LetGoAtEnd {
+    std::promise<void>& let_go;
+    ~LetGoAtEnd() {
+      try {
+        let_go.set_value();
+      } catch (const std::future_error&) {
+      }
+    }
+  } let_go_at_end{let_go};
   b.context().routes().add({"test/held", net::Lanes::control, net::Frames::any, false},
                            [&](const membership::NodeRecord&, sched::FrameType, const net::Message&) {
                              holding.set_value();
