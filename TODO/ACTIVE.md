@@ -78,7 +78,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   booked wait firing on the closed core, and take_back_all dropped them. RULED (the coordinating session,
   2026-12-25): bring-forward, never drop. Core's book now keeps each wait's task with its Cancel; whichever takes it
   out first runs or drops it (at most once); take_back_all cancels each wait and posts its task to the core's
-  executor; nothing is booked after the end. Uncommitted in wt-g3; the rerun of the 12 is on a claimed Pi. The
+  executor; nothing is booked after the end. Uncommitted in wt-g3, with: Core::stopped(); the run's watch ends a
+  run on a closed core as "the node is stopping", not timed out; the fixture Ending and three forced cases
+  (CancelledWaits.AnEndWithItsExecutorStoppedStillEndsTheWaitingCall, AWaitFiredBeforeTheEndIsNotBroughtForwardAgain,
+  AFireArrivingAfterTheEndRunsNothing); the stopping reason asserted in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds
+  and Agreement.OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem. Rerun 2026-12-25 03:50Z: 134 passed, 3 failed:
+  those two (the call never ends: a waiting change's end is not yet brought forward on that path) and
+  RegistersTxn.AFacadeSaysItsAgreementHasEndedWhileWorkIsUnderWay (under_way still true after the end). Next: find
+  why those calls do not end, fix, rerun. The
   conditions, each a forced case: (1) a call so ended answers with the agreement or node gone as its reason, never a
   deadline: assert it in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds and one sim crash case; (2) a
   brought-forward task touches only the closed core: CancelledWaits and the destroy cases under ASan once, and TSan;
