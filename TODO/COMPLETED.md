@@ -4,6 +4,24 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The owner's record and the stamp clamp, in 0.16.0 (2026-12-25)
+
+One squash onto develop, 48846a24, from feature/owner-record (Dagda's finding, ruled by the coordinating session
+2026-12-24, narrowed 2026-12-25).
+- What: a gossiped or persisted record stamp is held to this node's wall plus `RosterLimits::stamp_tolerance`
+  (one minute); the owner's own record, from its handshake or a push on its own connection, replaces a held copy
+  stamped ahead of the wall; the newer stamp otherwise wins, so a stale handshake never undoes newer gossip. A
+  roster file holding a far-future stamp loads clamped. No wire change.
+- Why narrowed: the first rule, "direct wins whatever the stamps", failed Node.AnAdvertWatchTellsOneKeysChangesAtItsRate
+  (count 4 for 3): a handshake carries self() as of its start, so a late one put an older advert back.
+- Reds seen on a build machine: the far-future stamp held unclamped and the forged host kept (three tests); then
+  against the first rule, the stale handshake restoring the old advert (:456), an older handshake taking over an
+  honest stamp (:415), and the skew bound's last step (:484, after a fix to the test's own arithmetic).
+- The skew exception, bounded and forced: an owner whose clock runs ahead within the tolerance can have a stale
+  handshake replace its newer gossip until this node's wall passes the held stamp. A member re-sending forged
+  stamps is not stopped: owner-signed records, 0.17.0.
+- Gate at 0bdf3968: 3226 of 3226; docs clean.
+
 ## Placement part 1, the agreed roster, in 0.16.0 (2026-12-25)
 
 One squash onto develop, f6613660, from feature/agreed-roster at 085c3ae5.
