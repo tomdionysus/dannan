@@ -40,12 +40,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 17:50Z.** The 17:2xZ security sweep cut every ssh session (sshd tightened on the build Pis;
-  live nodes now drop inbound by default, so any new listening port goes to the coordinating session first). Cut: the
+- **NOW, 2026-12-25 17:50Z.** The lab LAN dropped from the Mac at 17:10-17:20Z (a host rebooting; node loss, not
+  the security sweep, which changed nothing on the ssh path). Live nodes now drop inbound by default, so any new
+  listening port goes to the coordinating session first. Cut: the
   simfix gate (release 3240 of 3240 PASSED; ASan was running, its log ends mid-test, no error), and the (p1) guard
   run (still compiling, stopped as unclaimed). Resume script build/gate-resume.sh (sanitizers and docs only, plus an
   optional named filter for bc557624), waiting for the claimed Pi that holds the warm ASan tree (wait simfix-san; the board holds one wait a session, so
-  a second wait replaced the first). (p1) mend run (65 of 66): ONE RED, Node.AKeptIdThatLostItsRosterDirectory-
+  a second wait replaced the first: the coordinating session's board fault, for board 0.8.0; hold one wait at a time). (p1) mend run (65 of 66): ONE RED, Node.AKeptIdThatLostItsRosterDirectory-
   RecoversFromItsPeer, 30 s, its roster reads "this acceptor is catching up". Mechanism suspected, not yet proven:
   in a set of two, catch_up_on's committed read needs a majority of the set (2) while the catching-up node refuses
   to vote, so a wiped node of two never catches up; the pager's enough() already asks only n - majority + 1 others.
