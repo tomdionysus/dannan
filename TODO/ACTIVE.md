@@ -1473,6 +1473,14 @@ once they are on apt.
 
 ## Decisions
 
+- **The acceptor-clock contract in 0.16.0 (the coordinating session, 2026-12-25 18:00Z, for Mimir).** agreement.h
+  states that an acceptor's votes never depend on its wall clock, with a stepped test; its own branch after (s1).
+  Why: true on develop already (the acceptor paths read no clock, HLC or readiness), Mimir's write path rests on it,
+  and a stated contract with a test keeps it true; no behaviour change, so it cannot hold the tag.
+- **One claim-board wait at a time (the coordinating session, 2026-12-25).** A second wait under another --name
+  replaces the first (a board fault, for board 0.8.0). Why: until that is fixed, a second wait silently drops the
+  first.
+
 - 2026-12-25, the coordinating session on (p1)'s mend: a recovery's deadline is derived in one place,
   `agree::recovery_deadline(step)` = recovery_wait plus the step, never two constants that can drift apart; a
   deadline within the wait is refused at once by name (it already was, with its test). Why: recover_roster and
