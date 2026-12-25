@@ -102,8 +102,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   counts over 2087 crashes in 698 clusters: 0 in all but two, 2 and 1 at most; OneThatGoes: 1 brought forward
   at the end, 2 after, idle in 1 step. max_after_end tightened to 16, the figure stated in its comment; the
   stderr prints removed. Committed ac311b9f, pushed. NEXT: the sanitizer runs on a claimed Pi (build/san-run.sh,
-  SAN=address|thread): ASan red of TimeWait.AWaitOutlivingItsIoContextIsLetGoCleanly on build/g3-red (running),
-  then CancelledWaits.* and the destroy cases under ASan on wt-g3; TSan red of WorkerPool.OnAScheduleAStopWaitsFor
+  SAN=address|thread). ASan, 2026-12-25: TimeWait.AWaitOutlivingItsIoContextIsLetGoCleanly passed under ASan on
+  build/g3-red: NOT a red (the branch changes time_wait.cpp only for a cancel after the fire; this test fires
+  nothing). It is a guard, green on the old code, named so in the record beside OnAScheduleATaskMayStopItsOwnPool.
+  ASan plus UBSan on wt-g3: 50 of 50, no report (CancelledWaits.*, TimeWait*, Completion*, ContractCompletion*,
+  WorkerPool*, the three destroy cases). Reported. Mimir has the window on three Pis: claim again only on the
+  coordinating session's word. NEXT: TSan red of WorkerPool.OnAScheduleAStopWaitsFor
   ATurnAlreadyRunning on build/g3-red, then the same set under TSan. Then report to the coordinating session
   (condition-2 red, the bound and its figures). The
   conditions, each a forced case: (1) a call so ended answers with the agreement or node gone as its reason, never a
@@ -113,6 +117,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   runs when the executor runs again); (4) at most once: the fire taken by the book, then the end, the task runs
   once (and the reverse); (5) name the guard as a guard. Then: the sanitizer runs, gate once after merging develop's
   tip, rec.py key 'g3', land, counts to the coordinating session, follow CI, tell it the shape is final.
+  (g4) Ath's conditional forget, 0.16.0, after (g3) (the maintainer, 2026-12-25; Decisions): Registers can forget
+  a name only when it holds no value, answering declined otherwise; RegisterOp carries it for apply(). Own branch,
+  red first (a clear, another node's change, then the conditional forget declines and the value stays), gate,
+  squash. Tell Ath the final shape before it lands.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
@@ -1336,6 +1344,12 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Ath's conditional forget goes into 0.16.0 (2026-12-25, the maintainer by AskUserQuestion; Ath's ask).** The
+  hole, by reading: Registers::forget passes forget_on's only_absent false, so it buries a live value unless it is
+  a transaction's intent; a clear-then-forget can delete a lock another node took in between. only_absent's two
+  callers collect transaction records only, so there was no other way in. Exposed through Registers and RegisterOp,
+  after (g3), red first.
 
 - **An agreement's end brings its waits forward (2026-12-25, the coordinating session; (g3)).** At ~Agreement
   every wait still booked is taken off the owner's schedule and its task posted to the core's executor at once,
