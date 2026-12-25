@@ -125,9 +125,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   node took in between, forced by step, not timing; the decline answers with evidence (the value held as
   Outcome::values), never a bare false. Shape in hand: RegisterOp::Kind::forget_if_absent = 5 with its static,
   Registers::forget_if_absent(), forget_on's only_absent passed; the forward codec (decode_forward) takes kind 5,
-  with no value and no expected. Uncommitted in wt-g4: the header (kind, static, method, apply()'s doc: a
-  conditional forget is passed on from a silent member as a compare-and-set is), a stub made as plain forget for
-  the red, the codec range. Next: the reds (a step-forced registers case, a forward case, the codec), then the code.
+  with no value and no expected. Branch (pushed): 2ac168d7 the reds (registers, forward, codec; the code a stub
+  made as plain forget), a4fbb64e the code and docs (CHANGELOG, guide/transactions.md, upgrading.md), 2281bebc the
+  coordinating session's extra case ARepeatedConditionalForgetDeclinesOverAValueWrittenAfterTheFirst (node 0's
+  first round tuned to 20 s, the repeat held while member 3 writes). Shape accepted, Ath told. Red snapshot
+  build/g4-red (stub plus all six tests). NEXT: two cores (claim-board wait --name g4, in the queue), the Release
+  red on build/g4-red, the green on wt-g4; at the develop merge add kind 5 to (g3)'s NOTICE beside Time::after;
+  gate, rec.py 'g4', land.
+  (g5) ASKED OF THE MAINTAINER, 2026-12-25: Dagda's ask, background work under user load (the maintainer's ruling
+  to Dagda: a reserved share for background work, never zero; all of an idle node; rising with the backlog to
+  about half). Read on develop, all three holes are real: RequestScheduler::data_loop (scheduler.cpp:450) serves
+  the foreground queue whenever it is not empty, so loader and speculative work starve under a steady
+  foreground; class_gate.h's weights (95/5) are fixed at construction (only set_contended changes at run time);
+  WorkerPoolConfig::reserve {1, 1, 0, 0} keeps nothing for loader or speculative. Not yet read: the retained-memory
+  ledger, the buffer pool, a link's send order by class. Dagda 0.9.0 waits on the release that carries it.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
@@ -1352,6 +1363,9 @@ once they are on apt.
 
 ## Decisions
 
+- **A forwarded conditional forget passes a silent member, as a compare-and-set does (2026-12-25, the
+  coordinating session; (g4)).** Made twice it declines over any value written between, so it can bury nothing;
+  proven by a step-forced case, not argued.
 - **Ath's conditional forget goes into 0.16.0 (2026-12-25, the maintainer by AskUserQuestion; Ath's ask).** The
   hole, by reading: Registers::forget passes forget_on's only_absent false, so it buries a live value unless it is
   a transaction's intent; a clear-then-forget can delete a lock another node took in between. only_absent's two
