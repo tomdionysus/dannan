@@ -23,6 +23,7 @@
 
 #include "dannan/agree/memory_store.h"
 #include "dannan/placement/served_gate.h"
+#include "dannan/test/fixtures/recording_sink.h"
 
 namespace dannan::placement {
 namespace {
@@ -284,6 +285,32 @@ TEST(ServedGate, AReadThatFailsVotesNothingAndIsTriedAgain) {
   ASSERT_EQ(gate.refused().size(), 1u);
   EXPECT_NE(gate.refused()[0].why.find("the deadline passed"), std::string::npos);
   fakes.wait_out();
+  fakes.read(done_with(1));
+  EXPECT_TRUE(store->ready());
+}
+
+// A read that fails for the same reason is said once, not at every try (0.16.0, Louhi: an unfounded node said it
+// every second); said again when the reason changes.
+TEST(ServedGate, AReadThatFailsForTheSameReasonIsSaidOnce) {
+  Fakes fakes;
+  fakes.kept = record_of(1, {"hearth"});
+  auto sink = std::make_shared<test::RecordingSink>();
+  auto ports = fakes.ports();
+  ports.log.emplace(sink, "served");
+  ServedGate gate(std::move(ports));
+  const auto store = gate.wrap("hearth", store_of(fakes));
+  gate.start();
+  fakes.settle();
+  for (int i = 0; i < 5; ++i) {
+    fakes.read(not_done("the cluster is not founded yet"));
+    fakes.wait_out();
+  }
+  EXPECT_EQ(sink->count(status::LogLevel::info, "could not be read"), 1u);
+  fakes.read(not_done("the deadline passed"));
+  fakes.wait_out();
+  fakes.read(not_done("the deadline passed"));
+  fakes.wait_out();
+  EXPECT_EQ(sink->count(status::LogLevel::info, "could not be read"), 2u);
   fakes.read(done_with(1));
   EXPECT_TRUE(store->ready());
 }
