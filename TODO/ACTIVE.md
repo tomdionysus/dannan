@@ -144,8 +144,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   was asked and then withdrawn by Dagda (its repair runs on one time budget of its own); not built, as no caller
   needs it. Shape as proposed: never-zero floors for loader and speculative in the scheduler and the worker pool;
   all of an idle node; a live share setter, defaults 10% rising to 50%, both options; per-class figures. Memory and
-  link floors too (his rule: "10% CPU/bandwidth/memory/time"). Red first, step-forced. NEXT: read the ledger, the
-  buffer pool and the per-class send order, then the reds on feature/fair-shares.
+  link floors too (his rule: "10% CPU/bandwidth/memory/time"). Red first, step-forced. Read 2026-12-25, both holes real: (memory) RetainedMemoryLedger
+  (retained_memory.h:102) lets foreground use everything but control's reserve, so loader and speculative hold
+  nothing under a full foreground; (link) OutboundQueue::next (outbound.cpp:138) sends the most urgent class
+  first, so loader and speculative frames never leave while foreground frames queue. Control stays strict (law 1);
+  the floor is between foreground and the two lower classes. The buffer pool (buffer_pool.cpp:62) charges its idle
+  cached buffers as speculative and not reclaimable: under a floor they must not fill it (reclaimable, or kept
+  out of the floor's count). NEXT: the reds on feature/fair-shares.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
