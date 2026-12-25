@@ -275,7 +275,7 @@ TEST(StaticSite, ImmutableAssetsAndASinglePageAppsFallback) {
 }
 
 // 0.17.0 (5e), the maintainer's routing ruling: a refresh or hard link on any screen path answers the shell, a
-// path whose last name carries a dot (a table orders.v2, a host name) included; only a missing file under the
+// path whose last name carries a dot (a table orders.v2, a host name, a zone's trailing dot) or an encoded slash included; only a missing file under the
 // assets prefix is 404. Red on develop: the fallback took only a path with no extension.
 TEST(StaticSite, ADottedDeepPathOnRefreshAnswersTheShell) {
   StaticSiteOptions options;
@@ -284,6 +284,11 @@ TEST(StaticSite, ADottedDeepPathOnRefreshAnswersTheShell) {
   Site site(options, "/ui");
   EXPECT_EQ(site.ask("/ui/tables/orders.v2").body(), "<html>home</html>");
   EXPECT_EQ(site.ask("/ui/hosts/db1.example.org/status").body(), "<html>home</html>");
+  // A trailing dot is a name, never a file's extension; an encoded slash (an RFC 2317 reverse zone) stays one
+  // name and is never read as a separator into the assets prefix.
+  EXPECT_EQ(site.ask("/ui/zones/example.com.").body(), "<html>home</html>");
+  EXPECT_EQ(site.ask("/ui/zones/0%2F25.2.0.192.in-addr.arpa.").body(), "<html>home</html>");
+  EXPECT_EQ(site.ask("/ui/assets%2Fgone.3f2a.js").body(), "<html>home</html>");
   EXPECT_EQ(site.ask("/ui/assets/gone.3f2a.js").result(), Status::not_found);
 }
 
