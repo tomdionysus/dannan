@@ -1624,6 +1624,9 @@ once they are on apt.
   Mimir's test cases for (a), if ruled: the same set in another order or with a node repeated gives the same record
   and id on each configured node; two configured nodes that differ on the set or slot count give the joiner a clear
   refusal, not the first answer.
+  Dagda's point for (b): a wiped node that has heard nobody holds no roster version at all, so (b) must also refuse
+  to count a majority until the node holds a founded roster (the recover() rule); a host that never founds stays
+  exposed, and Dagda's docs say so. Dagda's forced red: dagda 0f46d7e37, feature/member-count-red.
 
 - **The acceptor-clock contract in 0.16.0 (the coordinating session, 2026-12-25 18:00Z, for Mimir).** agreement.h
   states that an acceptor's votes never depend on its wall clock, with a stepped test; its own branch after (s1).
