@@ -616,6 +616,10 @@ class DANNAN_API Agreement {
   /// the founding record from `from` and adopts it, then calls `then`, once, whatever came of it,
   /// and the request is served again (founding.h).
   using Unknown = std::function<void(const identity::NodeId& from, uint64_t table, std::function<void()> then)>;
+  /// Gives the store `space` is served from, made from the one serve() was given (0.16.0): the node's served-spaces gate,
+  /// which holds a store back from voting until its space is named and acknowledged (placement/served_gate.h). Called
+  /// once per serve() that is not refused, before the space votes, on serve()'s thread; must not wait.
+  using Wrap = std::function<std::shared_ptr<AcceptorStore>(const std::string& space, std::shared_ptr<AcceptorStore> store)>;
 
   /// The advert a node's served slots of `space` are published under: one bitmap of ceil(slots / 8)
   /// bytes, bit i (slot i % 8 of byte i / 8, low bit first) set where this node's record says it
@@ -667,12 +671,13 @@ class DANNAN_API Agreement {
   ///   charged and that copy is kept all the same.
   /// @param hash makes the revisions of prefix guards; every node of a cluster has the same algorithm. Outlives the
   ///   agreement. Without it this node serves no prefix guard.
+  /// @param wrap each served store goes through it (Wrap); without it a store is served as given.
   /// @throws std::invalid_argument for a table of no slots or more than max_slots, or a tuning with
   ///   a first round or page wait of zero or less, more than 30 doublings, a negative jitter or
   ///   notice wait, or a window or batch of 0.
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
             const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {}, Unknown unknown = {},
-            sched::RetainedMemoryLedger* memory = nullptr, const crypto::Hash* hash = nullptr);
+            sched::RetainedMemoryLedger* memory = nullptr, const crypto::Hash* hash = nullptr, Wrap wrap = {});
   /// Ends every call in flight.
   ~Agreement();
   /// Not copyable.

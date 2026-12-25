@@ -35,6 +35,7 @@ add_library(dannan SHARED
   identity/node_identity.cpp
   identity/password.cpp
   identity/sealed_counters.cpp
+  identity/served_spaces.cpp
   identity/clock_ceiling.cpp
   identity/revocations.cpp
   identity/secure_memory.cpp
@@ -57,6 +58,10 @@ add_library(dannan SHARED
   net/server.cpp
   net/session.cpp
   placement/placement.cpp
+  placement/roster.cpp
+  placement/roster_keeper.cpp
+  placement/roster_driver.cpp
+  placement/served_gate.cpp
   reach/connectivity.cpp
   reach/dial_back.cpp
   reach/external_ip.cpp

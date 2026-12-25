@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Placement part 1, the agreed roster, in 0.16.0 (2026-12-25)
+
+One squash onto develop, f6613660, from feature/agreed-roster at 085c3ae5.
+
+- The agreed roster is the value of a roster space every node serves on disk and advertises (founding, joins,
+  state, weight, failure domain, the encoding); the served-spaces record beside the node id; the served-spaces
+  gate holding each served space's vote until the sequence agreed for this node allows it, wired into the node
+  with Diagnostics::held_spaces; placement::RosterDriver founding, joining and placing until each holds.
+- Gate, once, on a build machine at develop's tip merged in (beb16f89): build clean, dannan_tests 3222 of 3222. The docs
+  step failed on two undocumented HeldSpace fields; documented in 085c3ae5 and the docs step alone run again,
+  clean. No test rerun.
+
 ## The admin stream idle test waits for the write's progress stamp, in 0.16.0 (2026-12-24)
 
 One squash onto develop, 79a043bd, from fix/admin-stream-progress (the coordinating session's ruling: fixed before part 1's gate).

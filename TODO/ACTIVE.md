@@ -40,143 +40,29 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-24 18:00Z.** The maintainer's go on placement code ("Go, part 0 first", through the coordinating
+- **NOW, 2026-12-25.** Order now: (g2), (g3), then parts 6, 3, 2, 4, 5, 7. Earlier, 2026-12-24 18:00Z: The maintainer's go on placement code ("Go, part 0 first", through the coordinating
   session): build in the paper's order 0, 1, 6, 3, 2, 4, 5, 7, each part its own feature branch, red first, gate on
   a claimed Pi, squash onto develop, counts to the coordinating session per part. No nested domain levels. Nothing
   tagged: 0.16.0 waits for all eight parts and his fresh yes.
   In hand:
   (1) custody_created: landed 098c2934, gate 3135 of 3135, docs 0 (COMPLETED.md). Follow its hosted CI.
   (2) Part 0, agree::FileStore: landed d8cd16e4, gate 3150 of 3150, docs 0 (COMPLETED.md). Follow its hosted CI.
-  (3) Part 1, the agreed roster, feature/agreed-roster (build/roster/wt-roster). Step 1a red commit fc120193: the
-  value (dannan/placement/roster.h: Roster, RosterMember, MemberState, encode/decode, founded, joined, with_state,
-  with_weight, with_domain) and test/placement_roster_test.cpp (17 tests), with a stub. Red on a Pi: 15 of 16 failed
-  (the 16th, an encoding comparison, now asserts the founding first); real code 01db1963; green 69 of 69 (RosterTest,
-  FileStoreTest, MemoryStore). The crash test covers 82 cut points, torn and not (told). 1b (in hand): red test d4ac0841, Node.ServesTheRosterSpaceOnDiskAndAdvertisesIt (node_test.cpp, before the
-  0.9.0 agreement test): the node serves `dannan.roster` on a FileStore at state_path/agreement/roster, advertises
-  it, and a value agreed there reads back after a restart. The code is set aside at build/roster/node.cpp.1b (copy
-  it over dannan/node.cpp after the red run): serve plus `_members.set_advert(roster_space, {})` after the founding,
-  node.cpp:~890. 1b DONE: red seen on a Pi, code 89c501b6, green 135 of 135 (Node.*, RosterTest.*, FileStoreTest.*),
-  pushed. Served-spaces record step one DONE: identity::ServedSpaces (dannan/identity/served_spaces.h; file
-  state/served-spaces, text; a cut or doubled file refused; load_or_create_node_id writes the empty record before
-  it draws an id, never for an old id): red fa518374 plus brace fix, 7 of 8 failed on a Pi (the eighth, loading
-  finds nothing, passes on the stub, rightly); code 44cc1910; green 119 of 119 (ServedSpaces, NodeIdentity,
-  StateLock, Node.*); its contract in node_identity.h names the record (053c2cb7); pushed. Next, in order:
-  (b) 1c's RosterKeeper (founding, joining, weight_source, the slot move) with the `served/<node id>` registers in
-  the roster space, since the acknowledgement needs them; (c) the gate: AgreementTuning or the Agreement's
-  construction takes a function from the node that wraps each served store; the wrapper's ready() is false until
-  the space is named and acknowledged, and on a restore (agreed sequence above the local one) until caught_up();
-  the node calls recover() on each space then, and adopts the agreed sequence once all have caught up; FileStore's
-  ready_if_empty comes from !record.names(space); Status names a space still refused. Serve stays synchronous.
-  1b and 1c also carry the served-spaces record (Hearth's question; agreed with the coordinating session and Dagda,
-  2026-12-24; Decisions, "The served-spaces record"): durable beside the node id, made empty before an id is drawn;
-  a new space is named (sequence raised, synced) and then acknowledged by compare_and_set of the agreed register
-  `served/<node id>` in the roster space before its first serve; a store votes empty only if the record does not
-  name its space and a strict read of the register is not higher than the local sequence (higher: a restore, every
-  space recovers, empty or not); a creation (Admission, founding) says "new" and skips the read, not the
-  acknowledgement; a lone node is excepted; the roster space bootstraps on founding plus the local record. Hosts
-  read `fresh` from it (Dagda changes only its guide). Tests, red first: the record not naming the space votes; no
-  record, no vote; a crash between record and first serve; a whole-directory restore does not vote empty; the read
-  past its deadline, no vote; a creation votes at once after its acknowledgement; no acknowledgement, no serve; a
-  restore before the acknowledgement (never served); a restore after it; a member retired between acknowledgement
-  and check; a restored node votes again by itself after recover(), and a crash midway leaves it refusing.
-  The way back: each space recovers from its peers; only when every space served has caught up does the node take
-  the agreed sequence into its local record and vote again; a space with no reachable majority stays refused and
-  is named in its status. Both limits (the roster space's bootstrap; a restore rolls back non-empty stores too, so
-  every space is refused) go in the guide.
-  Decision (1b, reason): the roster store is ready_if_empty: every keep is synced before it is answered, so an
-  empty store has answered nothing and its vote breaks no promise; a directory test was wrong, since an unstarted
-  node already makes the directory.
-  1c design: placement::RosterKeeper over agree::Registers(roster_space); the roster register's name fixed (e.g.
-  "roster"). Each node's dannan.roster advert value carries its proposal (weight, weight source, domain) so the
-  founder can write every member's proposal. Founding: strict read absent and every active member advertises ->
-  compare_and_set(none, founded(...)). A node joins itself: compare_and_set(current, joined(self)). Slot move:
-  wanted = every non-retired member, retiring included (section 4a's `every` scheme), up to 64; past 64 a plain
-  weighted rendezvous until part 4's weighted_rendezvous replaces it; Agreement::transfer from the serving set
-  (Registers::serving) when it differs. The genesis set serves an unrecorded slot at version 0 (Agreement::Table).
-  Gap found in 1a: section 4 says the roster records each weight's source (operator, measured, fallback); add
-  RosterMember::weight_source and its encoding in 1c, with its tests. Domain from NodeRecord::failure_domain, else
-  the advertised host (4a). 1d: sim tests (founding race, two writers, a join grows the set, a whole restart keeps
-  the roster). Paper sections 1, 4, 4a and 9.
-  1c interface, being written (2026-12-24, decided in the session, reasons beside): WeightSource {operator_set=1,
-  measured=2, fallback=3} on RosterMember and Joining (format 1 changed in place: never shipped); with_weight takes a
-  source (default operator_set). Proposal {weight, source, domain}, the dannan.roster advert value (mark DNRP,
-  format 1). roster_slot(): every roster-space name in slot 0, so the roster and every `served/<id>` register move
-  together, fully replicated. roster_set(roster): non-retired members of weight over 0, all when at most 64;
-  past 64 the 64 heaviest, ties by a hash of the id, integers only (no libm, so every platform agrees; part 4
-  replaces it). placement::RosterKeeper(agreement, registers copy, space, self, own proposal, members fn, options
-  {refuse_mixed_weights}); calls read, found, join, place, acknowledge(sequence), acknowledged(id), each async
-  with a deadline, answering RosterOutcome {done, changed, roster, sequence, why, outcome}. Writes go by apply()
-  compare_and_set (forwarded from outside the set; a decline carries the standing value, so the retry needs no
-  read); a read from outside the set is a declined compare_and_set on an impossible empty value. Tests in
-  dannan/test/placement_roster_keeper_test.cpp on the sim Cluster (space "sim", genesis subsets). State: red tests and stubs
-  committed and pushed (8a0979bc on feature/agreed-roster); Options gained max_set (default 64) so a test can bound
-  the set, and moved to namespace scope as RosterKeeperOptions (GCC refuses a nested struct with default member
-  initialisers as a default argument). The roster code (weight source, Proposal codec, served_name, roster_set) and
-  the keeper are drafted in build/roster/roster.cpp.green and roster_keeper.cpp.green, set aside so the red run
-  builds the stubs. Reads use a compare-and-set expecting an empty value (works outside the set); place() reads
-  through the facade after a committed transfer so it learns the new set. Red seen on a Pi (2026-12-24 19:40Z):
-  18 of 34 failed, every new test; the 16 passing are the old RosterTest. Drafts copied in; the first green build
-  stopped on -Wshadow (Shared's members now `_`-prefixed, nested lambdas renamed). 1c DONE: code 17c17c24, green
-  34 of 34 (RosterKeeper, RosterValue, RosterProposal, RosterNames, RosterSet, RosterTest), pushed.
-  (c) IN HAND: placement::ServedGate (dannan/placement/served_gate.h), red tests and stub 17ba108e (pushed), 17 tests
-  in test/placement_served_gate_test.cpp, every port a fake (record load and store, acknowledged, acknowledge,
-  recover, schedule). Red seen on a claimed Pi: 16 failed, 1 passed (WithNoRecordNothingIsHeldBack, right on the
-  stub). (c) DONE: code a568d3dc, green 17 of 17 on a claimed Pi, pushed.
-  (d) DONE, the wiring: red tests b392d0fb, red seen on a claimed Pi (3 of 3 failed); code aed2bbe6, green 20 of 20
-  (ServedGate.*, the three wiring tests), and the whole dannan_tests once 3214 of 3214, pushed. On the way the whole
-  suite segfaulted in LevelZero.ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp at its end: a contract::TimeWait
-  on a stepped source made its strand at construction, and a wait still watching when the node's io_context was gone
-  (the gate's roster read, 10 s deadline, in flight at stop) destroyed that strand after it; and SteppedTime's
-  implicit destructor let a held wait unwatch into the map it was destroying. Fixed b448f94d: the strand is made only
-  when the wait polls, the fixture lets its watchers go outside its lock; red seen (death test, signal 11), green 11
-  of 11. The step as written:
-  Agreement.ServesEachStoreThroughItsWrap (sim_agreement_test.cpp), Node.AServedSpaceIsNamedAndAcknowledgedBeforeItVotes,
-  Node.ARestoredStateDirectoryRecoversBeforeItsSpacesVote (node_test.cpp). Stubs in: Agreement::Wrap, the ctor's last
-  parameter, kept in Core but unused; Context::fresh (default false); Diagnostics::held_spaces. Then the code:
-  serve() wraps after its duplicate check (a duplicate must not replace the gate's entry for a store still voting),
-  so the check moves before the wrap; the node builds Registers(roster_space, roster_slot), a RosterKeeper with
-  Proposal{1, fallback, failure_domain else host} (placement.weight is part 4), publishes encode(proposal) as its
-  roster_space advert, builds the ServedGate (ports: load/store_served_spaces on state_path, keeper acknowledge and
-  acknowledged(self), Agreement::recover, _config.schedule, bootstrap roster_space) after the keeper, the Agreement's
-  wrap forwarding to it; fresh() and held_spaces from it; gate.start() at Node::start, after the founding when the
-  node founds. Decided: the roster keeper's found, join and place are not driven by the node in this step (1d).
-  Risk to watch: every existing node test that serves a store now waits on the gate (one record write and one
-  roster compare-and-set) before it votes; run the whole node suite once green. Design, decided in the session (reasons beside): wrap(space, store) gives a
-  store whose ready() is the gate's and the inner one's, forwarding everything else; the bootstrap space (roster)
-  is not wrapped. start() reads the agreed sequence once; every space, named or not, is held until it answers
-  (a restored directory's non-empty stores would otherwise vote on rolled-back promises). Agreed <= local: named
-  spaces open (agreed < local: acknowledge(local) first, a crash between record and acknowledgement); an unnamed
-  space is named (stored durably) then acknowledged, then opens; one wrapped after the start the same at once.
-  Agreed > local: a restore; every space recovers; once all have, record.adopting(agreed) is stored, then they open,
-  and spaces new to the node are named only after. A step that fails (read, acknowledge, store throwing, recover) is
-  tried again after `retry` on the Schedule; refused() names each held space and why. No record (an id from before
-  0.16.0): nothing held, fresh() false for all (as before 0.16.0; a guide limit). fresh(space) = a record exists
-  and does not name it. Next: build red on a claimed Pi, write the gate, green; then the wiring: Agreement gains a
-  wrap function (constructor, last parameter; the node's lambda forwards to its gate, built after the keeper, as the
-  keeper needs the Agreement), the node builds the RosterKeeper and the gate, the roster store's ready_if_empty from
-  !record.names(roster) with the roster named locally before its serve, Context::fresh(space), status naming
-  refused spaces, start() after the founding; then node tests from the plan's list (red first).
-  (e) DONE, 1d, the node drives the roster: placement::RosterDriver (dannan/placement/roster_driver.h) founds, joins and
-  places in turn, each tried again after its retry on the node's schedule, then stops; built after the keeper, started
-  after the gate; Diagnostics::roster_step and roster_why. Red 65df6c58 (7 of 7 failed on the stub), code 87a400ff;
-  named tests 27 of 27; whole dannan_tests once 3220 of 3221. The two-founders race is the keeper's
-  TwoFoundersAtOnceLeaveOneRoster; the node test checks both nodes read one roster with both members.
-  Finding (reported to the coordinating session 2026-12-24, not yet proven red): AdminApi.AStreamsIdleRunsFromItsWritesLastProgress
-  failed once (admin_api_test.cpp:910). The test advances the clock once client.take() returns, without waiting for the
-  server's write completion that stamps progress (http/server.cpp:404); if the clock wins, the idle wait aborts one bound
-  after the write began. A test race, outside placement. Proposed fix on its own fix/ branch, red by holding the
-  server's completion back.
-  (f) DONE 2026-12-24: landed 79a043bd (record 3d695a2d), AdminApi.* 63 of 63 once on a Pi. The product counts progress at
-  the write's completion; the test read the client's take as progress. AClientsTakeIsNotTheWritesProgress pins it.
-  (g) IN PROGRESS: develop merged into feature/agreed-roster (beb16f89); part 1's gate running once on a claimed Pi
-  (build/gate-part1.log). Then land as one squash with a rec.py entry, report the counts, follow hosted CI.
+  (3) Part 1, the agreed roster: landed f6613660 (record 5846b586), gate 3222 of 3222; docs failed on two undocumented
+  HeldSpace fields, documented in 085c3ae5, docs step alone clean, no test rerun (COMPLETED.md). The admin stream
+  race before it landed 79a043bd, AdminApi.* 63 of 63. Follow part 1's hosted CI.
+  (g2) IN PROGRESS on feature/owner-record (build/wt-g2, off develop before part 1; merge develop in): tests written
+  (membership_test.cpp: TheNewerGossipWinsAndTheOwnersDirectRecordAlways, the old TheNewerRecordWinsAndDirectOnly-
+  Refreshes rewritten to the ruled order, count unchanged; AForgedFarFutureRecordIsClampedAndTheOwnerReplacesIt;
+  APersistedFarFutureStampLoadsClamped), RosterLimits::stamp_tolerance (one minute) in the header, docs/guide/
+  membership.md and the changelog written. The code is held in build/g2-cpp.py (stamp_limit, the clamp in observe()
+  and load(), direct wins) until the red is seen on a Pi. Then green Membership.*, gate, land.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
   (5) 0.17.0 candidate, a consumer's ask (AthenaSIP, 2026-12-24, not blocking): dannan::config reads toggles only in
   lower case; YAML 1.2's core schema also takes True/TRUE/False/FALSE. Put to the maintainer at 0.17.0 planning;
   AthenaSIP keeps a migration-note line meanwhile.
-  (g2) RULED by the coordinating session 2026-12-24, after part 1's gate and before part 6, each piece red first on
+  (g2) the ruling, 2026-12-24, after part 1's gate and before part 6, each piece red first on
   Fakes: Dagda's finding, gossiped NodeRecords carry no signature and Membership::observe keeps the highest stamp, so a
   member (or a node whose clock once ran ahead) can pin another's record (address, adverts, failure domain) with a far
   future stamp until the owner's wall passes it, persisted too. Certificate mode pins ids at the handshake (a wrong
@@ -198,7 +84,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   stop() cancels a retry; fire then cancel before the executor runs, the task never runs. Consumers told by the
   coordinating session: Kvasir (its schedule, LedgerCommits::send), Dagda (sim_nodes.h:341). WorkerPoolConfig::schedule
   (Aonbharr's tests pass one): same rule; show from the code that the pool drains what it booked at stop and holds no
-  io object, or give it the cancel shape with a teardown red. The changelog names the API change.
+  io object, or give it the cancel shape with a teardown red: it takes the shape (the booked turn outlives stop();
+  the alive flag is check-then-use across threads). The coordinating session's two points: never call the consumer's
+  cancel under the pool's lock (take the handle, unlock, cancel); stop() waits for a turn already inside step(),
+  forced with a turn held there while stop() runs, clean under TSan. The changelog names the API change.
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
