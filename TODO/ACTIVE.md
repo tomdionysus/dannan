@@ -40,7 +40,19 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 17:50Z.** The lab LAN dropped from the Mac at 17:10-17:20Z (a host rebooting; node loss, not
+- **NOW, 2026-12-25 18:05Z. RUNNING, two claims, one Pi each (scripts in build/, logs beside them):**
+  (i) simfix resume on bc557624 (build/gate-resume.sh, claim simfix-san, until 21:59Z): bc557624's two tests named
+  in release, then whole-suite ASan+UBSan and TSan, then docs; build/simfix-resume.log ends "exit N". Green: squash
+  1bd1710f+bc557624 onto develop (build/simfix-msg.txt), push, follow CI, counts (release 3240 from the cut gate,
+  asan, tsan) to the coordinating session, then land (g4). (ii) build/p1-why.sh (claim p1-why, until ~19:35Z):
+  Recovery.AWipedNodeOfTwoRecoversFromItsOnePeer plus the roster test on wt-lone (build/p1-why.log), then the
+  guards on develop (build/p1-guard.log). Release each claim when its job ends.
+  (p1) mechanism, drafted, goes to the coordinating session with the red BEFORE any fix (its ruling): an attempt
+  needs a majority of its set (caspaxos.cpp:752) and a catching-up node refuses its own vote, so in a set of two the
+  catch-up read can never commit. Recommendation: the catch-up read commits on min(others, n - majority + 1) of the
+  others, the pager's enough() count (agreement.cpp:3758), the node itself counted as it installs at the read's
+  ballot. Safe: those others meet every majority this node was in; with it they make a majority above every promise.
+  Same as now for 3 and 5 nodes, 2 instead of 3 for 4, and 1 instead of an impossible 2 for 2. Then 17:50Z: The lab LAN dropped from the Mac at 17:10-17:20Z (a host rebooting; node loss, not
   the security sweep, which changed nothing on the ssh path). Live nodes now drop inbound by default, so any new
   listening port goes to the coordinating session first. Cut: the
   simfix gate (release 3240 of 3240 PASSED; ASan was running, its log ends mid-test, no error), and the (p1) guard
