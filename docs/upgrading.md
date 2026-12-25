@@ -35,6 +35,9 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 - A call still in flight when its `agree::Agreement` is destroyed ends at once, not committed, with "the node is
   stopping" as its reason, where before it waited out its deadline. A caller that told an agreement's end from a
   deadline by the reason's wording reads it here. `Agreement::brought_forward()` is new.
+  That completion is posted during the `Agreement`'s destruction and runs on the caller's executor, which can be
+  inside the owner's own teardown: a pending callback's state (a captured reference, the object it writes) must
+  outlive the `Agreement`. Declare it before the node or fixture that owns the agreement.
 
 - The admin kit gains a password sign-on ([guide/admin.md](guide/admin.md)): `dannan/admin/sign_on.h`, with
   `admin::PasswordSignOn`, `admin::FirstOf`, `admin::UserStore`, `admin::users_from` and `admin::make_user`, and
