@@ -41,6 +41,7 @@
 #include "dannan/test/fixtures/environment.h"
 #include "dannan/test/fixtures/forged_certificate.h"
 #include "dannan/test/fixtures/gate.h"
+#include "dannan/test/fixtures/hand_schedule.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/root_ports.h"
@@ -3674,30 +3675,7 @@ TEST(Node, ASixtyFourMebibyteValueCommitsOnMimirsBudget) {
 
 // A schedule the test runs by hand (NodeConfig::schedule): each task with the delay it was
 // booked for, run only when the test says.
-struct HandSchedule {
-  std::mutex mutex;
-  std::vector<std::pair<std::chrono::milliseconds, std::function<void()>>> tasks;
-  std::function<void(std::chrono::milliseconds, std::function<void()>)> hook() {
-    return [this](std::chrono::milliseconds after, std::function<void()> task) {
-      std::lock_guard lock(mutex);
-      tasks.emplace_back(after, std::move(task));
-    };
-  }
-  // Runs every task booked so far, not those they book; how many ran.
-  size_t run() {
-    std::vector<std::pair<std::chrono::milliseconds, std::function<void()>>> now;
-    {
-      std::lock_guard lock(mutex);
-      now.swap(tasks);
-    }
-    for (auto& [_, task] : now) task();
-    return now.size();
-  }
-  bool booked(std::chrono::milliseconds after) {
-    std::lock_guard lock(mutex);
-    return std::any_of(tasks.begin(), tasks.end(), [after](const auto& task) { return task.first == after; });
-  }
-};
+using test::HandSchedule;
 
 // The simulation's schedule (step 3 part 4, piece 2a): with one, the node starts no loop threads.
 // Its loops' first steps run at start, and each books its next through the schedule, the
@@ -3711,7 +3689,7 @@ TEST(Node, WithAScheduleItsLoopsAndTimersRunWhenTheScheduleRunsThem) {
   a.start();
   HandSchedule schedule;
   auto b_config = config(dir.path() / "b", key, {{"127.0.0.1", a.port()}});
-  b_config.schedule = schedule.hook();
+  b_config.schedule = schedule.schedule();
   Node b(io.context, io.root.ports(), b_config);
   b.start();
   // The first membership pass ran at start: B learned A from its seed.
@@ -3742,7 +3720,7 @@ TEST(Node, AStopWaitsForAScheduledStepAlreadyRunning) {
   const auto key = cluster_key(dir.path());
   HandSchedule schedule;
   auto b_config = config(dir.path() / "b", key);
-  b_config.schedule = schedule.hook();
+  b_config.schedule = schedule.schedule();
   Node b(io.context, io.root.ports(), b_config);
   b.start();
   std::promise<void> running;

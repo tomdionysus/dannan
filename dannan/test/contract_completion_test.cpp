@@ -24,6 +24,7 @@
 
 #include "dannan/contract/ack_level.h"
 #include "dannan/contract/completion.h"
+#include "dannan/test/fixtures/hand_schedule.h"
 
 namespace dannan::contract {
 namespace {
@@ -31,20 +32,8 @@ namespace {
 using namespace std::chrono_literals;
 
 // A schedule the test fires by hand: the deadline is an event, never a real wait.
-struct ManualSchedule {
-  std::vector<std::function<void()>> pending;
-  std::vector<std::chrono::milliseconds> delays;
-  Schedule schedule() {
-    return [this](std::chrono::milliseconds delay, std::function<void()> task) {
-      delays.push_back(delay);
-      pending.push_back(std::move(task));
-    };
-  }
-  void fire_all() {
-    auto tasks = std::move(pending);
-    pending.clear();
-    for (auto& task : tasks) task();
-  }
+struct ManualSchedule : test::HandSchedule {
+  void fire_all() { (void)run(); }
 };
 
 TEST(Completion, AFinishIsPostedNeverCalledInline) {
@@ -63,8 +52,8 @@ TEST(Completion, TheScheduleIsAskedForTheDeadline) {
   boost::asio::io_context io;
   ManualSchedule schedule;
   auto completion = Completion<int>::start(1234ms, io.get_executor(), [](int) {}, [] { return 0; }, schedule.schedule());
-  ASSERT_EQ(schedule.delays.size(), 1u);
-  EXPECT_EQ(schedule.delays[0], 1234ms);
+  ASSERT_EQ(schedule.delays().size(), 1u);
+  EXPECT_EQ(schedule.delays()[0], 1234ms);
 }
 
 TEST(Completion, OnlyTheFirstFinishIsAnswered) {
@@ -100,6 +89,30 @@ TEST(Completion, ADeadlineAfterTheFinishChangesNothing) {
   schedule.fire_all();
   io.run();
   EXPECT_EQ(answers, std::vector<int>{3});
+}
+
+// The answer takes its booked deadline back (0.16.0, the coordinating session's ruling): no entry
+// stays live on the schedule once finish() has answered, and what the deadline held goes with it.
+TEST(Completion, AFinishCancelsItsBookedDeadline) {
+  boost::asio::io_context io;
+  test::HandSchedule schedule;
+  auto completion = Completion<int>::start(5s, io.get_executor(), [](int) {}, [] { return -1; }, schedule.schedule());
+  ASSERT_EQ(schedule.live(), 1u);
+  completion->finish(1);
+  EXPECT_EQ(schedule.live(), 0u);
+  EXPECT_EQ(schedule.cancelled(), 1u);
+  io.run();
+}
+
+// A deadline that answered is not cancelled after: it ran.
+TEST(Completion, ADeadlineThatAnsweredIsNotCancelledAfter) {
+  boost::asio::io_context io;
+  test::HandSchedule schedule;
+  auto completion = Completion<int>::start(5s, io.get_executor(), [](int) {}, [] { return -1; }, schedule.schedule());
+  EXPECT_EQ(schedule.run(), 1u);
+  completion->finish(1);
+  EXPECT_EQ(schedule.live(), 0u);
+  io.run();
 }
 
 TEST(Completion, ADeadlineFiringAfterTheCompletionIsGoneDoesNothing) {

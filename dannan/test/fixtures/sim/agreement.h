@@ -419,7 +419,7 @@ class Cluster {
           send(i, index(to), type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done));
         },
         [](const identity::NodeId&, const std::string&) { return true; }, &_time,
-        [this](std::chrono::milliseconds after, std::function<void()> task) { _world.after(static_cast<uint64_t>(after.count()), std::move(task)); },
+        [this](std::chrono::milliseconds after, std::function<void()> task) { return _world.schedule_cancel(after, std::move(task)); },
         // Adverts reach every node at once: the world's gossip is not what is under test.
         [this, i](const std::string& key, std::optional<net::Bytes> value) {
           if (value)

@@ -19,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "dannan/contract/completion.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/contract/unique_function.h"
@@ -58,7 +59,8 @@ struct DANNAN_API WorkerPoolConfig {
   // NodeConfig::schedule). Set, the pool starts no threads: each pick and each task is one
   // event of the schedule, one at a time, as `threads` workers would take them, the next booked
   // at once while work waits or when a background class's rest ends. Empty: threads.
-  std::function<void(std::chrono::milliseconds after, std::function<void()> task)> schedule;
+  // Its contract::Cancel (0.16.0) takes a booked turn back at stop().
+  contract::Schedule schedule;
 };
 
 // Supervised threads running tasks by work class (P4): control, foreground,

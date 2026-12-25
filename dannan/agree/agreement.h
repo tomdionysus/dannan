@@ -607,7 +607,8 @@ class DANNAN_API Agreement {
   /// Runs `task` once `after` has passed on the injected time: retries' backoff and the deadline.
   /// Empty: a timer on the executor reading the time source. The simulation harness gives its own,
   /// so a run's every wait is an event in its world.
-  using Schedule = std::function<void(std::chrono::milliseconds after, std::function<void()> task)>;
+  /// The task's contract::Cancel is returned (0.16.0), with the contract's guarantees.
+  using Schedule = contract::Schedule;
   /// Sets this node's advert `key` to `value`, or withdraws it (none).
   using Publish = std::function<void(const std::string& key, std::optional<net::Bytes> value)>;
   /// Every node's advert `key`, by node.

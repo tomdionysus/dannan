@@ -559,7 +559,7 @@ class Node::TimeNoun final : public Time {
   uint64_t unix_ms() const override { return _node._wall->unix_ms(); }
   const contract::TimeSource& source() const override { return *_node._steady; }
   asio::any_io_executor executor() const override { return _node._io.get_executor(); }
-  void after(std::chrono::milliseconds delay, std::function<void()> fn) override { _node.after(delay, std::move(fn)); }
+  contract::Cancel after(std::chrono::milliseconds delay, std::function<void()> fn) override { return _node.after(delay, std::move(fn)); }
   std::optional<TrueTime> true_time() const override {
     if (_node._hlc->out_of_bounds()) return std::nullopt;
     const auto wall = _node._wall->unix_ms();
@@ -958,7 +958,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
         asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
       }
     };
-    gate.schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { after(wait, std::move(task)); };
+    gate.schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { return after(wait, std::move(task)); };
     gate.bootstrap = placement::roster_space;
     gate.log = status::ScopedLogger(_log, "served");
     _gate = std::make_unique<placement::ServedGate>(std::move(gate));
@@ -976,7 +976,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     driver.place = [this](std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(placement::RosterOutcome)> done) {
       _roster_keeper->place(deadline, std::move(executor), std::move(done));
     };
-    driver.schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { after(wait, std::move(task)); };
+    driver.schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { return after(wait, std::move(task)); };
     driver.log = status::ScopedLogger(_log, "roster");
     _roster_driver = std::make_unique<placement::RosterDriver>(std::move(driver));
   }
@@ -1887,16 +1887,20 @@ void Node::run_step(asio::io_context& context, const Step& step) {
   context.run();
 }
 
-void Node::after(std::chrono::milliseconds delay, std::function<void()> task) {
+contract::Cancel Node::after(std::chrono::milliseconds delay, std::function<void()> task) {
   if (_config.schedule) {
     // Nothing booked runs once the node has stopped: the schedule may outlive the node (a world
     // that goes on after it), and a task here may use it.
-    return _config.schedule(delay, [gate = _scheduled, executor = _io.get_executor(), task = std::move(task)]() mutable {
+    auto cancel = _config.schedule(delay, [gate = _scheduled, executor = _io.get_executor(), task = std::move(task)]() mutable {
       if (!gate->load()) return;
       asio::post(executor, [gate, task = std::move(task)] { gate_of(gate).run(task); });
     });
+    // Never empty, as Time::after promises, whatever the schedule gave.
+    if (!cancel) cancel = [] {};
+    return cancel;
   }
-  (void)contract::TimeWait::start(_io.get_executor(), *_steady, _steady->now() + delay, std::move(task));
+  const auto wait = contract::TimeWait::start(_io.get_executor(), *_steady, _steady->now() + delay, std::move(task));
+  return [wait] { wait->cancel(); };
 }
 
 void Node::schedule_loops() {

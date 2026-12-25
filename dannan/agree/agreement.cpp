@@ -26,6 +26,7 @@
 
 #include "dannan/agree/prefix.h"
 #include "dannan/agree/wire.h"
+#include "dannan/contract/time_wait.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/net/routes.h"
 
@@ -2307,19 +2308,6 @@ Ballot held_changed_at(const Outcome& outcome, size_t i) {
   return !outcome.values[i] && outcome.changed_at[i] == outcome.forget_floor ? Ballot{} : outcome.changed_at[i];
 }
 
-// The default schedule: a timer on the executor, looked at again as the time source says,
-// so a stepped source in a test moves it without a real wait.
-void after_on(const asio::any_io_executor& executor, const contract::TimeSource* time, contract::TimePoint at, std::function<void()> task) {
-  auto timer = std::make_shared<asio::steady_timer>(executor);
-  const auto remaining = std::max(std::chrono::ceil<std::chrono::milliseconds>(at - time->now()), std::chrono::milliseconds(0));
-  timer->expires_after(time->wake_within(remaining));
-  timer->async_wait([timer, executor, time, at, task = std::move(task)](const boost::system::error_code& error) mutable {
-    if (error) return;
-    if (time->now() >= at) return task();
-    after_on(executor, time, at, std::move(task));
-  });
-}
-
 }  // namespace
 
 Unanswered refused_by(const net::Refusal& refusal) {
@@ -2359,8 +2347,10 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
   _core->memory = memory;
   _core->hash = hash;
   _core->wrap = std::move(wrap);
+  // The default: a wait on the time source, which a stepped source in a test moves without a real wait.
   _core->schedule = schedule ? std::move(schedule) : Schedule([executor = _core->executor, time](std::chrono::milliseconds after, std::function<void()> task) {
-    after_on(executor, time, time->now() + after, std::move(task));
+    const auto wait = contract::TimeWait::start(executor, *time, time->now() + after, std::move(task));
+    return contract::Cancel([wait] { wait->cancel(); });
   });
   contract::WriteLock lock(_core->forwarding);
   _core->forwarded = [this](std::string space, ReplicaSet set, Slot slot, RegisterOp op, std::chrono::milliseconds deadline, net::Progress moving,
