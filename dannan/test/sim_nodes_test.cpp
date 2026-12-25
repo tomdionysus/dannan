@@ -180,9 +180,9 @@ struct SilentPair {
 };
 
 TEST(SimNodes, AMemberSilentPastTheTimeoutLosesItsVoteUntilSeen) {
-  SilentPair pair(10s);
   // Step 8: a watcher hears each change of reading, of the voters, and of who is silent or departed.
   std::vector<membership::Partition> heard;
+  SilentPair pair(10s);
   const auto watching =
       pair.nodes.node(0).context().nodes().watch_partition(pair.world.io.get_executor(), [&](membership::Partition side) { heard.push_back(std::move(side)); });
   const auto was_heard = [&](auto&& match) { return std::any_of(heard.begin(), heard.end(), match); };
@@ -241,10 +241,10 @@ std::vector<uint64_t> ordered_across(bool in_order) {
   NetworkFaults faults;
   faults.max_delay_ms = 20;
   faults.in_order = in_order;
+  std::vector<uint64_t> got;
   SimNodes nodes(world, 2, faults);
   EXPECT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
   for (size_t i = 0; i < 2; ++i) nodes.node(i).context().channels().open("q0", net::Delivery::ordered, 0);
-  std::vector<uint64_t> got;
   nodes.node(1).context().channels().subscribe("q0", "", world.io.get_executor(), [&](net::ChannelMessage m) { got.push_back(m.payload.at(0)); });
   const auto listening = [&] {
     for (const auto& record : nodes.node(0).context().nodes().active())
@@ -261,13 +261,13 @@ std::vector<uint64_t> ordered_across(bool in_order) {
 // not answering, is told at that peer's own bound, in the world's time, naming it slow.
 TEST(SimNodes, APushIsToldAtASilentPeersBoundInTheWorldsTime) {
   World world(9);
+  std::optional<membership::Pushed> pushed;
+  uint64_t told = 0;
   SimNodes nodes(world, 5);
   ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
   nodes.node(0).context().channels().open("subs", net::Delivery::notify);
   nodes.network().block(0, 4);
   const auto began = world.now_ms();
-  std::optional<membership::Pushed> pushed;
-  uint64_t told = 0;
   (void)nodes.node(0).context().channels().subscribe(
       "subs", "", world.io.get_executor(), [](net::ChannelMessage) {}, 5s, net::PeerBound{500ms, 0}, world.io.get_executor(),
       [&](membership::Pushed reached) {
@@ -296,6 +296,7 @@ TEST(SimNodes, AnOrderedChannelDeliversInOrderAtMostOnce) {
 // node (0.12.0; Mimir's ask): a call of one is answered, where after start the routes are frozen.
 TEST(SimNodes, AHostedTypeRegisteredInPrepareIsServed) {
   World world(3);
+  std::optional<net::CallOutcome> answer;
   SimNodes nodes(world, 2, {}, 0, 0, false);
   constexpr net::MessageType notice = net::message_type("test/notice");
   nodes.prepare = [&](size_t, Node& node) {
@@ -315,7 +316,6 @@ TEST(SimNodes, AHostedTypeRegisteredInPrepareIsServed) {
   nodes.start_all();
   EXPECT_TRUE(frozen);
   ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
-  std::optional<net::CallOutcome> answer;
   membership::NodeRecord peer;
   for (const auto& record : nodes.node(1).context().nodes().active())
     if (record.id == nodes.id(0)) peer = record;
@@ -336,6 +336,7 @@ struct Ended {
 // and DATA calls 2 s; `by_address` uses the transport's other form.
 Ended lost_call(net::Lanes lanes, std::optional<std::chrono::milliseconds> registered, net::CallWatch watch, bool by_address = false) {
   World world(3);
+  std::optional<Ended> ended;
   SimNodes nodes(world, 2, {}, 0, 0, false);
   constexpr net::MessageType notice = net::message_type("test/notice");
   nodes.configure = [](size_t, NodeConfig& config) {
@@ -356,7 +357,6 @@ Ended lost_call(net::Lanes lanes, std::optional<std::chrono::milliseconds> regis
     if (record.id == nodes.id(0)) peer = record;
   nodes.network().block(1, 0);
   const auto began = world.now_ms();
-  std::optional<Ended> ended;
   auto done = [&](net::CallOutcome outcome) { ended = Ended{std::move(outcome), world.now_ms() - began}; };
   auto& routes = nodes.node(1).context().routes();
   if (by_address)
@@ -494,6 +494,7 @@ TEST(SimNodes, APassExchangesWithItsPeersSideBySide) {
 // past 13 s.
 TEST(SimNodes, AValueStillMovingIsNotAbandonedByItsRound) {
   World world(961);
+  std::optional<agree::Outcome> out;
   SimNodes nodes(world, 3, {}, 0, 0, false);
   std::vector<std::shared_ptr<Store>> stores(nodes.size());
   for (auto& store : stores) store = std::make_shared<Store>(true);
@@ -522,7 +523,6 @@ TEST(SimNodes, AValueStillMovingIsNotAbandonedByItsRound) {
   nodes.network().bytes_per_ms = 1000;
   ASSERT_EQ(nodes.network().transfer_ms(size), 6000u);
   const agree::Bytes value(size, 'v');
-  std::optional<agree::Outcome> out;
   const auto begun = world.now_ms();
   nodes.node(0).context().agreement().change(
       space, 0, {agree::Name{'m'}}, nodes.ids(), 0, [&](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{value}, {}}; }, {}, 10000ms,
@@ -537,6 +537,7 @@ TEST(SimNodes, AValueStillMovingIsNotAbandonedByItsRound) {
 // tries again, its second accept sent long before the 10 s deadline.
 TEST(SimNodes, AnAcceptorThatMovesNothingIsCutOffAtTheRound) {
   World world(962);
+  std::optional<agree::Outcome> out;
   SimNodes nodes(world, 3, {}, 0, 0, false);
   std::vector<std::shared_ptr<Store>> stores(nodes.size());
   for (auto& store : stores) store = std::make_shared<Store>(true);
@@ -562,7 +563,6 @@ TEST(SimNodes, AnAcceptorThatMovesNothingIsCutOffAtTheRound) {
       },
       2'000'000));
   const auto silent = nodes.network().hold({net::message::agree_accept, SimNetwork::Leg::answer, std::nullopt, 0});
-  std::optional<agree::Outcome> out;
   const auto begun = world.now_ms();
   nodes.node(0).context().agreement().change(
       space, 0, {agree::Name{'s'}}, nodes.ids(), 0, [&](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{agree::Bytes{'v'}}, {}}; }, {},
@@ -593,6 +593,7 @@ void slow_keep_noting(World& world, std::function<void()> keep, net::Progress pr
 // Each session queues at most `outbound` bytes, if it is not zero.
 agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, Keeps keeps, const agree::Bytes& value = {'v'}, size_t outbound = 0) {
   World world(963);
+  std::optional<agree::Outcome> out;
   SimNodes nodes(world, 3, {}, 0, 0, false);
   std::vector<std::shared_ptr<Store>> stores(nodes.size());
   for (size_t i = 0; i < stores.size(); ++i) {
@@ -630,7 +631,6 @@ agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, 
         return true;
       },
       2'000'000));
-  std::optional<agree::Outcome> out;
   nodes.node(0).context().agreement().change(
       space, 0, {agree::Name{'k'}}, nodes.ids(), 0, [&](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{value}, {}}; }, {}, 20000ms,
       world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
@@ -684,6 +684,7 @@ TEST(SimNodes, AnAcceptorWedgedInItsKeepIsCutAtTheRound) {
 // asked makes it. Counted silent at its round (250 ms), it would be asked of another while the first still worked.
 TEST(SimNodes, AForwardedCompareAndSetOverSlowStoresIsMadeByTheFirstMemberAsked) {
   World world(964);
+  std::optional<agree::Outcome> out;
   SimNodes nodes(world, 4, {}, 0, 0, false);
   std::vector<std::shared_ptr<Store>> stores(nodes.size());
   for (auto& store : stores) {
@@ -716,7 +717,6 @@ TEST(SimNodes, AForwardedCompareAndSetOverSlowStoresIsMadeByTheFirstMemberAsked)
   agree::Registers outside(nodes.node(3).context().agreement(), space, &nodes.clock(3));
   // Every forward is kept as it is sent and only the first let go, so one more asked is one kept.
   const auto forwards = nodes.network().hold({net::message::agree_forward, SimNetwork::Leg::request, 3});
-  std::optional<agree::Outcome> out;
   const auto began = world.now_ms();
   outside.apply(agree::RegisterOp::compare_and_set(agree::Name{'k'}, std::nullopt, agree::Bytes{'v'}), 20000ms, world.io.get_executor(),
                 [&](agree::Outcome outcome) { out = std::move(outcome); });
@@ -773,6 +773,8 @@ std::optional<std::string> agreement_over_nodes(uint64_t seed, bool split = fals
   faults.drop_one_in = 12;
   faults.duplicate_one_in = 12;
   faults.max_delay_ms = 20;
+  std::vector<Counting> ops(30);
+  std::optional<agree::Outcome> read;
   SimNodes nodes(world, 5, faults, 50, 50, false);
   std::vector<std::shared_ptr<Store>> stores(nodes.size());
   for (auto& store : stores) store = std::make_shared<Store>(true);
@@ -819,7 +821,6 @@ std::optional<std::string> agreement_over_nodes(uint64_t seed, bool split = fals
   // Settled first, as for a split of membership alone: every node has reached every other itself.
   const auto calm = world.now_ms() + 1000;
   world.run_until([&] { return world.now_ms() >= calm; }, 2'000'000);
-  std::vector<Counting> ops(30);
   const auto start = world.now_ms();
   for (size_t n = 0; n < ops.size(); ++n)
     world.after(world.random.below(1500), [&, n] {
@@ -867,7 +868,6 @@ std::optional<std::string> agreement_over_nodes(uint64_t seed, bool split = fals
     return true;
   };
   if (!world.run_until(settled, 4'000'000)) return "the run did not settle";
-  std::optional<agree::Outcome> read;
   nodes.node(0).context().agreement().read(space, 0, {agree::Name{'c'}}, nodes.ids(), 0, {}, 5000ms, world.io.get_executor(),
                                            [&](agree::Outcome outcome) { read = std::move(outcome); });
   world.run_until([&] { return read.has_value(); }, 2'000'000);
