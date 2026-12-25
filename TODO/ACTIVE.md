@@ -40,8 +40,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 16:00Z.** Order: (g3) LANDED, (g4) [gate RUNNING on a claimed Pi, claim name g6-red,
-  build/g4-gate.log], (p1) lone-genesis recover [reds being written, below], (g6) [red written; run on the same
+- **NOW, 2026-12-25 14:35Z.** Order: (g3) LANDED, (g4) [gate RUNNING on a claimed Pi, claim name g6-red,
+  build/g4-gate.log], (p1) lone-genesis recover [reds committed 39a20570, agree mend written, node level next, below], (g6) [red written; run on the same
   claim after (g4)'s gate: develop via REMOTE=wt-chain2 tree build/wt-g6, then 0.14.2 tree build/wt-g6-0142],
   (g5) [reds then code; the agreement class added], then parts 6, 3 (with the founders fix), 2, 4, 5, 7. Hosted
   CI: develop run 51799279190 (211b448b, carries (g3)) being followed (build/ci-211b448b.log). (g4) next: gate on a claimed Pi from wt-g4, write build/g4-gate-count.txt,
@@ -65,18 +65,26 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   and assertion, its setup gains the option, a new red beside it asserts the refusal without it; the setup change
   goes in the changelog with the behaviour change, and the test commit says why. Condition: using the option logs at
   WARN, naming the node and its statement that no other node can have counted its promises, and Status shows it once.
-  IN PROGRESS: worktree build/wt-lone, branch feature/lone-genesis-recover off develop 5c2a91a7; reds being written
-  in agree_registers_test.cpp beside the Recovery tests (recovered() helper ~1705, AClusterOfOne ~3591), the stub
-  API in the red commit. Reds planned: R1 AWipedLoneGenesisNodeHearingNobodyDoesNotVote (Cluster(world,3,{},true,1),
-  every slot written then moved onto {0,1,2}, node 0 crashed, 1 and 2's slot adverts withdrawn, restart wiped not
-  ready, cut off: not committed, why names RecoverOptions::alone, not ready); R2 ...RecoversOnceItsPeersAreHeard
-  (refused, then unblocked and adverts set back {0x0F}: commits with every register, a change commits); R3
-  ...FoundsNothingAlone (after the refusal a change from node 0 on the genesis set does not commit: the roster
-  hole at agree level); R4 AWipedClusterOfOneRefusesWithoutTheStatement; R5 TheAloneStatementIsRefusedWhereAnother
-  MemberIsKnown (why names the member); AClusterOfOne gains the option. Code: alone() only with the option, and then
-  the old check; "nobody" a failure naming the option; node.cpp: the option from NodeConfig (an operator statement),
-  WARN and Status once; (c) at node level: check whether the roster driver's found() can run before the served
-  gate's recovery (node.cpp ~905-990; the roster space store is not wrapped, ready_if_empty at node.cpp:908).
+  RULED further 2026-12-25 (the coordinating session, on this session's finding that node.cpp:905-911 serves the
+  roster space ready_if_empty, so a node that kept its id and lost its roster directory votes there from nothing):
+  the roster store is ready-if-empty only when this start created the node's identity; a kept id with an empty
+  roster store waits for recover() under the same alone rule. Same branch, same "Changed" entry, forced red seen
+  failing first. Conditions: (1) "this start created the identity" comes from the identity write itself, made
+  durable before the store is opened, never from the store being empty; a crash between creating the id and the
+  first vote restarts as a kept id and must recover (a lone new node states RecoverOptions{alone}), with its own
+  test; (2) the docs say where the identity lives relative to the state directory, and what each loss (whole wipe,
+  roster directory only, one space) does.
+  IN PROGRESS: worktree build/wt-lone, branch feature/lone-genesis-recover. Reds COMMITTED and pushed, 39a20570
+  (stub RecoverOptions ignored; snapshot worktree build/lone-red at that commit), in agree_registers_test.cpp
+  beside AClusterOfOneRecoversAtOnce (which now states the option): AWipedClusterOfOneRefusesWithoutTheStatement,
+  AWipedLoneGenesisNodeHearingNobodyDoesNotVote, ...RecoversOnceItsPeersAreHeard, ...FoundsNothingAlone,
+  TheAloneStatementIsRefusedWhereAnotherMemberIsKnown. Not yet run red: run filter 'Recovery.*' on a claimed Pi
+  from build/lone-red. Agree-layer mend WRITTEN, uncommitted in wt-lone (Recovery::another() replaces alone();
+  stated_alone set from the option; begin() refuses naming the other node; "nobody" finishes with nobody()).
+  Next: the node level: RecoverOptions from a NodeConfig operator statement, WARN and Status once; the roster
+  store's readiness from the identity write (find where node identity is created and persisted); the forced node
+  reds (kept id, lost roster directory: no roster vote, no roster of itself; crash between id creation and first
+  vote); docs/guide (the act, where identity lives, each kind of loss); CHANGELOG "Changed"; gate; rec.py p1.
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
@@ -1380,6 +1388,12 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-25, the roster store's readiness follows the identity, not emptiness (the coordinating session).** A
+  node that kept its id and lost its roster directory voted in the roster space from nothing (ready_if_empty,
+  node.cpp:905-911), wider than the lone-genesis case. Ruled: ready-if-empty only when this start created the
+  identity, decided from the identity write made durable before the store opens; otherwise recover() under the
+  alone rule. Reason: a new id has answered nothing; a kept id may have, and an empty store cannot tell which.
 
 - **The founders hole is fixed in 0.16.0, in placement part 3 (the coordinating session, 2026-12-25).** A slot no
   acceptor has recorded takes version 0 from the agreed roster at a sequence named in the founding request, the
