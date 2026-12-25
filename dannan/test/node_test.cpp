@@ -432,6 +432,7 @@ class MeetingMac final : public crypto::Mac {
 // the tag on its half of the handshake, when its record is already in it: the join completes, under TSan nothing races, and
 // the change, which the handshake was too early to carry, still reaches the other node.
 TEST(Node, NodesJoinWhileAdvertsChangeAndNothingIsShared) {
+  std::atomic<bool> b_started{false};
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
@@ -450,7 +451,6 @@ TEST(Node, NodesJoinWhileAdvertsChangeAndNothingIsShared) {
   Node b(io.context, b_root.ports(), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
   a.context().nodes().advertise("interest", before);
   b.context().nodes().advertise("interest", before);
-  std::atomic<bool> b_started{false};
   a_tags.arm([&] { a.context().nodes().advertise("interest", during); });
   b_tags.arm([&] {
     b_started.wait(false);
@@ -3157,14 +3157,16 @@ TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
   std::thread stopping;
   std::promise<void> met;
   bool closed_first = false;
+  (void)a->context().routes().call(*record_of(*a, b_id), held, {}, sched::FrameType::control, 30s, io.context.get_executor(),
+                                   [&](net::CallOutcome outcome) { waiting.set_value(std::move(outcome)); });
+  ASSERT_EQ(holding.get_future().wait_for(10s), std::future_status::ready);
+  // Armed after the last early return, so it never runs with stopping, met or closed_first gone; only the news
+  // frame below meets it.
   meeting.met = [&] {
     stopping = std::thread([&] { a->stop(); });
     closed_first = failed.wait_for(10s) == std::future_status::ready;
     met.set_value();
   };
-  (void)a->context().routes().call(*record_of(*a, b_id), held, {}, sched::FrameType::control, 30s, io.context.get_executor(),
-                                   [&](net::CallOutcome outcome) { waiting.set_value(std::move(outcome)); });
-  ASSERT_EQ(holding.get_future().wait_for(10s), std::future_status::ready);
   (void)b.context().routes().call(*record_of(b, a_id), news, net::Bytes(told), sched::FrameType::control, 2s, io.context.get_executor(),
                                   [](net::CallOutcome) {});
   const bool was_met = met.get_future().wait_for(20s) == std::future_status::ready;
