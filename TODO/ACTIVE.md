@@ -222,6 +222,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   node that is down and never fails it, where the real transport fails it; a caller with no deadline of its own
   waits for good. Dagda proved it in its own fixture (red ce4160fd3, green 7d7e700c2 on its branch) and wraps it.
   To do: a red in Dannan's own sim tests first, then the maintainer's yes before any change.
+  (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
+  a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
+  view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
+  vote, the caller's deadline kept); one class per batch; a caller's change meeting a pending marked batch on one
+  name promotes that batch to control (priority inheritance) rather than overtaking it. Mimir's side: its
+  build/designs/write-path-rethink.md sections 4.4 and 6 (g), not yet approved by the maintainer.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
