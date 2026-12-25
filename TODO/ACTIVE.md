@@ -130,9 +130,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   made as plain forget), a4fbb64e the code and docs (CHANGELOG, guide/transactions.md, upgrading.md), 2281bebc the
   coordinating session's extra case ARepeatedConditionalForgetDeclinesOverAValueWrittenAfterTheFirst (node 0's
   first round tuned to 20 s, the repeat held while member 3 writes). Shape accepted, Ath told. Red snapshot
-  build/g4-red (stub plus all six tests). RUNNING 2026-12-25 on a claimed Pi (claim g4, its own remote directory):
-  the Release red on build/g4-red (Registers.*Conditional*), then the green on wt-g4 (Registers.*, RegistersTxn.*,
-  Notices.*), logs build/g4-red.log and g4-green.log. Then at the develop merge add kind 5 to (g3)'s NOTICE beside Time::after;
+  build/g4-red (stub plus all six tests). Reds SEEN 2026-12-25 (build/g4-red-full.log): five fail on the stub for
+  their reasons, the guard passes; ARepeated... failed in its setup there (no silent-member pass), so a second
+  snapshot build/g4-red3 (the pass, an unconditional forget) shows it at its point: the repeat commits over "w"
+  (agree_registers_test.cpp:1313). Green on wt-g4: Registers.*, RegistersTxn.*, Notices.* 63 of 63. Then at the develop merge add kind 5 to (g3)'s NOTICE beside Time::after;
   gate, rec.py 'g4', land.
   (g5) IN 0.16.0, after (g4), before part 6 (the maintainer, 2026-12-25: "Dannan 0.16.0"; Decisions). Dagda's ask, background work under user load (the maintainer's ruling
   to Dagda: a reserved share for background work, never zero; all of an idle node; rising with the backlog to
@@ -150,7 +151,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   first, so loader and speculative frames never leave while foreground frames queue. Control stays strict (law 1);
   the floor is between foreground and the two lower classes. The buffer pool (buffer_pool.cpp:62) charges its idle
   cached buffers as speculative and not reclaimable: under a floor they must not fill it (reclaimable, or kept
-  out of the floor's count). NEXT: the reds on feature/fair-shares.
+  out of the floor's count). Design SENT to the coordinating session 2026-12-25, with the consumer shape it asked for
+  (Ath, Ilmarinen, Louhi, Hearth run their own background work through the shares): Context::shares() ->
+  sched::Shares, demand(WorkClass, name) handles raising a node-wide share (largest demand wins, clamped to
+  [floor, bound]); defaults loader 10%, speculative 10%, bound 50%; per-class turn and byte deficits, ledger floor,
+  gate set_share, reclaimable buffer-pool lease, figures. Asked: largest not sum; floors per class or one 10%.
+  NEXT: its yes, then the reds on feature/fair-shares off develop after (g3) lands.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
