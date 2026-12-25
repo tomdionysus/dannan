@@ -1958,6 +1958,8 @@ struct Alone {
   struct Waiting {
     std::chrono::milliseconds after{};
     std::function<void()> task;
+    // Set by the cancel the schedule handed back.
+    std::shared_ptr<bool> cancelled = std::make_shared<bool>(false);
   };
   boost::asio::io_context io;
   test::SteppedTime time;
@@ -1977,7 +1979,7 @@ struct Alone {
             [](const identity::NodeId&, const std::string&) { return true; }, &time,
             [this](std::chrono::milliseconds after, std::function<void()> task) {
               waiting.push_back({after, std::move(task)});
-              return contract::Cancel([] {});
+              return contract::Cancel([cancelled = waiting.back().cancelled] { *cancelled = true; });
             },
             {}, std::move(adverts), tuning) {
     agreement.serve("alone", "alone", store);
@@ -1992,13 +1994,21 @@ struct Alone {
     io.restart();
     io.poll();
   }
-  // The wait asked for last is over.
+  // The wait asked for last is over; one cancelled runs nothing, as the contract says.
   void wake() {
     ASSERT_FALSE(waiting.empty());
     const auto task = std::move(waiting.back().task);
+    const bool cancelled = *waiting.back().cancelled;
     waiting.pop_back();
-    task();
+    if (!cancelled) task();
     settle();
+  }
+  // The waits booked and neither run nor cancelled.
+  std::vector<std::shared_ptr<bool>> live() const {
+    std::vector<std::shared_ptr<bool>> out;
+    for (const auto& each : waiting)
+      if (!*each.cancelled) out.push_back(each.cancelled);
+    return out;
   }
   size_t count(net::MessageType type) const {
     return static_cast<size_t>(std::count_if(asked.begin(), asked.end(), [type](const Asked& each) { return each.type == type; }));
@@ -3060,6 +3070,29 @@ TEST(PromiseLife, ARecoveryReadsNothingUntilItIsPast) {
   alone.wake();
   ASSERT_EQ(alone.asked.size(), 1u);
   EXPECT_EQ(alone.asked[0].type, net::message::agree_names);
+}
+
+// A change that ends before its deadline takes back the wait it booked for it (0.16.0, the
+// coordinating session's ruling): nothing it held stays booked once it has told its outcome.
+TEST(CancelledWaits, AChangeEndedEarlyTakesBackItsDeadline) {
+  Proposing proposing(5000ms);
+  ASSERT_FALSE(proposing.live().empty());
+  proposing.promise();
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 3u);
+  for (const size_t i : {3u, 4u}) proposing.answer(i, encode(AcceptAnswer{}));
+  ASSERT_TRUE(proposing.out);
+  ASSERT_TRUE(proposing.out->committed) << proposing.out->why;
+  for (const auto& each : proposing.waiting) EXPECT_FALSE(each.after == 5000ms && !*each.cancelled) << "the change's deadline is still booked";
+}
+
+// An agreement destroyed takes back every wait it booked: a change's deadline, a retry and a sweep
+// (0.16.0, the coordinating session's ruling), so nothing of it is left on the schedule.
+TEST(CancelledWaits, AnAgreementDestroyedTakesBackEveryWait) {
+  auto proposing = std::make_unique<Proposing>(5000ms);
+  const auto live = proposing->live();
+  ASSERT_FALSE(live.empty());
+  proposing.reset();
+  for (const auto& each : live) EXPECT_TRUE(*each) << "a wait outlived its agreement";
 }
 
 Change appending(std::string_view text) {
