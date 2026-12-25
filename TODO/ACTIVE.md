@@ -374,8 +374,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   answers before the fallback, a catch-all included: NOT met today (the router takes the first fitting route in
   registration order, server.cpp:85-116; StaticSite is a tail route), so the fallback ranks last, with its own red;
   user apps follow the same rule (the maintainer), so base, filled page and reserved names are StaticSite options,
-  the admin site one user. Open with the coordinating session: the "~" escape (answered: admin Api, marked routes)
-  and "metrics" reserved (no objection).
+  the admin site one user. "metrics" reserved like health and ready (root only). The "~" escape (G), narrower form,
+  awaiting the coordinating session's confirmation: on routes that mark it, in the admin kit's Api, a captured decoded
+  parameter matching ^~+(|\.|\.\.)$ loses one leading "~"; red: "~","~.","~..","~~","~~." give "",".","..","~","~.",
+  and "~bob","~foo.","~~x" unchanged; an unmarked route gets all unchanged.
   (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
   a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
   view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
