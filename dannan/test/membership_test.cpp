@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cerrno>
 #include <filesystem>
 #include <fstream>
@@ -21,6 +22,7 @@
 #include <tuple>
 #include <utility>
 
+#include "dannan/net/codec.h"
 #include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -392,26 +394,173 @@ TEST(Membership, IgnoresIncompleteRecordsAndItself) {
   EXPECT_EQ(members.all().size(), 1u);
 }
 
-// The newer record wins; a direct observation of an older one only refreshes
-// liveness, so gossip that superseded a handshake's record is not undone.
-TEST(Membership, TheNewerRecordWinsAndDirectOnlyRefreshes) {
+// The newer record wins, gossiped or direct. The owner's own record, from its handshake or a push
+// on its own connection, also replaces a held stamp ahead of this node's wall (Dagda's finding,
+// ruled for 0.16.0): such a stamp no owner gave yet, so it cannot outlast the owner's next direct
+// word. A held stamp at or behind the wall is honest, and an older handshake leaves it in place.
+TEST(Membership, TheNewerRecordWinsAndTheOwnerReplacesAStampAheadOfTheWall) {
   Clocks clocks;
   auto members = make(clocks);
+  const auto wall = clocks.wall.unix_ms();
   auto first = node(2, "10.0.0.2");
-  first.seen_unix_ms = 100;
+  first.seen_unix_ms = wall - 100;
   first.capabilities = 0;
   members.observe(first);
   auto older = first;
-  older.seen_unix_ms = 50;
+  older.seen_unix_ms = wall - 150;
   older.capabilities = capability_inbound;
+  members.observe(older);
+  EXPECT_FALSE(members.inbound_capable(first.id)) << "older gossip moves nothing";
   members.observe(older, true);
-  EXPECT_FALSE(members.inbound_capable(first.id));
+  EXPECT_FALSE(members.inbound_capable(first.id)) << "nor does an older handshake against an honest stamp";
   EXPECT_TRUE(members.directly_reachable(first.id));
+
+  auto ahead = first;
+  ahead.seen_unix_ms = wall + 500;
+  members.observe(ahead);
+  auto owner = first;
+  owner.seen_unix_ms = wall;
+  owner.capabilities = capability_inbound;
+  members.observe(owner, true);
+  EXPECT_TRUE(members.inbound_capable(first.id)) << "a handshake replaces a held stamp ahead of this wall";
+
   auto newer = first;
-  newer.seen_unix_ms = 200;
-  newer.capabilities = capability_inbound;
+  newer.seen_unix_ms = wall + 1000;
   members.observe(newer);
-  EXPECT_TRUE(members.inbound_capable(first.id));
+  EXPECT_FALSE(members.inbound_capable(first.id)) << "and a newer copy wins";
+}
+
+// The record a node is held by, or an empty one.
+NodeRecord held(const Membership& members, const identity::NodeId& id) {
+  for (const auto& record : members.all())
+    if (record.id == id) return record;
+  return {};
+}
+
+// A handshake carries the owner's record as it was when the handshake began. One that began
+// before an advert change and finishes after this node holds the gossip of that change must not
+// put the old advert back: a watcher would see the value go back and forth.
+TEST(Membership, AStaleHandshakeNeverUndoesNewerGossip) {
+  Clocks clocks;
+  auto members = make(clocks);
+  auto owner = Membership(node(2, "10.0.0.2"), 30s, &clocks.steady, &clocks.wall);
+  EXPECT_TRUE(owner.set_advert("used", u64_advert(1)));
+  clocks.wall.advance(10ms);
+  const auto stale = owner.self();
+  clocks.wall.advance(10ms);
+  EXPECT_TRUE(owner.set_advert("used", u64_advert(2)));
+  const auto fresh = owner.self();
+  clocks.wall.advance(10ms);  // gossip is heard after it was made
+  members.observe(fresh);
+  members.observe(stale, true);
+  EXPECT_EQ(held(members, fresh.id).advert_u64("used"), 2u);
+}
+
+// The skew exception, bounded: where the owner's clock runs ahead of this node's, within the
+// tolerance, its gossip is held ahead of this wall, so a stale handshake can replace it. That
+// lasts only while the held stamp is ahead of this wall; once the wall passes it, nothing goes back.
+TEST(Membership, AnOwnerAheadWithinTheToleranceRegressesOnlyUntilTheWallPassesItsStamp) {
+  Clocks clocks;
+  auto members = make(clocks);
+  const auto skew = 30s;
+  ASSERT_LT(std::chrono::milliseconds(skew), RosterLimits{}.stamp_tolerance);
+  test::SteppedWall owner_wall(clocks.wall.unix_ms() + static_cast<uint64_t>(std::chrono::milliseconds(skew).count()));
+  auto owner = Membership(node(2, "10.0.0.2"), 30s, &clocks.steady, &owner_wall);
+  EXPECT_TRUE(owner.set_advert("used", u64_advert(1)));
+  const auto stale = owner.self();
+  owner_wall.advance(10ms);
+  EXPECT_TRUE(owner.set_advert("used", u64_advert(2)));
+  const auto fresh = owner.self();
+  members.observe(fresh);
+  EXPECT_EQ(held(members, fresh.id).seen_unix_ms, fresh.seen_unix_ms) << "within the tolerance, kept as it came";
+  members.observe(stale, true);
+  EXPECT_EQ(held(members, fresh.id).advert_u64("used"), 1u) << "the bounded regression: the held stamp was ahead of this wall";
+  members.observe(fresh);
+  EXPECT_EQ(held(members, fresh.id).advert_u64("used"), 2u) << "the next gossip restores it";
+
+  clocks.wall.advance(skew + 20ms);  // past the change, stamped a millisecond past the owner's wall
+  ASSERT_GT(clocks.wall.unix_ms(), fresh.seen_unix_ms);
+  members.observe(stale, true);
+  EXPECT_EQ(held(members, fresh.id).advert_u64("used"), 2u) << "once this wall passes the held stamp, nothing goes back";
+}
+
+// The stamp a record is held by.
+uint64_t held_stamp(const Membership& members, const identity::NodeId& id) {
+  for (const auto& record : members.all())
+    if (record.id == id) return record.seen_unix_ms;
+  return 0;
+}
+
+// The host a record is held with.
+std::string held_host(const Membership& members, const identity::NodeId& id) {
+  for (const auto& record : members.all())
+    if (record.id == id) return record.host;
+  return {};
+}
+
+// A gossiped stamp is held to this node's wall plus RosterLimits::stamp_tolerance, so a record
+// stamped far ahead (a forger's, or one from a node whose clock once ran fast) cannot pin the
+// owner's record: it is replaced at the owner's next direct word, and by the owner's own gossip
+// once its wall passes the clamp.
+TEST(Membership, AForgedFarFutureRecordIsClampedAndTheOwnerReplacesIt) {
+  Clocks clocks;
+  auto members = make(clocks);
+  const auto tolerance = static_cast<uint64_t>(RosterLimits{}.stamp_tolerance.count());
+  ASSERT_GT(tolerance, 0u);
+  const auto start = clocks.wall.unix_ms();
+
+  auto within = node(3, "10.0.0.3");
+  within.seen_unix_ms = start + tolerance;
+  members.observe(within);
+  EXPECT_EQ(held_stamp(members, within.id), start + tolerance) << "a stamp within the tolerance is kept as it came";
+
+  auto forged = node(2, "10.6.6.6");
+  forged.seen_unix_ms = UINT64_MAX - 1;
+  members.observe(forged);
+  EXPECT_EQ(held_stamp(members, forged.id), start + tolerance);
+
+  // The owner's handshake, stamped by its own wall, wins at once.
+  auto owner = node(2, "10.0.0.2");
+  owner.seen_unix_ms = start;
+  members.observe(owner, true);
+  EXPECT_EQ(held_host(members, owner.id), "10.0.0.2");
+
+  // Forged again by gossip: clamped again, and beaten by the owner's gossip once its wall passes.
+  members.observe(forged);
+  EXPECT_EQ(held_host(members, owner.id), "10.6.6.6");
+  clocks.wall.advance(std::chrono::milliseconds(tolerance + 1));
+  owner.seen_unix_ms = clocks.wall.unix_ms();
+  members.observe(owner);
+  EXPECT_EQ(held_host(members, owner.id), "10.0.0.2");
+}
+
+// A roster persisted before the clamp, holding a stamp near the top of a u64, loads clamped, so an
+// upgrade clears a record stuck that way.
+TEST(Membership, APersistedFarFutureStampLoadsClamped) {
+  test::TempDir dir;
+  const auto path = dir.path() / "members";
+  Clocks clocks;
+  auto stuck = node(2, "10.6.6.6");
+  stuck.seen_unix_ms = UINT64_MAX - 1;
+  {
+    net::Writer writer;
+    writer.raw(std::array<uint8_t, 8>{'D', 'N', 'N', 'M', 'E', 'M', '0', '1'});
+    writer.u32(1);
+    encode(writer, stuck);
+    writer.u64(UINT64_MAX - 1);
+    writer.u32(0);
+    const auto& bytes = writer.data();
+    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  }
+  auto members = make(clocks, path);
+  const auto tolerance = static_cast<uint64_t>(RosterLimits{}.stamp_tolerance.count());
+  EXPECT_EQ(held_stamp(members, stuck.id), clocks.wall.unix_ms() + tolerance);
+  EXPECT_FALSE(listed(members.active(), stuck.id)) << "known, not live";
+  clocks.wall.advance(std::chrono::milliseconds(tolerance + 1));
+  auto owner = node(2, "10.0.0.2");
+  owner.seen_unix_ms = clocks.wall.unix_ms();
+  members.observe(owner);
+  EXPECT_EQ(held_host(members, owner.id), "10.0.0.2") << "the owner's gossip wins once its wall passes the clamp";
 }
 
 TEST(Membership, UnknownNodesReportCapableAndSelfReportsItsOwnCapabilities) {

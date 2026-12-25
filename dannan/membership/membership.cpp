@@ -23,6 +23,12 @@ namespace {
 // millisecond; and past the last change, for several changes within one.
 uint64_t changed_stamp(const contract::WallClock& wall, uint64_t last) { return std::max(wall.unix_ms() + 1, last + 1); }
 
+// The latest stamp taken from a record at this wall: a stamp past it is held there.
+uint64_t stamp_limit(uint64_t wall, std::chrono::milliseconds tolerance) {
+  const auto ahead = static_cast<uint64_t>(std::max<int64_t>(tolerance.count(), 0));
+  return wall > UINT64_MAX - ahead ? UINT64_MAX : wall + ahead;
+}
+
 }  // namespace
 namespace {
 
@@ -62,7 +68,9 @@ void Membership::load() {
   const auto stale = now - _dead_after - std::chrono::milliseconds(1);
   for (uint32_t i = 0; i < count; ++i) {
     auto node = decode(reader, _limits.records);
-    const uint64_t heard = reader.u64();
+    // Stamps from before the clamp, or from a wall since set back, are held as observe() holds them.
+    const uint64_t heard = std::min(reader.u64(), wall);
+    node.seen_unix_ms = std::min(node.seen_unix_ms, stamp_limit(wall, _limits.stamp_tolerance));
     if (node.id == identity::NodeId{} || node.id == _self.id || node.host.empty() || !node.port) throw net::DecodeError("bad known-node roster entry");
     const auto id = node.id;
     const auto seen = wall > heard ? std::min(stale, now - std::chrono::milliseconds(wall - heard)) : stale;
@@ -228,13 +236,14 @@ void Membership::observe(NodeRecord record, bool direct) {
   {
     contract::Lock lock(_mutex);
     if (record.id == _self.id) return;
+    const auto wall = _wall->unix_ms();
+    record.seen_unix_ms = std::min(record.seen_unix_ms, stamp_limit(wall, _limits.stamp_tolerance));
     for (const auto& [_, reset] : _resets) {
       if (!reset.matches_endpoint(record.host, record.port) || !reset.matches_node(record.id)) continue;
       // Only the node itself, or gossip newer than the reset, brings it back.
       if (!direct && record.seen_unix_ms <= reset.reset_unix_ms) return;
     }
     const auto now = _time->now();
-    const auto wall = _wall->unix_ms();
     // Gossip hears of a node when it last spoke for itself, the stamp its record carries, as a reload
     // does (order 114): never later than now, so a stamp ahead of this wall counts as now.
     const uint64_t spoke_ms = direct ? wall : std::min(wall, record.seen_unix_ms);
@@ -256,9 +265,10 @@ void Membership::observe(NodeRecord record, bool direct) {
       const bool association_changed = known.record.host != record.host || known.record.port != record.port ||
                                        known.record.failure_domain != record.failure_domain || known.record.capabilities != record.capabilities ||
                                        known.record.path_class != record.path_class;
-      // A handshake carries the record as it was then, which gossip may have
-      // superseded: the newer record wins, direct only refreshes liveness.
-      const bool newer = record.seen_unix_ms > known.record.seen_unix_ms;
+      // The newer stamp wins. A stamp ahead of this wall no owner gave yet (a forger's, held at
+      // the wall plus the tolerance, or a fast clock's): the owner's own record replaces it. A
+      // handshake's copy older than honest gossip held is not taken, so nothing goes back.
+      const bool newer = record.seen_unix_ms > known.record.seen_unix_ms || (direct && known.record.seen_unix_ms > wall);
       if (newer) {
         known.record = std::move(record);
         known.seen = std::max(known.seen, spoke);
