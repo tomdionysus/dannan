@@ -64,7 +64,9 @@ struct DANNAN_API RosterLimits {
   // own records until the owner's wall passed it (Dagda's finding). The trade: a node whose
   // wall runs further ahead than this has its gossiped stamps held back to the receiver's, so
   // two of its changes gossiped within one millisecond of the receiver's wall keep the first.
-  // The owner's own record, direct, wins whatever its stamp.
+  // The owner's own record, direct, replaces a held stamp ahead of the wall. A node whose wall
+  // runs ahead by less than this can have a stale handshake replace its newer gossip, until the
+  // receiver's wall passes the held stamp.
   std::chrono::milliseconds stamp_tolerance{std::chrono::minutes(1)};
 };
 
@@ -121,10 +123,9 @@ class DANNAN_API Membership {
 
   // A record heard of: from the node's own authenticated connection
   // (`direct`) or from gossip. Its stamp is held to the wall plus
-  // RosterLimits::stamp_tolerance. Between gossiped copies the newer (by
-  // seen_unix_ms) wins; the owner's direct record wins whatever the stamps,
-  // so a handshake's copy older than gossip already held is taken until the
-  // next gossip carrying the newer one. Gossip counts
+  // RosterLimits::stamp_tolerance. The newer (by seen_unix_ms) wins; the
+  // owner's direct record also replaces a held stamp ahead of this wall, so a
+  // handshake's older copy never undoes honest gossip. Gossip counts
   // the node as heard when it last spoke for itself (its record's stamp, on
   // this node's wall, never later than now), so a node dead for hours is not
   // made active by a relay; it assumes the walls agree to well within

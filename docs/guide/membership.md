@@ -13,15 +13,19 @@ change to a node's own record (a new advert, say) can also be pushed straight to
 (dannan::Nodes::advertise with a deadline), for a hosted system that must know its peers hold it.
 
 Which copy wins. A record carries the wall time its node last changed it (`seen_unix_ms`). Between
-gossiped copies the newer one wins. A record from the node itself, its handshake or a push on its own
-connection, wins whatever the stamps: gossip carries no signature, so a copy stamped far ahead, by a
-member forging it or by a node whose clock once ran fast, could otherwise pin the node's address, adverts
-and failure domain until the node's own wall caught up. For the same reason a gossiped stamp, and a stamp
-loaded from the roster file, is held to the node's own wall plus `RosterLimits::stamp_tolerance` (a
-minute by default, in `NodeConfig::roster_limits`). The trade: a handshake's copy older than gossip
-already held is taken, until the next exchange carries the newer copy, one heartbeat; and a node whose wall
-runs further ahead of a peer's than the tolerance has its stamps held back to the peer's, so two of its
-changes reaching that peer within one millisecond of the peer's wall keep the first until the next. In
+gossiped or direct copies the newer one wins. A record from the node itself, its handshake or a push on
+its own connection, also replaces a held copy whose stamp is ahead of this node's wall: gossip carries no
+signature, so a copy stamped far ahead, by a member forging it or by a node whose clock once ran fast,
+could otherwise pin the node's address, adverts and failure domain until the node's own wall caught up.
+For the same reason a gossiped stamp, and a stamp loaded from the roster file, is held to this node's
+wall plus `RosterLimits::stamp_tolerance` (a minute by default, in `NodeConfig::roster_limits`). A held
+stamp at or behind the wall is honest, so a handshake carrying an older copy (the record as it was when the
+handshake began) never undoes newer gossip. The bounded exception: a node whose wall runs ahead of this
+one's, by less than the tolerance, has its gossip held ahead of this wall, and a stale handshake of its can
+replace that copy until the next exchange; it stops once this wall passes the held stamp. A node whose
+wall runs further ahead than the tolerance has its stamps held back, so two of its changes reaching a
+peer within one millisecond of the peer's wall keep the first until the next. A member re-sending forged
+stamps alternates with the owner's word; signed records end that. In
 certificate mode a node's id is pinned at the handshake, so a wrong address isolates a node and never
 impersonates it; in key mode every key holder is trusted with every record. Owner-signed records are on
 the 0.17.0 list.
