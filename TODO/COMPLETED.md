@@ -27,6 +27,10 @@ session 2026-12-24, widened 2026-12-25).
 - Sanitizers on the 50-test set (CancelledWaits, TimeWait, Completion, ContractCompletion, WorkerPool, the three
   destroy cases): ASan plus UBSan 50 of 50, TSan 50 of 50, no report. After-end counts over 2087 crashes in 698
   clusters: 0 in all but two, at most 2; max_after_end 16.
+  CORRECTED 2026-12-25: both were FILTERED runs on that 50-test set, not the whole suite, so (g3) had no
+  whole-suite sanitizer run before landing. Hosted asan then went red on the landing, 211b448b (run 51799279190,
+  LeakSanitizer at exit in SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound, a test outside the set); mended
+  on fix/sim-outcome-lifetime. Whole-suite ASan+UBSan and TSan on develop follow, before (g4) lands.
 - Gate at 86f0fbc5, develop's tip merged in: dannan_tests 3240 of 3240; docs clean.
 
 ## The owner's record and the stamp clamp, in 0.16.0 (2026-12-25)

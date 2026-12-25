@@ -52,7 +52,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   build/wt-simfix), `out` before `nodes`, and audit every sim_*_test.cpp and node_test.cpp for a callback target
   declared after the SimNodes or Node it waits on, fixing each. LANDED 3fa74943 (audit: 8 sim_nodes tests and 4
   helpers, the sim_return and sim_hold Beds, 11 node_test tests, the founding test via shared_ptr); hosted run
-  51806413916 following, it is the proof. Two additions: (1) why the local ASan+UBSan 50/50 on (g3) missed it. FOUND: same ASAN_OPTIONS
+  51806413916 following, it is the proof. The coordinating session, 15:35Z: (1) squash only after a green build
+  and gate, never before; if 51806413916 is red, revert 3fa74943 on develop at once and mend on the branch. (2) the
+  holders left below their node made safe too: 1bd1710f on the branch, NOT LANDED (began by value, the map's value
+  by value, b_started above Io, ARestart's meeting armed after its last early return). (3) the (g3) record
+  corrected (filtered runs); whole-suite ASan+UBSan and TSan on develop before (g4) lands. RUNNING: gate of the
+  branch (develop plus 1bd1710f) with SAN="address thread" on the g6-red claim, build/simfix-gate.log.
+  (g4) GATE PASSED 3246 of 3246, docs clean (build/g4-gate-count.txt); lands after the sanitizer runs. Two additions: (1) why the local ASan+UBSan 50/50 on (g3) missed it. FOUND: same ASAN_OPTIONS
   and LSan on as hosted, and the run reached exit; it ran a chosen 50-test filter that left out the SimNodes
   tests, so the leaking test never ran. Mended: build/gate-remote.sh takes SAN="address thread" and runs each over
   the WHOLE suite exactly as tools/ci.sh asan and tsan do (gate-on.sh passes SAN). (2) the (g3) NOTICE must say
