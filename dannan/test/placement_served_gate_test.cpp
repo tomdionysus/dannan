@@ -71,6 +71,7 @@ struct Fakes {
   std::vector<std::function<void(RosterOutcome)>> reads;
   std::vector<std::pair<uint64_t, std::function<void(RosterOutcome)>>> raises;
   std::vector<std::pair<std::string, std::function<void(agree::Outcome)>>> recoveries;
+  std::vector<std::chrono::milliseconds> recovery_deadlines;
   std::vector<std::pair<std::chrono::milliseconds, std::function<void()>>> waits;
 
   ServedGatePorts ports() {
@@ -88,7 +89,8 @@ struct Fakes {
     out.acknowledge = [this](uint64_t sequence, std::chrono::milliseconds, boost::asio::any_io_executor, std::function<void(RosterOutcome)> done) {
       raises.emplace_back(sequence, std::move(done));
     };
-    out.recover = [this](const std::string& space, std::chrono::milliseconds, boost::asio::any_io_executor, std::function<void(agree::Outcome)> done) {
+    out.recover = [this](const std::string& space, std::chrono::milliseconds deadline, boost::asio::any_io_executor, std::function<void(agree::Outcome)> done) {
+      recovery_deadlines.push_back(deadline);
       recoveries.emplace_back(space, std::move(done));
     };
     // Its cancel is never called here: the tests run or drop the waits themselves.
@@ -348,6 +350,21 @@ TEST(ServedGate, ARestoreRefusesEverySpaceUntilEachHasRecovered) {
   EXPECT_TRUE(hearth->ready());
   EXPECT_TRUE(dagda->ready());
   EXPECT_TRUE(fakes.raises.empty());
+}
+
+// A restored space recovers within the derived deadline (agree::recovery_deadline): the step's own deadline after
+// the recovery's wait for adverts, so a peer's reply can arrive before it ends (s1).
+TEST(ServedGate, ARestoredSpaceRecoversWithinTheDerivedDeadline) {
+  Fakes fakes;
+  fakes.kept = record_of(1, {"hearth"});
+  ServedGate gate(fakes.ports());
+  const auto hearth = gate.wrap("hearth", store_of(fakes));
+  gate.start();
+  fakes.settle();
+  fakes.read(done_with(3));
+  ASSERT_EQ(fakes.recovery_deadlines.size(), 1u);
+  EXPECT_EQ(fakes.recovery_deadlines[0], agree::recovery_deadline(5s));
+  EXPECT_GT(fakes.recovery_deadlines[0], 5s);
 }
 
 TEST(ServedGate, ASpaceThatCannotRecoverStaysRefusedAndNamed) {
