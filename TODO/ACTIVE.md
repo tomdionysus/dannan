@@ -40,7 +40,19 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 18:40Z. (p1) RULED (the coordinating session): M1 then M2, red first, on
+- **NOW, 2026-12-25 19:30Z. (p1) M1 WRITTEN, NOT YET BUILT.** feature/lone-genesis-recover (build/wt-lone), pushed:
+  dcdc5e7c the reds (agree_caspaxos_test.cpp, TEST(CatchUp, ...): the count for 2 to 5 nodes with odd sizes
+  unchanged, refusals it can spare, a competitor below, above every majority, and above during the read for 2, 3 and
+  4 nodes, a node that kept its promises), with Attempt::catching_up() a stub that only checks its arguments;
+  b40ce002 the fix: catching_up(self) takes self out of the recipients, Attempt::needed() is size - majority + 1 for
+  the catching-up set, lost() counts only those asked; catch_up_on (agreement.cpp:3515) builds its own Run with
+  no fast path, finish_moves and raise 0 as before; the safety argument in caspaxos.h at catching_up() and
+  agreement.h at catch_up(). CORRECTION to send the coordinating session with the result: the rule is
+  "size - majority + 1 of the others, self never counted", which equals "self counted as one" only for an even
+  size; for an odd size it is a majority from the others, unchanged. Condition (b): the not-wiped case needs no
+  telling apart, since self is never counted (the others meet every majority whether self is in it or not) and the
+  install keeps a higher promise; tested. NEXT: on a claimed Pi, build dcdc5e7c and run CatchUp.* red, then b40ce002
+  with CatchUp.*:Recovery.*:Node.*Roster* (the node roster test stays red until M2); then M2. Earlier, 18:40Z: (p1) RULED (the coordinating session): M1 then M2, red first, on
   feature/lone-genesis-recover (build/wt-lone, tip 194849e0).** p1-why run (claim released): both reds failed as
   diagnosed, and both guards GREEN on develop without (p1), 2 of 2.
   M1 (proven red, Recovery.AWipedNodeOfTwoRecoversFromItsOnePeer: "not committed within the deadline: this acceptor
