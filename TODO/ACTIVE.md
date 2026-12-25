@@ -69,14 +69,23 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   2026-12-25, each failing for its reason: CancelledWaits.AChangeEndedEarlyTakesBackItsDeadline ("the change's
   deadline is still booked"), CancelledWaits.AnAgreementDestroyedTakesBackEveryWait ("a wait outlived its
   agreement"), Completion.AFinishCancelsItsBookedDeadline (live 1, cancelled 0),
-  WorkerPool.OnAScheduleAStopTakesBackItsBookedTurn (live 1). Still owed: the TimeWait reds (the filter matched no
-  TimeWait test; find their suite name), and IocCheck: 5333bcd0 removed agreement.cpp's real-timer wait, so its
-  'real timer' exception is unused and comes off the list in wt-g3. Next: green on wt-g3 with the named suites
-  (Agreement, Registers, Node, Sim*, PlacementRosterDriver*, PlacementServedGate*, ContractCompletion*, IocCheck);
-  the ASan red (a wait outliving its io context) and the TSan red
-  (WorkerPool.OnAScheduleAStopWaitsForATurnAlreadyRunning) on sanitizer builds; gate once after merging develop's
-  tip, rec.py key 'g3', land, counts to the coordinating session (which asked that every red be behavioural, not a
-  compile failure: they are), follow CI, tell it the shape is final.
+  WorkerPool.OnAScheduleAStopTakesBackItsBookedTurn (live 1), TimeWait.ACancelAfterTheFireBeforeTheExecutorRuns...
+  (ran after cancel), TimeWait.ACancelDropsWhatTheTaskHeldAtOnce (still held). WorkerPool.OnAScheduleAStopWaitsFor
+  ATurnAlreadyRunning is the TSan red (plain build: undefined behaviour, it hung; its told-wait race fixed with a work
+  guard and run_one_for, accepted); OnAScheduleATaskMayStopItsOwnPool is a guard, green on the old code (record it
+  so). IocCheck: agreement.cpp's 'real timer' exception removed (unused since 5333bcd0). First green: 12 failures
+  (Agreement, RegistersTxn, Simulation, SimNodes): calls that end after their agreement has gone end through their
+  booked wait firing on the closed core, and take_back_all dropped them. RULED (the coordinating session,
+  2026-12-25): bring-forward, never drop. Core's book now keeps each wait's task with its Cancel; whichever takes it
+  out first runs or drops it (at most once); take_back_all cancels each wait and posts its task to the core's
+  executor; nothing is booked after the end. Uncommitted in wt-g3; the rerun of the 12 is on a claimed Pi. The
+  conditions, each a forced case: (1) a call so ended answers with the agreement or node gone as its reason, never a
+  deadline: assert it in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds and one sim crash case; (2) a
+  brought-forward task touches only the closed core: CancelledWaits and the destroy cases under ASan once, and TSan;
+  (3) executor stopped first, then the agreement destroyed: the waiting call still ends (say which: the posted task
+  runs when the executor runs again); (4) at most once: the fire taken by the book, then the end, the task runs
+  once (and the reverse); (5) name the guard as a guard. Then: the sanitizer runs, gate once after merging develop's
+  tip, rec.py key 'g3', land, counts to the coordinating session, follow CI, tell it the shape is final.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
@@ -1301,6 +1310,12 @@ once they are on apt.
 
 ## Decisions
 
+- **An agreement's end brings its waits forward (2026-12-25, the coordinating session; (g3)).** At ~Agreement
+  every wait still booked is taken off the owner's schedule and its task posted to the core's executor at once,
+  never dropped; nothing is booked after. Why: calls waiting when a node goes end through their wait firing on the
+  closed core (RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds, the simulations' crashes), so dropping them was a
+  loss of function; bringing them forward ends those calls sooner and leaves nothing on the owner's schedule. The
+  core's book arbitrates, so a task runs at most once.
 - **The owner's record (2026-12-25, the coordinating session; Dagda's finding).** The newer stamp wins, or the
   owner's direct record where the held stamp is ahead of this wall; stamps are clamped to the wall plus
   RosterLimits::stamp_tolerance on observe and load. Why not "direct wins whatever the stamps": a handshake carries
