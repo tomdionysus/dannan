@@ -16,6 +16,7 @@
 #include <boost/asio/strand.hpp>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
@@ -41,7 +42,9 @@ namespace dannan::contract {
 /// Thread safety: every member may be called from any thread; nothing waits. The wait's own work
 /// (its timer, armed and cancelled) runs on a strand it makes over the executor given, so a
 /// cancel() racing the timer's arming is safe on a multi-threaded io_context (0.13.0; Dagda's TSan,
-/// 2026-11-29 and 2026-12-01). The task itself is posted to the executor given, as before.
+/// 2026-11-29 and 2026-12-01). The task itself is posted to the executor given, as before. A wait on
+/// a source that says when it moves makes no strand (0.16.0): one still watching when the io_context
+/// is gone holds nothing of it, so the source may let it go after.
 ///
 /// @code
 /// auto wait = contract::TimeWait::start(executor, time, time.now() + std::chrono::seconds(5),
@@ -82,8 +85,9 @@ class DANNAN_API TimeWait : public std::enable_shared_from_this<TimeWait> {
   void poll();
 
   const boost::asio::any_io_executor _executor;
-  // The wait's own work: the timer is armed, rearmed and cancelled only here.
-  const boost::asio::strand<boost::asio::any_io_executor> _strand;
+  // The wait's own work: the timer is armed, rearmed and cancelled only here. Made by begin() only for a source that
+  // does not say when it moves, before start() returns; never after.
+  std::optional<boost::asio::strand<boost::asio::any_io_executor>> _strand;
   const TimeSource& _time;
   const TimePoint _at;
   std::atomic<bool> _over{false};

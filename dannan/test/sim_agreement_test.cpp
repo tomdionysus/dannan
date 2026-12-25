@@ -2963,6 +2963,60 @@ TEST(Agreement, OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem) {
   for (size_t i = 0; i < changes.size(); ++i) EXPECT_TRUE(changes[i].expired()) << "change " << i << " is held past its Agreement";
 }
 
+// A store that votes only while `open` says so, the rest its inner store's.
+class ShutStore final : public agree::AcceptorStore {
+ public:
+  ShutStore(std::shared_ptr<agree::AcceptorStore> inner, std::shared_ptr<std::atomic<bool>> open) : _inner(std::move(inner)), _open(std::move(open)) {}
+  void load(agree::Slot slot, std::span<const agree::Name> names, bool every, bool values, std::function<void(agree::Held)> done) override {
+    _inner->load(slot, names, every, values, std::move(done));
+  }
+  void keep(agree::Slot slot, const agree::Held& held, std::function<void(Kept)> done) override { _inner->keep(slot, held, std::move(done)); }
+  bool ready() const override { return _open->load() && _inner->ready(); }
+
+ private:
+  std::shared_ptr<agree::AcceptorStore> _inner;
+  std::shared_ptr<std::atomic<bool>> _open;
+};
+
+// The placement paper, part 1 (0.16.0): every store a space is served from goes through the agreement's wrap, once,
+// before it votes, so the node's served-spaces gate holds it back; a serve refused as a duplicate wraps nothing, as
+// the gate would otherwise hold a second store for a space whose first still votes.
+TEST(Agreement, ServesEachStoreThroughItsWrap) {
+  World world(1);
+  Time time(world);
+  identity::NodeId self;
+  self.bytes[15] = 1;
+  std::vector<std::string> wrapped;
+  auto open = std::make_shared<std::atomic<bool>>(false);
+  auto agreement = std::make_unique<agree::Agreement>(
+      world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, agree::ReplicaSet::of({self}, 0)},
+      [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
+         std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
+      [](const identity::NodeId&, const std::string&) { return true; }, &time,
+      [&world](std::chrono::milliseconds after, std::function<void()> task) { world.after(static_cast<uint64_t>(after.count()), std::move(task)); },
+      agree::Agreement::Publish{}, agree::Agreement::Adverts{}, agree::Agreement::Tuning{}, agree::Agreement::Unknown{}, nullptr, nullptr,
+      [&wrapped, open](const std::string& space, std::shared_ptr<agree::AcceptorStore> store) -> std::shared_ptr<agree::AcceptorStore> {
+        wrapped.push_back(space);
+        return std::make_shared<ShutStore>(std::move(store), open);
+      });
+  agreement->serve("held", "held", std::make_shared<agree::MemoryStore>(world.io.get_executor(), true));
+  EXPECT_EQ(wrapped, (std::vector<std::string>{"held"}));
+  EXPECT_THROW(agreement->serve("held", "held", std::make_shared<agree::MemoryStore>(world.io.get_executor(), true)), std::invalid_argument);
+  EXPECT_EQ(wrapped.size(), 1u);
+
+  const auto change = [&] {
+    std::optional<agree::Outcome> out;
+    agreement->change("held", counter_slot, {agree::Name{'c'}}, {self}, 0, increment(), {}, 1000ms, world.io.get_executor(),
+                      [&out](agree::Outcome outcome) { out = std::move(outcome); });
+    EXPECT_TRUE(world.run_until([&] { return out.has_value(); }, 2'000'000));
+    return out.value_or(agree::Outcome{});
+  };
+  EXPECT_FALSE(change().committed) << "a store its wrap holds shut voted";
+  open->store(true);
+  const auto opened = change();
+  EXPECT_TRUE(opened.committed) << opened.why;
+}
+
 // A store that loads at once, a slot this node serves, and holds its keep's completion.
 class SlowKeepStore final : public agree::AcceptorStore {
  public:

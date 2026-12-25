@@ -329,6 +329,7 @@ TEST_F(FileStoreTest, ACrashAtEveryWriteLosesNoKeepAnswered) {
     total = disk.operations();
   }
   ASSERT_GT(total, 20u);
+  RecordProperty("cut_points", static_cast<int>(total));
   for (uint64_t cut = 1; cut <= total; ++cut)
     for (const bool tear : {false, true}) {
       SCOPED_TRACE("cut after " + std::to_string(cut) + (tear ? ", torn" : ""));

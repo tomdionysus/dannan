@@ -12,7 +12,7 @@
 namespace dannan::contract {
 
 TimeWait::TimeWait(boost::asio::any_io_executor executor, const TimeSource& time, TimePoint at, std::function<void()> fn)
-    : _executor(std::move(executor)), _strand(boost::asio::make_strand(_executor)), _time(time), _at(at), _fn(std::move(fn)) {}
+    : _executor(std::move(executor)), _time(time), _at(at), _fn(std::move(fn)) {}
 
 std::shared_ptr<TimeWait> TimeWait::start(boost::asio::any_io_executor executor, const TimeSource& time, TimePoint at, std::function<void()> fn) {
   std::shared_ptr<TimeWait> wait(new TimeWait(std::move(executor), time, at, std::move(fn)));
@@ -50,13 +50,14 @@ void TimeWait::begin() {
     if (_time.now() >= _at) fire();
     return;
   }
-  boost::asio::post(_strand, [self = shared_from_this()] { self->poll(); });
+  _strand.emplace(boost::asio::make_strand(_executor));
+  boost::asio::post(*_strand, [self = shared_from_this()] { self->poll(); });
 }
 
 void TimeWait::poll() {
   if (_over.load()) return;
   if (_time.now() >= _at) return fire();
-  if (!_timer) _timer = std::make_unique<boost::asio::steady_timer>(_strand);
+  if (!_timer) _timer = std::make_unique<boost::asio::steady_timer>(*_strand);
   _timer->expires_after(_time.wake_within(std::max(std::chrono::ceil<std::chrono::milliseconds>(_at - _time.now()), std::chrono::milliseconds(0))));
   _timer->async_wait([self = shared_from_this()](const boost::system::error_code& error) {
     if (!error) self->poll();
@@ -80,8 +81,9 @@ void TimeWait::fire() {
 void TimeWait::expire() {
   if (_over.load()) return;
   fire();
-  // The timer is the strand's: cancelled there, never beside its arming.
-  boost::asio::post(_strand, [self = shared_from_this()] {
+  // The timer is the strand's: cancelled there, never beside its arming. A watching wait has neither.
+  if (!_strand) return;
+  boost::asio::post(*_strand, [self = shared_from_this()] {
     if (self->_timer) self->_timer->cancel();
   });
 }
@@ -96,8 +98,9 @@ void TimeWait::cancel() {
     _watch = 0;
   }
   if (watch) _time.unwatch(watch);
-  // The timer is the strand's: cancelled there, never beside its arming.
-  boost::asio::post(_strand, [self = shared_from_this()] {
+  // The timer is the strand's: cancelled there, never beside its arming. A watching wait has neither.
+  if (!_strand) return;
+  boost::asio::post(*_strand, [self = shared_from_this()] {
     if (self->_timer) self->_timer->cancel();
   });
 }
