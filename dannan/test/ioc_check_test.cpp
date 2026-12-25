@@ -74,7 +74,6 @@ std::vector<Rule> rules() {
         {"supervise/node_program.cpp", root},
         // The waits that move onto a TimeSource in 0.17.0 (the maintainer, 2026-12-21: rule and exceptions; the list only
         // shrinks).
-        {"agree/agreement.cpp", later},
         {"agree/founding.cpp", later},
         {"contract/completion.h", later},
         {"listen/certificates.cpp", later},

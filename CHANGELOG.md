@@ -10,9 +10,15 @@
   called the task never runs and what it held is let go. A schedule of a program's own returns one (`[] {}`
   where nothing can be taken back). Used: `contract::Completion` takes back its deadline when answered; a
   `sched::WorkerPool` on a schedule takes back its turn at `stop()`, which waits for a turn already running
-  unless called from inside it; an `Agreement` takes back a change's or a sweep's deadline when it ends and every
-  wait it still holds when it is destroyed. `contract::TimeWait::cancel()` now takes the task back even after the
-  wait fired and before the executor ran it. No wire change. See docs/upgrading.md.
+  unless called from inside it; an `Agreement` takes back a change's or a sweep's deadline when it ends, and when
+  it is destroyed takes every wait it still holds off the schedule and brings it forward instead, posting its task
+  to the agreement's executor at once (a wait asked for after that is posted as it is asked, never booked);
+  `Agreement::brought_forward()` reads how many it brought forward. `contract::TimeWait::cancel()` now takes the
+  task back even after the wait fired and before the executor ran it. No wire change. See docs/upgrading.md.
+- Changed, as the coordinating session ruled with the cancellable schedule: a call still in flight when its
+  `Agreement` is destroyed now ends at once, not committed, with "the node is stopping" as its reason. Before, it
+  stayed unanswered until its deadline passed and then ended as not committed within the deadline. A change whose
+  run is let go unanswered, its executor destroyed before it ran again, answers the same on the caller's executor.
 - Fixed, Dagda's finding: a gossiped node record carries no signature and the roster kept the copy with the
   highest stamp, so a member, or a node whose clock once ran ahead, could pin another node's record (its address,
   adverts and failure domain) with a far-future stamp until the owner's wall passed it, and the roster file kept
