@@ -79,6 +79,8 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
   bool _restoring DANNAN_GUARDED_BY(_mutex) = false;
   bool _acknowledging DANNAN_GUARDED_BY(_mutex) = false;
   uint64_t _agreed DANNAN_GUARDED_BY(_mutex) = 0;
+  // The last line said: one said again at every try is said once (0.16.0).
+  std::string _said DANNAN_GUARDED_BY(_mutex);
 
   // Runs `step` on the executor while the gate lives.
   void later(std::function<void(Shared&)> step) {
@@ -93,6 +95,11 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
     });
   }
   void say(const std::string& line) {
+    {
+      contract::Lock lock(_mutex);
+      if (line == _said) return;
+      _said = line;
+    }
     if (_ports.log) _ports.log->info(line);
   }
   void hold(const std::string& why) DANNAN_REQUIRES(_mutex) {

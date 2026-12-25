@@ -1,5 +1,9 @@
 # Unreleased
 
+- Fixed (Louhi): a node left unfounded logged its roster driver's and its served gate's waits at INFO at every
+  retry, every second, each ending in an empty reason. Each is said once and again when its reason changes, and
+  a slot with no member at all says the cluster is not yet founded, or its record not yet adopted
+  (docs/guide/founding.md).
 - NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
   A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
   `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and

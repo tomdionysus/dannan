@@ -52,6 +52,11 @@ Context::founding() (dannan::agree::Founding):
 - Founding a founded cluster again answers founded with the record it holds. Asking for another set is
   refused.
 
+- Until it is founded, a node logs at INFO why its roster and its served spaces wait: once, and again only
+  when the reason changes. The reason says the cluster is not yet founded, and so do
+  `diagnostics().roster_why` and `held_spaces`. Nothing founds on its own: the hosted program, or an operator
+  through it, calls `found()` on any one node.
+
 A node with `agreement_genesis` set takes no part: it founds as before, and a founded node never admits
 it, nor it a founded node.
 

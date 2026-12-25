@@ -360,7 +360,10 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
       return done(std::move(out));
     }
     out.serving = forwarding;
-    out.why = Shared::not_served(slot) + ", and no member made it for this node: " + refused;
+    // No member named at all: a cluster not yet founded has no replica set, nor has a node yet to adopt its record.
+    out.why = forwarding.nodes.empty()
+                  ? Shared::not_served(slot) + ", and no member serves it: the cluster is not yet founded, or this node has not yet adopted its record"
+                  : Shared::not_served(slot) + ", and no member made it for this node: " + refused;
     done(std::move(out));
   }
 
