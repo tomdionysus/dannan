@@ -366,6 +366,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   for the slash-form manifest, %2F shown on the trial before relied on). The kit's part is 0.17.0, after the 0.16.0
   tag; the reds on feature/spa-dotted-path run first. Item 7: on admin pages nothing outside the reserved names
   answers a file; StaticSite keeps file lookup as an option for other sites.
+  Rulings relayed by Tir Admin: only "." and ".." are special ("..." passes unchanged, page and API parameter); any
+  method but GET or HEAD on a screen path is 405 (both now reds, 482054d8); the manifest's "entry" and "password"
+  without a leading slash (the console refuses the old form from its 0.2.0): docs/guide/admin.md's "/session"
+  example changes with the kit's 0.17.0 change. The one reference: tir-admin build/designs/admin-base.md.
   (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
   a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
   view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
