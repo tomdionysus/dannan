@@ -1262,6 +1262,65 @@ TEST(Registers, AForwardedConditionalForgetMovesOnFromASilentMember) {
   EXPECT_EQ(f.read_at(3), std::nullopt);
 }
 
+// Why passing a silent member is safe: member 2 makes the conditional forget and its answer is lost; the
+// repeat sent to member 3 is held on the way while member 3 writes the name; released, the repeat declines
+// with what was written, which stays. Node 0 waits 20 s of silence on a member, so the hold, not the
+// clock, orders the steps, and each is run to its end before the next.
+TEST(Registers, ARepeatedConditionalForgetDeclinesOverAValueWrittenAfterTheFirst) {
+  World world{61};
+  Cluster cluster{world, 5, NetworkFaults{}};
+  cluster.tuning_for = [](size_t i) {
+    Agreement::Tuning tuning;
+    if (i == 0) tuning.first_round = 20000ms;
+    return tuning;
+  };
+  cluster.crash(0);
+  cluster.restart(0);
+  const auto exec = world.io.get_executor();
+  const Name name{'z', 'o', 'n', 'e'};
+  const auto slot = slot_of(name, Cluster::slots);
+  Registers founder(cluster.agreement(2), Cluster::space, cluster.time());
+  ASSERT_TRUE(ran(world, [&](auto done) { founder.found_on(cluster.ids({2, 3, 4}), 20000ms, exec, done); }).committed);
+  Registers outside(cluster.agreement(0), Cluster::space, cluster.time());
+  const auto apply = [&](RegisterOp op) { return ran(world, [&](auto done) { outside.apply(std::move(op), 60000ms, exec, done); }); };
+  ASSERT_TRUE(apply(RegisterOp::set(name, reply("v"))).committed);
+  ASSERT_TRUE(apply(RegisterOp::clear(name)).committed);
+
+  cluster.block(2, 0);
+  bool repeated = false;
+  cluster.holding = [&](size_t from, size_t to, net::MessageType type) {
+    if (from != 0 || to != 3 || type != net::message::agree_forward) return false;
+    repeated = true;
+    return true;
+  };
+  std::optional<Outcome> out;
+  outside.apply(RegisterOp::forget_if_absent(name), 60000ms, exec, [&](Outcome answer) { out = std::move(answer); });
+  const auto forgotten = [&] { return !cluster.store(2).state(slot, name) && !cluster.store(3).state(slot, name) && !cluster.store(4).state(slot, name); };
+  world.run_until([&] { return repeated && forgotten(); }, 4'000'000);
+  ASSERT_TRUE(forgotten()) << "the first forget was not made";
+  ASSERT_TRUE(repeated) << "the silent member was not passed";
+  ASSERT_FALSE(out);
+
+  Registers writing(cluster.agreement(3), Cluster::space, cluster.time());
+  const auto wrote = ran(world, [&](auto done) { writing.change(name, write(reply("w")), 5000ms, exec, done); });
+  ASSERT_TRUE(wrote.committed) << wrote.why;
+  ASSERT_FALSE(out) << "the repeat did not wait for the write";
+
+  cluster.holding = nullptr;
+  cluster.release(0, 3);
+  world.run_until([&] { return out.has_value(); }, 4'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->unknown) << out->why;
+  EXPECT_TRUE(out->declined) << out->why;
+  ASSERT_EQ(out->values.size(), 1u);
+  EXPECT_EQ(out->values[0], reply("w"));
+  cluster.unblock_all();
+  const auto read = ran(world, [&](auto done) { writing.read(name, 5000ms, exec, done); });
+  ASSERT_TRUE(read.committed) << read.why;
+  EXPECT_EQ(read.values.at(0), reply("w"));
+}
+
 // A caller's slot function (Mimir's hash slots): a forwarded operation is made in the slot the sender's
 // function placed the name in, though the member's own facade would place it by slot_of.
 TEST(Registers, AForwardedOperationIsMadeInTheSlotTheCallersFunctionChose) {
