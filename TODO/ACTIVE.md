@@ -1621,6 +1621,9 @@ once they are on apt.
   862-866, 403; the placement paper's line 180 claim is wrong for that case); (b) part 3's majority grants naming
   the roster version, a grant at an older version refused (Dagda's members() reading, confirmed: node.cpp:273 reads
   the local AgreedRoster, fed only by joins seen and local retire/stand_down).
+  Mimir's test cases for (a), if ruled: the same set in another order or with a node repeated gives the same record
+  and id on each configured node; two configured nodes that differ on the set or slot count give the joiner a clear
+  refusal, not the first answer.
 
 - **The acceptor-clock contract in 0.16.0 (the coordinating session, 2026-12-25 18:00Z, for Mimir).** agreement.h
   states that an acceptor's votes never depend on its wall clock, with a stepped test; its own branch after (s1).
