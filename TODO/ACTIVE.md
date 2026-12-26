@@ -68,7 +68,7 @@ everything below.
   keys (the design's 4.7) is checked as a small exhaustive model, and is not built until that model passes;
   "Hosts' agreement is enough" in place of his own review of the state table.
 - **Superseded by the design, to be planned again from it, not built as written below:** (p1), (c1), (u1), (s1),
-  (g6), (g5), the placement parts and the all_publish fix. Their branches stay as they are until the new plan
+  the placement parts and the all_publish fix. NOT (g5) and (g6), which this line once named: they stand. Their branches stay as they are until the new plan
   says what of each is kept. This file is brought current with the design after the three fixes land.
 - **The design stands at entries 1 to 135.** Every host that answered has no objection to 1 to 134. Entry 135 (a removal
   also writes a record that the setting of that name or token hash is stopped, under a key made from the name alone)
