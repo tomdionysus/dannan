@@ -54,22 +54,42 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   record is in COMPLETED.md); the sim outcome's lifetime has LANDED too (2026-12-26, gate 3240 of 3240, recorded);
   conditional forget (feature/conditional-forget, (g4)) is in its gate on a build machine. Each lands
   as one squash with its record in COMPLETED.md.
-- **Draft 4g of the design is written** (a scratch file, build/cluster-design-draft4g-2026-12-26.md, with every
-  changed sentence in build/draft4g-changes.md): the review's thirteen findings and the mends A to H. Still to
-  add before it is sent: Dagda's second word on starts (judged only above the present number and inside the kept
-  range), how a name finds its set, the three contradictions its writer left (section 11's "nothing is open",
-  `domain_not_decided` in the lists of refusals, the head note's history of a removal's record), and what the
-  model's design found unsaid: which floor "stands at a floor above it" means, a key read and not changed taken
-  under the offer's ballot, and "whole" also shown by a value that names the offer.
+- **Draft 4g of the design is complete and with Dagda** (a scratch file, build/cluster-design-draft4g-2026-12-26.md,
+  with all 51 changed sentences, old and new, in build/draft4g-changes.md; copied over
+  `TODO/2026-12-26-cluster-design.md`, still not committed). Entries 1 to 34 are the review's thirteen findings and
+  the mends A to H; 35 to 51 are Dagda's second word on starts and the gap it leaves, how a name finds its set,
+  the two refusal names of Dagda's half, `domain_not_decided` among the refusals other than `no_majority`, and four
+  sentences the model's design found unsaid (both floors for the drop of a removal's record, a key read and not
+  changed as a key of the offer, a value naming an offer as proof it was decided, a learning raising the promise),
+  each "wording mine, to be tested by the model". Dagda checks it entry by entry and answers once; its engine at a
+  member is not built, so none of the four changes code there. After Dagda: mend, add the maintainer's ruling on
+  the fixed domains' identities (below), and send the changed sentences to the coordinating session for the hosts.
 - **Next, in order:** land conditional forget when its gate ends and tell the coordinating session and Ath;
-  follow each develop CI run to its end; finish draft 4g (below) and send its changed sentences to Dagda first,
-  then to the coordinating session for the hosts; run the contract-2 header tests and the admin kit's If-Held
-  tests red then green on a build machine and commit them; write the model. Waiting on others: the maintainer's
-  ruling on the fixed domains' identities (P8), through the coordinating session; the coordinating session on
-  `no_majority` 409 or 503; Dagda's check of four sentences of 4.7 (both floors for a record's drop, a read key
-  as a key of the offer, a value naming an offer as proof it decided, a learning raising the promise).
+  follow each develop CI run to its end; answer the hosts' corrections to the second contract version (below) and
+  change the headers; run the contract-2 header tests and the admin kit's If-Held tests red then green on a build
+  machine and commit them; review, build and run the model; send draft 4g on once Dagda has answered. Waiting on
+  others: Dagda's check of draft 4g; the maintainer, through the coordinating session's next batch, on `no_majority`
+  409 or 503 and on `If-Match` with a real tag on a merged object (the kit stays as it is until then).
+- **The hosts' corrections to the second contract version (through the coordinating session, 2026-12-26), each to be
+  answered and the headers changed where right:** Kvasir, five on `registers.h` (a stamped change where the engine
+  picks the stamp afresh on each attempt and tells it; a result returned from the run that was decided; an
+  optional raise of the floor on an unstamped change, the floor told back; a strict read with the same raise in
+  place of a read at a stamp; what `not_known` promises afterwards), a hold's members already released, where a
+  failure goes and what a passed deadline is called in `cluster.h`, which part of a place is advice, and whether one
+  host-laid transaction may name slots of several spaces of one domain. Ath, three on a node's own numbers (never
+  given again across which events, a bound, what a cut-off node gets). Ath and AthenaSIP: how an operator's
+  command reaches a running node that waits (one route on the loopback listener, asked of this project).
+  Ilmarinen: how this node became a member, and a set state "behind no holder reached". Manannan: how a host ends
+  its own delay of a retirement, and delays shown in the list. Louhi: where a host says its own leftovers remain
+  or are gone, and which life of a remade space a set's state names. Lir: `member_gone` only for a member gone for
+  good. AthenaSIP: a missing include. Lugh: `no_entry` (already added). Aonbharr's finding: an unfounded cluster
+  logs two lines a second on every member for ever; say once and on change, and a test that a waiting node is
+  quiet. Also asked of this project: whether the engine at Macha's pin opens over a binding file (the found-over
+  revert).
 - **The model's design** is the scratch file build/model-4.7-design.md (universe, state, actions, what must hold,
-  the mutations that show it bites, what it leaves out). Not yet coded.
+  the mutations that show it bites, what it leaves out). It is being coded on feature/several-keys-model
+  (`tools/model/several_keys_model.cpp` under the option `DANNAN_BUILD_MODEL`, off by default): ordinary rounds,
+  closes and a lost seat first; removals and floors after. Nothing of it is built, run or committed yet.
 - **The stop is lifted for every project (the maintainer through the coordinating session, 2026-12-26):** the focus
   is building out the new structure and every host conforming to it; questions go to the coordinating session, which
   batches them to him; the spec is finished by negotiation in parallel. The critical path is this project's headers.
@@ -99,10 +119,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   none of the stable parts. Dagda has taken the nine that touch its joins. They are folded into the design as
   changed sentences (a draft 4g), sent to Dagda first and then to the hosts through the coordinating session; the
   model gains late and repeated learnings and late exchange copies as cases.
-- **Waits on the maintainer (in the coordinating session's batch):** what a member cut off at the moment a system's
-  fixed domain is first declared does with a plain write to it: refuse by name (recommended by this project, Dagda
-  and the reviewer; a named exception to "a cut-off member keeps taking merged writes"), take it under an identity
-  of its own and hand it back as late data, or derive the identity. Nothing built today waits on it.
+- **Ruled by the maintainer (through the coordinating session, 2026-12-26):** a member cut off when a system's
+  fixed domain is first declared refuses a plain write to it by name until the decided identity record reaches it
+  ("Refuse by name"): a named exception to "a cut-off member keeps taking merged writes", to go into draft 4g.
+  And "4f line replaces them": there is no separate 0.16.0 of this project or 0.9.0 of Dagda; hosts ship once, on
+  the second contract version. Live fixes still land on develop.
 - **Who waits on what:** Dagda has confirmed the four readings of the store port and has been told the header as
   changed for its four points and the node id type (it checks the bound on starts against its half); Dagda and
   the hosts wait on draft 4g; this project on the two gates running for the first two fixes (the third,
@@ -1728,6 +1749,25 @@ once they are on apt.
 
 ## Decisions
 
+- **One release line, on the second contract version (the maintainer through the coordinating session,
+  2026-12-26: "4f line replaces them").** No separate 0.16.0 of this project or 0.9.0 of Dagda is cut; hosts ship
+  once, on the second contract version. Fixes to what runs today still land on develop. Reason: his, so that
+  hosts move once.
+- **A fixed domain declared while a member is cut off (the maintainer through the coordinating session,
+  2026-12-26: "Refuse by name").** The cut-off member refuses a plain write to that domain by name until the
+  decided identity record reaches it; a named exception to "a cut-off member keeps taking merged writes". It was
+  the one point draft 4g left open (the design's 3.1, the safety review's P8) and goes into 4g.
+- **How a name finds its set (this session, 2026-12-26, in draft 4g; it restates what 0.16.0 does).** A register
+  table's slot count is fixed at birth; a name's slot is a fixed function of the name and the count, the engine's
+  own or the host's scheme, whose label stands in the birth entry beside the count (an open with another meets
+  `options_differ`); the set is the place of that slot; a host's transaction record is a register like any other
+  in the slot its own name falls in. Reason: the design said each set votes for itself and never said which set a
+  name is in; code cannot stand in an entry, so the label does.
+- **Four sentences of the several-keys rule added to draft 4g as this session's wording, unproven until the model
+  tests each by a deliberate break (2026-12-26).** A removal's record is dropped only at both floors; a key read
+  and not changed is a key of the offer, taken under its ballot; an offer is also known decided by a value that
+  names it; a learning raises the member's promise. Reason: the model's design could not state its invariants
+  without them.
 - **Two refusal names for Dagda's half (this session with Dagda, 2026-12-26).** `no_entry` (an operation names a
   domain the node holds no catalogue entry for; names the domain) and `no_such_class` (a write or a reference
   names a class its domain was not born with; names the class) join the contract's reasons, last, as Dagda's half
