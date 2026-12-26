@@ -83,8 +83,8 @@ everything below.
      (`build/lone-break-{count,mark,advert}.log`). Green: squash onto develop with `build/p1-invariant.txt` in the message,
      tell Dagda and the coordinating session the commit. OWED TO STEP 1, before it lands: `Attempt::needed()` for a node
      catching up assumes a majority decides. Where half of an even set with its first member decides, a wiped
-     first member of two cannot learn from its peer what it decided alone. RULE PROPOSED (note sent to the coordinating session
-     2026-12-26; step 1 waits for its answer): a recovery finishes only when the members that have not answered, itself
+     first member of two cannot learn from its peer what it decided alone. RULE ACCEPTED (the coordinating session, as
+     reviewer, 2026-12-26; it tells the maintainer as information, and says before step 1 lands if he wants it otherwise): a recovery finishes only when the members that have not answered, itself
      included, could not be a deciding half: `!deciding_half(set, set less those that answered)`. So the first of two never
      finishes by itself and says why, the second recovers from the first, the first of four needs all three, another of four
      needs the first and one more, odd sets are unchanged. Red first on `feature/deciding-half`: the first of two decides
