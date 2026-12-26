@@ -111,10 +111,10 @@ everything below.
      not compiled since. It holds the port (`user_store.h`, all that Dagda needs), the records and `judge()`
      (`dannan/admin/administrators.h`): who may sign in, from the store's copy and the node's settings. Tests
      `UserStorePort.*`, `AdminRecords.*`, `AdminJudge.*`, the last two written with the code, so each owes a red by a break.
-     Written since (407d4e20, not compiled): `ClusterAdministrators` (`dannan/admin/cluster_administrators.h`), which reads and
-     watches the store, is both `ConfiguredUsers` and `TokenStore` for `PasswordSignOn` and `TokenVerifier`, and has add, edit and
-     remove; its tests are `AdminCluster.*`, each of which owes a red by a break.
-     Next there: the seed; the break-glass report to the cluster (its log line is in); the routes; then the guide
+     Written since (407d4e20 and 50412958, not compiled): `ClusterAdministrators` (`dannan/admin/cluster_administrators.h`), which reads and
+     watches the store, is both `ConfiguredUsers` and `TokenStore` for `PasswordSignOn` and `TokenVerifier`, and has add, edit,
+     remove and seed; its tests are `AdminCluster.*` and `AdminSeed.*`, each of which owes a red by a break.
+     Next there: the break-glass report to the cluster (its log line is in); the routes; then the guide
      (`docs/guide/admin.md`), `docs/upgrading.md` and the changelog, once it has built.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
@@ -2078,6 +2078,11 @@ once they are on apt.
   Values are JSON with a version: an unknown field is passed over and kept by an edit, an unknown version grants nothing.
   Reason: nodes of two versions share the space, and a field that takes a right away must never be ignored.
 
+- **2026-12-26, how `ClusterAdministrators::seed` works (this session's, from the design's 3.8).** Two changes: the judgement
+  first, then the administrators and the "seeded" mark together, so a run cut short goes on by the judgement it wrote and
+  never judges again. An old state whose administrators were all removed counts as one that held them, since a seed from
+  settings would not know which names were stopped. The caller says what the old state held, and answers for running it only on
+  the node that ran the founding act: the kit cannot tell a restored node, so it says so and does not refuse.
 - **2026-12-26, what `ClusterAdministrators` refuses (this session's).** An edit cannot change a username or a token: once no
   record had the old name, a node's own setting of it would grant again, so a new name is one added and the old one removed.
   An administrator whose record this version cannot read is neither edited nor removed: an edit would lose what the record
