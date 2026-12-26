@@ -43,18 +43,36 @@ everything below.
   branches are below.
 - **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
   release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
-- **The order, sent to the coordinating session:** (1) step 1's mended tests and two breaks, running; (2) (g6), the slow
-  heal after a short split: its red on develop and on 0.14.2 (build/g6-develop.log, build/g6-0142.log), the cause
-  reported before a mend; (3) (g5), reds then code, on its design accepted 2026-12-25: the cluster design does not
-  replace it, whatever an older line here says; (4) steps 1 and 2, step 1 not on develop before the founding that keeps older
-  nodes out; (5) the model of 4.7 beside them on a spare core, NOT passed; (6) steps 3 to 9; (7) the gate, the upgrade
-  from the forge's live line on a copy, and the maintainer's fresh yes for the tag.
-- **Dagda's answer:** its step 7 works on today's roster; it needs `Nodes::members()` kept on disk and shortened only by a
-  retire, as now. Its step 9 needs the list and founding, 10 the engine, 12 the model.
-- **Paused:** the admin kit, page base and `UserStore`, until the coordinating session says whether the whole line has them.
-  The kit's named tests passed, 443 (build/named-kit.log); its breaks (build/kit-breaks-remote.sh) and suite are not run.
-- **Pushes still owed:** 53 older branches, 195 commits never public. Each is searched first for machine names, addresses
-  and keys (build/push/diffs.log); then unforced, a diverged one as `<name>-local-20261226`.
+- **The order, accepted by the coordinating session:**
+  1. Step 1's mended tests and two breaks: running, build/named-deciding3.log, red-deciding-anyhalf.log and
+     red-deciding-nohalf.log (one "the break changed nothing" of 20:31Z there is of an earlier launch).
+  2. (g6), the slow heal after a short split: its red on develop (feature/split-heal-time cc7e4116, develop merged in) and
+     on 0.14.2: running, build/g6-develop*.log and g6-0142*.log. The cause goes to the coordinating session BEFORE a mend.
+  3. The admin spread and page base ("Include them", the maintainer, relayed): 443 named tests passed
+     (build/named-kit.log); the whole suite is running (build/gate-kit.log); then the breaks
+     (build/kit-breaks-remote.sh, on the machine that holds the built tree), then two squashes onto develop.
+  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares off
+     develop, nothing written yet. Reds first: the scheduler (dannan/net/scheduler.h, tests net_scheduler_test.cpp),
+     the worker pool, the retained-memory ledger, the link's send order (dannan/net/outbound.h), agreement reads by class.
+  5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
+  6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
+     keeps older nodes out.
+  7. The model of 4.7 beside them on a spare core, NOT passed: its six unfinished mutations are running
+     (build/model-run13.log). Then steps 3 to 9; step 5, the store port, only after the model passes.
+  8. The gate: whole suite, sanitizers, fuzzing, the upgrade from the forge's live line proven on a copy, and the
+     maintainer's fresh yes for the tag.
+- **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
+  by a retire, as now). Its 5's rest needs our 4; its 8 our 2 and 6; its 9 our 2 and 9; its 10 our 5 and 6; its 11 our 2
+  and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
+- **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), owed as text in
+  `dannan/cluster/store.h`, and the state between a decided mark and the last keep of a levelling in the design's 4.5.
+- **Pushes still owed** (the maintainer, relayed: "Let Dannan scrub all"): 53 older branches (build/push/rest.txt), 159
+  commits and 36 merges never public. build/push/scan.py searches them for machine names, addresses and keys into
+  hits.txt, and marks SHORT any diff that came back incomplete (basemind's printed diff cuts lines; only its JSON is
+  whole); merges are not covered by it and need their own look. A branch with a hit goes up as a rewritten clean copy, on
+  both remotes, the original kept local; a name already on a remote is never forced: `<name>-clean-20261226`, or
+  `<name>-local-20261226` for a diverged one, listed for the coordinating session. A real key or password: nothing of that branch goes
+  anywhere until the coordinating session is told. Then CLEAR.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
@@ -1859,6 +1877,13 @@ once they are on apt.
 
 ## Decisions
 
+- **Levelling is cut into several keeps (2026-12-26, to Dagda, tested first at step 5).** One keep with the decided mark,
+  then the registers under two settings (most registers, most value bytes; one register over it goes alone), then a last one that
+  changes `held_as` and `state_of`. Between, the member neither votes in that formation nor counts as holding its state,
+  and a crash starts the levelling again. Reason: one step over all of a set's keys has no bound in a store.
+- **The store never clears on its own; rounds asked of it are as stored (2026-12-26, to Dagda).** The engine finds names
+  by `branch()` and `removals()` and keeps an empty state for each, with `promised` left set where the promise is of
+  the new formation. `value(round)` and `Register::base` name `Register::accepted` as loaded, never the mark's round.
 - **A test's set of two has a known first member (2026-12-26).** Node ids are random, and by the deciding rule the lower
   of two decides, so a test that does not fix the order passes or fails by luck. A set of two may also answer a change
   as made while only its first member holds it; the second is still sent its copy, and a test waits for that copy.
