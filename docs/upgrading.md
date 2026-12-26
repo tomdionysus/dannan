@@ -29,7 +29,10 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 - **A replica set of even size also decides with exactly half of it, where that half has the set's first member**
   (docs/guide/transactions.md, "What decides"). A set of two goes on with its first member alone, where before it
   needed both; one of four with two, where before it needed three. Sets of odd size are as they were. A host that
-  took `committed` in a pair to mean both hold it counts `Outcome::accepted` instead. `ReplicaSet::majority()` is gone:
+  took `committed` in a pair to mean both hold it counts `Outcome::accepted` instead. With two nodes, a decided
+  write may be on one disk until the second has it; ask for a spread of two if you must have both. A first member of
+  two that comes back with its state lost is not caught up by `Agreement::recover()`: what it decided alone is on no
+  other disk, so the recovery ends saying so and the store does not vote. `ReplicaSet::majority()` is gone:
   ask `ReplicaSet::may_decide(nodes)` whether some nodes are enough, or `may_block(nodes)` whether every deciding part
   has one of them. `agree::merge()` over prefix answers takes who gave each answer and the set, not a count. The rule
   itself is `cluster::may_decide()` in `dannan/cluster/deciding.h`.

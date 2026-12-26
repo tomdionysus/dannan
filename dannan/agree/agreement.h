@@ -1168,10 +1168,14 @@ class DANNAN_API Agreement {
   /// told caught_up() at the end.
   ///
   /// The names are those any of enough ready replicas holds, promises included: enough that one of
-  /// them was in every majority this node voted in (both others of three, three others of five;
-  /// 0.15.0). So it needs that many of the slot's other replicas ready: a cluster whose every node
+  /// them is in every part of the set that may decide (both others of three, three others of five, all
+  /// three others for the first of four; 0.16.0). So it needs that many of the slot's other replicas ready: a cluster whose every node
   /// lost its state recovers nothing. One that fails, or is silent for AgreementTuning::page_wait, is
   /// left for the next; while too few have answered, the rest are asked again until the deadline.
+  ///
+  /// A node that is a deciding half by itself, the first of a set of two or the only one of its set, may have decided
+  /// what no other holds: with every other replica paged it ends at once, not committed, and `why` says so
+  /// (0.16.0). The store stays as it was, not voting.
   ///
   /// It waits recovery_wait before it reads anything (0.15.0), except where this node is the only one
   /// there is: a promise given before the restart is forgotten here, and may be counted until then. A

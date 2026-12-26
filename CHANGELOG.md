@@ -4,7 +4,9 @@
   has the set's first member. A set of two goes on with its first member alone, and never with its second alone. Sets
   of odd size are as they were. The rule is `cluster::may_decide()` (`dannan/cluster/deciding.h`), asked through
   `ReplicaSet::may_decide()` and `may_block()`; `ReplicaSet::majority()` is removed, and `agree::merge()` over prefix
-  answers takes who gave each answer and the set. See docs/upgrading.md.
+  answers takes who gave each answer and the set. See docs/upgrading.md. With two nodes, a decided write may be on
+  one disk until the second has it. So `Agreement::recover()` on the first of two, its state lost, ends not committed
+  and says why once the second has answered, and its store does not vote.
 - NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
   A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
   `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and

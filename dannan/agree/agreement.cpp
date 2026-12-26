@@ -3581,8 +3581,9 @@ namespace {
 // first name; a slot that moves while paged is paged again. Holds itself through each step.
 // For a node that lost its state one replica is not enough (Pages::every_name): what committed on
 // the lost node and one other is unknown to the rest. So it pages as many of the set as meet every
-// majority this node can have been in, and answers with every name any of them holds. The rest are
-// asked again until the deadline, as replicas that restarted together are not ready at once.
+// deciding half, and answers with every name any of them holds. The rest are asked again until the
+// deadline, as replicas that restarted together are not ready at once; where this node was a deciding
+// half by itself, all of them are not enough, and it says so.
 enum class Pages : uint8_t { one, every_name };
 struct SlotPage {
   // One replica's: its own. Every name's: the newest set the slot may be caught up under, which is
@@ -3713,6 +3714,7 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     if (pages == Pages::one) return done(std::move(page), {});
     gather();
     if (enough()) return done(std::move(held), {});
+    if (all_paged()) return done(std::nullopt, lost_alone());
     ++peer;
     restart();
   }
@@ -3756,11 +3758,19 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
 
   bool was_paged(const identity::NodeId& node) const { return std::find(paged_from.begin(), paged_from.end(), node) != paged_from.end(); }
 
-  // Whether the replicas paged share a node with every deciding half another node is in, or are all the others there are.
-  bool enough() const {
+  // Whether the replicas paged share a node with every deciding half, this node's own state counted as lost: nothing
+  // was decided that none of them holds.
+  bool enough() const { return serving().may_block(paged_from); }
+
+  bool all_paged() const {
     const auto set = serving();
-    return set.may_block(paged_from) ||
-           std::all_of(set.nodes.begin(), set.nodes.end(), [this](const auto& node) { return node == core->self || was_paged(node); });
+    return std::all_of(set.nodes.begin(), set.nodes.end(), [this](const auto& node) { return node == core->self || was_paged(node); });
+  }
+
+  // Not enough(), though every other replica was paged: this node by itself is a deciding half (the first of two, or
+  // the only one), and what it decided so went with its state. No later answer can tell it.
+  std::string lost_alone() const {
+    return "slot " + std::to_string(slot) + ": this node lost its state and may have decided alone what no other replica holds";
   }
 };
 
