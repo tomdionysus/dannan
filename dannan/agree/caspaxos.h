@@ -60,11 +60,13 @@ struct DANNAN_API ReplicaSet {
   /// Whether the members `answered` says yes to may decide for the set: more than half, or exactly half
   /// with the set's first member (cluster/deciding.h). `nodes` has one order on every node.
   template <typename Answered>
+    requires std::predicate<Answered&, const identity::NodeId&>
   bool may_decide(Answered answered) const {
     return cluster::may_decide(nodes, std::move(answered));
   }
   /// Whether every part of the set that may decide has a member `with` says yes to.
   template <typename With>
+    requires std::predicate<With&, const identity::NodeId&>
   bool may_block(With with) const {
     return !may_decide([&with](const identity::NodeId& node) { return !with(node); });
   }
@@ -827,6 +829,7 @@ class DANNAN_API Attempt {
   std::optional<std::vector<PrefixEntry>> _before;
   std::vector<identity::NodeId> _comparing;
   std::vector<PrefixHeld> _told_held;
+  std::vector<identity::NodeId> _told_by;  // whose each of _told_held is
   Bytes _prefix_found;
   bool _prefix_failed = false;
   Phase _phase = Phase::preparing;

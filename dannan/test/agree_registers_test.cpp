@@ -1803,6 +1803,59 @@ TEST(Recovery, ARegisterOnlyOneSurvivorHoldsIsRecovered) {
   }
 }
 
+// The deciding half in the engine (the cluster design, 4.2): cut off from the other, a pair's first member still
+// changes a register, and its second does not.
+TEST(DecidingHalf, APairCutInTwoChangesOnItsFirstMemberAlone) {
+  World world(71);
+  Cluster cluster(world, 2, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 1, 0, numbered(0), reply("both")).committed);
+  cut_off(cluster, 1);
+  const auto first = changed_in(world, cluster, 0, 0, numbered(0), reply("first alone"));
+  EXPECT_TRUE(first.committed) << first.why;
+  EXPECT_FALSE(changed_in(world, cluster, 1, 0, numbered(0), reply("second alone")).committed);
+  cluster.unblock_all();
+  const auto read = changed(world, cluster, 1, numbered(0), declining());
+  ASSERT_EQ(read.values.size(), 1u) << read.why;
+  EXPECT_EQ(read.values[0], reply("first alone"));
+}
+
+// Four lose their first member's state. What it decided with one other is held by that other alone, so the names
+// two of the three survivors tell are not every name: it recovers only once the third has answered too.
+TEST(DecidingHalf, TheFirstOfFourRecoversOnlyFromAllThreeOthers) {
+  World world(72);
+  Cluster cluster(world, 4, NetworkFaults{});
+  cut_off(cluster, 1);
+  cut_off(cluster, 2);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(1), reply("first and fourth")).committed);
+  cluster.unblock_all();
+  cluster.crash(0);
+  cluster.restart(0, true, false);
+  cut_off(cluster, 3);
+  Recovered early;
+  EXPECT_FALSE(recovered(world, cluster, 0, early, 3000ms).committed) << "the one survivor holding it never answered";
+  EXPECT_FALSE(cluster.store(0).ready());
+  cluster.unblock_all();
+  Recovered into;
+  const auto out = recovered(world, cluster, 0, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ((into.registers[{0, numbered(1)}].first), reply("first and fourth"));
+}
+
+// Another of the four needs two survivors, the first among them or not: the two it was not told by cannot have
+// decided without one it was.
+TEST(DecidingHalf, TheLastOfFourRecoversFromTheFirstAndOneOther) {
+  World world(73);
+  Cluster cluster(world, 4, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("everywhere")).committed);
+  cluster.crash(3);
+  cluster.restart(3, true, false);
+  cut_off(cluster, 2);
+  Recovered into;
+  const auto out = recovered(world, cluster, 3, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ((into.registers[{0, numbered(0)}].first), reply("everywhere"));
+}
+
 // A promise counts as a value does: one given for a name never written, in a slot nothing was ever
 // committed in, is held by the other promiser alone, and the recovered node keeps it. Without it an
 // accept under a ballot since passed could be taken over a later commit.

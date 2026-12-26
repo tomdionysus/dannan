@@ -166,6 +166,21 @@ TEST(RegistersNames, ANameAcceptedOnAMinorityOnlyIsNotListed) {
                           [](const auto& each) { return each.from == 1 && each.to == 0 && each.type == net::message::agree_names; }));
 }
 
+// Of a pair the first member decides alone (the cluster design, 4.2), so it lists alone what is there, and the second
+// alone cannot tell every name: the first may have decided one it never heard of.
+TEST(RegistersNames, APairsFirstMemberListsAloneAndItsSecondDoesNot) {
+  Bench t(405, 2);
+  t.write(1, bytes("both"));
+  for (const size_t from : {0u, 1u}) t.cluster.block(from, 1 - from);
+  t.write(0, bytes("first alone"));
+  const auto first = t.names(0, std::nullopt, 10);
+  ASSERT_TRUE(first.listed) << first.why;
+  EXPECT_EQ(first.names, (std::vector<Name>{bytes("both"), bytes("first alone")}));
+  const auto second = t.names(1, std::nullopt, 10, 1000ms);
+  EXPECT_FALSE(second.listed);
+  EXPECT_NE(second.why.find("1 of its 2 replicas answered for its names"), std::string::npos) << second.why;
+}
+
 // A cleared name and a forgotten one hold no value: neither is listed.
 TEST(RegistersNames, ClearedAndForgottenNamesAreNotListed) {
   Bench t(404);

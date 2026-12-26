@@ -884,10 +884,11 @@ std::optional<Accept> Attempt::told_prefix(const identity::NodeId& from, PrefixH
   if (asked == _comparing.end()) return std::nullopt;
   _comparing.erase(asked);
   _told_held.push_back(std::move(held));
+  _told_by.push_back(from);
   if (!_comparing.empty()) return std::nullopt;
   // Each name's highest: a majority promised, so no change of one is chosen that is not there or below it, and one
   // read above the ballot has another changed_at.
-  auto merged = merge(_told_held, 1);
+  auto merged = merge(_told_by, _told_held, _prepare.set);
   PrefixHeld found{merged.forget_floor, std::move(merged.entries)};
   PrefixHeld judged{found.forget_floor, {}};
   for (const auto& entry : found.entries) {
