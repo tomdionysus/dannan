@@ -93,11 +93,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   and building for the first time. `dannan/cluster/chain_log.h` (the chain and the member's votes in one durable file)
   is written with its tests over the simulated disk (a cut at every operation, failed syncs, damage at every byte).
   `dannan/cluster/change.h` (what each kind of record says, and `ListReader`, the list read from the chain) is written
-  with its tests. None but the first is built yet. All three files' tests were written with the code, so each rule is
-  still to be seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
+  with its tests. `dannan/cluster/chain_member.h` (one node's part: it votes, learns records, proposes with pacing, and
+  completes a step left half done; a vote its disk would not keep is not given) is written with its tests (ad5d4172).
+  None but the first is built yet. All four files' tests were written with the code, so each rule is still to be seen
+  red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
   classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
-  Next, in order: the member that joins the log, the acceptor and the attempts, with pacing (it reads the chain, votes,
-  proposes, and learns records; a member that cannot keep gives no vote); the wire; the found act and its operator's
+  Next, in order: build and red proofs; the wire; the found act and its operator's
   route; joining; silent, returned and retired.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
