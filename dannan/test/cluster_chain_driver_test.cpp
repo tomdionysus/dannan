@@ -407,7 +407,7 @@ TEST_F(ClusterChainDriver, AFetchFromASilentNodeOrOfAnotherFoundingLearnsNothing
   std::vector<std::optional<Learnt>> came;
   const auto note = [&came](std::optional<Learnt> each) { came.push_back(each); };
   RecordHash other = founding;
-  other.front() ^= 1;
+  other.bytes.front() ^= 1;
   nodes[1]->driver->fetch(id_of(1), other, world.io.get_executor(), note);
   world.run(heartbeat);
   down = {0};
