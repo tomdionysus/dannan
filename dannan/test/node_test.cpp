@@ -680,6 +680,40 @@ TEST(Node, FloorsLoweredForTheLargestMessageAreSaidAndShown) {
   EXPECT_TRUE(node.memory().try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 128 * mib));
 }
 
+// A unit of work a class declares is one it can always hold: with every other share raised as far as it goes, the largest
+// unit accepted is granted on an idle node, and foreground may declare its largest message.
+TEST(Node, AUnitDeclaredFitsHoweverHighTheSharesAreRaised) {
+  constexpr uint64_t mib = 1ull << 20;
+  test::TempDir dir;
+  Io io;
+  auto settings = config(dir.path() / "a", cluster_key(dir.path()));
+  settings.memory_bytes = 240 * mib;
+  settings.control_reserve_bytes = settings.foreground_reserve_bytes = settings.loader_reserve_bytes = settings.reassembly_reserve_bytes = 20 * mib;
+  Node node(io.context, io.root.ports(), settings);
+  auto& budget = node.context().budget();
+  const auto accepts = [&](sched::WorkClass work, uint64_t bytes) {
+    try {
+      budget.declare(work, bytes);
+      return true;
+    } catch (const std::invalid_argument&) {
+      return false;
+    }
+  };
+  EXPECT_TRUE(accepts(sched::WorkClass::foreground, settings.session_limits.max_message_bytes));
+  using sched::WorkClass;
+  for (const auto work : {WorkClass::control, WorkClass::foreground, WorkClass::loader, WorkClass::speculative})
+    for (const auto raised : {WorkClass::loader, WorkClass::speculative}) {
+      if (raised == work) continue;
+      uint64_t largest = 0;
+      while (accepts(work, largest + mib)) largest += mib;
+      ASSERT_GT(largest, 0u) << sched::work_class_name(work);
+      auto demand = node.context().shares().demand(raised, "test");
+      demand.set(1000);
+      EXPECT_TRUE(budget.reserve(work, largest)) << sched::work_class_name(work) << " with " << sched::work_class_name(raised) << " raised: " << largest / mib
+                                                 << " MiB";
+    }
+}
+
 TEST(Node, FloorsThatFitAreNotWarnedOf) {
   test::TempDir dir;
   Io io;
