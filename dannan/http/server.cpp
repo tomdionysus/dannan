@@ -58,9 +58,11 @@ bool is_http(const boost::beast::error_code& error) { return error.category() ==
 
 // --- The router -------------------------------------------------------------
 
-void Router::add(Verb method, std::string pattern, Handler handler, RouteOptions options) {
+namespace {
+
+Router::Route made_route(Verb method, const std::string& pattern, Handler handler, RouteOptions options) {
   if (pattern.empty() || pattern.front() != '/') throw std::invalid_argument("a route's pattern begins with '/': " + pattern);
-  Route route{method, {}, std::move(handler), options};
+  Router::Route route{method, {}, std::move(handler), std::move(options)};
   std::set<std::string> names;
   const auto parts = detail::split(std::string_view(pattern).substr(1), '/');
   for (size_t i = 0; i < parts.size(); ++i) {
@@ -75,45 +77,81 @@ void Router::add(Verb method, std::string pattern, Handler handler, RouteOptions
     }
     route.segments.push_back(part);
   }
-  routes.push_back(std::move(route));
+  return route;
+}
+
+// What `route` captures of the path, or none when it has another.
+std::optional<std::map<std::string, std::string>> captures(const Router::Route& route, const std::vector<std::string>& segments) {
+  std::map<std::string, std::string> captured;
+  const auto name_of = [&route](const std::string& sent) { return route.options.dot_names ? detail::undotted(sent) : sent; };
+  for (size_t i = 0; i < route.segments.size(); ++i) {
+    const auto& part = route.segments[i];
+    const bool capture = part.size() >= 2 && part.front() == '{' && part.back() == '}';
+    if (capture && part.ends_with("...}")) {
+      std::string rest;
+      for (size_t j = i; j < segments.size(); ++j) rest += (j == i ? "" : "/") + name_of(segments[j]);
+      captured[part.substr(1, part.size() - 5)] = rest;
+      return captured;
+    }
+    if (i >= segments.size()) return std::nullopt;
+    if (capture)
+      captured[part.substr(1, part.size() - 2)] = name_of(segments[i]);
+    else if (part != segments[i])
+      return std::nullopt;
+  }
+  if (segments.size() != route.segments.size()) return std::nullopt;
+  return captured;
+}
+
+}  // namespace
+
+void Router::add(Verb method, std::string pattern, Handler handler, RouteOptions options) {
+  routes.push_back(made_route(method, pattern, std::move(handler), std::move(options)));
+}
+
+void Router::add_last(std::string pattern, Handler handler, RouteOptions options) {
+  last.push_back(made_route(Verb::unknown, pattern, std::move(handler), std::move(options)));
 }
 
 void Router::fallback(std::function<void(std::shared_ptr<Exchange>, bool, std::vector<Verb>)> handler) { unmatched = std::move(handler); }
 
-Router::Match Router::match(Verb method, const std::vector<std::string>& segments) const {
+Router::Match Router::match(Verb method, const std::vector<std::string>& segments, const Headers& head) const {
   Match out;
+  // Whether a route has the path under this method, for media types the request does not name.
+  bool passed_over = false;
   for (const auto& route : routes) {
-    std::map<std::string, std::string> captured;
-    bool fits = true;
-    size_t i = 0;
-    for (; i < route.segments.size() && fits; ++i) {
-      const auto& part = route.segments[i];
-      const bool capture = part.size() >= 2 && part.front() == '{' && part.back() == '}';
-      if (capture && part.ends_with("...}")) {
-        std::string rest;
-        for (size_t j = i; j < segments.size(); ++j) rest += (j == i ? "" : "/") + segments[j];
-        captured[part.substr(1, part.size() - 5)] = rest;
-        i = route.segments.size();
-        break;
-      }
-      if (i >= segments.size()) {
-        fits = false;
-      } else if (capture) {
-        captured[part.substr(1, part.size() - 2)] = segments[i];
-      } else if (part != segments[i]) {
-        fits = false;
-      }
-    }
-    const bool tail = !route.segments.empty() && route.segments.back().ends_with("...}");
-    if (!fits || (!tail && segments.size() != route.segments.size())) continue;
+    auto captured = captures(route, segments);
+    if (!captured) continue;
+    if (!route.options.accept.empty()) out.by_accept = true;
     if (route.method != method) {
       if (std::find(out.allowed.begin(), out.allowed.end(), route.method) == out.allowed.end()) out.allowed.push_back(route.method);
+      // A HEAD is answered from where its GET would be.
+      if (method == Verb::head && route.method == Verb::get && !route.options.accept.empty() && !detail::accept_names(head, route.options.accept))
+        passed_over = true;
+      continue;
+    }
+    if (!route.options.accept.empty() && !detail::accept_names(head, route.options.accept)) {
+      passed_over = true;
       continue;
     }
     if (!out.route) {
       out.route = &route;
-      out.parameters = std::move(captured);
+      out.parameters = std::move(*captured);
     }
+  }
+  if (out.route || (!out.allowed.empty() && !passed_over)) return out;
+  // The method is one the path has, so if nothing in the last place takes it the answer is 404 and not 405.
+  out.allowed.clear();
+  for (const auto& route : last) {
+    auto captured = captures(route, segments);
+    if (!captured) continue;
+    if (!route.options.accept.empty()) {
+      out.by_accept = true;
+      if (!detail::accept_names(head, route.options.accept)) continue;
+    }
+    if (out.route) continue;
+    out.route = &route;
+    out.parameters = std::move(*captured);
   }
   return out;
 }
@@ -184,6 +222,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
   bool begun = false;
   bool ended = false;
   bool continued = false;
+  // The path has a route limited by Accept, so its answers say Vary: Accept.
+  bool vary_accept = false;
   // Whether a 100 Continue is being written, and the answer that waits for it.
   bool interim = false;
   std::function<void()> held_answer;
@@ -252,7 +292,7 @@ struct Connection : std::enable_shared_from_this<Connection> {
     parser.emplace();
     parser->header_limit(static_cast<std::uint32_t>(std::min<size_t>(shared->options.header_bytes, UINT32_MAX)));
     parser->body_limit(boost::none);
-    answered = begun = ended = continued = false;
+    answered = begun = ended = continued = vary_accept = false;
     body_read = 0;
     streamed.reset();
     serializer.reset();
@@ -289,7 +329,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
     if (host_lines == 1 && !detail::valid_host(hosts.first->value())) return core_answer(Status::bad_request, "the request's Host is not a host");
     auto host = target.authority ? std::move(*target.authority) : host_lines == 1 ? std::string(hosts.first->value()) : std::string();
     if (shared->readiness && target.path == "/health" && (request.method() == Verb::get || request.method() == Verb::head)) return health();
-    auto matched = shared->router.match(request.method(), target.segments);
+    auto matched = shared->router.match(request.method(), target.segments, request);
+    vary_accept = matched.by_accept;
     if (shared->in_flight.load() >= shared->options.in_flight) {
       Headers retry;
       retry.set(bhttp::field::retry_after, "1");
@@ -476,6 +517,7 @@ struct Connection : std::enable_shared_from_this<Connection> {
   void add_defaults(Headers& headers) const {
     for (const auto& field : shared->options.default_headers)
       if (headers.find(field.name_string()) == headers.end()) headers.insert(field.name_string(), field.value());
+    if (vary_accept) add_vary(headers, "Accept");
   }
 
   // Whether the connection can take another request after this answer: the client asked to keep

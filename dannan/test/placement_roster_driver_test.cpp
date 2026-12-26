@@ -11,15 +11,19 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <boost/asio/io_context.hpp>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "dannan/placement/roster_driver.h"
+#include "dannan/status/log.h"
 
 namespace dannan::placement {
 namespace {
@@ -38,8 +42,20 @@ RosterOutcome not_done(std::string why) {
   return out;
 }
 
+// Every line a component says, as written.
+struct Lines final : status::LogSink {
+  std::vector<std::string> lines;
+  bool enabled(status::LogLevel) const noexcept override { return true; }
+  void write(status::LogLevel, std::string_view, std::string_view message) override { lines.emplace_back(message); }
+  // How many of them hold `part`.
+  size_t holding(const std::string& part) const {
+    return static_cast<size_t>(std::count_if(lines.begin(), lines.end(), [&](const std::string& line) { return line.find(part) != std::string::npos; }));
+  }
+};
+
 struct Fakes {
   boost::asio::io_context io;
+  std::shared_ptr<Lines> said = std::make_shared<Lines>();
   // Each call as made: its step's name and its completion.
   std::vector<std::pair<std::string, std::function<void(RosterOutcome)>>> calls;
   std::vector<std::chrono::milliseconds> deadlines;
@@ -64,6 +80,7 @@ struct Fakes {
     };
     out.deadline = 5s;
     out.retry = 2s;
+    out.log = status::ScopedLogger(said, "roster");
     return out;
   }
   void settle() {
@@ -118,6 +135,47 @@ TEST(RosterDriver, FoundsJoinsAndPlacesInOrderThenStops) {
   driver.start();
   fakes.settle();
   EXPECT_EQ(fakes.calls.size(), 3u);
+}
+
+// A step that waits says why once, and again only when the reason changes: a node of a cluster not founded tries
+// every retry for as long as it runs, and a line at each try filled its log (two lines a second for seventeen hours).
+// The tries go on as before, and the standing keeps the newest reason.
+TEST(RosterDriver, AStepNotDoneSaysWhyOnceAndAgainOnlyWhenTheReasonChanges) {
+  Fakes fakes;
+  RosterDriver driver(fakes.ports());
+  driver.start();
+  fakes.settle();
+  for (int i = 0; i < 5; ++i) {
+    fakes.answer("found", not_done("no member answered"));
+    fakes.wait_out(2s);
+  }
+  EXPECT_EQ(fakes.calls.size(), 6u);
+  EXPECT_EQ(fakes.said->lines.size(), 1u);
+  EXPECT_EQ(fakes.said->holding("found not done"), 1u);
+  EXPECT_EQ(fakes.said->holding("no member answered"), 1u);
+  // Another reason is said, once.
+  for (int i = 0; i < 3; ++i) {
+    fakes.answer("found", not_done("the deadline passed"));
+    fakes.wait_out(2s);
+  }
+  EXPECT_EQ(fakes.said->lines.size(), 2u);
+  EXPECT_EQ(fakes.said->holding("the deadline passed"), 1u);
+  EXPECT_EQ(driver.standing().why, "the deadline passed");
+  // The first reason come back is a change, and is said.
+  fakes.answer("found", not_done("no member answered"));
+  fakes.wait_out(2s);
+  EXPECT_EQ(fakes.said->lines.size(), 3u);
+  EXPECT_EQ(fakes.said->holding("no member answered"), 2u);
+  // Done is said, and the next step's reason is its own: said though the step before gave the same.
+  fakes.answer("found", done());
+  EXPECT_EQ(fakes.said->lines.size(), 4u);
+  for (int i = 0; i < 3; ++i) {
+    fakes.answer("join", not_done("no member answered"));
+    fakes.wait_out(2s);
+  }
+  EXPECT_EQ(fakes.said->lines.size(), 5u);
+  EXPECT_EQ(fakes.said->holding("join not done"), 1u);
+  EXPECT_EQ(fakes.calls.size(), 14u);
 }
 
 // A step not done waits the retry and is tried again; the later steps wait for it, and the standing says why.
