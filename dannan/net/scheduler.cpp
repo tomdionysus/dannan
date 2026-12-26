@@ -133,17 +133,19 @@ void Answer::abandon() noexcept {
 }
 
 RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, const contract::TimeSource* time,
-                                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads)
+                                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads,
+                                   const sched::Shares* shares)
     : RequestScheduler(
           std::move(routes), limits,
           [handler = std::move(handler)](const membership::NodeRecord& peer, sched::FrameType frame, Message request, Answer&) {
             return handler(peer, frame, request);
           },
-          time, std::move(log), memory, threads) {}
+          time, std::move(log), memory, threads, shares) {}
 
 RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, const contract::TimeSource* time,
-                                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads)
-    : _routes(std::move(routes)), _limits(limits), _handler(std::move(handler)), _memory(memory), _time(time), _log(std::move(log), "net") {
+                                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads,
+                                   const sched::Shares* shares)
+    : _routes(std::move(routes)), _limits(limits), _handler(std::move(handler)), _memory(memory), _time(time), _log(std::move(log), "net"), _shares(shares) {
   if (_limits.foreground_data_reserve >= _limits.data_workers) throw std::invalid_argument("the foreground reserve must leave DATA workers for other work");
   for (size_t i = 0; i < _limits.fast_control_workers; ++i)
     _workers.emplace_back(
@@ -458,7 +460,7 @@ RequestScheduler::Queue RequestScheduler::choose_data(bool lower_may_run) {
   const auto work = which == Queue::loader        ? sched::WorkClass::loader
                     : which == Queue::speculative ? sched::WorkClass::speculative
                                                   : sched::WorkClass::foreground;
-  _turns.spent(work, 1, waiting, _shares);
+  _turns.spent(work, 1, waiting, sched::shares_now(_shares));
   return which;
 }
 

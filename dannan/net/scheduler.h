@@ -257,11 +257,14 @@ class DANNAN_API RequestScheduler {
   /// @param time when a request was queued and ran, for the timings.
   /// @param threads where the workers are recorded; none: they are not.
   /// @param log where the workers log. Required; null is std::invalid_argument.
+  /// @param shares the node's shares for background work, read at each turn; they outlive it. None: the defaults (0.16.0).
   RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, const contract::TimeSource* time,
-                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr);
+                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr,
+                   const sched::Shares* shares = nullptr);
   /// The same, for a handler that always answers by returning.
   RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, const contract::TimeSource* time,
-                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr);
+                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr,
+                   const sched::Shares* shares = nullptr);
   /// Stops.
   ~RequestScheduler();
   /// Not copyable.
@@ -354,7 +357,7 @@ class DANNAN_API RequestScheduler {
   size_t _nonforeground_active DANNAN_GUARDED_BY(_mutex) = 0;
   // Whose turn on the data workers is owed.
   sched::FairTurns _turns DANNAN_GUARDED_BY(_mutex);
-  const sched::BackgroundShares _shares;
+  const sched::Shares* const _shares;
   uint64_t _rejected DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _ordered_rejected DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _too_large DANNAN_GUARDED_BY(_mutex) = 0;

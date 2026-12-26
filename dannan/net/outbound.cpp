@@ -154,7 +154,7 @@ std::deque<OutboundQueue::Item>::iterator OutboundQueue::choose(size_t max_frame
   for (size_t i = 0; i < first.size(); ++i)
     if (first[i] != _queue.end()) waiting[i] = cost(*first[i]);
   if (const auto due = _turns.next(waiting)) best = first[static_cast<size_t>(*due)];
-  _turns.spent(sched::work_class(best->frame), cost(*best), waiting, _shares);
+  _turns.spent(sched::work_class(best->frame), cost(*best), waiting, sched::shares_now(_shares));
   return best;
 }
 

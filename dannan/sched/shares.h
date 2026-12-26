@@ -121,6 +121,9 @@ class DANNAN_API Shares {
   const std::shared_ptr<State> _state;
 };
 
+/// The shares in force, or the defaults for a part given none.
+inline BackgroundShares shares_now(const Shares* shares) noexcept { return shares ? shares->now() : BackgroundShares{}; }
+
 /// Whose turn is owed: keeps loader and speculative work to no less than their shares of one resource (a
 /// worker's turns, a link's bytes) while more urgent work never stops coming (0.16.0, law 2's reserved
 /// share). Control is outside it: never counted, never waiting behind it (law 1).

@@ -319,10 +319,21 @@ void RetainedMemoryLedger::set_floors(uint64_t loader_bytes, uint64_t speculativ
   run(retries);
 }
 
-void RetainedMemoryLedger::set_shares(const BackgroundShares& shares) {
+RetainedMemoryLedger::Floors RetainedMemoryLedger::floors(const BackgroundShares& shares, uint64_t foreground_least) const {
+  if (shares.loader > 1000 || shares.speculative > 1000 - shares.loader) throw std::invalid_argument("the background shares are more than the whole");
   const auto most = _capacity - _control_reserve - _foreground_reserve - _reassembly_reserve;
-  const auto part = [most](uint64_t share) { return most / 1000 * share + most % 1000 * share / 1000; };
-  set_floors(part(shares.loader), part(shares.speculative));
+  const auto part = [](uint64_t of, uint64_t share, uint64_t whole) { return of / whole * share + of % whole * share / whole; };
+  Floors out{part(most, shares.loader, 1000), part(most, shares.speculative, 1000)};
+  const auto all = _capacity - _control_reserve - _reassembly_reserve;
+  const auto together = shares.loader + shares.speculative;
+  if (foreground_least < all && all - foreground_least < out.loader + out.speculative)
+    out = {part(all - foreground_least, shares.loader, together), part(all - foreground_least, shares.speculative, together)};
+  return out;
+}
+
+void RetainedMemoryLedger::set_shares(const BackgroundShares& shares, uint64_t foreground_least) {
+  const auto kept = floors(shares, foreground_least);
+  set_floors(kept.loader, kept.speculative);
 }
 
 void RetainedMemoryLedger::wake() {

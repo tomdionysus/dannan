@@ -85,12 +85,13 @@ bool WorkerPool::Turn::should_yield() {
 }
 
 WorkerPool::WorkerPool(WorkerPoolConfig config, ClassGates& gates, const contract::TimeSource* time, supervise::SupervisedThreads* threads,
-                       ThreadCpu thread_cpu)
+                       ThreadCpu thread_cpu, const Shares* shares)
     : _config(checked(std::move(config))),
       _gates(gates),
       _threads(threads),
       _time(time),
-      _thread_cpu(thread_cpu ? std::move(thread_cpu) : ThreadCpu(thread_cpu_seconds)) {}
+      _thread_cpu(thread_cpu ? std::move(thread_cpu) : ThreadCpu(thread_cpu_seconds)),
+      _shares(shares) {}
 
 WorkerPool::~WorkerPool() {
   stop();
@@ -228,7 +229,7 @@ WorkerPool::Picked WorkerPool::pick(contract::TimePoint now, contract::TimePoint
   FairTurns::Waiting waiting{};
   for (size_t i = 0; i < _queues.size(); ++i) waiting[i] = _queues[i].empty() ? 0 : 1;
   const auto take = [&](size_t i) DANNAN_NO_THREAD_SAFETY_ANALYSIS {
-    _turns.spent(class_at(i), 1, waiting, _shares);
+    _turns.spent(class_at(i), 1, waiting, shares_now(_shares));
     return Picked{true, i};
   };
   constexpr auto control = index_of(WorkClass::control);

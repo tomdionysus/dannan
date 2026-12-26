@@ -116,6 +116,7 @@ add_library(dannan SHARED
   sched/duty_share.cpp
   sched/memory_limit.cpp
   sched/retained_memory.cpp
+  sched/shares.cpp
   sched/work.cpp
   sched/worker_pool.cpp
   status/log.cpp

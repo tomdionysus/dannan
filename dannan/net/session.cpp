@@ -66,7 +66,7 @@ Session::Session(Socket socket, Established established, Role role, std::shared_
                  _established.lane == Lane::data ? sched::MemoryOwner::bulk_frame : sched::MemoryOwner::rpc_frame),
       _sealer(_established, _routes),
       _queue(options.memory, options.buffers, options.outbound,
-             _established.lane == Lane::data ? sched::MemoryOwner::bulk_frame : sched::MemoryOwner::rpc_frame),
+             _established.lane == Lane::data ? sched::MemoryOwner::bulk_frame : sched::MemoryOwner::rpc_frame, options.shares),
       _next_request(role == Role::dialler ? 1 : 2) {
   if (!_options.time) throw std::invalid_argument("a session needs a time source (SessionOptions::time)");
   if (!_options.log) throw std::invalid_argument("a session needs a log (SessionOptions::log; status::NullSink for none)");

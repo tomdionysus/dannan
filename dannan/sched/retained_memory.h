@@ -213,10 +213,21 @@ class DANNAN_API RetainedMemoryLedger {
   /// leaves the reassembly reserve first (law 1). 0 and 0, as a ledger begins: none kept. Waiters look again.
   /// @throws std::invalid_argument unless both fit beside the control, foreground and reassembly reserves.
   void set_floors(uint64_t loader_bytes, uint64_t speculative_bytes);
-  /// As set_floors(), each class's floor its share of what the control, foreground and reassembly reserves leave
-  /// (0.16.0, a node's Shares).
+  /// A floor in bytes for each background class.
+  struct Floors {
+    /// Loader's.
+    uint64_t loader = 0;
+    /// Speculative's.
+    uint64_t speculative = 0;
+  };
+  /// The floors `shares` come to: each its share of what the control, foreground and reassembly reserves leave,
+  /// both made smaller in proportion where they would leave foreground no room for `foreground_least` bytes at
+  /// once, so that no rise in a share has a large message refused for good. A ledger that could not hold that
+  /// much anyway gives it no heed. Never waits.
   /// @throws std::invalid_argument for shares of more than the whole.
-  void set_shares(const BackgroundShares& shares);
+  Floors floors(const BackgroundShares& shares, uint64_t foreground_least = 0) const;
+  /// set_floors() from floors() (0.16.0, a node's Shares).
+  void set_shares(const BackgroundShares& shares, uint64_t foreground_least = 0);
   /// Ownership of work already acknowledged, reconstructed at recovery. Never refused; an overcommit
   /// blocks new admissions until it drains.
   Lease restore(WorkClass, MemoryOwner, uint64_t bytes);

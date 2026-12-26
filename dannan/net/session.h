@@ -140,6 +140,8 @@ struct DANNAN_API SessionLimits {
 
 struct DANNAN_API SessionOptions {
   sched::RetainedMemoryLedger* memory = nullptr;
+  // The node's shares for background work (0.16.0); outlive the session. None: the defaults.
+  const sched::Shares* shares = nullptr;
   // Where a frame's opened bytes and a joined message come from, and where an outbound
   // payload goes once it is written; none, plain allocation.
   std::shared_ptr<sched::BufferPool> buffers;

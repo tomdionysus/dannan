@@ -108,10 +108,11 @@ class DANNAN_API OutboundQueue {
 
   // `memory` may be null; queued messages are charged to it as `owner` (a data lane's apart from
   // the control lane's, 0.14.0). `buffers`, if given, takes each message's payload back once it is
-  // written, or dropped as the session closes. `limits` bounds what it holds.
+  // written, or dropped as the session closes. `limits` bounds what it holds. `shares`, the node's, are read at each
+  // turn and outlive it; null: the defaults (0.16.0).
   explicit OutboundQueue(sched::RetainedMemoryLedger* memory = nullptr, std::shared_ptr<sched::BufferPool> buffers = {}, OutboundLimits limits = {},
-                         sched::MemoryOwner owner = sched::MemoryOwner::rpc_frame)
-      : _memory(memory), _buffers(std::move(buffers)), _limits(limits), _owner(owner) {}
+                         sched::MemoryOwner owner = sched::MemoryOwner::rpc_frame, const sched::Shares* shares = nullptr)
+      : _memory(memory), _buffers(std::move(buffers)), _limits(limits), _owner(owner), _shares(shares) {}
 
   // Queues a request (an odd or even id), a notification (id 0) or a reply.
   // A request or notification the queue or the memory ledger refuses throws
@@ -193,7 +194,7 @@ class DANNAN_API OutboundQueue {
   std::optional<Item> _in_flight;
   uint64_t _bytes = 0;
   sched::FairTurns _turns;
-  sched::BackgroundShares _shares;
+  const sched::Shares* _shares;
   std::map<uint64_t, sched::FrameType> _inbound;
   std::set<uint64_t> _cancelled_inbound;
   std::map<uint64_t, sched::FrameType> _outgoing;

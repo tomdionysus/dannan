@@ -60,6 +60,33 @@ TEST(DutyShare, ASliceThenARestInProportion) {
   EXPECT_EQ(share.finished(t0 + 510ms, true), 190ms);
 }
 
+// A burst shorter than a millisecond rests for what it used, not for a whole one: rounded up, a class of short tasks
+// would have far less than its share (0.16.0).
+TEST(DutyShare, AShortBurstRestsForWhatItUsed) {
+  DutyShare share(9, 1, 25ms);
+  share.started(t0, true);
+  EXPECT_EQ(share.finished(t0 + 10us, true), 1ms);  // told in whole milliseconds, never short
+  EXPECT_FALSE(share.may_start(t0 + 99us, true));
+  EXPECT_TRUE(share.may_start(t0 + 100us, true));
+  // One that took no time earns no rest.
+  share.started(t0 + 100us, true);
+  EXPECT_EQ(share.finished(t0 + 100us, true), 0ms);
+  EXPECT_TRUE(share.may_start(t0 + 100us, true));
+}
+
+// The weights may be changed while it runs: the next rest goes by the new ones.
+TEST(DutyShare, NewWeightsHoldFromTheNextRest) {
+  DutyShare share(95, 5, 25ms);
+  EXPECT_THROW(share.set_weights(0, 1), std::invalid_argument);
+  EXPECT_THROW(share.set_weights(1, 0), std::invalid_argument);
+  share.started(t0, true);
+  EXPECT_EQ(share.finished(t0 + 10ms, true), 190ms);
+  share.set_weights(1, 1);
+  EXPECT_EQ(share.wait(t0 + 10ms, true), 190ms);
+  share.started(t0 + 200ms, true);
+  EXPECT_EQ(share.finished(t0 + 210ms, true), 10ms);
+}
+
 // Contention arriving mid-burst ends it at the next check, and the rest is
 // charged from there.
 TEST(DutyShare, ContentionMidBurstYieldsAtOnce) {

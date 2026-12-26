@@ -121,9 +121,10 @@ class DANNAN_API WorkerPool {
   };
 
   /// `threads` supervises its threads (none: an unrecorded supervisor). Throws
-  /// std::invalid_argument for no threads or reserves that leave none.
+  /// std::invalid_argument for no threads or reserves that leave none. `shares`, the node's, are read at each turn
+  /// and outlive the pool; null: the defaults (0.16.0).
   WorkerPool(WorkerPoolConfig config, ClassGates& gates, const contract::TimeSource* time, supervise::SupervisedThreads* threads = nullptr,
-             ThreadCpu thread_cpu = thread_cpu_seconds);
+             ThreadCpu thread_cpu = thread_cpu_seconds, const Shares* shares = nullptr);
   ~WorkerPool();
   WorkerPool(const WorkerPool&) = delete;
   WorkerPool& operator=(const WorkerPool&) = delete;
@@ -187,7 +188,7 @@ class DANNAN_API WorkerPool {
   PerClass<std::deque<Pending>> _queues DANNAN_GUARDED_BY(_mutex);
   PerClass<ClassStats> _stats DANNAN_GUARDED_BY(_mutex);
   FairTurns _turns DANNAN_GUARDED_BY(_mutex);
-  const BackgroundShares _shares;
+  const Shares* const _shares;
   size_t _running DANNAN_GUARDED_BY(_mutex) = 0;
   bool _started DANNAN_GUARDED_BY(_mutex) = false;
   bool _stopping DANNAN_GUARDED_BY(_mutex) = false;

@@ -8,6 +8,7 @@
 #include "dannan/sched/duty_share.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <stdexcept>
 
 namespace dannan::sched {
@@ -89,12 +90,18 @@ std::chrono::milliseconds DutyShare::finished(contract::TimePoint now, bool cont
     return {};
   }
   if (_workers || !_burst) return {};
-  const auto active = std::max(std::chrono::duration_cast<std::chrono::milliseconds>(now - *_burst), std::chrono::milliseconds(1));
-  const auto rest = std::min(longest_rest, std::chrono::milliseconds(active.count() * _foreground_weight / _background_weight));
+  // To the clock's own fineness: rounded up to a millisecond, a class of short tasks would rest for time it
+  // never used, and get far less than its share.
+  const auto active = static_cast<uint64_t>(std::max<int64_t>(0, std::chrono::duration_cast<std::chrono::nanoseconds>(now - *_burst).count()));
+  constexpr auto longest = static_cast<uint64_t>(std::chrono::nanoseconds(longest_rest).count());
+  const uint64_t times = active / _background_weight;
+  const uint64_t over = active % _background_weight;
+  const auto rest = std::chrono::nanoseconds(
+      times > longest / _foreground_weight ? longest : std::min(longest, times * _foreground_weight + over * _foreground_weight / _background_weight));
   _rest_until = now + rest;
   _burst.reset();
   _slice_ends = {};
-  return rest;
+  return std::chrono::ceil<std::chrono::milliseconds>(rest);
 }
 
 std::chrono::milliseconds DutyShare::wait(contract::TimePoint now, bool contended) {
