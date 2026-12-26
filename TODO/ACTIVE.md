@@ -46,10 +46,8 @@ everything below.
 - **The order, accepted by the coordinating session:**
   1. Step 1: mended tests 137 of 138 (the red below). Break one, "any half decides": 13 tests red, the pair and half-set
      ones among them, as meant (build/red-deciding-anyhalf.log). Break two, "no half decides":
-     9 red, every one about the deciding half, as meant (build/red-deciding-nohalf.log). Both breaks DONE. Running: the
-     diagnostic for the red (build/diag-64m*.log; it releases the claim "deciding"):
-     build/wt-deciding holds an UNCOMMITTED print in `Run::accepted` (dannan/agree/agreement.cpp, marked DIAGNOSTIC) of
-     each acceptor's answer. Run `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` with it, then take it out.
+     9 red, every one about the deciding half, as meant (build/red-deciding-nohalf.log). Both breaks DONE. The red
+     is explained (below, "Step 1's mended tests"); next its two tests.
   2. (g6), the slow heal after a short split: its red on develop (feature/split-heal-time cc7e4116, develop merged in) and
      on 0.14.2: DONE. Develop fails at all ten seeds; 0.14.2 heals at all ten, 65 to 96 ms after the split ends
      (build/g6-develop.log, g6-0142-tests.log). Probably NOT a regression of the library but the simulated network: the
@@ -103,11 +101,15 @@ everything below.
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Pushes:** all done (COMPLETED.md). Open, the maintainer's call: whether to delete the nine older versions that are only
   on the forge, beside their `<name>-local-20261226` copies.
-- **Step 1's mended tests:** 137 of 138 passed. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` fails: A commits alone,
-  as the first of two, and B holds neither the 8 MiB nor the 64 MiB value within 20 s of each. Not explained yet. The
-  reading to prove, by B's own answers to the accepts: A's next change reaches B before the transfer that makes B a
-  member, B refuses it, and a refusal after the commit is never sent again (`Run::accepted` returns once finished). No
-  mend and no change to the test before that.
+- **Step 1's mended tests:** 137 of 138 passed. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` fails, EXPLAINED by each
+  acceptor's own answers (build/diag-64m-answers.log; the print is out again). B's vote gate was not open yet, so B refused
+  the transfer and the 8 MiB value with "this acceptor is catching up"; A alone decides for the two, so both committed and
+  neither was sent again. The 64 MiB value then took the fast path from a base only A holds: B refused it with "the fast
+  path's last ballot is not the last here", and as A decided alone nothing fell back to the full way. Size is no part of it.
+  From the code, NOT tested: the third of three replicas can be left behind the same way today. Told to the coordinating
+  session. Next: (a) the test waits until B votes; (b) a red of its own, for two and for three replicas: one misses a commit,
+  answers again, and the next change to that name must reach it; (c) if red, and once the coordinating session has
+  answered: an acceptor's fast-path refusal makes the proposer's next change to those names go the full way.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
