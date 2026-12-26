@@ -722,6 +722,35 @@ TEST(Health, ALivenessBudgetIsSpentInTheInjectedTime) {
   }));
 }
 
+// (g6): a call waiting on a peer that falls silent ends with its route, on the liveness budget, not on the caller's own far
+// longer one. The call has no no-progress limit, so only the route's end can end it. The simulated network's transport does
+// the same.
+TEST(Health, ARouteClosedOnSilenceFailsTheCallsWaitingOnIt) {
+  Io io;
+  test::SteppedTime liveness;
+  ClientOptions tuning;
+  tuning.liveness_time = &liveness;
+  tuning.heartbeat = 1h;
+  tuning.dead_after = 3h;
+  tuning.control_no_progress = 0ms;
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  b.hang_pings = 1000;
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  auto waiting = done->get_future();
+  a.client->call(b.self, slow, {}, FrameType::control, io.context.get_executor(), [done](CallOutcome outcome) { done->set_value(std::move(outcome)); });
+  ASSERT_TRUE(b.gate.wait_for_entries(1));
+  EXPECT_EQ(waiting.wait_for(0s), std::future_status::timeout);
+  ASSERT_TRUE(eventually([&] {
+    liveness.advance(5min);
+    return !a.client->has_route(b.self.id, Lane::control);
+  }));
+  ASSERT_EQ(waiting.wait_for(5s), std::future_status::ready) << "the call outlived its route";
+  const auto outcome = waiting.get();
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_NE(outcome.failure.find("peer channel closed: liveness failure"), std::string::npos) << outcome.failure;
+}
+
 TEST(Health, StoppingEndsAProbeWaitingOnStoppedTime) {
   Io io;
   test::SteppedTime time;
