@@ -81,6 +81,9 @@ class DANNAN_API ChainMember {
   /// The chain and the list, at the version held. Never waits for the disk.
   std::shared_ptr<const ChainView> view() const;
 
+  /// The hash of the record held at `version`; none where it is not held.
+  std::optional<RecordHash> hash_at(uint64_t version) const;
+
   /// This node's answer to a proposer, its vote already durable. A vote the disk would not keep is
   /// not given: the answer is then `may_not_vote`.
   StepAnswer answer(const StepAsk& ask);

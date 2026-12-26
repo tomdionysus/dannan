@@ -51,6 +51,11 @@ void ChainMember::show() {
   _view = std::move(view);
 }
 
+std::optional<RecordHash> ChainMember::hash_at(uint64_t version) const {
+  contract::Lock lock(_mutex);
+  return _log.chain().hash_at(version);
+}
+
 StepAnswer ChainMember::answer(const StepAsk& ask) {
   contract::Lock lock(_mutex);
   StepState next = _log.step();

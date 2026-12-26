@@ -22,7 +22,6 @@
 
 #include "dannan/cluster/chain_member.h"
 #include "dannan/contract/completion.h"
-#include "dannan/contract/time_source.h"
 #include "dannan/export.h"
 #include "dannan/net/routes.h"
 
@@ -41,6 +40,8 @@ struct DANNAN_API ChangeCame {
     timed_out,
     /// This node may not propose: it is no member, or holds a record it cannot read.
     may_not_propose,
+    /// The change wanted would not read back from its record (encode_change): nothing was made.
+    not_a_change,
     /// The driver was stopped.
     stopped,
   };
@@ -68,13 +69,12 @@ class DANNAN_API ChainDriver {
     NodeId self;
     /// Outlives the driver, and is used by no other while it runs.
     ChainMember* member = nullptr;
-    const contract::TimeSource* time = nullptr;
     contract::Schedule schedule;
     Call call;
     /// A number at random below the one given: the wait before an outrun proposer tries again, so
     /// that two do not outrun each other for ever.
     std::function<uint64_t(uint64_t)> random;
-    /// Told on the strand of each new view, in order.
+    /// Told on the strand when the view is newer, always of the newest.
     std::function<void(std::shared_ptr<const ChainView>)> moved;
     /// Told on the strand of a member whose chain differs from this node's: for an operator.
     std::function<void(const NodeId&)> differs;
@@ -90,7 +90,9 @@ class DANNAN_API ChainDriver {
 
   /// Asks every member at once, and from then on at each heartbeat the list sets.
   void start();
-  /// Ends every change in hand as `stopped`, and answers and asks nothing more.
+  /// Ends every change in hand as `stopped`, and answers and asks nothing more. It waits for what runs
+  /// on the strand; the member is not used after it returns. Not to be called on the strand: not
+  /// from `moved`, `differs`, a Wanted or an answer to serve().
   void stop();
 
   /// Answers `chain_step` or `chain_question` from `from`: the answer's payload, or none for a
