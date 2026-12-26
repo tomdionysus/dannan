@@ -4,6 +4,21 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The admin kit's short spread, and a page under a base (2026-12-26)
+
+Two squashes onto develop, a9d56ab1 from feature/admin-spread (73838a4d) and 3a79792a from feature/page-base (0e07cb2c).
+- What, the spread: `admin::Call::respond_spread(status, body, Spread{held, sought}, headers)`, the header `Tir-Spread` (among
+  the CORS exposed ones) and the body's `spread`; a tag in `If-Match` on a merged object is `400 invalid`, naming `If-Held`
+  (`*` names no version and goes on).
+- What, the base: `http::Router::add_last`; `http::RouteOptions::accept` (named types only) and `dot_names`;
+  `http::StaticSiteOptions::page`, a `SitePage{base, placeholder, reserved, missing}`; `admin::ApiOptions::base` and
+  `admin::RouteOptions::at_root`, health and ready staying at the root. A site without `page` looks files up as before.
+- Gate (release build, one build machine, at 0e07cb2c, which holds both): 443 of 443 named tests, then the whole suite once,
+  3271 of 3271 PASSED. Three rounds of deliberate breaks over the named tests: 7, 11 and 19 FAILED, among them the tests of
+  what each round broke; every break changed its file, and the files were put back (build/kit-breaks.log).
+- Not done: the branch was made before the cluster contract's headers landed, which touch none of its code files; hosted CI
+  is the first build of the two together.
+
 ## Every local branch on both remotes (2026-12-26)
 
 - **Pushes done (2026-12-26, 21:12Z):** every local branch is on both remotes, unforced. The 195 commits never public before

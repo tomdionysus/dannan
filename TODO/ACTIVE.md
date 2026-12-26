@@ -67,9 +67,8 @@ everything below.
      closed: liveness failure". WRITTEN, neither compiled nor committed: `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt` in build/wt-g6; see it red by a
      break in `Session::mark_closed`. No test joined the two before (`Health.APeerThatStopsAnsweringLosesItsRoute` has the first
      half, `Session.ClosingFromAnotherThreadMidTransferIsSafe` the second). Then the whole suite.
-  3. The admin spread and page base ("Include them", the maintainer, relayed): 443 named tests passed
-     (build/named-kit.log); the whole suite green, 3271 of 3271 (build/gate-kit.log, 22:01Z); RUNNING the breaks, claim "kitbreaks", into build/kit-breaks.log
-     (build/kit-breaks-remote.sh, on the machine that holds the built tree), then two squashes onto develop.
+  3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
+     in COMPLETED.md. Follow their hosted CI: develop's own cluster headers and the kit were first built together there.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares
      (66900aca). Reds written, NONE yet run:
      `Scheduler.BackgroundWorkHasItsTenthUnderASteadyForeground` (all queued as one run, claim "shares", build/shares-wait.log, then
@@ -183,24 +182,7 @@ everything below.
   proofs; serving both messages in the node; the found act and its operator's route; joining; silent, returned and retired.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
-- **The kit's answers (feature/admin-spread, merged into feature/page-base; one build and one suite serve both):**
-  `Call::respond_spread(status, body, Spread{held, sought}, headers)`; `Tir-Spread` among the CORS exposed headers; a tag in
-  `If-Match` on a merged object is `400 invalid`, naming `If-Held` (`*` names no version and goes on). Owed: a red and
-  a green run of `AdminApi*:AdminSignOn*` (the changelog is written), then its own squash onto develop, before the page base.
-- **The page base, (5e) (feature/page-base, build/wt-page, written whole with its tests, docs and changelog; the first build stopped at a test naming only some of `SitePage`'s members, which now have defaults; building again, build/named-kit.log; the contract is
-  tir-admin docs/admin-base.md).** Done in code: `http::Router::add_last` (asked only for a path no other route has under
-  any method, or has only for media types not named); `http::RouteOptions::accept` (named types only, a range does not
-  fit; `Vary: Accept` on every answer at such a path; 404 where nothing else takes it); `StaticSiteOptions::page`, a
-  `SitePage{base, placeholder, reserved}` (307 from the base without its last slash, the query kept). Other sites, the
-  `spa_fallback` ones included, look files up as before. Also written there:
-  (1) `SitePage::missing`, a handler for a reserved name with no file, so the kit answers its own JSON 404 (none: plain
-  text); (2) `admin::ApiOptions::base`, checked as the page's is (one shared check): every route is installed under it,
-  the OpenAPI paths and no-store follow it, `Common`'s module too, and `admin::RouteOptions::at_root` keeps a route at
-  the listener's root (health, ready; a host sets it for metrics); (3) `http::RouteOptions::dot_names`, forwarded by the
-  kit's: each captured name matching `^~+(|\.|\.\.)$` loses one leading "~", done where the captures are made so
-  `parameters()` has one meaning; (4) docs/guide/admin.md and the changelog. Still owed: a green run, a red (build/kit-breaks-remote.sh: three rounds of breaks), the whole suite once, one squash onto develop.
-- **Next, in order:** the model, contract 2 and step 1, as above; the admin routing and page base with the short spread
-  (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
+- **Next, in order:** the model, contract 2 and step 1, as above; `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
   the seed is written once; the two design documents checked and committed; build step 1. Follow each
   develop CI run to its end (0eaad8f6 passed; plan commits start none).
