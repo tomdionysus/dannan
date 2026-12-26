@@ -242,5 +242,135 @@ TEST_F(AdminRecords, AMarkSaysWhenItWasMade) {
   EXPECT_EQ(records::seeded_value(13), R"({"v":1,"seeded_unix_ms":13})");
 }
 
+// Who may sign in: the store's copy and this node's settings.
+struct AdminJudge : Fixture {
+  using Standing = JudgedSetting::Standing;
+  UserEntries held;
+
+  static std::string id(char c) { return "administrator/" + std::string(32, c); }
+  void holds(const std::string& key, const std::string& value) { held.entries.push_back({key, value, "v-" + key}); }
+  void holds(const std::string& key, const Administrator& who) { holds(key, records::value_of(who)); }
+  static User setting(const std::string& username) { return {username, username, std::nullopt, "the form in this node's file", {"dannan:read"}}; }
+  static Token token_setting(uint8_t fill) { return {"script", std::nullopt, crypto::Bytes(32, fill), {"dannan:read"}}; }
+};
+
+TEST_F(AdminJudge, NothingHeldAndNothingSetGrantsNothing) {
+  const auto out = judge(held, {}, {}, sha3);
+  EXPECT_TRUE(out.users.empty());
+  EXPECT_TRUE(out.tokens.empty());
+  EXPECT_TRUE(out.administrators.empty());
+}
+
+TEST_F(AdminJudge, AnAdministratorSignsInAsItsRecordSays) {
+  holds(id('a'), user("alice"));
+  holds(id('b'), token(4));
+  holds(std::string(records::seeded_key), records::seeded_value(1));
+  const auto out = judge(held, {}, {}, sha3);
+  ASSERT_EQ(out.users.size(), 1u);
+  EXPECT_EQ(out.users[0].username, "alice");
+  EXPECT_EQ(out.users[0].subject, "subject-of-alice");
+  EXPECT_EQ(out.users[0].name, "Name of alice");
+  EXPECT_EQ(out.users[0].stored, user("alice").stored);
+  EXPECT_EQ(out.users[0].scopes, user("alice").scopes);
+  ASSERT_EQ(out.tokens.size(), 1u);
+  EXPECT_EQ(out.tokens[0].digest, token(4).digest);
+  EXPECT_EQ(out.tokens[0].subject, "robot");
+  ASSERT_EQ(out.administrators.size(), 2u);
+  EXPECT_EQ(out.administrators[0].key, id('a'));
+  EXPECT_EQ(out.administrators[0].version, "v-" + id('a'));
+  EXPECT_FALSE(out.administrators[0].marked);
+  EXPECT_TRUE(out.unreadable.empty());
+}
+
+TEST_F(AdminJudge, ARecordNobodyHereCanReadGrantsNothingAndIsNamed) {
+  holds(id('a'), R"({"v":2,"kind":"user"})");
+  holds(id('b'), user("bob"));
+  const auto out = judge(held, {}, {}, sha3);
+  EXPECT_EQ(out.unreadable, std::vector<std::string>{id('a')});
+  ASSERT_EQ(out.users.size(), 1u);
+  EXPECT_EQ(out.users[0].username, "bob");
+}
+
+TEST_F(AdminJudge, OfTwoWithOneNameTheFirstMadeSignsInAndTheOtherIsMarked) {
+  auto later = user("alice");
+  later.made_unix_ms += 1;
+  later.stored = "the later form";
+  holds(id('a'), later);
+  holds(id('b'), user("alice"));
+  auto same_time = token(5);
+  same_time.subject = "the higher key";
+  holds(id('c'), token(5));
+  holds(id('d'), same_time);
+  const auto out = judge(held, {}, {}, sha3);
+  ASSERT_EQ(out.users.size(), 1u);
+  EXPECT_EQ(out.users[0].stored, user("alice").stored);
+  ASSERT_EQ(out.tokens.size(), 1u);
+  EXPECT_EQ(out.tokens[0].subject, "robot");
+  ASSERT_EQ(out.administrators.size(), 4u);
+  EXPECT_TRUE(out.administrators[0].marked);
+  EXPECT_FALSE(out.administrators[1].marked);
+  EXPECT_FALSE(out.administrators[2].marked);
+  EXPECT_TRUE(out.administrators[3].marked);
+}
+
+TEST_F(AdminJudge, ASettingGrantsWhereTheClusterHasNobodyOfThatName) {
+  holds(id('a'), user("alice"));
+  const auto out = judge(held, {setting("glass")}, {token_setting(6)}, sha3);
+  ASSERT_EQ(out.users.size(), 2u);
+  EXPECT_EQ(out.users[1].username, "glass");
+  ASSERT_EQ(out.tokens.size(), 1u);
+  const std::vector<JudgedSetting> expected{{AdministratorKind::user, "glass", Standing::granted}, {AdministratorKind::token, "script", Standing::granted}};
+  EXPECT_EQ(out.settings, expected);
+}
+
+TEST_F(AdminJudge, ASettingOfAnAdministratorsNameLeavesTheRecordToSignIn) {
+  holds(id('a'), user("alice"));
+  holds(id('b'), token(6));
+  const auto out = judge(held, {setting("alice")}, {token_setting(6)}, sha3);
+  ASSERT_EQ(out.users.size(), 1u);
+  EXPECT_EQ(out.users[0].stored, user("alice").stored);
+  ASSERT_EQ(out.tokens.size(), 1u);
+  EXPECT_EQ(out.tokens[0].subject, "robot");
+  const std::vector<JudgedSetting> expected{{AdministratorKind::user, "alice", Standing::held}, {AdministratorKind::token, "script", Standing::held}};
+  EXPECT_EQ(out.settings, expected);
+}
+
+TEST_F(AdminJudge, ARemovalStopsTheSettingOfThatNameWhateverItsRecordHolds) {
+  holds(records::stopped_key_of(sha3, user("alice")), "written by a later version");
+  holds(records::stopped_key_of(sha3, token(6)), records::stopped_value(1));
+  const auto out = judge(held, {setting("alice"), setting("bob")}, {token_setting(6), token_setting(7)}, sha3);
+  ASSERT_EQ(out.users.size(), 1u);
+  EXPECT_EQ(out.users[0].username, "bob");
+  ASSERT_EQ(out.tokens.size(), 1u);
+  EXPECT_EQ(out.tokens[0].digest, crypto::Bytes(32, 7));
+  EXPECT_EQ(out.settings[0].standing, Standing::stopped);
+  EXPECT_EQ(out.settings[1].standing, Standing::granted);
+  EXPECT_EQ(out.settings[2].standing, Standing::stopped);
+}
+
+TEST_F(AdminJudge, ANameAddedAgainInTheClusterSignsInThoughItsSettingIsStopped) {
+  holds(id('a'), user("alice"));
+  holds(records::stopped_key_of(sha3, user("alice")), records::stopped_value(1));
+  const auto out = judge(held, {}, {}, sha3);
+  ASSERT_EQ(out.users.size(), 1u);
+}
+
+// A list either reload() refuses would leave the last one in force, a removed administrator in it.
+TEST_F(AdminJudge, ABadSettingIsPassedOverAndNeverSpoilsTheList) {
+  auto nobody = token_setting(8);
+  nobody.subject.clear();
+  auto cut = token_setting(9);
+  cut.digest.pop_back();
+  const auto out =
+      judge(held, {setting(""), setting(std::string(257, 'n')), setting("bob"), setting("bob")}, {nobody, cut, token_setting(7), token_setting(7)}, sha3);
+  EXPECT_EQ(out.users.size(), 1u);
+  EXPECT_EQ(out.tokens.size(), 1u);
+  std::vector<Standing> standings;
+  for (const auto& judged : out.settings) standings.push_back(judged.standing);
+  const std::vector<Standing> expected{Standing::unusable, Standing::unusable, Standing::granted, Standing::repeated,
+                                       Standing::unusable, Standing::unusable, Standing::granted, Standing::repeated};
+  EXPECT_EQ(standings, expected);
+}
+
 }  // namespace
 }  // namespace dannan::admin

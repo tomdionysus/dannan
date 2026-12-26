@@ -9,14 +9,18 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <set>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include "dannan/crypto/algorithm.h"
 #include "dannan/encoding/base.h"
 #include "dannan/json/json.h"
 
-namespace dannan::admin::records {
+namespace dannan::admin {
+
+namespace records {
 
 namespace {
 
@@ -223,4 +227,78 @@ std::optional<SeedJudged> judged_of(std::string_view value) {
 
 std::string seeded_value(uint64_t unix_ms) { return dated("seeded_unix_ms", unix_ms); }
 
-}  // namespace dannan::admin::records
+}  // namespace records
+
+namespace {
+
+// One name or token's hash, of its kind.
+using SignIn = std::pair<AdministratorKind, std::string>;
+
+SignIn sign_in(const Administrator& who) {
+  return {who.kind, who.kind == AdministratorKind::user ? who.username : std::string(who.digest.begin(), who.digest.end())};
+}
+
+// Marks every administrator but the first made of each name or token, and returns those taken.
+std::set<SignIn> mark(std::vector<HeldAdministrator>& administrators) {
+  std::vector<HeldAdministrator*> order;
+  for (auto& held : administrators) order.push_back(&held);
+  std::sort(order.begin(), order.end(),
+            [](const auto* a, const auto* b) { return std::tie(a->who.made_unix_ms, a->key) < std::tie(b->who.made_unix_ms, b->key); });
+  std::set<SignIn> taken;
+  for (auto* held : order) held->marked = !taken.insert(sign_in(held->who)).second;
+  return taken;
+}
+
+}  // namespace
+
+InForce judge(const UserEntries& held, const std::vector<User>& users, const std::vector<Token>& tokens, const crypto::Hash& sha3_256) {
+  InForce out;
+  std::set<std::string> written;
+  for (const auto& entry : held.entries) {
+    written.insert(entry.key);
+    if (!records::is_administrator(entry.key)) continue;
+    if (auto who = records::administrator_of(entry.value))
+      out.administrators.push_back({entry.key, entry.version, std::move(*who), false});
+    else
+      out.unreadable.push_back(entry.key);
+  }
+  const auto taken = mark(out.administrators);
+  for (const auto& [key, version, who, marked] : out.administrators) {
+    if (marked) continue;
+    if (who.kind == AdministratorKind::user)
+      out.users.push_back({who.username, who.subject, who.name, who.stored, who.scopes});
+    else
+      out.tokens.push_back({who.subject, who.name, who.digest, who.scopes});
+  }
+
+  std::set<SignIn> seen;
+  // Whether the setting grants; it is noted either way.
+  const auto grants = [&](const Administrator& who, std::string shown, bool usable) {
+    using Standing = JudgedSetting::Standing;
+    auto standing = Standing::granted;
+    if (!usable)
+      standing = Standing::unusable;
+    else if (!seen.insert(sign_in(who)).second)
+      standing = Standing::repeated;
+    else if (taken.contains(sign_in(who)))
+      standing = Standing::held;
+    else if (written.contains(records::stopped_key_of(sha3_256, who)))
+      standing = Standing::stopped;
+    out.settings.push_back({who.kind, std::move(shown), standing});
+    return standing == Standing::granted;
+  };
+  for (const auto& user : users) {
+    Administrator who;
+    who.username = user.username;
+    if (grants(who, user.username, !user.username.empty() && user.username.size() <= records::username_most)) out.users.push_back(user);
+  }
+  for (const auto& token : tokens) {
+    Administrator who;
+    who.kind = AdministratorKind::token;
+    who.digest = token.digest;
+    if (grants(who, token.subject, !token.subject.empty() && token.digest.size() == records::digest_bytes)) out.tokens.push_back(token);
+  }
+  return out;
+}
+
+}  // namespace dannan::admin
