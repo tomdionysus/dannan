@@ -202,11 +202,12 @@ struct Refusal {
 /// `Outcome::fault` is the one word a caller branches on first:
 ///   none       it happened, or its condition did not hold (`declined`): read the value;
 ///   refused    refused at once, for the value's `refusal`: nothing was started and nothing may land;
-///   timed_out  a round was started and its end could not be learnt before the deadline: the value
-///              says `not_known`, with the ballot, the place and the evidence. A write may yet land;
-///   cancelled  the same, where the caller cancelled after a round was started;
+///   timed_out  the change was sent and its end was not learnt, whatever ended the wait (the deadline,
+///              a cancel, a shutdown, a lost link): the value says `not_known`, with the ballot, the
+///              place and the evidence. The one fault after which a write may yet land;
+///   cancelled  the caller cancelled before anything was sent: nothing was started;
 ///   invalid    an argument of the wrong shape: nothing was started;
-///   unavailable  the port is stopped, or the deadline passed before anything was sent: nothing was
+///   unavailable  the port is stopped, or the deadline passed, before anything was sent: nothing was
 ///              started.
 /// No other fault is given. A refusal is never told by the fault alone, and never by the value alone.
 constexpr contract::Fault fault_of(Reason reason) noexcept { return reason == Reason::none ? contract::Fault::none : contract::Fault::refused; }

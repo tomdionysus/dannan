@@ -138,7 +138,8 @@ struct SetState {
   /// `not_behind` is a node level with nobody: there is no holder to pass a call on to, nor to be
   /// behind. A node whose stores are lost reads this to tell "a holder is in reach" from "alone".
   uint32_t holders_reached = 0;
-  /// Now: not behind, and the holders it reaches are more than half the set.
+  /// Now: not behind, and it and the holders it reaches are more than half the set (a set of one is
+  /// caught up).
   bool caught_up = false;
   /// In touch with a deciding half of the set, arrived, and holding the fence's lease.
   bool may_decide = false;
