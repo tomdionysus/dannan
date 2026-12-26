@@ -24,6 +24,8 @@ than once. A run covers every assignment of the stage's intents to the rounds.
 - `--restarts`: a member forgets which members it saw hold a record.
 - `--restored`: a member may come back from an older copy of its store, with a new incarnation, and is given its
   seat again only as the rule for such a member allows.
+- `--opening-in-steps`: with `--restored`: the decision that ends the seat, the opener's reading of each other member
+  and the opening are steps of their own, so that rounds, tellings and drops may fall between them.
 
 ## What is checked
 
@@ -69,8 +71,7 @@ Two are not found broken yet, and count as failures until they are, or until the
 
 - More than three members, more than two keys, more than four rounds.
 - The count floor: no check reads a count across a drop.
-- A store carried into a new incarnation, and a drop between the
-  decision that ends a seat and the opening that replaces it. The design names these as cases; they are owed.
+- A store carried into a new incarnation. The design names it as a case; it is owed.
 - Time, leases and the fence.
 
 An exploration that ends without a finding holds for these bounds only. One that is given up at

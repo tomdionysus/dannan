@@ -197,6 +197,8 @@ struct State {
   std::array<std::uint8_t, kKeys> level{};
   // Only with the mutation restored_seat_from_copy: the member a copy was made of, counted from 1, and the copy.
   std::uint8_t copy_of = 0;
+  // Only with --opening-in-steps: the member whose seat a decision ended, counted from 1, until the opening is done.
+  std::uint8_t ended = 0;
   MemberState copy{};
   std::array<MemberState, kMembers> members{};
   std::array<RoundState, kMaxRounds> rounds{};
@@ -257,6 +259,7 @@ enum class Mutation {
   // Stage B, with a restored member.
   kRestoredSeatFromCopy,
   kSeenOutlivesIncarnation,
+  kDropWhileOpening,
 };
 
 struct MutationInfo {
@@ -266,9 +269,10 @@ struct MutationInfo {
   bool needs_cycles;            // found by the check that the telling ends, with restarts
   bool is_the_rule;             // since the mend it changes nothing: listed, not run
   bool needs_restored = false;  // it acts only where a member is restored
+  bool needs_steps = false;     // it acts only where the opening after that is made in steps
 };
 
-constexpr std::array<MutationInfo, 29> kMutations{{
+constexpr std::array<MutationInfo, 30> kMutations{{
     {Mutation::kNoPutBack, "no_put_back", 'A', false, false},
     {Mutation::kSettleByCount, "settle_by_count", 'A', false, false},
     {Mutation::kBeneathIsOldOffer, "beneath_is_old_offer", 'A', false, false},
@@ -298,6 +302,7 @@ constexpr std::array<MutationInfo, 29> kMutations{{
     {Mutation::kOpeningIgnoresRecords, "opening_ignores_records", 'B', false, false},
     {Mutation::kRestoredSeatFromCopy, "restored_seat_from_copy", 'B', false, false, true},
     {Mutation::kSeenOutlivesIncarnation, "seen_outlives_incarnation", 'B', false, false, true},
+    {Mutation::kDropWhileOpening, "drop_while_opening", 'B', false, false, true, true},
 }};
 
 std::string_view mutation_name(Mutation mutation) {
@@ -314,7 +319,22 @@ const MutationInfo* mutation_named(std::string_view name) {
   return nullptr;
 }
 
-enum class ActionKind : std::uint8_t { kPromise, kDecide, kAccept, kLearn, kCollect, kClose, kLose, kTell, kDropRecord, kRestart, kBackup, kReseat };
+enum class ActionKind : std::uint8_t {
+  kPromise,
+  kDecide,
+  kAccept,
+  kLearn,
+  kCollect,
+  kClose,
+  kLose,
+  kTell,
+  kDropRecord,
+  kRestart,
+  kBackup,
+  kEndSeat,
+  kReadSeat,
+  kReseat
+};
 
 // What a Decide came to.
 enum Outcome : std::uint8_t { kOutcomeNone = 0, kOutcomeOwn = 1, kOutcomeReoffer = 2, kOutcomeDrop = 3, kOutcomeCarry = 4, kOutcomeReread = 5 };
@@ -393,6 +413,7 @@ struct Rule {
   bool explicit_close = false;  // Close(m) and Lose(m) as actions; else the opening is checked for every set
   bool restarts = false;        // Restart(m), which clears what m has seen
   bool restored = false;        // Reseat(m), once: m was put back from a copy, and an opening gives it a new seat
+  bool opening_steps = false;   // with restored: the decision, the reading of each member and the opening are steps
 };
 
 // The rule: the actions a state allows and the checks a state must pass. It holds no state of its own.
@@ -461,13 +482,18 @@ class Model {
       }
     }
     if (exchange_only) return;
+    if (_rule.restored) {
+      for (int m = 0; m < kMembers; ++m) {
+        if (_rule.opening_steps ? s.ended == m + 1 && Mask{s.closed} == kAllMembers : has(live, m)) reseat(s, d, m, out);
+      }
+    }
     for (int m = 0; m < kMembers; ++m) {
       if (!has(live, m)) continue;
       if (_rule.restarts) restart(s, m, out);
       if (_rule.explicit_close) close_or_lose(s, m, out);
       if (_rule.restored) {
         backup(s, m, out);
-        reseat(s, d, m, out);
+        if (_rule.opening_steps) end_seat(s, m, out);
       }
     }
   }
@@ -1080,7 +1106,11 @@ class Model {
     const MemberKey& slot = s.members[m].key[k];
     const Held record = slot.cur;
     if (!removal_at(record.val(), k) || !record.whole()) return;
-    const Mask seen = Mask{slot.seen} | bit(m);
+    // From the decision that ends a seat until the opening after it no record is dropped.
+    // MUTATION drop_while_opening: one is, and the member whose seat ended is not waited for.
+    if (s.ended != 0 && !mutated(Mutation::kDropWhileOpening)) return;
+    const Mask gone = s.ended != 0 ? bit(s.ended - 1) : Mask{0};
+    const Mask seen = Mask{slot.seen} | bit(m) | gone;
     // MUTATION drop_at_deciding_half: a deciding half seen to hold it is enough.
     const bool enough = mutated(Mutation::kDropAtDecidingHalf) ? count_bits(seen) >= kDecidingHalf : seen == kAllMembers;
     if (!enough) return;
@@ -1122,15 +1152,37 @@ class Model {
     out.push_back(step);
   }
 
-  // Reseat(m), once: m was put back from an older copy, so its seat ends and with it the formation. The opener
-  // reads the two other members and never m, and every seat of the next formation starts from what it stood at.
-  // A seat given late is one that is not scheduled for a while, so it needs no action of its own.
-  void reseat(const State& s, const Derived& d, int m, std::vector<Step>& out) const {
-    if (s.sealed != 0 || s.closed != 0 || s.lost != 0) return;
+  int highest_started(const State& s) const {
     int started = 0;
     for (int r = 1; r <= _rule.rounds; ++r) {
       if (s.rounds[r - 1].phase != kGathering || s.rounds[r - 1].answered != 0) started = r;
     }
+    return started;
+  }
+
+  // EndSeat(m), once: the decision that ends the seat of m, which was put back from a copy and takes no part from
+  // here. ReadSeat(m): the opener reads another member, which takes nothing more until the opening, so what was read
+  // is what it still holds.
+  void end_seat(const State& s, int m, std::vector<Step>& out) const {
+    if (s.ended != 0) {
+      Step read = step_from(s, ActionKind::kReadSeat, 0, m);
+      add_bit(read.next.closed, m);
+      out.push_back(read);
+      return;
+    }
+    if (s.sealed != 0 || s.closed != 0 || s.lost != 0 || highest_started(s) == 0) return;
+    Step end = step_from(s, ActionKind::kEndSeat, 0, m);
+    end.next.ended = u8(m + 1);
+    add_bit(end.next.closed, m);
+    out.push_back(end);
+  }
+
+  // Reseat(m), once: m was put back from an older copy, so its seat ends and with it the formation. The opener
+  // reads the two other members and never m, and every seat of the next formation starts from what it stood at.
+  // A seat given late is one that is not scheduled for a while, so it needs no action of its own.
+  void reseat(const State& s, const Derived& d, int m, std::vector<Step>& out) const {
+    if (s.sealed != 0 || s.lost != 0 || (s.closed != 0 && s.ended == 0)) return;
+    const int started = highest_started(s);
     if (started == 0 || started == _rule.rounds) return;
     const bool from_copy = mutated(Mutation::kRestoredSeatFromCopy);
     if (from_copy && s.copy_of != m + 1) return;
@@ -1139,6 +1191,8 @@ class Model {
     Step step = step_from(s, ActionKind::kReseat, 0, m);
     State& next = step.next;
     next.sealed = u8(started);
+    next.ended = 0;
+    next.closed = 0;
     Mask known = 0;
     for (int k = 0; k < kKeys; ++k) {
       const int v = settled.top[k].val();
@@ -1182,6 +1236,7 @@ class Model {
 
   // Close(m): m takes nothing more. Lose(m): m is gone with what it held.
   void close_or_lose(const State& s, int m, std::vector<Step>& out) const {
+    if (s.ended != 0) return;
     Step closing = step_from(s, ActionKind::kClose, 0, m);
     add_bit(closing.next.closed, m);
     out.push_back(closing);
@@ -1277,6 +1332,12 @@ class Model {
         break;
       case ActionKind::kBackup:
         text = "a copy is made of " + m;
+        break;
+      case ActionKind::kEndSeat:
+        text = m + " was put back from a copy: it is decided that its seat ends";
+        break;
+      case ActionKind::kReadSeat:
+        text = "the opener reads " + m + ", which takes nothing more";
         break;
       case ActionKind::kReseat:
         text = m + " was put back from a copy: an opening over the others gives every seat its start";
@@ -1507,6 +1568,8 @@ class Model {
 
   // The opening as a predicate: what an opener makes of the members that answered its close.
   std::optional<Violation> check_openings(const State& s, const Derived& d) const {
+    // Once a seat has ended the one opening to come is over the other members.
+    if (s.ended != 0) return check_opening(s, d, kAllMembers & ~bit(s.ended - 1));
     if (_rule.explicit_close) {
       const Mask answered = Mask{s.closed} & ~Mask{s.lost};
       const bool half = count_bits(answered) >= kDecidingHalf;
@@ -1574,6 +1637,7 @@ State canonical(const State& s) {
     State p = s;
     p.closed = u8(permuted(s.closed, to));
     p.lost = u8(permuted(s.lost, to));
+    if (s.ended != 0) p.ended = u8(to[s.ended - 1] + 1);
     if (s.copy_of != 0) {
       p.copy_of = u8(to[s.copy_of - 1] + 1);
       for (MemberKey& slot : p.copy.key) slot.seen = u8(permuted(slot.seen, to));
@@ -1766,6 +1830,7 @@ struct Options {
   bool explicit_close = false;
   bool restarts = false;
   bool restored = false;
+  bool opening_steps = false;
   bool list = false;
   bool help = false;
   int part = 1;
@@ -1782,6 +1847,7 @@ constexpr std::string_view kUsage =
     "  --all-mutations      every mutation, each over its own stage; each must be found broken\n"
     "  --restarts           members restart and forget which members hold a record\n"
     "  --restored           one member is put back from an older copy, once, and given a new seat\n"
+    "  --opening-in-steps   with --restored: other steps may fall between the decision and the opening\n"
     "  --explicit-close     closing and losing a member are steps of their own\n"
     "  --part I/N           the I-th of N parts of the assignments, to run side by side\n"
     "  --max-states N       give an assignment up past this many states (20000000)\n"
@@ -1820,6 +1886,9 @@ bool read_options(const std::vector<std::string_view>& args, Options& options) {
       options.restarts = true;
     } else if (name == "--restored") {
       options.restored = true;
+    } else if (name == "--opening-in-steps") {
+      options.restored = true;
+      options.opening_steps = true;
     } else if (name == "--explicit-close") {
       options.explicit_close = true;
     } else if (name == "--list") {
@@ -1910,12 +1979,12 @@ struct Sweep {
 };
 
 // Runs the rule over the assignments; stops at the first broken one.
-Sweep sweep(const Options& options, char stage, Mutation mutation, bool restarts, bool restored, std::ostream& out) {
+Sweep sweep(const Options& options, char stage, Mutation mutation, bool restarts, bool restored, bool opening_steps, std::ostream& out) {
   std::vector<Intents> all = options.intents ? std::vector<Intents>{*options.intents} : assignments(stage, options.rounds);
   Sweep total;
   for (std::size_t i = 0; i < all.size(); ++i) {
     if (static_cast<int>(i % static_cast<std::size_t>(options.parts)) != options.part - 1) continue;
-    const Rule rule{all[i], options.rounds, mutation, options.explicit_close, restarts, restored};
+    const Rule rule{all[i], options.rounds, mutation, options.explicit_close, restarts, restored, opening_steps};
     const Result result = Explorer(rule, options.most).run();
     ++total.runs;
     total.states += result.states;
@@ -1934,7 +2003,7 @@ Sweep sweep(const Options& options, char stage, Mutation mutation, bool restarts
 
 int run(const Options& options) {
   if (!options.all_mutations) {
-    const Sweep total = sweep(options, options.stage, options.mutation, options.restarts, options.restored, std::cout);
+    const Sweep total = sweep(options, options.stage, options.mutation, options.restarts, options.restored, options.opening_steps, std::cout);
     std::cout << "stage " << options.stage << ", rounds " << options.rounds << ", rule " << mutation_name(options.mutation) << ": " << total.runs
               << " assignments, " << total.states << " states, " << total.broken << " broken, " << total.given_up << " given up\n";
     if (total.broken != 0) return 1;
@@ -1950,8 +2019,8 @@ int run(const Options& options) {
     }
     Options whole = options;
     whole.part = whole.parts = 1;
-    const Sweep total =
-        sweep(whole, info.stage == 'A' ? 'a' : 'b', info.mutation, options.restarts || info.needs_cycles, options.restored || info.needs_restored, std::cout);
+    const Sweep total = sweep(whole, info.stage == 'A' ? 'a' : 'b', info.mutation, options.restarts || info.needs_cycles,
+                              options.restored || info.needs_restored, options.opening_steps || info.needs_steps, std::cout);
     if (total.broken == 0) ++missed;
     std::cout << "mutation " << info.name << ": " << (total.broken != 0 ? "found broken" : "NOT FOUND") << ", " << total.runs << " assignments, "
               << total.states << " states, " << total.given_up << " given up\n"
