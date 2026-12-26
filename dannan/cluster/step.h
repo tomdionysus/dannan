@@ -125,7 +125,7 @@ enum class StepSaid : uint8_t {
   chains_differ,
   /// It belongs to another founding, or to none.
   other_founding,
-  /// It may not vote now: its state was put back from a copy.
+  /// It may not vote now: its state was put back from a copy, or its disk would not keep the vote.
   may_not_vote,
   /// The record does not follow the version it was offered for: a fault of the asker's.
   not_a_successor,

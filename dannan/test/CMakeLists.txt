@@ -38,6 +38,7 @@ add_executable(dannan_tests
   contract_completion_test.cpp
   cluster_contract_test.cpp
   cluster_chain_log_test.cpp
+  cluster_chain_member_test.cpp
   cluster_change_test.cpp
   cluster_deciding_test.cpp
   cluster_step_test.cpp

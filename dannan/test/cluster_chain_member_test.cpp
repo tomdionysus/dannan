@@ -1,0 +1,307 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "dannan/cluster/chain_member.h"
+#include "dannan/test/fixtures/sim/disk.h"
+
+// One node's part in the chain (the design's 4.1): what it votes, learns and proposes, over a disk that fails.
+namespace dannan::cluster {
+namespace {
+
+using std::chrono::milliseconds;
+using test::sim::Disk;
+using test::sim::Random;
+
+constexpr milliseconds heartbeat{100};
+
+NodeId id_of(uint8_t last) {
+  NodeId id;
+  id.bytes.back() = last;
+  return id;
+}
+
+class HandTime final : public contract::TimeSource {
+ public:
+  contract::TimePoint now() const noexcept override { return _now; }
+  void pass(milliseconds time) { _now += time; }
+
+ private:
+  contract::TimePoint _now{};
+};
+
+Bytes founding_record(std::vector<uint8_t> nodes, uint8_t random = 1) {
+  FoundedChange change;
+  change.random.fill(random);
+  change.settings.heartbeat = heartbeat;
+  for (const uint8_t each : nodes) change.members.push_back({.node = id_of(each), .incarnation = 1, .systems = {}});
+  return link_record({.version = 1, .previous = {}}, encode_change({.stamp = {}, .change = change}));
+}
+
+// A node: its disk, its log and its member, which a restart makes anew.
+struct Node {
+  Node(uint8_t last, const HandTime& of) : time(of), self(id_of(last)) {
+    EXPECT_TRUE(disk.make_directories("/state").ok());
+    EXPECT_TRUE(disk.sync_directory("/").ok());
+    start();
+  }
+  void start(bool may_vote = true) {
+    member.reset();
+    log = std::make_unique<ChainLog>(disk, "/state/chain");
+    ASSERT_TRUE(log->open().ok());
+    member = std::make_unique<ChainMember>(*log, time, self, id_of(static_cast<uint8_t>(100 + ++starts)), may_vote);
+  }
+  uint64_t version() const { return member->view()->version; }
+
+  const HandTime& time;
+  NodeId self;
+  Random random{1};
+  Disk disk{random};
+  std::unique_ptr<ChainLog> log;
+  std::unique_ptr<ChainMember> member;
+  int starts = 0;
+};
+
+class ClusterChainMember : public testing::Test {
+ protected:
+  // Nodes 1 to `count`, all holding one founding of them all.
+  void found(uint8_t count) {
+    std::vector<uint8_t> ids;
+    for (uint8_t each = 1; each <= count; ++each) ids.push_back(each);
+    const std::vector<Bytes> first{founding_record(ids)};
+    founding = hash_record(first[0]);
+    for (const uint8_t each : ids) {
+      nodes.push_back(std::make_unique<Node>(each, time));
+      EXPECT_EQ(nodes.back()->member->learn(first, founding), Learnt::learnt);
+    }
+  }
+  ChainMember& member(size_t place) { return *nodes[place]->member; }
+  // Sends the attempt's asks to these nodes until it moves no more.
+  StepAttempt::Phase run(StepAttempt& attempt, const std::vector<size_t>& reached) {
+    for (int round = 0; round < 2; ++round) {
+      const StepAttempt::Phase phase = attempt.phase();
+      const StepAsk ask = attempt.ask();
+      for (const size_t place : reached) attempt.take(nodes[place]->self, phase, member(place).answer(ask));
+    }
+    return attempt.phase();
+  }
+  void all_acknowledge(size_t to) {
+    for (const auto& node : nodes) member(to).acknowledged(node->self, node->version());
+  }
+
+  HandTime time;
+  std::vector<std::unique_ptr<Node>> nodes;
+  RecordHash founding;
+};
+
+const StampedChange node_two_leaves{.stamp = {}, .change = LeavingChange{id_of(2)}};
+
+TEST_F(ClusterChainMember, ANodeThatHoldsNothingIsNoMemberAndGivesNoVote) {
+  Node node(1, time);
+  EXPECT_EQ(node.version(), 0u);
+  EXPECT_FALSE(node.member->view()->list.founding.founded());
+  EXPECT_EQ(node.member->may_begin(), MayBegin::not_a_member);
+  EXPECT_FALSE(node.member->propose(node_two_leaves).has_value());
+  EXPECT_FALSE(node.member->complete().has_value());
+  EXPECT_EQ(node.member->answer({.founding = {}, .out_of = 0, .hash = {}, .ballot = {}, .record = {}}).said, StepSaid::other_founding);
+}
+
+TEST_F(ClusterChainMember, AProposedChangeIsChosenLearntAndInTheList) {
+  found(3);
+  time.pass(heartbeat);
+  all_acknowledge(0);
+  auto attempt = member(0).propose(node_two_leaves);
+  ASSERT_TRUE(attempt.has_value());
+  EXPECT_EQ(run(*attempt, {0, 2}), StepAttempt::Phase::chosen);
+  EXPECT_TRUE(attempt->own());
+  const std::vector<Bytes> chosen{*attempt->record()};
+  const auto before = member(0).view();
+  EXPECT_EQ(member(0).learn(chosen, founding), Learnt::learnt);
+  EXPECT_EQ(member(0).learn(chosen, founding), Learnt::nothing_new);
+  EXPECT_EQ(before->version, 1u) << "a view does not change";
+  const auto view = member(0).view();
+  EXPECT_EQ(view->version, 2u);
+  EXPECT_EQ(view->founding, founding);
+  EXPECT_EQ(view->hash, hash_record(chosen[0]));
+  EXPECT_EQ(view->list.version, 2u);
+  EXPECT_TRUE(view->list.find(id_of(2))->leaving);
+}
+
+TEST_F(ClusterChainMember, ANewStepWaitsAHeartbeatAndADecidingHalf) {
+  found(4);
+  EXPECT_EQ(member(1).may_begin(), MayBegin::too_soon);
+  time.pass(heartbeat - milliseconds(1));
+  EXPECT_EQ(member(1).may_begin(), MayBegin::too_soon);
+  time.pass(milliseconds(1));
+  EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged);
+  member(1).acknowledged(id_of(3), 1);
+  EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged) << "half, without the first member";
+  member(1).acknowledged(id_of(4), 0);
+  member(1).acknowledged(id_of(9), 1);
+  EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged) << "an older version, and no member";
+  EXPECT_FALSE(member(1).propose(node_two_leaves).has_value());
+  member(1).acknowledged(id_of(4), 1);
+  EXPECT_EQ(member(1).may_begin(), MayBegin::now);
+  member(0).acknowledged(id_of(2), 1);
+  EXPECT_EQ(member(0).may_begin(), MayBegin::now) << "half, with the first member";
+
+  auto attempt = member(1).propose(node_two_leaves);
+  ASSERT_TRUE(attempt.has_value());
+  ASSERT_EQ(run(*attempt, {1, 2, 3}), StepAttempt::Phase::chosen);
+  ASSERT_EQ(member(1).learn(std::vector<Bytes>{*attempt->record()}, founding), Learnt::learnt);
+  EXPECT_EQ(member(1).may_begin(), MayBegin::too_soon) << "paced again from the new version";
+  time.pass(heartbeat);
+  EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged) << "what was said of the old version says nothing of the new";
+}
+
+TEST_F(ClusterChainMember, AStepLeftHalfDoneIsFinishedByAnotherUnpaced) {
+  found(3);
+  time.pass(heartbeat);
+  all_acknowledge(0);
+  auto first = member(0).propose(node_two_leaves);
+  ASSERT_TRUE(first.has_value());
+  for (const size_t place : {0u, 2u}) first->take(nodes[place]->self, StepAttempt::Phase::promising, member(place).answer(first->ask()));
+  ASSERT_EQ(first->phase(), StepAttempt::Phase::accepting);
+  const Bytes record = *first->ask().record;
+  EXPECT_EQ(member(2).answer(first->ask()).said, StepSaid::accepted);  // and the proposer is heard no more
+
+  nodes[2]->disk.crash();
+  nodes[2]->start();
+  EXPECT_EQ(member(2).may_begin(), MayBegin::too_soon);
+  auto second = member(2).complete();
+  ASSERT_TRUE(second.has_value());
+  EXPECT_EQ(run(*second, {1, 2}), StepAttempt::Phase::chosen);
+  EXPECT_FALSE(second->own());
+  EXPECT_EQ(*second->record(), record);
+}
+
+TEST_F(ClusterChainMember, AnAttemptGoesAboveEveryBallotHeardOfAndNoneIsUsedTwice) {
+  found(3);
+  auto high = member(0).complete();
+  for (int more = 0; more < 5; ++more) high = member(0).complete();
+  EXPECT_EQ(high->ask().ballot.counter, 6u);
+  EXPECT_EQ(member(1).answer(high->ask()).said, StepSaid::promised);
+  EXPECT_EQ(member(1).complete()->ask().ballot.counter, 7u);
+
+  auto low = member(2).complete();
+  EXPECT_EQ(run(*low, {1}), StepAttempt::Phase::outrun);
+  member(2).outrun_by(low->highest());
+  EXPECT_GT(member(2).complete()->ask().ballot, high->ask().ballot);
+
+  nodes[1]->disk.crash();
+  nodes[1]->start();
+  const StepBallot after = member(1).complete()->ask().ballot;
+  EXPECT_EQ(after.counter, 7u) << "above what it had promised";
+  EXPECT_EQ(after.epoch, id_of(102)) << "and told from the one before the restart by its epoch";
+}
+
+TEST_F(ClusterChainMember, AVoteIsKeptOverACrashAndNotGivenWhereItCannotBeKept) {
+  found(3);
+  const auto high = [this] {
+    member(0).complete();
+    return member(0).complete();
+  }();
+  const auto low = member(2).complete();
+  ASSERT_EQ(member(1).answer(high->ask()).said, StepSaid::promised);
+  nodes[1]->disk.crash();
+  nodes[1]->start();
+  EXPECT_EQ(member(1).answer(low->ask()).said, StepSaid::outrun);
+
+  nodes[1]->disk.fail_syncs_one_in(1);
+  const auto higher = member(0).complete();
+  const StepAnswer none = member(1).answer(higher->ask());
+  EXPECT_EQ(none.said, StepSaid::may_not_vote);
+  EXPECT_FALSE(none.accepted.has_value());
+  EXPECT_EQ(none.holds, 1u);
+  nodes[1]->disk.fail_syncs_one_in(0);
+  EXPECT_EQ(member(1).answer(higher->ask()).said, StepSaid::may_not_vote) << "nor afterwards, until it is started anew";
+  nodes[1]->start();
+  EXPECT_EQ(member(1).answer(higher->ask()).said, StepSaid::promised);
+}
+
+TEST_F(ClusterChainMember, ARestoredMemberGivesNoVoteUntilItMay) {
+  found(3);
+  nodes[1]->start(false);
+  const auto attempt = member(0).complete();
+  EXPECT_EQ(member(1).answer(attempt->ask()).said, StepSaid::may_not_vote);
+  member(1).set_may_vote(true);
+  EXPECT_EQ(member(1).answer(attempt->ask()).said, StepSaid::promised);
+}
+
+TEST_F(ClusterChainMember, RecordsAreLearntOnlyWhereTheyFollow) {
+  found(1);
+  Node joiner(5, time);
+  Chain chain;
+  chain.append(founding_record({1}));
+  for (const uint8_t each : {5, 6, 7}) {
+    const JoinedChange joined{.node = id_of(each), .incarnation = 1, .systems = {}, .former_of = {}};
+    chain.append(link_record({.version = chain.version() + 1, .previous = *chain.hash_at(chain.version())}, encode_change({.stamp = {}, .change = joined})));
+  }
+  const std::vector<Bytes> all = chain.above(0);
+  EXPECT_EQ(joiner.member->learn(chain.above(1), founding), Learnt::gap);
+  EXPECT_EQ(joiner.member->learn(std::vector<Bytes>{founding_record({1}, 2)}, founding), Learnt::other_founding);
+  EXPECT_EQ(joiner.member->learn(std::vector<Bytes>{Bytes{1, 2}}, founding), Learnt::not_a_record);
+  EXPECT_EQ(joiner.member->learn(std::vector<Bytes>{link_record({}, {})}, founding), Learnt::not_a_record);
+  EXPECT_EQ(joiner.member->learn({}, founding), Learnt::nothing_new);
+  EXPECT_EQ(joiner.version(), 0u);
+  EXPECT_EQ(joiner.member->learn(std::span(all).first(2), founding), Learnt::learnt);
+  EXPECT_EQ(joiner.member->learn(all, RecordHash{}), Learnt::other_founding);
+  EXPECT_EQ(joiner.member->learn(std::span(all).last(1), founding), Learnt::gap);
+  EXPECT_EQ(joiner.version(), 2u);
+  EXPECT_NE(joiner.member->view()->list.find(id_of(5)), nullptr);
+
+  // Another record in the same place, and one that names another before it.
+  const Bytes other = encode_change(node_two_leaves);
+  EXPECT_EQ(joiner.member->learn(std::vector<Bytes>{link_record({.version = 2, .previous = founding}, other)}, founding), Learnt::chains_differ);
+  EXPECT_EQ(joiner.member->learn(std::vector<Bytes>{link_record({.version = 3, .previous = founding}, other)}, founding), Learnt::chains_differ);
+  EXPECT_EQ(joiner.version(), 2u);
+  // What came before a bad one is kept.
+  EXPECT_EQ(joiner.member->learn(std::vector<Bytes>{all[2], Bytes{1}}, founding), Learnt::not_a_record);
+  EXPECT_EQ(joiner.version(), 3u);
+  EXPECT_NE(joiner.member->view()->list.find(id_of(6)), nullptr);
+
+  joiner.disk.fail_syncs_one_in(1);
+  EXPECT_EQ(joiner.member->learn(all, founding), Learnt::not_kept);
+  EXPECT_EQ(joiner.version(), 3u);
+  joiner.disk.fail_syncs_one_in(0);
+  joiner.disk.crash();
+  joiner.start();
+  EXPECT_GE(joiner.version(), 3u);
+  EXPECT_NE(joiner.member->learn(all, founding), Learnt::chains_differ);
+  EXPECT_EQ(joiner.version(), 4u);
+  EXPECT_EQ(joiner.member->view()->list.members.size(), 4u);
+}
+
+TEST_F(ClusterChainMember, ARetiredNodeAndOneThatCannotReadTheListBeginNothing) {
+  found(2);
+  const Bytes retired = link_record({.version = 2, .previous = founding}, encode_change({.stamp = {}, .change = RetiredChange{.node = id_of(2)}}));
+  for (const size_t place : {0u, 1u}) ASSERT_EQ(member(place).learn(std::vector<Bytes>{retired}, founding), Learnt::learnt);
+  time.pass(heartbeat);
+  EXPECT_EQ(member(0).may_begin(), MayBegin::now) << "alone in the list";
+  EXPECT_EQ(member(1).may_begin(), MayBegin::not_a_member);
+  EXPECT_FALSE(member(1).complete().has_value());
+
+  Bytes later = encode_change(node_two_leaves);
+  later[0] = 200;  // a kind of a later build
+  const Bytes unreadable = link_record({.version = 3, .previous = hash_record(retired)}, later);
+  ASSERT_EQ(member(0).learn(std::vector<Bytes>{unreadable}, founding), Learnt::learnt) << "it is kept all the same";
+  time.pass(heartbeat);
+  EXPECT_EQ(member(0).may_begin(), MayBegin::unread);
+  EXPECT_FALSE(member(0).complete().has_value());
+  EXPECT_EQ(member(0).view()->version, 3u);
+  EXPECT_EQ(member(0).view()->unread, 3u);
+  EXPECT_EQ(member(0).view()->list.version, 2u);
+}
+
+}  // namespace
+}  // namespace dannan::cluster

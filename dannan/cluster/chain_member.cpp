@@ -1,0 +1,180 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "dannan/cluster/chain_member.h"
+
+#include <algorithm>
+#include <utility>
+#include <vector>
+
+#include "dannan/cluster/deciding.h"
+#include "dannan/net/codec.h"
+
+namespace dannan::cluster {
+
+namespace {
+
+std::vector<NodeId> voters_of(const List& list) {
+  std::vector<NodeId> voters;
+  voters.reserve(list.members.size());
+  for (const Member& member : list.members) voters.push_back(member.node);
+  return voters;
+}
+
+}  // namespace
+
+ChainMember::ChainMember(ChainLog& log, const contract::TimeSource& time, const NodeId& self, const NodeId& epoch, bool may_vote)
+    : _time(time), _self(self), _epoch(epoch), _log(log), _may_vote(may_vote), _learnt_at(time.now()) {
+  contract::Lock lock(_mutex);
+  for (const Bytes& record : _log.chain().above(0)) _reader.take(record);
+  show();
+}
+
+std::shared_ptr<const ChainView> ChainMember::view() const {
+  contract::Lock lock(_view_mutex);
+  return _view;
+}
+
+void ChainMember::show() {
+  const Chain& chain = _log.chain();
+  auto view = std::make_shared<ChainView>();
+  view->founding = chain.founding().value_or(RecordHash{});
+  view->version = chain.version();
+  view->hash = chain.hash_at(chain.version()).value_or(RecordHash{});
+  view->list = _reader.list();
+  view->unread = _reader.unread();
+  contract::Lock lock(_view_mutex);
+  _view = std::move(view);
+}
+
+StepAnswer ChainMember::answer(const StepAsk& ask) {
+  contract::Lock lock(_mutex);
+  StepState next = _log.step();
+  StepAnswer answer = answer_step(_log.chain(), next, ask, _may_vote);
+  _counter = std::max(_counter, ask.ballot.counter);
+  if (answer.keep && !_log.keep(next).ok()) {
+    StepAnswer none;
+    none.said = StepSaid::may_not_vote;
+    none.holds = answer.holds;
+    return none;
+  }
+  return answer;
+}
+
+void ChainMember::set_may_vote(bool may_vote) {
+  contract::Lock lock(_mutex);
+  _may_vote = may_vote;
+}
+
+Learnt ChainMember::learn(std::span<const Bytes> records, const RecordHash& founding) {
+  contract::Lock lock(_mutex);
+  if (const auto held = _log.chain().founding(); held && *held != founding) return Learnt::other_founding;
+  const uint64_t before = _log.chain().version();
+  Learnt came = Learnt::nothing_new;
+  for (const Bytes& record : records) {
+    Link link;
+    try {
+      link = read_link(record);
+    } catch (const net::DecodeError&) {
+      came = Learnt::not_a_record;
+      break;
+    }
+    const uint64_t newest = _log.chain().version();
+    const RecordHash hash = hash_record(record);
+    if (link.version == 0) {
+      came = Learnt::not_a_record;
+      break;
+    }
+    if (link.version <= newest) {
+      if (_log.chain().hash_at(link.version) == hash) continue;
+      came = Learnt::chains_differ;
+      break;
+    }
+    if (link.version > newest + 1) {
+      came = Learnt::gap;
+      break;
+    }
+    if (newest == 0 && hash != founding) {
+      came = Learnt::other_founding;
+      break;
+    }
+    if (link.previous != _log.chain().hash_at(newest).value_or(RecordHash{})) {
+      came = Learnt::chains_differ;
+      break;
+    }
+    if (!_log.keep(record).ok()) {
+      came = Learnt::not_kept;
+      break;
+    }
+    _reader.take(record);
+    came = Learnt::learnt;
+  }
+  if (_log.chain().version() != before) {
+    _learnt_at = _time.now();
+    _acknowledged.clear();
+    show();
+    // What was held already, after what was new, does not make it less.
+    if (came == Learnt::nothing_new) came = Learnt::learnt;
+  }
+  return came;
+}
+
+void ChainMember::acknowledged(const NodeId& node, uint64_t version) {
+  contract::Lock lock(_mutex);
+  if (version >= _log.chain().version()) _acknowledged.insert(node);
+}
+
+void ChainMember::outrun_by(const StepBallot& ballot) {
+  contract::Lock lock(_mutex);
+  _counter = std::max(_counter, ballot.counter);
+}
+
+MayBegin ChainMember::can_count() const {
+  if (_log.chain().version() == 0) return MayBegin::not_a_member;
+  if (_reader.unread()) return MayBegin::unread;
+  return _reader.list().find(_self) == nullptr ? MayBegin::not_a_member : MayBegin::now;
+}
+
+MayBegin ChainMember::paced() const {
+  if (const MayBegin counted = can_count(); counted != MayBegin::now) return counted;
+  if (_time.now() - _learnt_at < _reader.list().settings.heartbeat) return MayBegin::too_soon;
+  const std::vector<NodeId> voters = voters_of(_reader.list());
+  const std::set<NodeId>& said = _acknowledged;
+  const bool enough = may_decide(voters, [this, &said](const NodeId& node) { return node == _self || said.contains(node); });
+  return enough ? MayBegin::now : MayBegin::not_acknowledged;
+}
+
+MayBegin ChainMember::may_begin() const {
+  contract::Lock lock(_mutex);
+  return paced();
+}
+
+StepAttempt ChainMember::attempt(std::optional<Bytes> own) {
+  const Chain& chain = _log.chain();
+  if (_log.step().promised) _counter = std::max(_counter, _log.step().promised->counter);
+  StepAsk ask{.founding = *chain.founding(),
+              .out_of = chain.version(),
+              .hash = *chain.hash_at(chain.version()),
+              .ballot = {.counter = ++_counter, .node = _self, .epoch = _epoch},
+              .record = {}};
+  return {voters_of(_reader.list()), std::move(ask), std::move(own)};
+}
+
+std::optional<StepAttempt> ChainMember::propose(const StampedChange& change) {
+  contract::Lock lock(_mutex);
+  if (paced() != MayBegin::now) return std::nullopt;
+  const Chain& chain = _log.chain();
+  return attempt(link_record({.version = chain.version() + 1, .previous = *chain.hash_at(chain.version())}, encode_change(change)));
+}
+
+std::optional<StepAttempt> ChainMember::complete() {
+  contract::Lock lock(_mutex);
+  if (can_count() != MayBegin::now) return std::nullopt;
+  return attempt(std::nullopt);
+}
+
+}  // namespace dannan::cluster
