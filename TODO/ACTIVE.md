@@ -96,8 +96,8 @@ everything below.
      finishes by itself and says why, the second recovers from the first, the first of four needs all three, another of four
      needs the first and one more, odd sets are unchanged. WRITTEN on `feature/deciding-half` (565bb0fd the two tests
      `DecidingHalf.TheFirstOfTwoNeverRecoversByItself` and `DecidingHalf.TheSecondOfTwoRecoversFromTheFirst`, then the
-     rule in `SlotPager::enough()`, the header, the changelog's NOTICE and docs/upgrading.md); running green, then red by a
-     break (build/deciding-green.log, build/deciding-red.log), then the whole suite. WHEN DEVELOP WITH (p1) IS MERGED IN,
+     rule in `SlotPager::enough()`, the header, the changelog's NOTICE and docs/upgrading.md); its first run: 32 of 32 named
+     PASSED, and the break failed exactly `TheFirstOfTwoNeverRecoversByItself` (31 of 32), as meant. NEXT its whole suite. WHEN DEVELOP WITH (p1) IS MERGED IN,
      the loss would turn silent unless: the catching-up read (`Attempt::needed()`, `catching_up()`, which count by majority)
      commits on `may_block(the others that answered)`; `SlotPager::enough()` keeps this branch's rule; `CatchUp.*`
      are restated by that rule; and (p1)'s tests of a wiped node of two wipe the SECOND member. Look also at
@@ -116,13 +116,21 @@ everything below.
      watches the store, is both `ConfiguredUsers` and `TokenStore` for `PasswordSignOn` and `TokenVerifier`, and has add, edit,
      remove and seed; its tests are `AdminCluster.*` and `AdminSeed.*`, each of which owes a red by a break.
      Written too: `dannan/admin/break_glass.h` (tests `AdminBreakGlass.*`), the break-glass told to the cluster. The first
-     build of the branch at 50412958, before break-glass, is running (build/named-users2.log).
+     build, at 50412958, stopped on one warning (a seed's judgement read as unset); mended in 11e53cc5, whose build with
+     break-glass and named tests is running (build/named-users3.log).
      The routes' shape (the shared admin contract has none for administrators, read 23:36Z), all behind `<service>:admin`:
      `GET /api/v1/administrators` (`items`, `next` null, `read`, `behind`, `unreadable`, this node's `settings` and their
      standing, `break_glass` over the roster; no stored form or hash); `POST` there (a user with a password, hashed on the
      workers' executor, or a token made here and shown once); `PATCH` and `DELETE /api/v1/administrators/{id}`, guarded by
      `Call::if_held` with the entry's version, answered by `respond_spread` with `in_force_here`. Faults map to the
      contract's codes. Starting a seed by name is the operator's loopback route, not here.
+     Their rules: the entry's version is opaque bytes, so its tag is `"` + hex + `"`, shown on each item and as the `ETag` of
+     `GET /api/v1/administrators/{id}` and of a change's answer; `If-Held` guards a change, 412 `<service>.not_held`. Faults:
+     conflict 412, duplicate 409, not_found 404 ("not known here"), invalid 400, unavailable 503, timed_out, refused 409
+     `<service>.unreadable`, failed internal. A password is moved to `crypto::Secret`, its body wiped, hashed on the hashing
+     executor at the sign-on's own cost, and no error sentence repeats what the body held. A token is 32 random bytes as
+     base64url, kept as SHA3-256 and shown once. Step-up for changes is a host's option, off by default; nothing refuses
+     removing the last administrator or oneself.
      Next there: those routes; then the guide (`docs/guide/admin.md`), `docs/upgrading.md` and the
      changelog, once it has built.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
