@@ -107,14 +107,15 @@ everything below.
      Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
      kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. Written
      (eed84493), Dagda agrees and its five points are in; the commit before those points passed 367 of 367 named
-     tests (build/named-users.log); the branch, now bf6dc881 with develop merged in, is
+     tests (build/named-users.log); the branch, with develop merged in, is
      not compiled since. It holds the port (`user_store.h`, all that Dagda needs), the records and `judge()`
      (`dannan/admin/administrators.h`): who may sign in, from the store's copy and the node's settings. Tests
      `UserStorePort.*`, `AdminRecords.*`, `AdminJudge.*`, the last two written with the code, so each owes a red by a break.
-     Next there: one object that reads and watches the store, keeps the copy, and is both `ConfiguredUsers` and `TokenStore`, so
-     `PasswordSignOn` and `TokenVerifier` stay as they are and it calls their `reload()` after each change (nothing is granted
-     before the first read); add, edit and remove (a removal writes the stopped setting in the same change); the seed; the
-     break-glass log and its report to the cluster; the routes, the guide and the changelog.
+     Written since (407d4e20, not compiled): `ClusterAdministrators` (`dannan/admin/cluster_administrators.h`), which reads and
+     watches the store, is both `ConfiguredUsers` and `TokenStore` for `PasswordSignOn` and `TokenVerifier`, and has add, edit and
+     remove; its tests are `AdminCluster.*`, each of which owes a red by a break.
+     Next there: the seed; the break-glass report to the cluster (its log line is in); the routes; then the guide
+     (`docs/guide/admin.md`), `docs/upgrading.md` and the changelog, once it has built.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were
@@ -2077,6 +2078,12 @@ once they are on apt.
   Values are JSON with a version: an unknown field is passed over and kept by an edit, an unknown version grants nothing.
   Reason: nodes of two versions share the space, and a field that takes a right away must never be ignored.
 
+- **2026-12-26, what `ClusterAdministrators` refuses (this session's).** An edit cannot change a username or a token: once no
+  record had the old name, a node's own setting of it would grant again, so a new name is one added and the old one removed.
+  An administrator whose record this version cannot read is neither edited nor removed: an edit would lose what the record
+  holds, and a removal could not say which setting to stop, against the maintainer's "Removal stops it". Nobody signs in before
+  the store's first read, a node's own settings included, since one of them may have been stopped; a store that fails later
+  leaves the last copy in force and is asked again each second.
 - **2026-12-26, `UserStore` is a port over entries, and today's synchronous port becomes `ConfiguredUsers` (this session's).**
   `UserStore` (`dannan/admin/user_store.h`) reads this node's whole copy, makes one change of several writes whole, and
   says when the copy changed; entries are a key and bytes, which the kit makes and reads. A remove of a key this node
