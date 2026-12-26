@@ -77,6 +77,7 @@ add_executable(dannan_tests
   http_signed_url_test.cpp
   http_static_site_test.cpp
   http_upgrade_test.cpp
+  admin_administrators_routes_test.cpp
   admin_administrators_test.cpp
   admin_api_test.cpp
   admin_break_glass_test.cpp

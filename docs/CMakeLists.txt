@@ -20,6 +20,7 @@ set(DANNAN_DOC_HEADERS
   agree/transaction.h
   agree/txn_step.h
   admin/administrators.h
+  admin/administrators_routes.h
   admin/api.h
   admin/break_glass.h
   admin/cluster_administrators.h

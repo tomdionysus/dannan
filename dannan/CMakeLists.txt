@@ -103,6 +103,7 @@ add_library(dannan SHARED
   http/signed_url.cpp
   http/static_site.cpp
   admin/administrators.cpp
+  admin/administrators_routes.cpp
   admin/api.cpp
   admin/break_glass.cpp
   admin/cluster_administrators.cpp
