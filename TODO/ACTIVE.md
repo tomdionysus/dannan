@@ -79,7 +79,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   after it, each given seven minutes (run 12): nine found broken, one is the rule itself, and six ran out of time, which
   is neither a pass nor a finding: `drop_counts_lower_ballot_copy`, `drop_counts_offer_not_whole`,
   `accept_at_floor_again`, `learning_refused_at_floor`, `tell_ignores_floor`, and `seen_outlives_incarnation` again.
-  Owed: those six with more time, or a case picked for each. **Entry 117 runs:**
+  Those six run again with thirty minutes each (build/model-run13.log); what is still unfinished then needs a case picked for it. **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
   `drop_while_opening` is found broken in 2562214 states. Then: a carried
