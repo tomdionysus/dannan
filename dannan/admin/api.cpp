@@ -18,6 +18,8 @@
 #include <string_view>
 #include <utility>
 
+#include "dannan/http/head.h"
+
 namespace dannan::admin {
 
 namespace bhttp = boost::beast::http;
@@ -177,7 +179,7 @@ bool kind_fits(json::kind wanted, const json::value& value) {
   }
 }
 
-bool no_store(std::string_view path) { return path.starts_with("/api/v1/") || path == "/health" || path == "/ready"; }
+bool no_store(std::string_view path, const std::string& base) { return path.starts_with(base + "api/v1/") || path == "/health" || path == "/ready"; }
 
 // The route rule (admin-api.md, "Scopes"): a scope is held by that scope, and a scope of this service by its
 // admin scope too; no other scope includes another.
@@ -600,6 +602,7 @@ Api::Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& tim
   if (_options.page_default == 0 || _options.page_default > _options.page_ceiling)
     throw std::invalid_argument("admin.page_default must be from 1 to admin.page_ceiling (" + std::to_string(_options.page_ceiling) + "), not " +
                                 std::to_string(_options.page_default));
+  http::detail::base_segments(_options.base);
   RouteOptions document;
   document.summary = "this document: the service's API, OpenAPI 3.1";
   document.head = true;
@@ -618,6 +621,7 @@ http::RouteOptions Api::core_options(const RouteOptions& options, std::shared_pt
   http::RouteOptions http_options;
   // read_json counts the body itself, so its 413 carries the kit's headers.
   http_options.body_limit = UINT64_MAX;
+  http_options.dot_names = options.dot_names;
   const auto margin = std::chrono::seconds(1);
   if (options.stream) {
     http_options.idle = _options.stream_idle;
@@ -673,7 +677,7 @@ json::object Api::openapi() const {
   json::object paths;
   for (const auto& added : _added) {
     const auto& options = added.options;
-    auto [path, captures] = openapi_path(added.pattern);
+    auto [path, captures] = openapi_path(placed(added.pattern, options));
     json::object operation;
     if (!options.summary.empty()) operation["summary"] = options.summary;
     json::array security;
@@ -756,17 +760,20 @@ std::string Api::methods() const {
   return out;
 }
 
+std::string Api::placed(const std::string& pattern, const RouteOptions& options) const {
+  // A pattern that does not begin with '/' is left for the router to refuse.
+  return options.at_root || !pattern.starts_with('/') ? pattern : _options.base + pattern.substr(1);
+}
+
 void Api::install(http::Router& router) const {
   std::vector<std::string> patterns;
   for (size_t i = 0; i < _routes.size(); ++i) {
-    router.add(
-        _routes[i].method, _routes[i].pattern, [this, i](std::shared_ptr<http::Exchange> exchange) { serve(i, std::move(exchange)); }, _routes[i].http_options);
+    const auto pattern = placed(_routes[i].pattern, _routes[i].options);
+    router.add(_routes[i].method, pattern, [this, i](std::shared_ptr<http::Exchange> exchange) { serve(i, std::move(exchange)); }, _routes[i].http_options);
     // HEAD is GET's handler and checks; the core sends the head of the answer and no body (RFC 9110 9.3.2).
     if (_routes[i].method == http::Verb::get && _routes[i].options.head)
-      router.add(
-          http::Verb::head, _routes[i].pattern, [this, i](std::shared_ptr<http::Exchange> exchange) { serve(i, std::move(exchange)); },
-          _routes[i].http_options);
-    if (std::find(patterns.begin(), patterns.end(), _routes[i].pattern) == patterns.end()) patterns.push_back(_routes[i].pattern);
+      router.add(http::Verb::head, pattern, [this, i](std::shared_ptr<http::Exchange> exchange) { serve(i, std::move(exchange)); }, _routes[i].http_options);
+    if (std::find(patterns.begin(), patterns.end(), pattern) == patterns.end()) patterns.push_back(pattern);
   }
   for (const auto& pattern : patterns) router.add(http::Verb::options, pattern, [this](std::shared_ptr<http::Exchange> exchange) { preflight(exchange); });
   router.fallback([this](std::shared_ptr<http::Exchange> exchange, bool, std::vector<http::Verb>) { refuse(exchange, Code::not_found(), "no such route"); });
@@ -805,7 +812,7 @@ http::Headers Api::kit_headers(const http::Exchange& exchange) const {
     out.set(bhttp::field::access_control_allow_origin, origin);
     out.set(bhttp::field::access_control_expose_headers, "ETag, WWW-Authenticate, Tir-Spread");
   }
-  if (no_store(exchange.path())) out.set(bhttp::field::cache_control, "no-store");
+  if (no_store(exchange.path(), _options.base)) out.set(bhttp::field::cache_control, "no-store");
   return out;
 }
 

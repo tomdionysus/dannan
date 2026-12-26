@@ -45,7 +45,10 @@ Common::Common(CommonOptions options, Api& api, const contract::TimeSource& time
   // Every GET of the kit's own answers HEAD too (RFC 9110 9.3.2); a service's own routes only when they ask.
   RouteOptions head;
   head.head = true;
-  api.open(http::Verb::get, "/health", [](std::shared_ptr<Call> call) { call->respond(http::Status::ok, json::object{{"status", "ok"}}); }, head);
+  // A probe asks at the listener's root, whatever the base.
+  auto probe = head;
+  probe.at_root = true;
+  api.open(http::Verb::get, "/health", [](std::shared_ptr<Call> call) { call->respond(http::Status::ok, json::object{{"status", "ok"}}); }, probe);
   api.open(
       http::Verb::get, "/ready",
       [this](std::shared_ptr<Call> call) {
@@ -55,7 +58,7 @@ Common::Common(CommonOptions options, Api& api, const contract::TimeSource& time
         else
           call->respond(http::Status::service_unavailable, json::object{{"ready", false}, {"why", readiness.why}});
       },
-      head);
+      probe);
   // No-cache on the 404 too, so a service that gains a plugin is seen at the next look.
   api.open(
       http::Verb::get, "/.well-known/tir-admin.json",
@@ -128,9 +131,10 @@ void Common::install(http::Router& router) const {
     const auto found = exchange->parameters().find("path");
     _module->answer(exchange, "/" + (found == exchange->parameters().end() ? std::string() : found->second), _api.kit_headers(*exchange));
   };
+  const auto prefix = _api.base() + _options.module_prefix.substr(1);
   for (const auto verb : {http::Verb::get, http::Verb::head}) {
-    router.add(verb, _options.module_prefix, handler);
-    router.add(verb, _options.module_prefix + "{path...}", handler);
+    router.add(verb, prefix, handler);
+    router.add(verb, prefix + "{path...}", handler);
   }
 }
 

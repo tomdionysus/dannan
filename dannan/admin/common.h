@@ -58,11 +58,12 @@ struct DANNAN_API CommonOptions {
   std::string node_id;        ///< /api/v1/node's id
   std::string version;        ///< /api/v1/node's version
   json::object manifest;      ///< /.well-known/tir-admin.json
-  std::string module_prefix;  ///< where the module's files are served ("/admin/"); empty: no module
+  std::string module_prefix;  ///< where the module's files are served, under the base ("/admin/"); empty: no module
 };
 
-/// The fixed routes. The constructor adds them to `api`, before the Api is installed: /health and /ready
-/// (open), the manifest (open, `Cache-Control: no-cache`), and whoami, cluster and node at
+/// The fixed routes, under ApiOptions::base but for /health and /ready, which stay at the listener's root. The
+/// constructor adds them to `api`, before the Api is installed: /health and /ready (open), the manifest (open, `Cache-Control: no-cache`), and whoami, cluster
+/// and node at
 /// `<service>:read`. install() puts the module's GET and HEAD routes on the router, answered by `module`
 /// with the Api's headers (CORS, Vary); its cache fields are the site's (immutable under its
 /// immutable_prefix). Every collaborator outlives the routes; `module` may be null when module_prefix is

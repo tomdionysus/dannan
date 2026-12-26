@@ -24,7 +24,7 @@ Before a handler runs, the kit:
 - runs the route's deadline: unanswered past it, 503 `timed_out`.
 
 Every answer, errors and streams included, carries `Vary: Origin` and the CORS fields for an
-allowed origin; every answer under `/api/v1/`, `/health` and `/ready` carries
+allowed origin; every answer under the base's `api/v1/`, `/health` and `/ready` carries
 `Cache-Control: no-store`. The core's own errors (400, 404, 405, 408, 413, 431, 500, 503) take the
 same shape through Api::error_body().
 
@@ -72,6 +72,27 @@ A list route answers pages (dannan::admin::ListSpec, ListSource, `page()`): `lim
 matches é and Σ matches ς, but ß does not match ss). `add_list` adds one in a line and carries its
 schema into the OpenAPI document. The ceiling bounds a page, never a list: a client pages to the
 end.
+
+## The base, and a page beside the routes
+
+`ApiOptions::base` says where the service's admin stands on its listener: `/`, or `/name/` with as many names as
+wanted, each of letters, digits, `.`, `_`, `~` and `-`. Anything else throws as the Api is made, so a service with a
+malformed base does not start. Every route is served under the base and the OpenAPI document names it there. A route
+with `RouteOptions::at_root` stays at the listener's root: `/health` and `/ready` always do, and a host sets it for its
+`/metrics`. The base is the operator's configuration, one for each listener, and is never read from a request.
+
+A path cannot carry an empty name, `.` or `..`: a client's URL parser takes them out. A route with
+`RouteOptions::dot_names` reads `~`, `~.` and `~..` as those three, and a name already of that form is sent with one
+more `~` before it. Every other name, `~bob` included, is itself.
+
+The page is a dannan::http::StaticSite with `StaticSiteOptions::page`, a dannan::http::SitePage with the same base. It
+takes the router's last place (`Router::add_last`), so it answers a GET under the base that no route takes, a deep link
+with a dot in it included. `placeholder` is replaced in the page by the base. A path whose first name is in `reserved`
+(`assets`, `api`, `.well-known`, the module's prefix) is a file or 404, never the page; `missing` answers that 404, and
+a host gives it one that calls `Api::refuse`, so it has the kit's error shape. The base without its last slash answers
+307 to the base, its query kept. A GET route that shares its path with a page is limited with
+`http::RouteOptions::accept`: it answers only a request that names one of its media types, a range such as `*/*` names
+none, and every answer at that path carries `Vary: Accept`.
 
 ## The fixed routes
 
@@ -194,7 +215,7 @@ verifier that calls out, and one this node does not hold is 401 without anyone e
 Any other credential goes to the entries that own no prefix, in order: the first that resolves
 answers; if none does and one failed, the answer is 503, never 401.
 
-A manifest may tell the page where to sign on with the optional field `"password": "/session"`.
+A manifest may tell the page where to sign on with the optional field `"password": "session"`, relative to the base.
 The manifest is the service's own object, so the service adds the field.
 
 ### The route
