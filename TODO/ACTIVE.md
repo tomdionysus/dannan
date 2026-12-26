@@ -66,7 +66,7 @@ everything below.
      and Ilmarinen told the cause. build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. The hosted CI run of 937efde0 ended in success.
-  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares 3475e4e9.
+  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares 38d641d2.
      Seen: the five first reds (build/red-shares.log); the first build, 150 PASSED, 3 FAILED (build/shares-first.log), two of
      them the class tests' red, as meant. The third, `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`, is
      explained from the code: `DutyShare::finished()` counted every burst as at least 1 ms, so a 10 microsecond task at 95 to 5
@@ -76,11 +76,12 @@ everything below.
      `Node.TheGatesRunOnTheirOwnTime` restated for the tenth (90 ms, was 190). Next: build and run them; a red by a break for
      each test written with its code (`FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, `DutyShare.*`,
      `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`); then a test of the node's wiring and of
-     `budget().declare` with the floors, the settings, the buffer pool's lease (its idle buffers reclaimable, so that they do not count towards
-     speculative's floor: the shed frees them, never under the ledger's lock, and must be safe against the pool going; look too at
-     `try_acquire_or_notify`, which never asks for shedding), the figures (shares, demands and the floors in force wherever the
-     node's status is read; today only `budget().stats()` has the floors), `Registers::read`'s class, the docs,
-     docs/upgrading.md and the NOTICE.
+     `budget().declare` with the floors. Written since too, not compiled: the settings
+     `cluster.shares.loader`, `.speculative` and `.bound`; the buffer pool's idle buffers reclaimable (Decisions), with three
+     `BufferPool.*` tests; docs/running.md, config.md, upgrading.md and the NOTICE. The first run's filter gains
+     `BufferPool.*:NodeSettings.*:Config*`. LEFT TO WRITE: the figures (shares, demands and the floors in force on the admin
+     and health pages; the coordinating session holds this to (g5)'s list; today only `budget().stats()` and
+     `shares().asked()` have them) and `Registers::read`'s class.
   4b. **Lone-genesis recovery, ahead of the rest since 2026-12-26 22:55Z (the coordinating session asked: Dagda's founding
      suite waits on it).** `feature/lone-genesis-recover` 5e7d93ae (develop merged in, not compiled; it was never gated, its
      run of 25 Dec lost its machine). Queued: `build/lone-run.sh`, the whole suite (`build/lone-green.log`), then three breaks
@@ -1964,6 +1965,11 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-26, the buffer pool's idle buffers are reclaimable, and shed for a waiter of any class (this session's, writing
+  (g5)).** As durable speculative bytes they filled speculative's floor with nothing in use. They keep out of foreground's and
+  loader's reserves as before, since a caller that never waits never has them shed. `try_acquire_or_notify()` now asks for
+  shedding before it keeps a retry, so idle buffers cannot hold up a session's reassembly; the cost, in the NOTICE, is that
+  shed callbacks run on its caller's thread, so it is called under no lock that one of them takes.
 - **2026-12-26, a gate charges the time a burst used, to the nanosecond (this session's, writing (g5)).** It charged at least
   1 ms, so short background tasks had about 0.05% of the time under foreground, not their share. No test pinned the 1 ms.
   ACCEPTED by the coordinating session, on condition that a flood of bursts too short to measure still leaves foreground its
