@@ -54,7 +54,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   record is in COMPLETED.md); the sim outcome's lifetime has LANDED too (2026-12-26, gate 3240 of 3240, recorded);
   conditional forget (feature/conditional-forget, (g4)) has LANDED as well (2026-12-26, gate 3246 of 3246, docs
   clean, recorded). All three are on develop, each as one squash with its record in COMPLETED.md.
-- **The design (draft 4g, sha256 2ac9f9f3) stands at entries 1 to 134** (scratch: build/cluster-design-draft4g-2026-12-26.md,
+- **The design (draft 4g, sha256 dac72932) stands at entries 1 to 134** (scratch: build/cluster-design-draft4g-2026-12-26.md,
   every changed sentence in build/draft4g-changes.md; `TODO/2026-12-26-cluster-design.md` is an older copy, not
   committed). All 14 hosts answered entries 1 to 131 with no objection. Entry 132 (pass 10's readings) is sent; 133 (a
   removal stops a node's own break-glass setting) and 134 (a value handed over carries its ballot) are to go to the
@@ -96,9 +96,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `standing.h`; the event `domain_identity`; `Cluster::keeps_no_leftovers`; a host's own acts on the operator's route
   (`Cluster::operator_acts`, `Operator::run_host_act`); `LossMark::made_with_no_store` and `Evidence::loss`, the
   durable "opened with no store" of entry 130; and `transaction.h`, the host-laid transaction record: the verdict
-  written once, a snapshot's read pushing a pending record above it, the sweep. Next there: the hand-over's ballot (entry 134), build, `Cluster*` tests,
+  written once, a snapshot's read pushing a pending record above it, the sweep. Next there: build, `Cluster*` tests,
   then the shape of the loss mark to Dagda, which waits for it for its header's fourth revision, and `transaction.h`
   to Kvasir. The engine's own change over several sets stays out until the model passes.
+- **Missing from the contract-2 headers:** the hand-over call of the design's section 5, for a host that keeps
+  registers in the engine directly: each brought value with its formation, ballot, version and founding as the
+  register is read (entry 134; Dagda keeps the opening's mark with the spaces a rebind sets aside).
 - **What the hold on 4.7 covers:** only the engine's own decided change over several keys of one set or over several
   sets, and what is built on it (a rename as one change; `transact()`). Not covered: a transaction record laid by a
   host in one-register steps (Kvasir), merged commits of several keys (AthenaSIP), a conditional commit in one merged
