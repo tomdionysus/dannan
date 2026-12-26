@@ -294,7 +294,8 @@ class EveryOrder {
   struct World {
     std::vector<StepState> states;
     std::vector<StepAttempt> attempts;
-    std::vector<std::set<std::pair<Phase, size_t>>> asked;
+    // What came of each ask: nought when its answer was lost, else what the answer said and carried.
+    std::vector<std::map<std::pair<Phase, size_t>, uint64_t>> asked;
   };
 
   StepAttempt attempt(uint64_t counter, uint8_t node, const std::string& text) const {
@@ -311,9 +312,10 @@ class EveryOrder {
     for (size_t n = 0; n < world.attempts.size(); ++n) {
       out.u8(static_cast<uint8_t>(world.attempts[n].phase()));
       out.bytes(world.attempts[n].record().value_or(Bytes{}));
-      for (const auto& [phase, member] : world.asked[n]) {
-        out.u8(static_cast<uint8_t>(phase));
-        out.u64(member);
+      for (const auto& [asked, came] : world.asked[n]) {
+        out.u8(static_cast<uint8_t>(asked.first));
+        out.u64(asked.second);
+        out.u64(came);
       }
       out.u8(0xff);
     }
@@ -334,9 +336,10 @@ class EveryOrder {
       for (size_t member = 0; member < _voters.size(); ++member) {
         if (world.asked[n].contains({phase, member})) continue;
         World next = world;
-        next.asked[n].insert({phase, member});
+        next.asked[n][{phase, member}] = 0;
         const StepAnswer answer = answer_step(_chain, next.states[member], next.attempts[n].ask(), true);
         World lost = next;  // the member kept it, and its answer never arrived
+        next.asked[n][{phase, member}] = 1 + static_cast<uint64_t>(answer.said) + 256 * (answer.accepted ? answer.accepted->ballot.counter : 0);
         next.attempts[n].take(_voters[member], phase, answer);
         explore(next);
         explore(lost);
