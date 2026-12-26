@@ -61,6 +61,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `domain_not_decided` in the lists of refusals, the head note's history of a removal's record), and what the
   model's design found unsaid: which floor "stands at a floor above it" means, a key read and not changed taken
   under the offer's ballot, and "whole" also shown by a value that names the offer.
+- **Next, in order:** land conditional forget when its gate ends and tell the coordinating session and Ath;
+  follow each develop CI run to its end; finish draft 4g (below) and send its changed sentences to Dagda first,
+  then to the coordinating session for the hosts; run the contract-2 header tests and the admin kit's If-Held
+  tests red then green on a build machine and commit them; write the model. Waiting on others: the maintainer's
+  ruling on the fixed domains' identities (P8), through the coordinating session; the coordinating session on
+  `no_majority` 409 or 503; Dagda's check of four sentences of 4.7 (both floors for a record's drop, a read key
+  as a key of the offer, a value naming an offer as proof it decided, a learning raising the promise).
 - **The model's design** is the scratch file build/model-4.7-design.md (universe, state, actions, what must hold,
   the mutations that show it bites, what it leaves out). Not yet coded.
 - **The stop is lifted for every project (the maintainer through the coordinating session, 2026-12-26):** the focus
@@ -1721,6 +1728,11 @@ once they are on apt.
 
 ## Decisions
 
+- **Two refusal names for Dagda's half (this session with Dagda, 2026-12-26).** `no_entry` (an operation names a
+  domain the node holds no catalogue entry for; names the domain) and `no_such_class` (a write or a reference
+  names a class its domain was not born with; names the class) join the contract's reasons, last, as Dagda's half
+  alone. Reason: each names a refusal the design already makes, and Dagda's header was answering one that was not
+  in the one list. They are in the working tree of feature/contract-2 with the header tests, not yet committed.
 - **How the model of the several-keys rule is made (this session, 2026-12-26; the maintainer ruled only that a
   model must pass before the rule is built).** A hand-written exhaustive explorer in C++20, one tool under an
   option that is off by default, run on the build cluster and as a hosted CI step. It stores whole states, not
