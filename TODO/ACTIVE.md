@@ -75,11 +75,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   tombstone kept for good is a value Dagda writes) and asks one break of the model: a drop while a member still
   holds the removed value below the removal's ballot must decide that value again through an offer's read.
 - **All 14 hosts answer draft 4g, entries 1 to 88, with no objection** (the coordinating session's tally,
-  2026-12-26); entries 89 to 101 go to them as a delta. Their conditions and wording (Ath and Macha, Kvasir,
-  Manannan, Mimir, Louhi, Fintan, AthenaSIP, Lir, Lugh) go in as a sixth pass, listed in the handoff note.
-- **Next, in order:** the gate over the log flood's mend and `If-Held`, and their two landings; the sixth pass;
+  2026-12-26); entries 89 to 101 go to them as a delta. Their conditions and wording are in as the sixth
+  pass (entries 102 to 114, 2026-12-26; see Decisions), and go to Dagda and the hosts with that delta.
+- **Next, in order:** the gate over the log flood's mend and `If-Held`, and their two landings;
   the model of section 4.7, written and checked by this session (its helper stopped part-way with the session;
-  the file is in build/wt-model, never built); the admin routing and page base with the short spread; the
+  build/wt-model/tools/model/several_keys_model.cpp holds the rule and its 22 mutations up to the line
+  "@@CONTINUE@@"; owed are the checks, the search, the trace, the command line, the README and the build target;
+  never built); the admin routing and page base with the short spread; the
   contract's `transaction.h`; the two design documents checked and committed; build step 1. Follow each develop
   CI run to its end. Open with Dagda and the coordinating session: a returning node tested by position against
   the dropped frontier (Manannan, Dagda; design 3.9), Ilmarinen's head spaces in the hand-over calls, and where
@@ -1804,6 +1806,15 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-26, the sixth pass over the cluster draft (the hosts' conditions).** "Seen to hold a removal" is of one
+  incarnation of a member and ends with it (Mimir), and a new incarnation's seat starts from what its opening gives
+  it, its old store answering no ask and no promise. Reason: Mimir's condition alone leaves the case where the
+  others dropped the record first, since a member may take a value at or below its floor in the answer to an ask of
+  its own, and a restored member would give it the removed one. Any end of the wait after a change was sent is
+  `timed_out` with `not_known`; `cancelled` is only before anything was sent. Reason: a caller branches on one word
+  for "it may yet land" (Ath, Macha). What a returning node brings is late by its position against the dropped
+  frontier, never by its time away (Manannan, Dagda). Reason: position is what says a removal can be undone.
 
 - **2026-12-26, a host may register its own acts on the operator's loopback route (the maintainer's ruling, relayed
   by the coordinating session, 16:52Z).** The host names them at start and the node routes them behind the check
