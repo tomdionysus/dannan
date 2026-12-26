@@ -1219,6 +1219,31 @@ TEST(Registers, APageOfNamesWhereNoNodeServesTheSlotSaysSo) {
   EXPECT_NE(page->why.back(), ' ') << page->why;
 }
 
+// (g5): a read's calls travel in the class its caller names, control where it names none.
+TEST(Registers, AReadTravelsInTheClassItsCallerNames) {
+  boost::asio::io_context io;
+  test::SteppedTime time;
+  std::vector<sched::WorkClass> asked;
+  Agreement agreement{io.get_executor(),
+                      node(1),
+                      node(7),
+                      Agreement::Table{1, ReplicaSet::of({node(1), node(2), node(3)}, 0)},
+                      [&asked](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
+                               sched::WorkClass as, std::function<void(std::optional<net::Bytes>, std::string)>) { asked.push_back(as); },
+                      [](const identity::NodeId&, const std::string&) { return true; },
+                      &time};
+  agreement.serve("classes", "classes", std::make_shared<MemoryStore>(io.get_executor(), true));
+  Registers registers{agreement, "classes", &time};
+  registers.read(Name{'k'}, 5000ms, io.get_executor(), [](Outcome) {});
+  io.poll();
+  EXPECT_EQ(asked, std::vector<sched::WorkClass>(2, sched::WorkClass::control));
+  asked.clear();
+  io.restart();
+  registers.read(Name{'k'}, 5000ms, io.get_executor(), [](Outcome) {}, sched::WorkClass::speculative);
+  io.poll();
+  EXPECT_EQ(asked, std::vector<sched::WorkClass>(2, sched::WorkClass::speculative));
+}
+
 // Register forwarding (0.16.0): a node outside the slot's set has a member make its change, carried as
 // data. Five nodes, every slot founded onto 2, 3 and 4; node 0 is outside, as a node that joined after
 // founding is.

@@ -68,4 +68,5 @@ In the memory budget the shares are floors: bytes foreground leaves free for eac
 shed (a cache, the buffer pool's idle buffers) do not count as a class using its floor. Where the floors would leave
 foreground no room for the largest message a session may carry, they are lowered in proportion, and the node says so at
 its start with a WARN, `MEMORY FLOORS LOWERED`, naming the configured and the effective bytes. Raise
-`cluster.memory_bytes`, or lower the shares or that limit. `Context::budget().stats()` has the floors in force.
+`cluster.memory_bytes`, or lower the shares or that limit. `GET /api/v1/dannan/shares` shows the shares and
+floors in force and who asks for more; `Context::budget().stats()` and `Context::shares().asked()` have the same.

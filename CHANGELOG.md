@@ -18,7 +18,7 @@
   - `RetainedMemoryLedger::try_acquire_or_notify()` asks for shedding before it keeps the retry, so shed callbacks run
     on its caller's thread: call it under no lock that one of them takes.
 - NOTICE, wire 4, unreleased until now: an agreement's prepares, accepts, fetches and their answers may travel in any
-  class, on the control lane only. An agreement read and `catch_up` take an optional class, control by default; votes,
+  class, on the control lane only. An agreement read, `Registers::read` and `catch_up` take an optional class, control by default; votes,
   commits and sweeps stay control's.
 - The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
   values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
@@ -335,7 +335,7 @@
   (`Api::counts()`, served at `GET /api/v1/dannan/bounds`), and the OpenAPI document states every route's bounds. Lists (`admin/lists.h`): `ListSpec`, `ListSource`,
   `page()` and `add_list`, with limit (cut to `admin.page_ceiling`, 1000), cursor, sort, `filter[f]` and its
   ranges, and q, which ignores case by Unicode simple case folding. `admin::Common` serves `/health`, `/ready`, the manifest, the console module, whoami, cluster
-  and node; `admin::DannanRoutes` a node's members, peers, partition, clock and bounds. The Api serves its own `GET
+  and node; `admin::DannanRoutes` a node's members, peers, partition, clock, shares and bounds. The Api serves its own `GET
   /api/v1/openapi.json`, OpenAPI 3.1 made from the routes as added. `admin::TokenVerifier` resolves bearer
   tokens configured on the node (`admin.tokens`: subject, name, the token's SHA3-256 as `sha3_256`, scopes), read through an
   `admin::TokenStore` and again on `reload()`, each digest compared in constant time; the new tool

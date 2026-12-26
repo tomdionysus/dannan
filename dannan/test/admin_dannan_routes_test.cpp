@@ -232,6 +232,8 @@ struct Served {
   FakeVerifier verifier;
   FakeNodes nodes;
   FakeClock hlc;
+  sched::Shares shares;
+  sched::RetainedMemoryStats memory;
   std::unique_ptr<Api> api;
   std::unique_ptr<DannanRoutes> routes;
   listen::StreamListener listener{io, plain(), &time};
@@ -269,7 +271,7 @@ struct Served {
           std::lock_guard lock(nodes.mutex);
           return nodes.votes;
         },
-        2000ms);
+        2000ms, shares, [this] { return memory; });
     http::Router router;
     api->install(router);
     http::ServerOptions server_options;
@@ -348,8 +350,8 @@ std::pair<std::vector<std::string>, std::string> schema_of(const ListSchema& sch
   return out;
 }
 
-const std::vector<std::string> routes = {"/api/v1/dannan/members", "/api/v1/dannan/peers", "/api/v1/dannan/partition", "/api/v1/dannan/clock",
-                                         "/api/v1/dannan/bounds"};
+const std::vector<std::string> routes = {"/api/v1/dannan/members", "/api/v1/dannan/peers",  "/api/v1/dannan/partition",
+                                         "/api/v1/dannan/clock",   "/api/v1/dannan/shares", "/api/v1/dannan/bounds"};
 
 TEST(AdminDannanRoutes, EachNeedsTheServicesReadScopeAndAgreementIsNotServed) {
   Served served;
@@ -387,8 +389,33 @@ TEST(AdminDannanRoutes, BoundsSayWhatEachAdminRoutesBoundsEnded) {
     for (const auto* count : {"stream_overflows", "events_refused", "bodies_timed_out", "answers_cut"}) EXPECT_EQ(entry.at(count), json::value(0)) << count;
   }
   const std::vector<std::string> expected_routes = {"GET /api/v1/openapi.json",     "GET /api/v1/dannan/members", "GET /api/v1/dannan/peers",
-                                                    "GET /api/v1/dannan/partition", "GET /api/v1/dannan/clock",   "GET /api/v1/dannan/bounds"};
+                                                    "GET /api/v1/dannan/partition", "GET /api/v1/dannan/clock",   "GET /api/v1/dannan/shares",
+                                                    "GET /api/v1/dannan/bounds"};
   EXPECT_EQ(seen, expected_routes);
+}
+
+// (g5): the shares and floors in force, a raised one as raised and a lowered floor as lowered, with who asked.
+TEST(AdminDannanRoutes, SharesSayWhatIsInForceAndWhoAsksForMore) {
+  Served served;
+  served.memory.capacity_bytes = 1000;
+  served.memory.used_bytes = 300;
+  served.memory.peak_used_bytes = 400;
+  served.memory.reclaimable_bytes = 50;
+  served.memory.loader_floor_bytes = 70;
+  served.memory.speculative_floor_bytes = 20;
+  served.memory.admissions = {1, 2, 3, 4};
+  served.memory.waits = {5, 6, 7, 8};
+  auto repair = served.shares.demand(sched::WorkClass::loader, "dagda/repair");
+  const auto idle = served.shares.demand(sched::WorkClass::speculative, "test/idle");
+  repair.set(400);
+  const auto answer = served.get("/api/v1/dannan/shares", "reader");
+  ASSERT_EQ(answer.result(), http::Status::ok);
+  EXPECT_EQ(body_of(answer), expected(R"({
+    "loader": {"thousandths": 400, "floor_bytes": 70, "admissions": 3, "waits": 7},
+    "speculative": {"thousandths": 100, "floor_bytes": 20, "admissions": 4, "waits": 8},
+    "demands": [{"name": "dagda/repair", "class": "loader", "thousandths": 400},
+                {"name": "test/idle", "class": "speculative", "thousandths": 0}],
+    "memory": {"capacity_bytes": 1000, "used_bytes": 300, "peak_used_bytes": 400, "reclaimable_bytes": 50}})"));
 }
 
 // Every member of the agreed roster, by state (silent, draining, departed, present) then id: its vote,
