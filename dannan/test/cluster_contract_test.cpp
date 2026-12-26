@@ -420,8 +420,8 @@ TEST(ClusterStates, AnAnswerStartsWithNoStandingAndNoLeaseWait) {
 // Events are numbered from 1 and a new kind is added last.
 TEST(ClusterEvents, TheNewestKindIsLast) {
   EXPECT_EQ(static_cast<int>(EventKind::node_state), 1);
-  EXPECT_EQ(static_cast<int>(EventKind::leftovers_asked), 22);
-  EXPECT_EQ(static_cast<int>(EventKind::domain_identity), 23);
+  EXPECT_EQ(static_cast<int>(EventKind::leftovers_asked), 23);
+  EXPECT_EQ(static_cast<int>(EventKind::domain_identity), 24);
 }
 
 TEST(ClusterStore, ARecordStartsHoldingNothingAndOpenNowhere) {
