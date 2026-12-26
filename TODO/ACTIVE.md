@@ -48,6 +48,8 @@ everything below.
      ones among them, as meant (build/red-deciding-anyhalf.log). Break two, "no half decides":
      9 red, every one about the deciding half, as meant (build/red-deciding-nohalf.log). Both breaks DONE. The red
      is explained (below, "Step 1's mended tests"); next its two tests.
+     The recovery rule under the deciding half (feature/deciding-half): named run green, 32 of 32; with it broken
+     exactly `DecidingHalf.TheFirstOfTwoNeverRecoversByItself` red, 31 passed. Next its whole suite.
   2. (g6), the slow heal after a short split: its red on develop (feature/split-heal-time cc7e4116, develop merged in) and
      on 0.14.2: DONE. Develop fails at all ten seeds; 0.14.2 heals at all ten, 65 to 96 ms after the split ends
      (build/g6-develop.log, g6-0142-tests.log). Probably NOT a regression of the library but the simulated network: the
@@ -118,21 +120,12 @@ everything below.
      Written too: `dannan/admin/break_glass.h` (tests `AdminBreakGlass.*`), the break-glass told to the cluster. The first
      build, at 50412958, stopped on one warning (a seed's judgement read as unset); mended in 11e53cc5, whose build with
      break-glass and named tests is running (build/named-users3.log).
-     The routes' shape (the shared admin contract has none for administrators, read 23:36Z), all behind `<service>:admin`:
-     `GET /api/v1/administrators` (`items`, `next` null, `read`, `behind`, `unreadable`, this node's `settings` and their
-     standing, `break_glass` over the roster; no stored form or hash); `POST` there (a user with a password, hashed on the
-     workers' executor, or a token made here and shown once); `PATCH` and `DELETE /api/v1/administrators/{id}`, guarded by
-     `Call::if_held` with the entry's version, answered by `respond_spread` with `in_force_here`. Faults map to the
-     contract's codes. Starting a seed by name is the operator's loopback route, not here.
-     Their rules: the entry's version is opaque bytes, so its tag is `"` + hex + `"`, shown on each item and as the `ETag` of
-     `GET /api/v1/administrators/{id}` and of a change's answer; `If-Held` guards a change, 412 `<service>.not_held`. Faults:
-     conflict 412, duplicate 409, not_found 404 ("not known here"), invalid 400, unavailable 503, timed_out, refused 409
-     `<service>.unreadable`, failed internal. A password is moved to `crypto::Secret`, its body wiped, hashed on the hashing
-     executor at the sign-on's own cost, and no error sentence repeats what the body held. A token is 32 random bytes as
-     base64url, kept as SHA3-256 and shown once. Step-up for changes is a host's option, off by default; nothing refuses
-     removing the last administrator or oneself.
-     Next there: those routes; then the guide (`docs/guide/admin.md`), `docs/upgrading.md` and the
-     changelog, once it has built.
+     The routes are written (6b038e93 on `feature/user-store`, NOT compiled): `dannan/admin/administrators_routes.h`, whose
+     comments hold their shape and rules, and `AdminAdministratorsRoutes.*` (20 tests written with the code, so each owes a
+     red by a break). With them the admin kit wipes every request's body once it is read (api.cpp, `append_wiped`, `wipe`);
+     no test can see that, so a reading is its check. Starting a seed by name is the operator's loopback route, with step 2.
+     Next there: build the tip with `Admin*:*SignOn*:*Token*:UserStorePort.*:Ioc*`; the reds; then the guide
+     (`docs/guide/admin.md`), `docs/upgrading.md` and the changelog, once it has built.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were
@@ -1984,6 +1977,17 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-27, the administrators' routes (this session's, writing them).** All at `<service>:admin`: list, one, add, edit,
+  remove. The version is the store's own bytes, so its tag is their hex; `If-Held` guards a change (412
+  `<service>.not_held`), never `If-Match`, since the data is merged. The version is taken before the password is hashed, so
+  a change meanwhile is a conflict and is not written over. A record this version cannot read is 409 `<service>.unreadable`.
+  A removal this node has not read back answers 200 with `in_force_here` false, not 204, which would say it is over here.
+  `refuse_plain` is checked before the body is read, so a password that will not be taken is never in memory. Hashes at once
+  are bounded by the hashing executor's threads, with no second bound. Step-up is a host's option, off by default, and
+  nothing refuses removing the last administrator or oneself: no nanny code.
+- **2026-12-27, no new event for a member's reach (answered to the coordinating session, for Dagda and a host).**
+  `Nodes::watch` already tells `joined` and `left`, heard of within `dead_after` directly or by gossip. Losing only the direct
+  route is `directly_reachable()`, a read; an event for it waits for a host's real case. "Back and caught up" is Dagda's.
 - **2026-12-26, the buffer pool's idle buffers are reclaimable, and shed for a waiter of any class (this session's, writing
   (g5)).** As durable speculative bytes they filled speculative's floor with nothing in use. They keep out of foreground's and
   loader's reserves as before, since a caller that never waits never has them shed. `try_acquire_or_notify()` now asks for
