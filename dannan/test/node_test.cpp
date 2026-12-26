@@ -654,6 +654,40 @@ TEST(Node, ANodeWithNoHostedPartsFitsItselfAndUnderTheLimitNothingShrinks) {
   EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY OVER LIMIT"), 1u);
 }
 
+// The background floors give way to foreground's largest message, and never in silence: a warning names what was
+// configured and what is in force, and the ledger's figures show it.
+TEST(Node, FloorsLoweredForTheLargestMessageAreSaidAndShown) {
+  constexpr uint64_t mib = 1ull << 20;
+  test::TempDir dir;
+  Io io;
+  auto log = std::make_shared<test::RecordingSink>();
+  auto settings = config(dir.path() / "a", cluster_key(dir.path()));
+  settings.memory_bytes = 240 * mib;
+  settings.control_reserve_bytes = settings.foreground_reserve_bytes = settings.loader_reserve_bytes = settings.reassembly_reserve_bytes = 20 * mib;
+  ASSERT_EQ(settings.session_limits.max_message_bytes, 128 * mib);
+  Node node(io.context, io.root.ports({.log = log.get()}), settings);
+  // A tenth each of the 180 MiB beside the reserves fits; the bound's half does not leave 128 of 200.
+  EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY FLOORS LOWERED at the configured shares"), 0u);
+  EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY FLOORS LOWERED at the shares' bound: loader 75497472 to "), 1u);
+  EXPECT_EQ(node.context().budget().stats().loader_floor_bytes, 18 * mib);
+
+  auto repair = node.context().shares().demand(sched::WorkClass::loader, "repair");
+  repair.set(1000);
+  const auto stats = node.context().budget().stats();
+  EXPECT_LT(stats.loader_floor_bytes, 72 * mib);
+  EXPECT_LE(stats.loader_floor_bytes + stats.speculative_floor_bytes, 72 * mib);
+  EXPECT_GT(stats.loader_floor_bytes, 56 * mib);
+  EXPECT_TRUE(node.memory().try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 128 * mib));
+}
+
+TEST(Node, FloorsThatFitAreNotWarnedOf) {
+  test::TempDir dir;
+  Io io;
+  auto log = std::make_shared<test::RecordingSink>();
+  Node node(io.context, io.root.ports({.log = log.get()}), config(dir.path() / "a", cluster_key(dir.path())));
+  EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY FLOORS LOWERED"), 0u);
+}
+
 // The node's one wait guard, reached through the Context, logs through its sink.
 TEST(Node, TheWaitGuardIsTheNodesOwn) {
   auto log = std::make_shared<test::RecordingSink>();

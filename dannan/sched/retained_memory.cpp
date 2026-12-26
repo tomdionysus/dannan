@@ -360,6 +360,8 @@ RetainedMemoryStats RetainedMemoryLedger::stats() const {
   out.foreground_reserve_bytes = _foreground_reserve;
   out.loader_reserve_bytes = _loader_reserve;
   out.reassembly_reserve_bytes = _reassembly_reserve;
+  out.loader_floor_bytes = _loader_floor;
+  out.speculative_floor_bytes = _speculative_floor;
   out.used_bytes = _used;
   out.peak_used_bytes = _peak;
   out.reclaimable_bytes = _reclaimable;

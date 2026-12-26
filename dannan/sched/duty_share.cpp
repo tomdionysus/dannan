@@ -16,6 +16,9 @@ namespace dannan::sched {
 namespace {
 // A rest is never longer than a day, whatever the weights.
 constexpr auto longest_rest = std::chrono::milliseconds(std::chrono::hours(24));
+// What taking a turn costs whatever is done in it, about what the gate's own work takes: a burst too short for the
+// clock is charged this, so that a flood of them cannot run for nothing.
+constexpr int64_t least_charge_ns = 1000;
 }  // namespace
 
 DutyShare::DutyShare(uint32_t foreground_weight, uint32_t background_weight, std::chrono::milliseconds slice)
@@ -90,9 +93,9 @@ std::chrono::milliseconds DutyShare::finished(contract::TimePoint now, bool cont
     return {};
   }
   if (_workers || !_burst) return {};
-  // To the clock's own fineness: rounded up to a millisecond, a class of short tasks would rest for time it
+  // To the clock's own fineness, but for the least a turn costs: rounded up to a millisecond, a class of short tasks would rest for time it
   // never used, and get far less than its share.
-  const auto active = static_cast<uint64_t>(std::max<int64_t>(0, std::chrono::duration_cast<std::chrono::nanoseconds>(now - *_burst).count()));
+  const auto active = static_cast<uint64_t>(std::max<int64_t>(least_charge_ns, std::chrono::duration_cast<std::chrono::nanoseconds>(now - *_burst).count()));
   constexpr auto longest = static_cast<uint64_t>(std::chrono::nanoseconds(longest_rest).count());
   const uint64_t times = active / _background_weight;
   const uint64_t over = active % _background_weight;

@@ -681,6 +681,25 @@ NodeConfig prepared(NodeConfig config) {
 
 }  // namespace
 
+// A configured share never gives way in silence: said once, at the start, for the shares as configured and as high as
+// demands may raise them.
+void Node::warn_of_lowered_floors() const {
+  const auto& shares = _config.shares;
+  const auto largest = _config.session_limits.max_message_bytes;
+  const auto say = [&](std::string_view when, const sched::BackgroundShares& asked) {
+    const auto configured = _memory.floors(asked);
+    const auto effective = _memory.floors(asked, largest);
+    if (configured.loader == effective.loader && configured.speculative == effective.speculative) return;
+    status::ScopedLogger(_log, "node")
+        .warn("MEMORY FLOORS LOWERED " + std::string(when) + ": loader " + std::to_string(configured.loader) + " to " + std::to_string(effective.loader) +
+              " bytes, speculative " + std::to_string(configured.speculative) + " to " + std::to_string(effective.speculative) +
+              " bytes, so that foreground can hold a message of session_limits.max_message_bytes " + std::to_string(largest) +
+              "; raise memory_bytes or lower the shares or that limit");
+  };
+  say("at the configured shares", {shares.loader, shares.speculative});
+  say("at the shares' bound", {shares.bound - shares.speculative, shares.speculative});
+}
+
 void Node::IoCpu::tick() {
   std::lock_guard lock(mutex);
   auto [found, fresh] =
@@ -743,6 +762,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _telemetry_noun(std::make_unique<TelemetryNoun>(*this)) {
   _scheduled = make_schedule_gate();
   if (_config.memory_warning) status::ScopedLogger(_log, "node").warn(*_config.memory_warning);
+  warn_of_lowered_floors();
   if (!_inbound.load_error().empty()) status::ScopedLogger(_log, "node").warn("inbound resolution ignored: " + _inbound.load_error());
   if (!_telemetry.load_error().empty()) status::ScopedLogger(_log, "node").warn("persisted telemetry ignored: " + _telemetry.load_error());
   // A node that has never held an agreed roster starts it from the nodes it

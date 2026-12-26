@@ -68,10 +68,45 @@ TEST(DutyShare, AShortBurstRestsForWhatItUsed) {
   EXPECT_EQ(share.finished(t0 + 10us, true), 1ms);  // told in whole milliseconds, never short
   EXPECT_FALSE(share.may_start(t0 + 99us, true));
   EXPECT_TRUE(share.may_start(t0 + 100us, true));
-  // One that took no time earns no rest.
-  share.started(t0 + 100us, true);
-  EXPECT_EQ(share.finished(t0 + 100us, true), 0ms);
-  EXPECT_TRUE(share.may_start(t0 + 100us, true));
+}
+
+// The same over many: back to back, 10 microsecond bursts have their tenth.
+TEST(DutyShare, ShortBurstsHaveTheirShareOfTheTime) {
+  DutyShare share(9, 1, 25ms);
+  auto now = t0;
+  std::chrono::nanoseconds used{};
+  while (now < t0 + 10ms) {
+    if (share.may_start(now, true)) {
+      share.started(now, true);
+      now += 10us;
+      used += 10us;
+      share.finished(now, true);
+    } else {
+      now += 1us;
+    }
+  }
+  EXPECT_GE(used, 980us);
+  EXPECT_LE(used, 1010us);
+}
+
+// Bursts the clock reads as nothing still cost their turn: a flood of them, each really half a microsecond, leaves
+// foreground its nine tenths, and is not stopped either.
+TEST(DutyShare, AFloodOfBurstsTooShortToMeasureKeepsToItsShare) {
+  DutyShare share(9, 1, 25ms);
+  auto now = t0;
+  std::chrono::nanoseconds used{};
+  while (now < t0 + 10ms) {
+    if (share.may_start(now, true)) {
+      share.started(now, true);
+      share.finished(now, true);
+      now += 500ns;
+      used += 500ns;
+    } else {
+      now += 100ns;
+    }
+  }
+  EXPECT_LE(used, 1ms);
+  EXPECT_GE(used, 250us);
 }
 
 // The weights may be changed while it runs: the next rest goes by the new ones.

@@ -829,6 +829,7 @@ class DANNAN_API Node final : public Context {
   // With a schedule: false once the node stops, so a step booked earlier does nothing after. It is
   // the first member of node.cpp's gate, which holds each running step and makes the stop wait for
   // one under way (0.10.1); the member keeps its type so the ABI does.
+  void warn_of_lowered_floors() const;
   std::shared_ptr<std::atomic<bool>> _scheduled;
 
   std::unique_ptr<NodesNoun> _nodes;

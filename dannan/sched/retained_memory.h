@@ -68,6 +68,10 @@ struct DANNAN_API RetainedMemoryStats {
   uint64_t loader_reserve_bytes = 0;
   /// Inbound reassembly's own reserve.
   uint64_t reassembly_reserve_bytes = 0;
+  /// Kept for loader now, as set_floors() last had it (0.16.0): the floor in force, after any lowering.
+  uint64_t loader_floor_bytes = 0;
+  /// Kept for speculative work now, likewise (0.16.0).
+  uint64_t speculative_floor_bytes = 0;
   /// Held now.
   uint64_t used_bytes = 0;
   /// The most held at once since the ledger was made.
