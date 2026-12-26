@@ -95,11 +95,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `dannan/cluster/change.h` (what each kind of record says, and `ListReader`, the list read from the chain) is written
   with its tests. `dannan/cluster/chain_member.h` (one node's part: it votes, learns records, proposes with pacing, and
   completes a step left half done; a vote its disk would not keep is not given) is written with its tests (ad5d4172).
-  None but the first is built yet. All four files' tests were written with the code, so each rule is still to be seen
-  red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
+  `dannan/cluster/chain_wire.h` (a step's ask, and the question each member asks every other at a heartbeat, with their
+  answers; message numbers 39, 40, 125 and 126) is written with its tests, and the member asks, answers and hears that
+  question. None but the first file is built yet. The tests were written with the code, so each rule is still to be
+  seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
   classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
-  Next, in order: build and red proofs; the wire; the found act and its operator's
-  route; joining; silent, returned and retired.
+  Next, in order: build and red proofs; what drives it (the
+  heartbeat's questions, asking back when the asker is ahead or a step names a version not held, the attempts with
+  their deadline and waits); serving both messages in the node; the found act and its operator's route; joining; silent, returned and retired.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **The kit's answers (feature/admin-spread, merged into feature/page-base; one build and one suite serve both):**
@@ -1828,6 +1831,14 @@ once they are on apt.
 
 ## Decisions
 
+- **The chain has two messages (2026-12-26).** A step's ask, and the fence's question of 4.6 asked at each heartbeat. The
+  question also spreads records and acknowledges versions, so there is no message to fetch or to announce a record: a
+  node that has learnt a record asks at once, and one asked by a node ahead of it asks back. Pacing counts the same
+  acknowledgement as the fence. An answer carries at most 1 MiB of records, one at least. Reason: one way for a record
+  to travel is one way to check, and a chain that grows for ever must not be sent whole.
+- **A change that would not read back is refused before it is proposed (2026-12-26).** `encode_change` reads its own
+  bytes and throws where they differ from the change (a text over 65536 bytes, say). Reason: a voter never refuses a
+  record for what it says, so a chosen record that nobody can read would stop the list on every node for good.
 - **Reading the chain is total (2026-12-26).** A record that does not fit the list before it (retired twice, joined
   under an incarnation already retired, a hold ended that is not there) keeps its place in the chain and has no effect,
   and does not move the placement version. Reason: a voter never refuses a record for what it says, so every node must
