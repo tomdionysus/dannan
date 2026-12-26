@@ -1,5 +1,10 @@
 # Unreleased
 
+- The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
+  values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
+  record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can
+  write its ports and fakes against them. Nothing in Dannan answers with them yet, and a name or a shape may still
+  be corrected until the second version works. An addition: nothing that built before changes.
 - An admin page and its routes under a base of the operator's choosing (tir-admin's admin-base.md). Additions, each off
   unless asked for: `admin::ApiOptions::base` puts every route, the OpenAPI document's paths and `admin::Common`'s module
   under `/name/`, while `/health`, `/ready` and any route with `admin::RouteOptions::at_root` stay at the listener's root;
