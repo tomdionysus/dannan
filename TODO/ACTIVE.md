@@ -81,11 +81,19 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   Two changed versions are NOT found: `seen_outlives_incarnation` (5348079 states, wA,xA,wA) and
   `rule_a_without_names` (its sweep of 112 assignments, 4928572 states; and with a restored member, wAB,wA,wA, 146561
   states). Either such a clause is redundant for three members or the cases are too small; until one is shown the
-  clause stays in the rule. Every mutation is being run again (build/model-run10-mutations.log). Then: the other owed
-  cases (117, a carried store); three rounds in parts; restarts with more time; `--explicit-close`; a step in hosted
+  clause stays in the rule. Every mutation is being run again (build/model-run10-mutations.log). **Entry 117 is written,
+  not compiled:** `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the
+  opening steps of their own (a member read is closed, so what was read is what it holds); mutation
+  `drop_while_opening`. Its run is build/model-remote11.sh (copy the source as several_keys_model11.cpp first), on the
+  core claimed as "model10" once the mutations end. Then: a carried store; three rounds in parts; restarts with more time; `--explicit-close`; a step in hosted
   CI; the wording of 4.7; and the result to Dagda, Epona and the coordinating session.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
+- **The kit's answers (feature/admin-spread, build/wt-spread, begun, nothing written):** `Call` gains one answer for a
+  merged write with its spread: short, it carries `Tir-Spread: held=<n>, sought=<m>` and `spread` `{held, sought}` in
+  the body and is never 204; `Tir-Spread` joins the CORS exposed headers; `if_held` answers `400 invalid`, naming
+  `If-Held`, where the request carries a tag in `If-Match`. Tests first, then docs/guide/admin.md. After it (5e), the
+  routing and page base: the reds are on feature/spa-dotted-path (build/wt-spa).
 - **Next, in order:** the model, as above; the contract-2 build (running, build/named-contract2.log); the admin routing and page base with the short spread
   (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
@@ -97,9 +105,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   who answered and the set; the names paging and the recovery say how many of the other replicas answered. The tests
   that counted a majority ask the rule, and new ones hold it for sets of two and of four at the attempt, the change,
   the names paging and the recovery (`DecidingHalf.*`, `RegistersNames.APairsFirst...`, the prefix merge). Head
-  0eb551cf, not built. Owed: a red run (the old count) and a green one of the named tests; the whole suite once; the
-  comments that say "majority" at those sites; `docs/upgrading.md` and the guides (membership, transactions, founding)
-  where they say what a pair needs. Recovery after a wiped lone decider is step 5's (4.8), not this one's.
+  8c861eb7, not built. The guides (transactions, founding), the upgrade page, the changelog and one definition of "a
+  majority" at the head of caspaxos.h are written; the membership guide's reading of a split is step 2's and stands.
+  Two cores are waited for (build/wait-deciding.log, name "deciding"). Owed: a red run (the old count) and a green one
+  of the named tests; the whole suite once. Recovery after a wiped lone decider is step 5's (4.8), not this one's.
 - **The contract-2 headers (feature/contract-2), being built for the first time since e34cf0bb:** `lease_wait_left` on a change's
   and a strict read's answer and `Registers::slot_of` (Ath); a node's standing on every read answer, in its own header
   `standing.h`; the event `domain_identity`; `Cluster::keeps_no_leftovers`; a host's own acts on the operator's route
