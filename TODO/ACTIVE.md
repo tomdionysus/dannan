@@ -80,11 +80,14 @@ everything below.
      Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
      kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. Written
      (eed84493), Dagda agrees and its five points are in; the commit before those points passed 367 of 367 named
-     tests (build/named-users.log); eed84493 itself is not compiled yet. On it, 7a09c1a1, not compiled either: the kit's
-     records, `dannan/admin/administrators.h` with 14 tests `AdminRecords.*` (written with the code, so each owes a red
-     by a break). Dagda needs only `user_store.h`. Next there: the part that reads the store, keeps the copy, adds,
-     edits and removes (a removal writes the stopped setting in the same change), the seed, the break-glass check in
-     `PasswordSignOn` and `TokenVerifier`, the routes, the guide and the changelog.
+     tests (build/named-users.log); the branch, now bf6dc881 with develop merged in, is
+     not compiled since. It holds the port (`user_store.h`, all that Dagda needs), the records and `judge()`
+     (`dannan/admin/administrators.h`): who may sign in, from the store's copy and the node's settings. Tests
+     `UserStorePort.*`, `AdminRecords.*`, `AdminJudge.*`, the last two written with the code, so each owes a red by a break.
+     Next there: one object that reads and watches the store, keeps the copy, and is both `ConfiguredUsers` and `TokenStore`, so
+     `PasswordSignOn` and `TokenVerifier` stay as they are and it calls their `reload()` after each change (nothing is granted
+     before the first read); add, edit and remove (a removal writes the stopped setting in the same change); the seed; the
+     break-glass log and its report to the cluster; the routes, the guide and the changelog.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were
@@ -1961,6 +1964,12 @@ once they are on apt.
   the formation it was made in, and a record not found after its set opened again with a loss newer than that
   answers `lost`, not `aborted`. Reason: the lost record may have said committed, and undoing one half of a committed
   transaction is worse than leaving it; the engine resolves nothing there and the host decides.
+
+- **2026-12-26, a node's setting beside the cluster's administrators (this session's).** Where the cluster holds an administrator
+  of a setting's name or token, the record signs in and the setting does not, so an old password in a file never outlives a
+  change made in the cluster; break-glass takes a name of its own. A setting that cannot be used, or repeats another, is
+  passed over and named, never thrown on: both `reload()`s keep their last list when they throw, which would keep a removed
+  administrator in force.
 
 - **2026-12-26, what the kit writes in the administrators' space (this session's).** An administrator under
   `administrator/<128 random bits>`; a stopped setting under a key of the kind and the name or token's hash alone, which stops
