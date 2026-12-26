@@ -89,11 +89,26 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   CI; the wording of 4.7; and the result to Dagda, Epona and the coordinating session.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
-- **The kit's answers (feature/admin-spread, build/wt-spread, begun, nothing written):** `Call` gains one answer for a
-  merged write with its spread: short, it carries `Tir-Spread: held=<n>, sought=<m>` and `spread` `{held, sought}` in
-  the body and is never 204; `Tir-Spread` joins the CORS exposed headers; `if_held` answers `400 invalid`, naming
-  `If-Held`, where the request carries a tag in `If-Match`. Tests first, then docs/guide/admin.md. After it (5e), the
-  routing and page base: the reds are on feature/spa-dotted-path (build/wt-spa).
+- **The kit's answers (feature/admin-spread, build/wt-spread, 5f311cfa, written with its tests, not compiled):**
+  `Call::respond_spread(status, body, Spread{held, sought}, headers)`; `Tir-Spread` among the CORS exposed headers; a tag in
+  `If-Match` on a merged object is `400 invalid`, naming `If-Held` (`*` names no version and goes on). Owed: a red and
+  a green run of `AdminApi*:AdminSignOn*`, the changelog, then one squash onto develop.
+- **The page base, (5e): how it is to be built (read, not written; the contract is tir-admin docs/admin-base.md).**
+  The reds are on feature/spa-dotted-path (build/wt-spa); bring them over with a cherry-pick onto a branch off
+  develop. In `http::Router` (server.cpp, `match`): (1) `RouteOptions::last`: such a route is looked at only when no other
+  route fits the path under any method, or when the only routes that fit are limited by Accept, whatever the order of
+  adding; so a path registered under another method is still the service's own 405 or 404. (2) `RouteOptions::accept`:
+  media types a GET route is limited to; it fits only when Accept names one with q above 0 (a profile matched when
+  named; `*/*`, `type/*` or no Accept do not fit). `match` needs the request's Accept and says whether any limited
+  route fitted the path; the connection keeps that for the exchange and `add_defaults` adds `Vary: Accept`, so every
+  answer, a 304 and the core's own included, carries it. In `StaticSite`, options for a page: the base (checked:
+  `^/([A-Za-z0-9._~-]+/)*$`, no `.` or `..` segment, thrown on at construction), the placeholder filled in the index
+  (escaped for an attribute, `no-cache`, ETag over the filled bytes), and the reserved first segments, matched on the
+  segments as sent (`%2F` is never a separator, so the handler needs the segments and not the joined capture). Under a
+  base: a reserved name answers its file or 404; GET and HEAD of all else the page, whatever its extension; other
+  methods 405; the base without its last slash redirects; outside it 404. Other sites keep looking files up. In
+  `admin::Api`: a base over every route, health and ready at the listener's root only, and route parameters marked to
+  be read with the "~" form (`^~+(|\.|\.\.)$` loses one leading "~").
 - **Next, in order:** the model, as above; the contract-2 build (running, build/named-contract2.log); the admin routing and page base with the short spread
   (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
@@ -107,7 +122,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   the names paging and the recovery (`DecidingHalf.*`, `RegistersNames.APairsFirst...`, the prefix merge). Head
   8c861eb7, not built. The guides (transactions, founding), the upgrade page, the changelog and one definition of "a
   majority" at the head of caspaxos.h are written; the membership guide's reading of a split is step 2's and stands.
-  Two cores are waited for (build/wait-deciding.log, name "deciding"). Owed: a red run (the old count) and a green one
+  Building since 19:25Z under the claim "deciding" (build/named-deciding.log; limit 110 minutes). Owed: a red run (the old count) and a green one
   of the named tests; the whole suite once. Recovery after a wiped lone decider is step 5's (4.8), not this one's.
 - **The contract-2 headers (feature/contract-2), being built for the first time since e34cf0bb:** `lease_wait_left` on a change's
   and a strict read's answer and `Registers::slot_of` (Ath); a node's standing on every read answer, in its own header
