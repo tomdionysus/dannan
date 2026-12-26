@@ -102,6 +102,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   for this project's acts in step 2 (hosts' own acts on it is new function, to be put to the maintainer). Not yet
   answered: whether an earlier build opens over a binding file; the waiting node's two log lines a second (a live
   defect, to be fixed test-first).
+- **Taken from Dagda for the draft's third pass (2026-12-26, 16:08Z):** a merged removal's marker is dropped at the
+  earlier of two, every member of the set merged past it or retired, and the space's window passed (Dagda's
+  sentence, its half; the reason is a rate limiter's short-lived keys holding a marker each for the whole window);
+  the refusal of a fixed domain declared while cut off is `no_entry`, naming the domain, so no new reason. In hand:
+  the header changes in the contract-2 worktree (the register calls are edited, uncommitted; the list, the cluster
+  port and the reasons are next), then the third pass, the header tests red and green, one answer to the
+  coordinating session.
 - **The model's design** is the scratch file build/model-4.7-design.md (universe, state, actions, what must hold,
   the mutations that show it bites, what it leaves out). It is being coded on feature/several-keys-model
   (`tools/model/several_keys_model.cpp` under the option `DANNAN_BUILD_MODEL`, off by default): ordinary rounds,
