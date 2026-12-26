@@ -73,8 +73,8 @@ everything below.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
   by a retire, as now). Its 5's rest needs our 4; its 8 our 2 and 6; its 9 our 2 and 9; its 10 our 5 and 6; its 11 our 2
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
-- **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), owed as text in
-  `dannan/cluster/store.h`, and the state between a decided mark and the last keep of a levelling in the design's 4.5.
+- **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), now in the text of
+  `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Pushes:** all done (COMPLETED.md). Open, the maintainer's call: whether to delete the nine older versions that are only
   on the forge, beside their `<name>-local-20261226` copies.
 - **(g6) so far:** red on develop at all ten seeds (build/g6-develop.log); 0.14.2's run follows it.

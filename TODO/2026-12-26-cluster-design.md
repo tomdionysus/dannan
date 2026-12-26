@@ -1418,7 +1418,13 @@ part-way is replaced (safety G15).
    below this one that differs from the level, at a lower ballot or a higher, and
    every such register the level does not have. Levelling touches only state of
    older formations: nothing accepted in the formation itself is ever replaced by the
-   mark, and no promise made in it is lowered. A member that takes the mark later
+   mark, and no promise made in it is lowered. The levelling is kept in several durable
+   steps, each bounded in registers and bytes by a setting: first the decided mark,
+   then the registers, then the record that the registers now belong to this formation.
+   Between the first and the last the member holds the decided mark and neither votes
+   in the formation nor counts as holding its state, and a crash there starts the
+   levelling again: it is the same work whatever part of it was done. A member that
+   takes the mark later
    takes the level and what the formation has decided since, as a seed (Mimir,
    Dagda).
    Without that, a value one member alone had accepted at a high ballot, never
