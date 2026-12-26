@@ -216,6 +216,9 @@ struct Changed {
   /// Whether another member decided it, the request having been passed on, and which.
   bool passed_on = false;
   NodeId decided_by;
+  /// The longest lease wait still running among the members that answered the round; nought: none.
+  /// A host that keeps locks as values of its own grants none while it runs.
+  std::chrono::milliseconds lease_wait_left{0};
   Evidence evidence;
   Marks marks;
 };
@@ -230,6 +233,8 @@ struct ReadAnswer {
   Marks marks;
   /// A strict read: the set's stamp floor as a deciding half answered it, after any raise asked.
   contract::HlcStamp floor;
+  /// A strict read: as `Changed::lease_wait_left`.
+  std::chrono::milliseconds lease_wait_left{0};
   Evidence evidence;
 };
 
@@ -293,6 +298,12 @@ struct Decided {
 class Registers {
  public:
   virtual ~Registers() = default;
+
+  /// The slot of the space's register table that `name` falls in: a fixed function of the name and
+  /// the table's slot count, or of the scheme the host gave at its birth. With it a host asks
+  /// Cluster::place which formation decides a register, and finds which of its registers a
+  /// `set_reformed` names. None: this node knows no such space. Never waits.
+  virtual std::optional<uint32_t> slot_of(const Space& space, const Name& name) const = 0;
 
   /// Decides one change. `level` is decided or replicated. On a member that may not decide (cut off,
   /// leaving, not in the set) the change is passed on to one that may, and the answer says so.
