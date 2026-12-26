@@ -242,6 +242,7 @@ enum class Mutation {
   kSeenWithoutPromise,
   kLearningRefusedAtFloor,
   kKnownOfferTakenUnmarked,
+  kTellIgnoresFloor,
   kSeenSetNotPassed,
   kReadKeyNothingHeldByValue,
   kReadKeyNoneIsRemoved,
@@ -256,7 +257,7 @@ struct MutationInfo {
   bool is_the_rule;   // since the mend it changes nothing: listed, not run
 };
 
-constexpr std::array<MutationInfo, 26> kMutations{{
+constexpr std::array<MutationInfo, 27> kMutations{{
     {Mutation::kNoPutBack, "no_put_back", 'A', false, false},
     {Mutation::kSettleByCount, "settle_by_count", 'A', false, false},
     {Mutation::kBeneathIsOldOffer, "beneath_is_old_offer", 'A', false, false},
@@ -279,6 +280,7 @@ constexpr std::array<MutationInfo, 26> kMutations{{
     {Mutation::kSeenWithoutPromise, "seen_without_promise", 'B', false, false},
     {Mutation::kLearningRefusedAtFloor, "learning_refused_at_floor", 'B', false, false},
     {Mutation::kKnownOfferTakenUnmarked, "known_offer_taken_unmarked", 'A', false, false},
+    {Mutation::kTellIgnoresFloor, "tell_ignores_floor", 'B', false, false},
     {Mutation::kSeenSetNotPassed, "seen_set_not_passed", 'B', true, false},
     {Mutation::kReadKeyNothingHeldByValue, "read_key_nothing_held_by_value", 'B', false, false},
     {Mutation::kReadKeyNoneIsRemoved, "read_key_none_is_removed", 'B', false, true},
@@ -886,7 +888,7 @@ class Model {
 
   // A decided value brought to a member: marked where held, landed where what is held has a lower ballot,
   // left where the member is past it (safety P1).
-  void land(MemberState& me, int m, const Derived& d, int v, int ballot, Action& action) const {
+  void land(MemberState& me, int m, const Derived& d, int v, int ballot, Action& action, Mask leave = 0) const {
     // At a key where the member holds nothing it takes nothing at or below its floor, but a removal's own record
     // and what the accept still open at the floor would bring. An offer is taken whole or not at all.
     // MUTATION learning_refused_at_floor: a learning at the open floor is refused key by key, and counts as brought.
@@ -896,7 +898,7 @@ class Model {
       if (ballot < me.floor || (ballot == me.floor && me.floor_open == 0)) return;
     }
     for (int k = 0; k < kKeys; ++k) {
-      if (!has(_stored[v], k)) continue;
+      if (!has(_stored[v], k) || has(leave, k)) continue;
       MemberKey& slot = me.key[k];
       const Held held = slot.cur;
       if (held.val() == v) {
@@ -1005,10 +1007,22 @@ class Model {
     bool took = false;
     if (!counted(d, taker, v, k)) {
       if (taker.key[k].cur.ballot() >= record.ballot() || (d.names[v] & ~Mask{taker.known}) != 0) return;
+      // The removal's own record is taken whatever the floor: brought late it is nothing. At the offer's other keys
+      // the giver answers with what it holds now. Where the taker holds nothing and the floor covers the offer, it
+      // takes the offer from a giver that still holds it, leaves the key where the giver holds nothing either, and
+      // takes none of it from a giver that stands past it there.
+      // MUTATION tell_ignores_floor: the offer is brought whole, whatever the floor and whatever the giver holds.
+      Mask leave = 0;
+      for (int j = 0; j < kKeys && !mutated(Mutation::kTellIgnoresFloor); ++j) {
+        if (!has(_stored[v], j) || removal_at(v, j) || taker.key[j].cur.val() != 0 || record.ballot() > taker.floor) continue;
+        const int given = s.members[a].key[j].cur.val();
+        if (given == v) continue;
+        if (given != 0) return;
+        leave |= bit(j);
+      }
       const std::uint8_t floor_kept = taker.floor;
-      // Taken whatever the floor: a removal's own record brought late is nothing.
       taker.floor = 0;
-      land(taker, b, d, v, record.ballot(), step.action);
+      land(taker, b, d, v, record.ballot(), step.action, leave);
       taker.floor = floor_kept;
       took = true;
       if (!counted(d, taker, v, k)) {
