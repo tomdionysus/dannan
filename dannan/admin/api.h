@@ -279,6 +279,11 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   /// If-Match) or 412 `changed` (another, or `*` naming nothing when current is empty) and returns
   /// false. Nothing is to be changed when it returns false.
   bool if_match(const std::string& current);
+  /// For a change of a merged object, which a cut-off node accepts: true when the request carries no
+  /// If-Held, or one that names `held`, the version this node holds (empty: it holds none); otherwise
+  /// answers 412 `<service>.not_held` and returns false, and nothing is to be changed. The guard is one tag,
+  /// compared whole: it promises "this node held what you saw", never "nobody else changed it".
+  bool if_held(const std::string& held);
 
   /// Whether the caller holds `scope` by the route rule: by that scope, or, for a scope of this service, by
   /// `<service>:admin`. An open route's call holds none. From any thread; waits on nothing.

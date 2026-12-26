@@ -1,5 +1,10 @@
 # Unreleased
 
+- The admin kit guards a change of a merged object: `admin::Call::if_held(held)`, beside `if_match`. A request
+  without `If-Held` goes on; one whose `If-Held` names another version than the node holds is answered 412
+  `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. A preflight's
+  `Access-Control-Allow-Headers` is now `Authorization, Content-Type, If-Match, If-Held`. An addition: nothing
+  that built before changes.
 - NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
   A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
   `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and
