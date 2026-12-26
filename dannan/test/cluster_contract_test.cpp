@@ -22,6 +22,7 @@
 #include "dannan/cluster/list.h"
 #include "dannan/cluster/reason.h"
 #include "dannan/cluster/registers.h"
+#include "dannan/cluster/standing.h"
 #include "dannan/cluster/store.h"
 
 namespace dannan::cluster {
@@ -337,6 +338,22 @@ TEST(ClusterStates, AStandingStartsWithNothingClaimedAndNoHolderReached) {
   EXPECT_FALSE(standing.moving);
   EXPECT_FALSE(standing.loss.any());
   EXPECT_EQ(standing.space_count, 0u);
+}
+
+// A read answer tells the standing it was read at, and no answer claims a lease wait by itself.
+TEST(ClusterStates, AnAnswerStartsWithNoStandingAndNoLeaseWait) {
+  const ReadAnswer read;
+  EXPECT_FALSE(read.standing.arrived);
+  EXPECT_FALSE(read.standing.may_decide);
+  EXPECT_EQ(read.lease_wait_left.count(), 0);
+  EXPECT_EQ(Changed{}.lease_wait_left.count(), 0);
+}
+
+// Events are numbered from 1 and a new kind is added last.
+TEST(ClusterEvents, TheNewestKindIsLast) {
+  EXPECT_EQ(static_cast<int>(EventKind::node_state), 1);
+  EXPECT_EQ(static_cast<int>(EventKind::leftovers_asked), 22);
+  EXPECT_EQ(static_cast<int>(EventKind::domain_identity), 23);
 }
 
 TEST(ClusterStore, ARecordStartsHoldingNothingAndOpenNowhere) {

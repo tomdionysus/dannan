@@ -30,6 +30,7 @@
 
 #include "dannan/cluster/founding.h"
 #include "dannan/cluster/reason.h"
+#include "dannan/cluster/standing.h"
 #include "dannan/contract/ack_level.h"
 #include "dannan/contract/completion.h"
 #include "dannan/contract/hlc.h"
@@ -235,6 +236,8 @@ struct ReadAnswer {
   contract::HlcStamp floor;
   /// A strict read: as `Changed::lease_wait_left`.
   std::chrono::milliseconds lease_wait_left{0};
+  /// This node's standing in the register's set when it answered.
+  SetState standing;
   Evidence evidence;
 };
 

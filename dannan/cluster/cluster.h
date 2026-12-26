@@ -38,6 +38,7 @@
 #include "dannan/cluster/list.h"
 #include "dannan/cluster/reason.h"
 #include "dannan/cluster/registers.h"
+#include "dannan/cluster/standing.h"
 #include "dannan/contract/completion.h"
 #include "dannan/contract/hlc.h"
 
@@ -113,44 +114,6 @@ struct NodeStates {
 /// How this node came to be a member: the cause the `member` state is told with.
 enum class MemberCause : uint8_t { founded = 0, joined, founded_over, joined_as_former, back_from_away };
 
-/// A set's loss mark: the number of its newest formation that opened with a reported loss.
-struct LossMark {
-  /// Nought and nought: none.
-  uint64_t generation = 0;
-  uint64_t formation = 0;
-  /// What was lost, in words for an operator, and the seats lost.
-  std::string cause;
-  std::vector<NodeId> seats_lost;
-  bool any() const noexcept { return generation != 0 || formation != 0; }
-};
-
-/// This node's standing in one set or space it is in. Told when each is gained and lost, and
-/// carried on read answers.
-struct SetState {
-  /// Latched: a formation that includes this seat has opened here and the node holds the set's
-  /// state. Lost at a new incarnation. Until it holds, strict reads and decided operations of the
-  /// set answer `arriving`; plain writes and local reads of a merged space never do.
-  bool arrived = false;
-  /// Now: behind no holder of the set that it reaches, however few those are. A node that reaches
-  /// none is not behind: a cluster of one, or of two with one away, is level with all it can see.
-  bool not_behind = false;
-  /// Now: how many holders of the set this node reaches, itself not counted. Nought beside
-  /// `not_behind` is a node level with nobody: there is no holder to pass a call on to, nor to be
-  /// behind. A node whose stores are lost reads this to tell "a holder is in reach" from "alone".
-  uint32_t holders_reached = 0;
-  /// Now: not behind, and it and the holders it reaches are more than half the set (a set of one is
-  /// caught up).
-  bool caught_up = false;
-  /// In touch with a deciding half of the set, arrived, and holding the fence's lease.
-  bool may_decide = false;
-  /// A new formation is due and not yet open.
-  bool moving = false;
-  LossMark loss;
-  /// Which life of the space this standing is in: a space ended and made again under the same name
-  /// counts one more. Nought: this node knows no such space.
-  uint64_t space_count = 0;
-};
-
 /// What placement is asked.
 struct PlaceQuery {
   System system;
@@ -218,8 +181,11 @@ enum class EventKind : uint8_t {
   /// The subscription could not deliver every event since it began: read the values again.
   some_may_be_missed,
   /// The make-new act asks each system whether its own leftovers remain (`system`): it answers by
-  /// Cluster::leftovers.
+  /// Cluster::leftovers. Not told to a system that said it keeps none (Cluster::keeps_no_leftovers).
   leftovers_asked,
+  /// The identity of a domain the system declared fixed has reached this node (`system`,
+  /// `space.domain`): what was refused `no_entry` naming the domain can be asked again, with no timer.
+  domain_identity,
 };
 
 /// One event. Events on one node are delivered in one order, to every subscriber alike.
@@ -298,6 +264,17 @@ enum class HeldAs : uint8_t { whole = 0, lost, unavailable, never_held };
 struct HeldAnswer {
   Held held;
   HeldAs as = HeldAs::never_held;
+};
+
+/// An act of a host's own that an operator may run on this node (Operator::run_host_act).
+struct OperatorAct {
+  /// The act's name within its system.
+  std::string name;
+  /// One line saying what it does, as the operator's tool lists it.
+  std::string about;
+  /// Runs it: the request's bytes and the answer's are the host's own. The answer is given through
+  /// `done`, from any thread and before the deadline.
+  std::function<void(Bytes request, contract::Deadline deadline, contract::Done<contract::Outcome<Bytes>> done)> run;
 };
 
 /// What a hosted system reads of the cluster and asks of it. Thread-safe. The plain calls never
@@ -399,6 +376,17 @@ class Cluster {
   /// (`leftovers_asked`). Answered once the word is kept.
   virtual void leftovers(const System& system, bool remain, std::string text, contract::Deadline deadline, contract::Executor executor,
                          contract::Done<contract::Outcome<>> done) = 0;
+
+  /// The system keeps nothing on a node outside its stores. Said once, when it registers and before
+  /// anything is asked of it: it is then never asked (`leftovers_asked`), and never counts as not
+  /// having answered. A word that leftovers remain, said afterwards, still counts.
+  virtual void keeps_no_leftovers(const System& system) = 0;
+
+  /// Registers the system's own acts on the operator's loopback route, named when the system starts:
+  /// the node routes each behind the same check of its key as Dannan's acts, a waiting node
+  /// included. `run` is called on `executor`, once for each request. A name the system has already
+  /// registered is replaced. The returned Cancel withdraws them; a request in hand is still answered.
+  virtual contract::Cancel operator_acts(const System& system, std::vector<OperatorAct> acts, contract::Executor executor) = 0;
 };
 
 /// Whether this node's clock is inside the cluster's bound.
@@ -493,8 +481,10 @@ struct Acted {
 /// The acts an operator runs through Dannan's own tool, needing no host's sign-in; a host's
 /// one-time setup step may call them through the library. No package runs one by itself. The tool
 /// reaches a running node, a waiting one included (it holds the state directory, so nothing else
-/// may open it), over the node's own listener on the loopback address, and shows it is the
-/// operator by reading the node's key.
+/// may open it), over the node's own listener on the loopback address. The node always answers there,
+/// and the port is read from its state directory. The caller shows it is the operator by reading the
+/// node's key and signing the node's challenge with it, an Ed25519 key and never RSA. This class is
+/// the asking half and is in the library, so a host's own command can ask as the tool does.
 class Operator {
  public:
   virtual ~Operator() = default;
@@ -537,6 +527,11 @@ class Operator {
   /// Stand as restored: this node's state was put back from a copy. Also what ends `chains_differ`,
   /// run on the nodes that hold the chain not kept.
   virtual void stand_as_restored(contract::Deadline deadline, contract::Executor executor, contract::Done<contract::Outcome<Acted>> done) = 0;
+
+  /// Runs an act a host registered on the node (Cluster::operator_acts) and answers with its bytes.
+  /// An act nobody registered there fails with the fault `not_found`, and nothing was run.
+  virtual void run_host_act(const System& system, std::string name, Bytes request, contract::Deadline deadline, contract::Executor executor,
+                            contract::Done<contract::Outcome<Bytes>> done) = 0;
 };
 
 }  // namespace dannan::cluster
