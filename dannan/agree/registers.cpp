@@ -147,6 +147,10 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   static std::string not_served(Slot slot) {
     return "this node is not in the replica set that serves slot " + std::to_string(slot) + ", which alone may change its names";
   }
+  // A set with no member has no node to ask: the space is not founded yet.
+  static std::string unserved(Slot slot) {
+    return "no node serves slot " + std::to_string(slot) + " yet: its replica set has no member, as before the space is founded";
+  }
 
   // Runs `attempt` on the slot's set, and again on a newer set a refusal names, within `until`.
   void run(Slot slot, Try attempt, contract::TimePoint until, uint32_t moves, std::function<void(Outcome)> done) {
@@ -364,7 +368,7 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
       return done(std::move(out));
     }
     out.serving = forwarding;
-    out.why = Shared::not_served(slot) + ", and no member made it for this node: " + refused;
+    out.why = forwarding.nodes.empty() ? Shared::unserved(slot) : Shared::not_served(slot) + ", and no member made it for this node: " + refused;
     done(std::move(out));
   }
 
@@ -729,7 +733,7 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
 
   void unforwarded(const std::string& why) {
     if (!proven) out.serving = set;
-    late(Shared::not_served(slot) + ", and no member paged its names for this node: " + why);
+    late(set.nodes.empty() ? Shared::unserved(slot) : Shared::not_served(slot) + ", and no member paged its names for this node: " + why);
   }
 
   void heard(uint64_t at, const identity::NodeId& node, std::optional<net::Bytes> reply) {
