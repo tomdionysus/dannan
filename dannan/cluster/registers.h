@@ -28,20 +28,16 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/cluster/founding.h"
 #include "dannan/cluster/reason.h"
 #include "dannan/contract/ack_level.h"
 #include "dannan/contract/completion.h"
+#include "dannan/contract/hlc.h"
 
 namespace dannan::cluster {
 
-/// A value's bytes.
-using Bytes = std::vector<uint8_t>;
-
 /// A register's name within its space.
 using Name = std::string;
-
-/// A member's node id, as the list shows it.
-using NodeId = std::string;
 
 /// The space a register is in: its domain and its name. A space is made and opened by its owner
 /// before it is used; it is never made by a first write.
@@ -51,11 +47,14 @@ struct Space {
   bool operator==(const Space&) const = default;
 };
 
-/// Where a decided value stands: the founding's generation, the formation that decided it, and the
-/// register's count. Ordered, so "newer" is a comparison. A count never repeats at a register, a
-/// removal included, so a condition on a count read before a removal never holds again.
+/// Where a decided value stands: the formation that decided it, which is (the founding's generation,
+/// the list version the set was placed at), and the register's count. Ordered, so "newer" is a
+/// comparison. Within a founding, and from a founding to one made over it, a place never goes back.
+/// A count alone can come again after a formation opened with a loss; a place cannot, so a
+/// condition is on the place.
 struct At {
   uint64_t generation = 0;
+  /// The list version the deciding formation was placed at.
   uint64_t formation = 0;
   /// Nought: the register has never held a decided value.
   uint64_t count = 0;
@@ -76,24 +75,25 @@ struct Expect {
     any = 0,
     /// The register holds `value` now (none: holds nothing).
     value,
-    /// The register's count is `count` now.
-    count,
+    /// The register stands at exactly `at` now: the place a read gave, its count with the formation
+    /// that decided it.
+    at,
   };
   Kind kind = Kind::any;
   std::optional<Bytes> value;
-  uint64_t count = 0;
+  At at;
 
   static Expect any() { return {}; }
   /// The register holds `value` (none: holds nothing).
-  static Expect value_is(std::optional<Bytes> value) { return {Kind::value, std::move(value), 0}; }
+  static Expect value_is(std::optional<Bytes> value) { return {Kind::value, std::move(value), {}}; }
   /// The register holds nothing.
-  static Expect absent() { return {Kind::value, std::nullopt, 0}; }
-  /// The register's count is `count`.
-  static Expect count_is(uint64_t count) { return {Kind::count, std::nullopt, count}; }
+  static Expect absent() { return {Kind::value, std::nullopt, {}}; }
+  /// The register stands at `at`, as a read answered it.
+  static Expect at_is(At at) { return {Kind::at, std::nullopt, at}; }
 };
 
 /// One change of one register, carried as data so that it can be passed on to a member that may
-/// decide it. A function of the current value is not data and is never passed on.
+/// decide it. A function of the current value (`Decide`) is not data and is never passed on.
 struct Change {
   enum class Kind : uint8_t {
     /// The register holds `value` from now on.
@@ -112,12 +112,39 @@ struct Change {
   static Change remove(Name name, Expect expect = Expect::any()) { return {Kind::remove, std::move(name), std::move(expect), {}}; }
 };
 
-/// Which members of the deciding set took part: evidence, never a bare yes or no.
+/// What a function of the current value answers.
+struct Next {
+  enum class Kind : uint8_t {
+    /// Leave the register as it is: the operation ends `declined`, with what stands.
+    keep = 0,
+    set,
+    remove,
+  };
+  Kind kind = Kind::keep;
+  Bytes value;
+
+  static Next keep() { return {}; }
+  static Next set(Bytes value) { return {Kind::set, std::move(value)}; }
+  static Next remove() { return {Kind::remove, {}}; }
+};
+
+/// A change given as a function of the current value (none: the register holds nothing) and its
+/// place. Run on the asking node, which proposes; it may be run more than once, and must answer the
+/// same for the same value. Never passed on.
+using Decide = std::function<Next(const std::optional<Bytes>& current, const At& at)>;
+
+/// What a decided answer was counted in, and by whom: evidence, never a bare yes or no.
 struct Evidence {
-  /// The members that accepted, in the list's order.
-  std::vector<NodeId> accepted;
-  /// How many members the set has.
+  /// The founding it was counted in.
+  FoundingId founding;
+  /// The list version and the set's formation it was counted in.
+  uint64_t list_version = 0;
+  uint64_t formation = 0;
+  /// The members that voted for it, in the list's order, and how many members the set has.
+  std::vector<NodeId> voted;
   uint32_t of = 0;
+  /// How many nodes hold the result: a real count, apart from whether a deciding half voted.
+  uint32_t holders = 0;
   /// The level reached when the node answered.
   contract::AckLevel level = contract::AckLevel::decided;
 };
@@ -140,6 +167,8 @@ struct Changed {
   Refusal refusal;
   /// applied: the register's new place. declined: the place of what stands.
   At at;
+  /// The stamp the change was decided under, where it carried one.
+  std::optional<contract::HlcStamp> stamp;
   /// declined: the value that stands (none: nothing).
   std::optional<Bytes> stands;
   /// not_known: the round's ballot.
@@ -162,14 +191,24 @@ struct ReadAnswer {
   Evidence evidence;
 };
 
+/// The answer to a question about a set's stamp floor.
+struct StampFloor {
+  Refusal refusal;
+  contract::HlcStamp floor;
+  Evidence evidence;
+};
+
 /// A lease on a register: the register holds `holder` for the term, and nobody else is granted it
-/// until the term has run out or it is given up. Its number rises with every grant of that register,
-/// so a holder's writes elsewhere can be fenced by it.
+/// until the term has run out or it is given up. Its number is the place of the grant, (the
+/// formation, the register's count), and never goes back within a founding or from a founding to
+/// one made over it, so a holder's writes elsewhere can be fenced by it. Two foundings made from one
+/// have numbers that are not ordered: compare `founding` first.
 struct Lease {
   Space space;
   Name name;
   Bytes holder;
-  uint64_t number = 0;
+  FoundingId founding;
+  At number;
   /// The term, counted on the holder's own elapsed-time clock from the moment it SENT the request
   /// that was granted, never from the answer's arrival.
   std::chrono::milliseconds term{0};
@@ -188,7 +227,7 @@ struct LeaseAnswer {
   Lease lease;
   /// declined: who holds it, and its number.
   std::optional<Bytes> holder;
-  uint64_t holder_number = 0;
+  At holder_number;
   Ballot ballot;
   Evidence evidence;
   Marks marks;
@@ -224,6 +263,22 @@ class Registers {
   /// leaving, not in the set) the change is passed on to one that may, and the answer says so.
   virtual void change(const Space& space, Change change, contract::AckLevel level, contract::Deadline deadline, contract::Executor executor,
                       contract::Done<contract::Outcome<Changed>> done) = 0;
+
+  /// Decides a change given as a function of the current value, optionally under a stamp. This node
+  /// proposes it itself: that needs no vote here, only the list, the formation and a deciding half
+  /// of the set in reach. With a stamp, the stamp floor is taken from the members' answers and a
+  /// stamp at or below it is refused.
+  virtual void change_with(const Space& space, Name name, Decide decide, std::optional<contract::HlcStamp> stamp, contract::AckLevel level,
+                           contract::Deadline deadline, contract::Executor executor, contract::Done<contract::Outcome<Changed>> done) = 0;
+
+  /// A strict read as of a stamp: the value that stood decided at `stamp`. Run by this node as the
+  /// proposer, like a change given as a function.
+  virtual void read_at(const Space& space, Name name, contract::HlcStamp stamp, contract::Deadline deadline, contract::Executor executor,
+                       contract::Done<contract::Outcome<ReadAnswer>> done) = 0;
+
+  /// The stamp floor of the set that decides `name`: no stamped change at or below it is taken.
+  virtual void stamp_floor(const Space& space, Name name, contract::Deadline deadline, contract::Executor executor,
+                           contract::Done<contract::Outcome<StampFloor>> done) = 0;
 
   /// A strict read: the value a deciding half of the set holds as decided now. Until this seat has
   /// arrived it answers `arriving`.
