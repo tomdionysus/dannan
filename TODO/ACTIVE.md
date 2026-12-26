@@ -39,9 +39,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
   collection of kludges", "So, STOP all development") and ruled on the cluster model in thirty-one rounds until every
-  host and Dagda had no objection. The design and the record of his rulings are
-  `TODO/2026-12-26-cluster-design.md` (draft 4f) and `TODO/2026-12-25-cluster-model.md`, in the develop worktree
-  and not yet committed: they are checked against the public-repository rules first.
+  host and Dagda had no objection. The design is `TODO/2026-12-26-cluster-design.md`, the master from here on; the
+  record of the rulings, `TODO/2026-12-25-cluster-model.md`, is in the develop worktree and not committed (one path
+  to take out, and one more reading against the public-repository rules).
 - **How work starts (the maintainer, 2026-12-26):** "Land them first" for the three fixes parked at the stop;
   "Build stable parts, model 4.7": the parts of the design that stopped moving (the list as a chain, the fence and
   its leases, the founding act, formations, founding again) are built, while the rule for one change over several
@@ -50,16 +50,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **Superseded by the design, to be planned again from it, not built as written below:** (p1), (c1), (u1), (s1),
   (g6), (g5), the placement parts and the all_publish fix. Their branches stay as they are until the new plan
   says what of each is kept. This file is brought current with the design after the three fixes land.
-- **The three fixes, in order:** the session-room test's drain has LANDED (2026-12-26, gate 3240 of 3240; the
-  record is in COMPLETED.md); the sim outcome's lifetime has LANDED too (2026-12-26, gate 3240 of 3240, recorded);
-  conditional forget (feature/conditional-forget, (g4)) has LANDED as well (2026-12-26, gate 3246 of 3246, docs
-  clean, recorded). All three are on develop, each as one squash with its record in COMPLETED.md.
-- **The design (draft 4g, sha256 dac72932) stands at entries 1 to 134** (scratch: build/cluster-design-draft4g-2026-12-26.md,
-  every changed sentence in build/draft4g-changes.md; `TODO/2026-12-26-cluster-design.md` is an older copy, not
-  committed). All 14 hosts answered entries 1 to 131 with no objection. Entry 132 (pass 10's readings) is sent; 133 (a
-  removal stops a node's own break-glass setting) and 134 (a value handed over carries its ballot) are to go to the
-  hosts and Dagda. Owed: the
-  mends of 4.7's floor, once the model passes.
+- **The design stands at entries 1 to 135.** Every host that answered has no objection to 1 to 134. Entry 135 (a removal
+  also writes a record that the setting of that name or token hash is stopped, under a key made from the name alone)
+  closes the gap Mimir and Lir found in 133, and is sent. Owed: the mends of 4.7's floor, once the model passes.
+- **Who builds:** the maintainer stood every host down on 2026-12-26 but Dannan, Dagda and Ilmarinen.
 - **The model of 4.7 (feature/several-keys-model): 4.7 does NOT pass as worded, and nothing over several keys or
   several sets is built.** Four breaks of the rule, each trace read by hand:
   (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
@@ -81,19 +75,24 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   Two changed versions are NOT found: `seen_outlives_incarnation` (5348079 states, wA,xA,wA) and
   `rule_a_without_names` (its sweep of 112 assignments, 4928572 states; and with a restored member, wAB,wA,wA, 146561
   states). Either such a clause is redundant for three members or the cases are too small; until one is shown the
-  clause stays in the rule. Every mutation is being run again (build/model-run10-mutations.log). **Entry 117 is written,
-  not compiled:** `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the
-  opening steps of their own (a member read is closed, so what was read is what it holds); mutation
-  `drop_while_opening`. Its run is build/model-remote11.sh (copy the source as several_keys_model11.cpp first), on the
-  core claimed as "model10" once the mutations end. Then: a carried store; three rounds in parts; restarts with more time; `--explicit-close`; a step in hosted
-  CI; the wording of 4.7; and the result to Dagda, Epona and the coordinating session.
+  clause stays in the rule. Every other mutation up to `drop_at_deciding_half` is found broken again (run 10); the run
+  met its limit there, so the mutations after it are owed, in parts (`--part I/N`). **Entry 117 runs:**
+  `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
+  of their own; two rounds wA,xA 126578 states, 0 broken; the rest is run 11 (build/model-run11.log). Then: a carried
+  store; three rounds in parts; restarts with more time; `--explicit-close`; a step in hosted CI; the wording of
+  4.7; and the result to Dagda and the coordinating session.
+- **Contract 2's headers (feature/contract-2):** they compile; `Cluster*` 55 of 56, the one a miscount in the test,
+  mended. The whole suite runs once (build/suite-contract2.log). Then one squash onto develop, and Dagda is told (its header
+  revision 4 waits).
+- **Step 1, the deciding half (feature/deciding-half):** building, its named tests after it (build/named-deciding.log). It
+  waits on its branch for the founding that keeps older nodes out.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
-- **The kit's answers (feature/admin-spread, build/wt-spread, 5f311cfa, written with its tests, not compiled):**
+- **The kit's answers (feature/admin-spread, merged into feature/page-base; one build and one suite serve both):**
   `Call::respond_spread(status, body, Spread{held, sought}, headers)`; `Tir-Spread` among the CORS exposed headers; a tag in
   `If-Match` on a merged object is `400 invalid`, naming `If-Held` (`*` names no version and goes on). Owed: a red and
-  a green run of `AdminApi*:AdminSignOn*`, the changelog, then one squash onto develop.
-- **The page base, (5e) (feature/page-base, build/wt-page, written whole with its tests, docs and changelog, not compiled; the contract is
+  a green run of `AdminApi*:AdminSignOn*`, the changelog, then its own squash onto develop, before the page base.
+- **The page base, (5e) (feature/page-base, build/wt-page, written whole with its tests, docs and changelog, building, build/named-kit.log; the contract is
   tir-admin docs/admin-base.md).** Done in code: `http::Router::add_last` (asked only for a path no other route has under
   any method, or has only for media types not named); `http::RouteOptions::accept` (named types only, a range does not
   fit; `Vary: Accept` on every answer at such a path; 404 where nothing else takes it); `StaticSiteOptions::page`, a
@@ -104,8 +103,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   the OpenAPI paths and no-store follow it, `Common`'s module too, and `admin::RouteOptions::at_root` keeps a route at
   the listener's root (health, ready; a host sets it for metrics); (3) `http::RouteOptions::dot_names`, forwarded by the
   kit's: each captured name matching `^~+(|\.|\.\.)$` loses one leading "~", done where the captures are made so
-  `parameters()` has one meaning; (4) docs/guide/admin.md and the changelog. Still owed: a red (each rule mutated) and a green run, the whole suite once, one squash onto develop.
-- **Next, in order:** the model, as above; the contract-2 build (running, build/named-contract2.log); the admin routing and page base with the short spread
+  `parameters()` has one meaning; (4) docs/guide/admin.md and the changelog. Still owed: a green run, a red (build/kit-breaks-remote.sh: three rounds of breaks), the whole suite once, one squash onto develop.
+- **Next, in order:** the model, contract 2 and step 1, as above; the admin routing and page base with the short spread
   (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
   the seed is written once; the two design documents checked and committed; build step 1. Follow each
