@@ -41,6 +41,14 @@ add_executable(dannan-bench dannan_bench.cpp)
 target_link_libraries(dannan-bench PRIVATE dannan dannan_warnings)
 target_include_directories(dannan-bench PRIVATE "${PROJECT_SOURCE_DIR}")
 
+# several_keys_model: the design's rule for a change over several keys, explored
+# exhaustively. A check of the design and no part of the product; off by default.
+option(DANNAN_BUILD_MODEL "Build the exhaustive model of the several-keys rule" OFF)
+if(DANNAN_BUILD_MODEL)
+  add_executable(several_keys_model model/several_keys_model.cpp)
+  target_link_libraries(several_keys_model PRIVATE dannan_warnings)
+endif()
+
 # Installed, as the dannan-tools package ships them: the operator's CA, a
 # node's custody, admin tokens, the one-time import and the version. dannan-node and
 # dannan-bench are the test bed's and stay in the build tree.
