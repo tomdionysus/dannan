@@ -40,7 +40,7 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   outlive the `Agreement`. Declare it before the node or fixture that owns the agreement.
 
 - The admin kit gains a password sign-on ([guide/admin.md](guide/admin.md)): `dannan/admin/sign_on.h`, with
-  `admin::PasswordSignOn`, `admin::FirstOf`, `admin::UserStore`, `admin::users_from` and `admin::make_user`, and
+  `admin::PasswordSignOn`, `admin::FirstOf`, `admin::ConfiguredUsers`, `admin::users_from` and `admin::make_user`, and
   `dannan-admin user`. Nothing changes for a service that does not use it: no route is added and no configuration
   is read until its root builds one. `admin::Verifier`, `Verdict`, `Principal`, `Api` and `Call` are as they were.
 - `net::ClientOptions` gains `resolve`, the name resolver a dial asks, and the alias `Resolved` for its completion;

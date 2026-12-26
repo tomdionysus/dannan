@@ -112,12 +112,17 @@
   of each target, and a bad read inside a parser went unseen (found by reading, in Epona). Every Dannan target is now
   built with `-fsanitize=fuzzer-no-link,address,undefined` there, and the fuzz binaries link libFuzzer's main;
   `DANNAN_SANITIZE=thread` beside it is refused. The `Fuzz.*` smoke test was never affected. docs/building.md.
+- Added, the admin kit: `admin::UserStore` (`dannan/admin/user_store.h`), the port a cluster's administrators are read
+  and changed through. A service gives an adapter over a space of its own store; Dannan stores nothing. `read` answers
+  every entry this node's copy holds and the keys removed for good, `change` makes several writes whole and tells how
+  many members hold them, and `watch` tells of a change. Every answer is asynchronous, within a deadline. The port alone:
+  the kit does not use it yet.
 - Added, the admin kit: a password sign-on for a service's standalone admin page (`dannan/admin/sign_on.h`,
   [docs/guide/admin.md](docs/guide/admin.md)). `admin::PasswordSignOn` adds `POST /session` and `DELETE /session`:
   a username and a password, as `application/json` only, answered with a session token (`dss_` and 32 random bytes,
   of which the node keeps the SHA3-256) that the page sends as its bearer credential, and which the same object
   resolves as the Api's `Verifier`, with `acr` `urn:dannan:acr:password`. Users are configured under `admin.users`
-  with the password's Argon2id form (`admin::UserStore`, `admin::users_from`); `dannan-admin user <username>` makes
+  with the password's Argon2id form (`admin::ConfiguredUsers`, `admin::users_from`); `dannan-admin user <username>` makes
   the entry, reading the password from the terminal or one line of standard input, never an argument. Sessions are
   one node's memory and count on the `TimeSource`; a failed sign-on backs off by address (an IPv6 /64) and by
   username, refused with 429 before any hash; hashing runs on the executor given, bounded and queued, 503 past it.

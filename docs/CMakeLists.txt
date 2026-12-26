@@ -26,6 +26,7 @@ set(DANNAN_DOC_HEADERS
   admin/lists.h
   admin/sign_on.h
   admin/tokens.h
+  admin/user_store.h
   config/config.h
   config/environment.h
   config/node_settings.h

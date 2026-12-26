@@ -188,7 +188,7 @@ The entry holds the password's Argon2id form. **It is a secret**: whoever reads 
 against it at their own pace. Keep the configuration that holds it as you keep a key: mode 0600,
 out of version control, out of logs and bug reports. Dannan logs a user by name and never the form.
 
-The users come through a dannan::admin::UserStore, the root's adapter over the node's
+The users come through a dannan::admin::ConfiguredUsers, the root's adapter over the node's
 configuration (`users_from()` reads `admin.users`); `reload()` reads them again on the
 configuration reload. A reload ends the sessions of a user who is gone or whose stored form, scopes
 or subject changed, and keeps everyone else's. A list that cannot be read or is refused (a username

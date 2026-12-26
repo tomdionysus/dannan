@@ -84,6 +84,7 @@ add_executable(dannan_tests
   admin_sign_on_test.cpp
   admin_tokens_test.cpp
   admin_tool_test.cpp
+  admin_user_store_test.cpp
   listen_backoff_test.cpp
   listen_memory_test.cpp
   listen_prefix_test.cpp
