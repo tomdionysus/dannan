@@ -59,15 +59,15 @@ everything below.
      (session.cpp:545), and a dial ends at `connect_timeout`. Two runs decide it, each changing the fixture alone, both edits
      UNCOMMITTED: flip B, develop with a closed route failing its calls and dials bounded (build/wt-g6, `SimNodes.*`,
      green expected, build/g6-flip-b.log), then flip A, 0.14.2 closing silent routes (build/wt-g6-0142, red expected,
-     build/g6-flip-a.log; its background job starts by itself after B). The claim board keeps ONE wait per session: a
-     second replaces the first. Then: both results to the coordinating session BEFORE a mend. If as expected, flip B is the
+     build/g6-flip-a.log). RUNNING since 22:02Z as one job, A first and then B (with `Health.*`), under the claim "g6a", which it
+     releases itself. The claim board keeps ONE wait per session: a second replaces the first. Then: both results to the coordinating session BEFORE a mend. If as expected, flip B is the
      mend, with one test in net_client_test.cpp of the REAL client (the coordinating session's condition): b holds a call
      and answers no ping, the route closes on the liveness budget, and the waiting call fails at once with "peer channel
      closed: liveness failure". WRITTEN, neither compiled nor committed: `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt` in build/wt-g6; see it red by a
      break in `Session::mark_closed`. No test joined the two before (`Health.APeerThatStopsAnsweringLosesItsRoute` has the first
      half, `Session.ClosingFromAnotherThreadMidTransferIsSafe` the second). Then the whole suite.
   3. The admin spread and page base ("Include them", the maintainer, relayed): 443 named tests passed
-     (build/named-kit.log); the whole suite is running (build/gate-kit.log); then the breaks
+     (build/named-kit.log); the whole suite green, 3271 of 3271 (build/gate-kit.log, 22:01Z); NEXT the breaks
      (build/kit-breaks-remote.sh, on the machine that holds the built tree), then two squashes onto develop.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares
      (66900aca). Reds written, NONE yet run:
