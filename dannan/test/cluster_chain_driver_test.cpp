@@ -137,8 +137,7 @@ class ClusterChainDriver : public testing::Test {
             std::function<void(std::optional<Bytes>, std::string)> done) {
     const auto place = static_cast<size_t>(to.bytes.back()) - 1;
     ++sent[type];
-    const bool accepting = type == net::MessageType::chain_step && decode_step_ask(payload).record.has_value();
-    if (!passes(from, place) || (accepting && no_accept.contains({from, place}))) {
+    if (!passes(from, place)) {
       world.after(deadline, [done] { done(std::nullopt, "silent"); });
       return;
     }
@@ -164,6 +163,15 @@ class ClusterChainDriver : public testing::Test {
     });
     return came;
   }
+  // From the start, with a change asked of node 1: node 2 accepts the record, its answer is lost, and
+  // node 1 is cut off. The promise is asked at 100 and heard at 102; the accept is taken at 103.
+  void accepted_unheard() {
+    world.run(heartbeat + crossing * 2);
+    lost_answers = {{net::MessageType::chain_step, 1}};
+    world.run(crossing);
+    lost_answers.clear();
+    down = {0};
+  }
   const ChainView& view(size_t place) { return *(held = nodes[place]->member->view()); }
   void expect_all_at(uint64_t version) {
     for (const auto& node : nodes) {
@@ -177,7 +185,6 @@ class ClusterChainDriver : public testing::Test {
   RecordHash founding;
   std::set<size_t> down;
   std::set<std::pair<size_t, size_t>> cut;
-  std::set<std::pair<size_t, size_t>> no_accept;
   std::set<std::pair<net::MessageType, size_t>> lost_answers;
   std::map<net::MessageType, int> sent;
   uint64_t seed = 7;
@@ -283,17 +290,9 @@ TEST_F(ClusterChainDriver, TimeThatRanOutWithMembersAnsweringIsNotNoMajority) {
 TEST_F(ClusterChainDriver, AStepItsProposerLeftIsFinishedByTheOthers) {
   found(3);
   start();
-  // Node 2 accepts, but its answer and everything to node 3 are lost: node 1 cannot tell.
-  lost_answers = {{net::MessageType::chain_step, 1}};
   cut = {{0, 2}, {2, 0}};
-  // The promise must arrive for the accept to be sent.
-  lost_answers.clear();
-  no_accept.clear();
   const auto came = change(0, notice_of(5), heartbeat + milliseconds(4));
-  // Promise asked at 100, answered at 102, accept asked at 102, taken at 103, answered at 104.
-  world.run(heartbeat + milliseconds(3));
-  down = {0};
-  world.run(milliseconds(1));
+  accepted_unheard();
   world.run(milliseconds(1));
   ASSERT_TRUE(came->has_value());
   EXPECT_NE((*came)->how, How::chosen);
@@ -313,8 +312,7 @@ TEST_F(ClusterChainDriver, AChangeFinishedByAnotherIsKnownForItsOwn) {
   start();
   cut = {{0, 2}, {2, 0}};
   const auto came = change(0, notice_of(5));
-  world.run(heartbeat + milliseconds(3));
-  down = {0};
+  accepted_unheard();
   world.run(heartbeat * 6);
   ASSERT_EQ(view(1).version, 2u) << "the others finished it";
   EXPECT_FALSE(came->has_value());
@@ -338,11 +336,10 @@ TEST_F(ClusterChainDriver, AMemberBehindIsBroughtUpByBeingAsked) {
   world.run(heartbeat * 3);
   ASSERT_EQ(view(0).version, 3u);
   ASSERT_EQ(view(2).version, 1u);
-  // Node 3's own questions stay lost; only by asking back can it learn, and it is needed now.
+  // Node 3 is needed now, and its own next question is a heartbeat away: it learns by asking back.
   down = {1};
-  cut = {{2, 1}};
   const auto came = change(0, notice_of(7));
-  world.run(heartbeat * 6);
+  world.run(heartbeat / 2);
   ASSERT_TRUE(came->has_value());
   EXPECT_EQ((*came)->how, How::chosen);
   EXPECT_EQ(view(2).version, 4u);
