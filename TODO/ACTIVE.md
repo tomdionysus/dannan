@@ -606,11 +606,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   ADDED 2026-12-25 (Mimir, through the coordinating session, accepted): every agreement call goes as control
   (node.cpp, the Agreement::Call hook passes FrameType::control), so a consumer's catch-up or background read is
   never in a lower class. Agreement::Call gains a class; an agreement read and catch_up take an optional class,
-  control by default; votes, commits and sweeps fixed at control. No wire step: every message carries its class
-  byte, the answering scheduler queues by it and the session answers in it. API and ABI, in (g5)'s NOTICE. Two
+  control by default; votes, commits and sweeps fixed at control. Every message carries its class
+  byte, the answering scheduler queues by it and the session answers in it. CORRECTED 2026-12-26: a receiver refuses
+  agreement's messages in any class but control (net/routes.cpp, `control_only`; channel.cpp:571), so prepare, accept,
+  fetch and their replies must be opened to any class. That needs no wire step only because wire 4 has not shipped and
+  0.15 is refused at the handshake; after 0.16.0 it would have needed one. API and ABI, in (g5)'s NOTICE. Two
   more reds: a read and a catch_up named loader queue behind control on both nodes; under a steady foreground
   load a read named loader is still served within its floor on the answering node (governed by the share).
-  NEXT: the reds on feature/fair-shares off develop after (g3) lands; code after (g6)'s report.
+  The first is written, not compiled (`Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` and
+  `RouteTable.AgreementsRoundsTravelInAnyClassOnControlAlone`; the parameter is there and applied nowhere). The second
+  waits for the class to be carried: until then the read goes as control and is served whatever the shares do.
+  NEXT: the five share reds' run (build/red-shares.log), then these two; code after (g6)'s report.
   (g6) RED WRITTEN, feature/split-heal-time 856ab583 (build/wt-g6): SimNodes.ASplitShorterThanTheExchangeBudget
   HealsWithinDeadAfter, 3 nodes, {0} cut off 2.7 s, then everyone knows everyone within dead_after (2 s), seeds 1
   to 10, each seed's figure printed. The same test on 0.14.2 in build/wt-g6-0142 (uncommitted, the bar). To run
