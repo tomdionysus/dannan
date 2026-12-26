@@ -72,33 +72,38 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   fifth ran out of its minute before its end; each old wording is a mutation. The two-round sweep then
   stopped at `no_one_order` by xA+wB,rA+wB: read by hand, the checker's fault and not the rule's (a read of nothing
   made after a removal's record was dropped was placed only before the removal). The checker now searches for a full
-  order before it calls a skew (c10229b3); not yet proven by a run. `rule_a_without_names` was NOT FOUND by its
-  sweep (112 assignments, 4928572 states): by reasoning, the clause can matter only for a member restored from an older
-  copy, which is not modelled yet; a four-change run checks it. Running: build/model-run9.log. Then: three rounds in parts; the cases of entries 110
-  and 117, a carried store, a member restored from an older copy; README; a step in hosted CI; the wording of 4.7;
-  and the result to Dagda, Epona and the coordinating session.
+  order before it calls a skew (c10229b3), and a run shows both sides: that case has 408257 states and 0 broken, and
+  the true skew (`read_key_not_accepted`) is still caught. `rule_a_without_names` was NOT FOUND by its
+  sweep (112 assignments, 4928572 states), and a four-change run ran out of its 240 s with no answer: by reasoning,
+  the clause can matter only for a member restored from an older copy, which is not modelled yet. Running:
+  build/model-run9.log (the two-round sweep, then every mutation). Then: the restored member in both orders (entry
+  110) and the other owed cases (117, a carried store); three rounds in parts; restarts with more time;
+  `--explicit-close`; README (its five newest mutations and the exact order search are missing); a step in hosted
+  CI; the wording of 4.7; and the result to Dagda, Epona and the coordinating session.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI on the push
   is to be followed to its end.
-- **Next, in order:** the model, as above; the contract's remaining items and `transaction.h`; the admin routing and page base with the short spread
+- **Next, in order:** the model, as above; the contract-2 build, now queued for two cores; the admin routing and page base with the short spread
   (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
   the seed is written once; the two design documents checked and committed; build step 1. Follow each develop CI run
-  to its end (8b5d8d77 is green).
-- **The contract-2 headers (feature/contract-2, df3d6768), not yet compiled since e34cf0bb:** `lease_wait_left` on a change's
+  to its end (0eaad8f6 runs, e2e168e5 is next).
+- **The contract-2 headers (feature/contract-2), not compiled since e34cf0bb:** `lease_wait_left` on a change's
   and a strict read's answer and `Registers::slot_of` (Ath); a node's standing on every read answer, in its own header
   `standing.h`; the event `domain_identity`; `Cluster::keeps_no_leftovers`; a host's own acts on the operator's route
-  (`Cluster::operator_acts`, `Operator::run_host_act`). Next there: build, `Cluster*` tests, then `transaction.h`.
-  What that one declares, from today's calls in `dannan/agree/agreement.h` and the design's section 5: the id, an intent
-  that names its record by space and name, the record, reading a record's state at a snapshot (which pushes a pending
-  one above it), finishing and revoking; the engine's own change over several sets stays out until the model passes.
+  (`Cluster::operator_acts`, `Operator::run_host_act`); `LossMark::made_with_no_store` and `Evidence::loss`, the
+  durable "opened with no store" of entry 130; and `transaction.h`, the host-laid transaction record: the verdict
+  written once, a snapshot's read pushing a pending record above it, the sweep. Next there: build, `Cluster*` tests,
+  then the shape of the loss mark to Dagda, which waits for it for its header's fourth revision, and `transaction.h`
+  to Kvasir. The engine's own change over several sets stays out until the model passes.
 - **What the hold on 4.7 covers:** only the engine's own decided change over several keys of one set or over several
   sets, and what is built on it (a rename as one change; `transact()`). Not covered: a transaction record laid by a
   host in one-register steps (Kvasir), merged commits of several keys (AthenaSIP), a conditional commit in one merged
   space (Louhi). Told to the coordinating session.
 - **Open:** Ath's bound (a holder of the list's lease learns of a new formation within F) is reasoned from the design
-  and has no test yet. Dagda waits for the shape of the durable "opened with no store" mark in a set's formation
-  record (entry 130), for its own header's fourth revision; Manannan takes a new space for its administrators.
+  and has no test yet. Kvasir is to judge
+  `TxnState::lost` (under Decisions). Whether a removed administrator's own seeded setting stops working on that node
+  too (Aonbharr) is with the maintainer. Manannan takes a new space for its administrators.
 - A code search of a develop worktree: `BASEMIND_DATA_HOME=<repo>/build/basemind-data basemind -q code grep '<pattern>'
   --path-contains <part>` run inside the worktree (indexed once with `basemind -q scan` there; the session's own index
   covers only the main checkout's branch).
@@ -1793,6 +1798,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-26, a transaction's lost verdict (this session's, to be put to Kvasir):** a transaction's reference names
+  the formation it was made in, and a record not found after its set opened again with a loss newer than that
+  answers `lost`, not `aborted`. Reason: the lost record may have said committed, and undoing one half of a committed
+  transaction is worse than leaving it; the engine resolves nothing there and the host decides.
 
 - **2026-12-26, the administrators' seed (entries 124 and 128, from the hosts' conditions; this session's wording, on
   its way to the hosts):** only the node that ran the founding act seeds, and never of itself once restored or its
