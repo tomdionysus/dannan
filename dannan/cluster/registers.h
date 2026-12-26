@@ -61,7 +61,8 @@ struct At {
   auto operator<=>(const At&) const = default;
 };
 
-/// A round's ballot, given with "outcome not known" so that a caller can ask about it again.
+/// A round's ballot, given with "outcome not known": it names the round in evidence and in logs.
+/// No call takes one. What became of the round is learnt by a strict read (see Result::not_known).
 struct Ballot {
   uint64_t number = 0;
   NodeId proposer;
@@ -157,7 +158,12 @@ enum class Result : uint8_t {
   declined,
   /// Refused at once, for the answer's reason: nothing was started.
   refused,
-  /// A round was started and its end could not be learnt: never yes or no. Carries the ballot.
+  /// A round was started and its end could not be learnt: never yes or no. Carries the ballot and
+  /// the place the change would have taken. A strict read afterwards settles the round: one that
+  /// answers a place below that one shows the change did not happen and never will; one that
+  /// answers that place holds this change or another proposer's, told apart by the value; one that
+  /// answers a later place cannot say. A host that must know which change stands puts its own id in
+  /// the value.
   not_known,
 };
 
@@ -165,7 +171,8 @@ enum class Result : uint8_t {
 struct Changed {
   Result result = Result::applied;
   Refusal refusal;
-  /// applied: the register's new place. declined: the place of what stands.
+  /// applied: the register's new place. declined: the place of what stands. not_known: the place
+  /// the change would have taken.
   At at;
   /// The stamp the change was decided under, where it carried one.
   std::optional<contract::HlcStamp> stamp;
@@ -306,8 +313,11 @@ class Registers {
   /// Tells `told`, on `executor`, when a `lease_wait` on this node ends for `space`.
   virtual contract::Cancel on_lease_wait_ended(const Space& space, contract::Executor executor, std::function<void()> told) = 0;
 
-  /// Delivers each decided change of one register (or, with no name, of the whole space) after
-  /// `from`, in order. One that cannot resume from `from` says so once and goes on from the present.
+  /// Delivers each decided change of one register after `from`, in order. One that cannot resume
+  /// from `from` says so once and goes on from the present. With no name it delivers the changes
+  /// of every register of the space, each register's in order, from the present: a space has no
+  /// place of its own, so `from` is not read, and a caller that must miss nothing subscribes first
+  /// and then reads.
   virtual contract::Cancel subscribe(const Space& space, std::optional<Name> name, At from, contract::Executor executor,
                                      std::function<void(const Decided&)> told) = 0;
 };

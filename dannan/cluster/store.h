@@ -24,9 +24,14 @@
 /// not yet whole, and small marks carried in `Register::engine`), a floor kept for one key, and the
 /// intents of a change over several sets.
 ///
-/// The engine calls one request at a time for a set, and several sets at once. No call waits: each
-/// answers through `done`, posted to the executor passed, exactly once and never inline. "Kept"
-/// means it survives a crash at any point after `done`.
+/// The engine calls one request at a time for a set, and several sets at once; requests for two
+/// sets may finish in either order, whichever was called first. No call waits: each answers through
+/// `done`, posted to the executor passed, exactly once and never inline. "Kept" means it survives a
+/// crash at any point after `done`.
+///
+/// Nothing here grows without something that removes it: a set keeps one close, the highest; a
+/// removal's record is dropped by the engine once every member holds it; the starts in a mark are
+/// the engine's to shorten, and a store keeps the list it is given.
 
 #include <chrono>
 #include <compare>
@@ -81,7 +86,11 @@ using Digest = Bytes;
 /// What one member keeps for one register.
 ///
 /// Two parts. The member's own (`promised`) is never levelled, never sent as the set's state and
-/// never covered by the summary. The rest is the register as stored, which the summary covers.
+/// never covered by the summary. The rest is the register as stored, which the summary covers
+/// where a value is held. A removal's record (`accepted` not zero, no value) is outside the
+/// summary: members drop it at different moments, each by its own act, and two members that hold
+/// the same values have the same summary whichever has dropped. The engine compares a record only
+/// at a name where two summaries differ, where every member answers its whole state for the name.
 struct Register {
   /// The member's own: the highest round it has promised here.
   Round promised;
@@ -89,7 +98,7 @@ struct Register {
   /// The round the value was accepted in. Zero: nothing was ever accepted here.
   Round accepted;
   /// Whether a value is held. False with `accepted` not zero: a removal's record, kept until the
-  /// engine drops it.
+  /// engine drops it by keeping a default state in its place.
   bool has_value = false;
   /// The value, where it was loaded with values or is being kept. A state kept with `has_value`
   /// and no value keeps the value already held.
@@ -157,9 +166,10 @@ struct SetRecord {
   Holding held_as = Holding::nothing;
   /// The formation the registers held belong to.
   Formation state_of;
-  /// The member's own: every target it has promised a close for. A close is durable: the member
-  /// votes no more in any formation of the set below a target.
-  std::vector<Formation> closed_for;
+  /// The member's own: the highest target it has promised a close for (none: it has promised
+  /// none). A close is durable, and the member votes no more in any formation of the set below its
+  /// target, so a lower target promised earlier binds nothing more and is not kept.
+  Formation closed_for;
   /// The newest mark held, decided or not.
   std::optional<Opened> opened;
   /// The directory's count of the space's end, where the member knows the space ended.
@@ -180,10 +190,21 @@ struct Loaded {
   SetRecord record;
   /// One state for each name asked for, in order; a name never seen is a default state.
   std::vector<Register> registers;
-  /// The set's summary as it stands: the root of a tree over the registers as stored. It covers
-  /// nothing of a member's own and nothing of the record, whose floors the engine compares beside
-  /// it. The store keeps it up to date as writes land and never works it out by reading its keys.
+  /// The set's summary as it stands: the root of a tree over the registers that hold a value, as
+  /// stored. It covers nothing of a member's own, no removal's record and nothing of the set's
+  /// record, whose floors the engine compares beside it. The store keeps it up to date as writes
+  /// land and never works it out by reading its keys.
   Digest level;
+  /// The store directory whose mark the set's votes count toward.
+  std::string directory;
+};
+
+/// One set held, as sets() answers it.
+struct SetHeld {
+  SetKey set;
+  SetRecord record;
+  /// The store directory whose mark the set's votes count toward.
+  std::string directory;
 };
 
 /// What keep() is given: all of it is kept, as one durable step, or none of it.
@@ -194,7 +215,7 @@ struct Keep {
   /// One state for each name. A default state may be dropped.
   std::vector<Register> registers;
   /// How many votes and acknowledgements this step gives: added to the store's count in the same
-  /// durable step.
+  /// durable step. A store may keep the count a set and answer a directory's as the sum.
   uint32_t votes = 0;
 };
 
@@ -259,9 +280,12 @@ struct StoreMark {
   /// The system incarnation the store belongs to. A store of an incarnation below the list's is
   /// never voted from.
   uint64_t incarnation = 0;
-  /// The starts remembered, oldest first, the present one last.
+  /// The starts remembered, oldest first, the present one last. The engine shortens the list; a
+  /// store keeps the list it was last given.
   std::vector<Start> starts;
-  /// The votes and acknowledgements durably given.
+  /// The votes and acknowledgements durably given. It is read for one thing: a peer that remembers
+  /// a higher count than the store holds shows that the store was put back from a copy. So a count
+  /// too high is harmless, a count too low is the fault, and it never goes down.
   uint64_t votes = 0;
 };
 
@@ -306,11 +330,17 @@ class SetStore {
   /// The sets held, with their records, after `after` in the store's own order and at most `limit`:
   /// read after a start, to find the formations that are due and not open.
   virtual void sets(std::optional<SetKey> after, uint32_t limit, contract::Deadline deadline, contract::Executor executor,
-                    contract::Done<contract::Outcome<std::vector<std::pair<SetKey, SetRecord>>>> done) = 0;
+                    contract::Done<contract::Outcome<std::vector<SetHeld>>> done) = 0;
+
+  /// The names of `set` at which a removal's record is held, after `after` in the store's own order
+  /// and at most `limit`: read after a start, to go on dropping the records every member holds.
+  virtual void removals(const SetKey& set, std::optional<Name> after, uint32_t limit, contract::Deadline deadline, contract::Executor executor,
+                        contract::Done<contract::Outcome<std::vector<Name>>> done) = 0;
 
   /// Drops everything held for `set`, durably: its registers, its record and its part of the
   /// summary. For a set this member has left, once the formation that left it out has opened, and
-  /// for an ended space once its end is whole.
+  /// for an ended space once its end is whole. The set's count of votes stays in its directory's
+  /// count. In a merged space that takes decided calls only the decided part goes.
   virtual void drop(const SetKey& set, contract::Deadline deadline, contract::Executor executor, contract::Done<contract::Outcome<bool>> done) = 0;
 
   /// The mark of one store directory. A directory that holds no mark answers an empty one.

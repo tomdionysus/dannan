@@ -23,13 +23,17 @@
 #include <string>
 #include <vector>
 
+#include "dannan/identity/node_id.h"
+
 namespace dannan::cluster {
 
 /// A value's bytes.
 using Bytes = std::vector<uint8_t>;
 
-/// A member's node id, as the list shows it.
-using NodeId = std::string;
+/// A member's node id: the one type a node is named by in Dannan and in every system it hosts,
+/// sixteen bytes, ordered by its bytes. Its text form is identity::to_string, thirty-two lower-case
+/// hex digits, and identity::NodeId::parse reads it back; a store may key on either.
+using NodeId = identity::NodeId;
 
 /// A hosted system's name, as the list's records carry it.
 using System = std::string;
