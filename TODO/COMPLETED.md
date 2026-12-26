@@ -4,6 +4,26 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A forget that leaves a value alone: `forget_if_absent` (2026-12-26)
+
+One squash onto develop from feature/conditional-forget at 43f5d584: (g4), Ath's ask, the third of the three fixes
+parked at the stop (the maintainer, 2026-12-25: into 0.16.0; 2026-12-26: "Land them first").
+- What: `agree::Registers::forget_if_absent(name, ...)` and `agree::RegisterOp::forget_if_absent(name)` (kind 5 on
+  the forward's wire): a forget that deletes the name only when it holds no value, and otherwise declines with the
+  value that stands in `Outcome::values`, never a bare false. A lock released by a clear and then a plain forget
+  could bury a lock another node took between the two; the conditional forget leaves it. Made twice it deletes no
+  value, so a forwarded one moves on from a silent member as a compare-and-set does. A transaction's lock declines
+  it as it does `forget`. Files: `dannan/agree/registers.{h,cpp}`, `dannan/agree/wire.cpp` (the forward codec takes
+  kind 5, with no value and no expected), `docs/guide/transactions.md`, `docs/upgrading.md`, the changelog (the wire
+  NOTICE: forwarding is new in 0.16.0, so no released node meets kind 5).
+- Tests, written first (`dannan/test/agree_registers_test.cpp`, six): seen red on 2026-12-25 against a stub made as
+  the plain forget (five fail for their reasons, the guard passes), and the coordinating session's extra case,
+  a repeated conditional forget over a value written after the first, seen red against a second stub (the pass
+  made unconditional: the repeat commits over the value). Forced by step, not by timing.
+- Gate at 43f5d584 (develop at 99e74785 merged in; develop has since gained plan text only): release build 0;
+  dannan_tests 3246 of 3246 (3240 and these six); docs clean. Sanitizers: hosted CI on the landing.
+
+
 ## Test callbacks that outlive what they touch: the rest (2026-12-26)
 
 One squash onto develop from fix/sim-outcome-lifetime at d84425cb: the second of the three fixes parked at the

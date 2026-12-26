@@ -52,8 +52,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   says what of each is kept. This file is brought current with the design after the three fixes land.
 - **The three fixes, in order:** the session-room test's drain has LANDED (2026-12-26, gate 3240 of 3240; the
   record is in COMPLETED.md); the sim outcome's lifetime has LANDED too (2026-12-26, gate 3240 of 3240, recorded);
-  conditional forget (feature/conditional-forget, (g4)) is in its gate on a build machine. Each lands
-  as one squash with its record in COMPLETED.md.
+  conditional forget (feature/conditional-forget, (g4)) has LANDED as well (2026-12-26, gate 3246 of 3246, docs
+  clean, recorded). All three are on develop, each as one squash with its record in COMPLETED.md.
 - **Draft 4g of the design has had three passes and Dagda's check** (a scratch file,
   build/cluster-design-draft4g-2026-12-26.md, with all changed sentences, old and new, in build/draft4g-changes.md:
   entries 1 to 51 the first two passes, 52 to 71 the third; copied over `TODO/2026-12-26-cluster-design.md`, still
@@ -65,8 +65,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   held beside the summaries; a key read and not changed is accepted only by a member that holds the value at the
   offer's count; and the seven. The fourth pass is applied (entries 72 to 88) and the draft is with the
   coordinating session for the hosts; Dagda reads the fourth pass's words and answers once more.
-- **Next, in order:** land conditional forget when its gate ends and tell the coordinating session and Ath;
-  follow each develop CI run to its end; the fourth pass over the draft, with the model's writer told of the two
+- **Next, in order:** follow each develop CI run to its end; the fourth pass over the draft, with the model's writer told of the two
   objections that change the model (two keys of one set for the drop; the acceptance rule for a key read); run the
   contract-2 header tests and the admin kit's If-Held tests red then green on a build machine (done, both
   committed); the log flood's tests and mend on `feature/quiet-waiting` (worktree made, tests being written); one answer to the coordinating session (the header commit, each host's answer, the
@@ -464,23 +463,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   direct record when the held stamp is ahead of the wall; stamps clamped to wall plus stamp_tolerance. Follow CI.
   (g3) the cancellable schedule: LANDED 92b859af (record 211b448b), gate 3240 of 3240, docs clean, TSan and
   ASan plus UBSan 50 of 50 (COMPLETED.md). Hosted CI for 92b859af followed (build/ci-92b859af.log).
-  (g4) Ath's conditional forget, 0.16.0, after (g3) (the maintainer, 2026-12-25; Decisions): Registers can forget
-  a name only when it holds no value, answering declined otherwise; RegisterOp carries it for apply(). Own branch,
-  red first (a clear, another node's change, then the conditional forget declines and the value stays), gate,
-  squash. Tell Ath the final shape before it lands. Worktree build/wt-g4, branch feature/conditional-forget off
-  develop 08d0ed3d. The coordinating session's conditions: the red is the clear-then-forget burying a lock another
-  node took in between, forced by step, not timing; the decline answers with evidence (the value held as
-  Outcome::values), never a bare false. Shape in hand: RegisterOp::Kind::forget_if_absent = 5 with its static,
-  Registers::forget_if_absent(), forget_on's only_absent passed; the forward codec (decode_forward) takes kind 5,
-  with no value and no expected. Branch (pushed): 2ac168d7 the reds (registers, forward, codec; the code a stub
-  made as plain forget), a4fbb64e the code and docs (CHANGELOG, guide/transactions.md, upgrading.md), 2281bebc the
-  coordinating session's extra case ARepeatedConditionalForgetDeclinesOverAValueWrittenAfterTheFirst (node 0's
-  first round tuned to 20 s, the repeat held while member 3 writes). Shape accepted, Ath told. Red snapshot
-  build/g4-red (stub plus all six tests). Reds SEEN 2026-12-25 (build/g4-red-full.log): five fail on the stub for
-  their reasons, the guard passes; ARepeated... failed in its setup there (no silent-member pass), so a second
-  snapshot build/g4-red3 (the pass, an unconditional forget) shows it at its point: the repeat commits over "w"
-  (agree_registers_test.cpp:1313). Green on wt-g4: Registers.*, RegistersTxn.*, Notices.* 63 of 63. Then at the develop merge add kind 5 to (g3)'s NOTICE beside Time::after;
-  gate, rec.py 'g4', land.
+  (g4) Ath's conditional forget: LANDED 2026-12-26 as one squash, gate 3246 of 3246, docs clean (COMPLETED.md).
   (g5) IN 0.16.0, after (g4), before part 6 (the maintainer, 2026-12-25: "Dannan 0.16.0"; Decisions). Dagda's ask, background work under user load (the maintainer's ruling
   to Dagda: a reserved share for background work, never zero; all of an idle node; rising with the backlog to
   about half). Read on develop, all three holes are real: RequestScheduler::data_loop (scheduler.cpp:450) serves

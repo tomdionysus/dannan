@@ -25,6 +25,15 @@
 - Changed: `Identity::derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`, announced as
   going in 0.16.0, stay through 0.16.x, so a hosted store can still open state sealed under them until it has
   re-sealed. They are for reading existing state only.
+- NOTICE, wire, beside the schedule's: the register forward gains kind 5, `forget_if_absent`. Forwarding is new in
+  0.16.0 and a 0.15 node takes no forward at all, so no released node is affected; a forward of kind 5 reaches only
+  0.16.0 members, which decode it.
+- Added, as Ath asked: `agree::Registers::forget_if_absent(name, ...)` and `agree::RegisterOp::forget_if_absent(name)`
+  (kind 5 on the forward's wire), a forget that deletes the name only when it holds no value, and otherwise
+  declines with the value that stands in `Outcome::values`. A lock released by a clear and then a forget could
+  have the plain forget bury a lock another node took between the two; the conditional forget leaves it. Made
+  twice it deletes no value, so a forwarded one moves on from a silent member as a compare-and-set does. A
+  transaction's lock declines it as it does `forget`. See docs/guide/transactions.md.
 - Fixed, Dagda's finding: a gossiped node record carries no signature and the roster kept the copy with the
   highest stamp, so a member, or a node whose clock once ran ahead, could pin another node's record (its address,
   adverts and failure domain) with a far-future stamp until the owner's wall passed it, and the roster file kept

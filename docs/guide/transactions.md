@@ -31,20 +31,25 @@ onto some nodes, say) has `change`, `read` and `forget` refused at once, with `O
 set. `Registers::apply(op, deadline, ...)` (0.16.0) takes the operation as data instead of a function, and
 from outside the set forwards it to a member, which makes it as its own call and answers the whole Outcome;
 inside the set it runs here, as `change` or `forget` would. An `agree::RegisterOp` is one of
-`set(name, value)`, `clear(name)`, `compare_and_set(name, expected, value)` (expected none: absent) and
-`forget(name)`. A function cannot cross the wire, so `change` is never forwarded.
+`set(name, value)`, `clear(name)`, `compare_and_set(name, expected, value)` (expected none: absent),
+`forget(name)` and `forget_if_absent(name)`. A function cannot cross the wire, so `change` is never forwarded.
 
 The members are asked in turn. One that refuses (it does not serve the space or the slot, does not let this
 node write it, or is too old to know forwarding) is passed for the next, whatever the operation. One that
 goes silent is another matter, since it may have made the operation before its answer was lost:
 
 - a **compare-and-set** moves on to the next member, since made twice it declines the second time, with the
-  value that stands in `Outcome::values`;
+  value that stands in `Outcome::values`; so does a **conditional forget**, which made twice deletes no value;
 - a **set, clear or forget** is answered `unknown` and no other member is asked, as a member's own call is
   when its round goes silent: another member would make it again, over whatever was written between.
 
 So a caller that must retry safely uses `compare_and_set`, and reads a decline whose standing value is its
 own as done: Manannan's journal step is a compare-and-set from the expected entry, or absent, to the next.
+
+`forget_if_absent` (0.16.0, also `Registers::forget_if_absent` inside the set) frees a name only once nothing
+holds it. A lock released by clearing it and then forgetting the name is the case: another node may take the
+lock between the two, and a plain `forget` would bury it, leaving the name free under its new holder. The
+conditional forget declines instead, with the lock that stands in `Outcome::values`, and the name stays held.
 With no member that would make it, the caller is told `Outcome::serving`, as `change` is.
 
 A transaction needs no such choice: `transact` from a node outside any of its sets, or all of them, is coordinated
