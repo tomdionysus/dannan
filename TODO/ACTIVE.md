@@ -107,10 +107,11 @@ everything below.
   neither was sent again. The 64 MiB value then took the fast path from a base only A holds: B refused it with "the fast
   path's last ballot is not the last here", and as A decided alone nothing fell back to the full way. Size is no part of it.
   From the code, NOT tested: the third of three replicas can be left behind the same way today. Told to the coordinating
-  session. Both tests are written, feature/deciding-half d3136a21, and running on the claim "deciding2"
-  (build/red-left-behind.log): (a) the 64 MiB test waits until both nodes vote (`diagnostics().held_spaces` empty), green
-  expected; (b) `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges`, for two and for three replicas, red
-  expected. Next: (c) if red, and once the coordinating session has
+  session. Both tests RUN, feature/deciding-half d3136a21 (build/red-left-behind.log): (a) the 64 MiB test, which now waits
+  until both nodes vote (`diagnostics().held_spaces` empty), PASSES; (b)
+  `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` is RED as expected for two and for three replicas: the
+  replica holds 1 where the others hold 4, two changes after it votes again. So the three-replica case is a fault of
+  the engine's fast path, not of step 1's rule. `Simulation.TheFastPath*` pass. Next: (c) if red, and once the coordinating session has
   answered: an acceptor's fast-path refusal makes the proposer's next change to those names go the full way.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
@@ -614,6 +615,23 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   `RouteTable.AgreementsRoundsTravelInAnyClassOnControlAlone`; the parameter is there and applied nowhere). The second
   waits for the class to be carried: until then the read goes as control and is served whatever the shares do.
   NEXT: the five share reds' run (build/red-shares.log), then these two; code after (g6)'s report.
+  (g6)'s cause was reported 2026-12-26 22:25Z, so the code may start once the reds are read. THE SHARES' CODE, worked out,
+  not written:
+  - One pure class in dannan/sched/shares.h, used by `OutboundQueue::next`, `WorkerPool::pick` and
+    `RequestScheduler::data_loop` (net/scheduler.cpp:450). Shares in thousandths and integers, 100 each by default. On
+    every spend outside control, each background class with work waiting is credited its share of the cost; its own
+    spend is taken off. It is due when owed at least half its next piece, so it stays within half a piece of its share.
+    Half, not any: `Outbound.TheMostUrgentClassLeavesFirst` must stay green, and the tests' ten in a hundred must hold.
+  - A class with nothing waiting is owed nothing. Debt stops at half a piece, so what loader took of an idle node is not
+    repaid under foreground. Credit stops at one spend's share plus one piece, so a class resting on its gate banks no burst.
+  - Order: control first, then a due class that may run, then the order of today. Read-ahead counts as foreground.
+    A turn costs 1 in the pool and the scheduler, the fragment's bytes on the link.
+  - Memory: bytes held per class; foreground stops short of the unmet floors (`wait_own`); loader and speculative each
+    leave the other's unmet floor; within its own floor a class is admitted as `Fit::reserved`; `ceiling()` and
+    `acquire`'s own bound (read before the lock today) take the floors off, so an impossible ask is refused at once.
+  - One test to loosen before it can be green: `Outbound.BackgroundWorkHasItsTenthOfTheLinkUnderASteadyForeground`
+    wants exactly a tenth, and a first fragment carries 8 bytes less: allow one fragment, as its neighbour does.
+  - Then `Shares`, `Demand` and `ShareConfig`, the node's wiring, the buffer pool's lease, the figures.
   (g6) RED WRITTEN, feature/split-heal-time 856ab583 (build/wt-g6): SimNodes.ASplitShorterThanTheExchangeBudget
   HealsWithinDeadAfter, 3 nodes, {0} cut off 2.7 s, then everyone knows everyone within dead_after (2 s), seeds 1
   to 10, each seed's figure printed. The same test on 0.14.2 in build/wt-g6-0142 (uncommitted, the bar). To run
