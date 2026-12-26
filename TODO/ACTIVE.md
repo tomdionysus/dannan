@@ -115,8 +115,10 @@ everything below.
      Written since (407d4e20 and 50412958, not compiled): `ClusterAdministrators` (`dannan/admin/cluster_administrators.h`), which reads and
      watches the store, is both `ConfiguredUsers` and `TokenStore` for `PasswordSignOn` and `TokenVerifier`, and has add, edit,
      remove and seed; its tests are `AdminCluster.*` and `AdminSeed.*`, each of which owes a red by a break.
-     Next there: the break-glass report to the cluster (its log line is in); the routes; then the guide
-     (`docs/guide/admin.md`), `docs/upgrading.md` and the changelog, once it has built.
+     Written too: `dannan/admin/break_glass.h` (tests `AdminBreakGlass.*`), the break-glass told to the cluster. The first
+     build of the branch at 50412958, before break-glass, is running (build/named-users2.log).
+     Next there: the routes, which show both; then the guide (`docs/guide/admin.md`), `docs/upgrading.md` and the
+     changelog, once it has built.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were
@@ -2079,6 +2081,11 @@ once they are on apt.
   Values are JSON with a version: an unknown field is passed over and kept by an edit, an unknown version grants nothing.
   Reason: nodes of two versions share the space, and a field that takes a right away must never be ignored.
 
+- **2026-12-26, break-glass is told to the cluster by an advert (this session's).** Each node advertises, for each hosted
+  system by name, whom its own settings sign in, and withdraws it when they sign in nobody. Reason: adverts already reach
+  every node, last as long as the node's record, and need no store, which is what may be broken when break-glass is used. It
+  holds names only, no secret, counts what does not fit in 1 KiB, and an advert this version cannot read is shown as such.
+  The host sets it, from `ClusterAdministrators`' `changed`: the kit's object is not handed the node for one line.
 - **2026-12-26, how `ClusterAdministrators::seed` works (this session's, from the design's 3.8).** Two changes: the judgement
   first, then the administrators and the "seeded" mark together, so a run cut short goes on by the judgement it wrote and
   never judges again. An old state whose administrators were all removed counts as one that held them, since a seed from
