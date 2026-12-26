@@ -89,6 +89,15 @@ enum class Reason : uint8_t {
   /// A decided call in a domain that has no decided entry and whose maker cannot decide it: the
   /// host decides the entry or ends the domain.
   domain_not_decided,
+  /// Dagda's half alone: the operation names a domain this node holds no catalogue entry for (never
+  /// made, or ended and since gone; or a fixed domain declared on a node the decided record of its
+  /// identity has not yet reached). Names the domain.
+  no_entry,
+  /// Dagda's half alone: a write or a reference names a class its domain was not born with. Names
+  /// the class. A class that exists and cannot reach its copies is a shortfall, never this.
+  no_such_class,
+  /// A block of a node's own numbers would pass the last number the caller allows. Names the name.
+  numbers_spent,
 };
 
 /// The reason's name as the design writes it: "not_founded", "no_majority", and so on.
@@ -150,12 +159,18 @@ constexpr std::string_view reason_name(Reason reason) noexcept {
       return "format_not_read";
     case Reason::domain_not_decided:
       return "domain_not_decided";
+    case Reason::no_entry:
+      return "no_entry";
+    case Reason::no_such_class:
+      return "no_such_class";
+    case Reason::numbers_spent:
+      return "numbers_spent";
   }
   return "unknown";
 }
 
 /// The last reason, for a loop over them all.
-inline constexpr Reason last_reason = Reason::domain_not_decided;
+inline constexpr Reason last_reason = Reason::numbers_spent;
 
 /// Exactly one of the names above; anything else is not a reason.
 constexpr std::optional<Reason> parse_reason(std::string_view name) noexcept {
@@ -169,8 +184,9 @@ constexpr std::optional<Reason> parse_reason(std::string_view name) noexcept {
 struct Refusal {
   Reason reason = Reason::none;
   /// What the reason names, where it names something: the set or "list" (`no_majority`), the domain
-  /// (`directory_recovering`, `domain_ended`), the change and its first set (`change_pending`), the
-  /// capability (`capability_missing`). Empty otherwise.
+  /// (`directory_recovering`, `domain_ended`, `no_entry`), the change and its first set
+  /// (`change_pending`), the capability (`capability_missing`), the class (`no_such_class`), the
+  /// numbers' name (`numbers_spent`). Empty otherwise.
   std::string names;
   /// `lease_wait` only: how long until the wait runs out, on the answering node's clock.
   std::chrono::milliseconds time_left{0};
@@ -181,6 +197,18 @@ struct Refusal {
 };
 
 /// The fault an Outcome carries beside a reason: none for none, refused for every other.
+///
+/// Where a failure goes, for every call of this contract. The value always carries the detail, and
+/// `Outcome::fault` is the one word a caller branches on first:
+///   none       it happened, or its condition did not hold (`declined`): read the value;
+///   refused    refused at once, for the value's `refusal`: nothing was started and nothing may land;
+///   timed_out  a round was started and its end could not be learnt before the deadline: the value
+///              says `not_known`, with the ballot, the place and the evidence. A write may yet land;
+///   cancelled  the same, where the caller cancelled after a round was started;
+///   invalid    an argument of the wrong shape: nothing was started;
+///   unavailable  the port is stopped, or the deadline passed before anything was sent: nothing was
+///              started.
+/// No other fault is given. A refusal is never told by the fault alone, and never by the value alone.
 constexpr contract::Fault fault_of(Reason reason) noexcept { return reason == Reason::none ? contract::Fault::none : contract::Fault::refused; }
 
 /// What a read found where it found no value and was not refused. A read that finds nothing

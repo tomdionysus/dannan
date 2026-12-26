@@ -128,6 +128,11 @@ struct Hold {
   /// The spaces named; empty: the whole system.
   std::vector<std::string> spaces;
   std::string reason;
+  /// A standing hold: the members it has been ended for, each until it joins again.
+  std::vector<NodeId> ended_for;
+  /// A delay of the member's own `retired` at a stand-down (`member` names it), asked by the system
+  /// named. It holds nothing else; an operator or the system ends it by its version like any hold.
+  bool delay = false;
   bool operator==(const Hold&) const = default;
 };
 

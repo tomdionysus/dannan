@@ -123,16 +123,24 @@ struct Next {
   };
   Kind kind = Kind::keep;
   Bytes value;
+  /// What the function hands back to its caller, for `keep` as well: the answer carries it from the
+  /// run that was decided (`Changed::answer`). Never stored and never sent. The function may run
+  /// several times, and a variable it captured cannot say which run stood (Kvasir).
+  Bytes answer;
 
-  static Next keep() { return {}; }
-  static Next set(Bytes value) { return {Kind::set, std::move(value)}; }
-  static Next remove() { return {Kind::remove, {}}; }
+  static Next keep(Bytes answer = {}) { return {Kind::keep, {}, std::move(answer)}; }
+  static Next set(Bytes value, Bytes answer = {}) { return {Kind::set, std::move(value), std::move(answer)}; }
+  static Next remove(Bytes answer = {}) { return {Kind::remove, {}, std::move(answer)}; }
 };
 
 /// A change given as a function of the current value (none: the register holds nothing) and its
 /// place. Run on the asking node, which proposes; it may be run more than once, and must answer the
 /// same for the same value. Never passed on.
 using Decide = std::function<Next(const std::optional<Bytes>& current, const At& at)>;
+
+/// The same under a stamp the engine picked for this attempt (see Registers::change_stamped): the
+/// function is run again, with a new stamp, each time the round is tried again.
+using DecideStamped = std::function<Next(const std::optional<Bytes>& current, const At& at, const contract::HlcStamp& stamp)>;
 
 /// What a decided answer was counted in, and by whom: evidence, never a bare yes or no.
 struct Evidence {
@@ -163,9 +171,27 @@ enum class Result : uint8_t {
   /// answers a place below that one shows the change did not happen and never will; one that
   /// answers that place holds this change or another proposer's, told apart by the value; one that
   /// answers a later place cannot say. A host that must know which change stands puts its own id in
-  /// the value.
+  /// the value. A strict read is itself a round, so once one has answered for the register the
+  /// unknown round can no longer take effect: it stands already in the line of values the read
+  /// answered from, or it never will. And a change asked after the answer, by this node or another,
+  /// is decided at a later place than the unknown round's, if that round was decided at all.
   not_known,
 };
+
+/// The fault an Outcome carries beside a result (the rule is beside `fault_of(Reason)`): none for
+/// applied and declined, refused for refused, timed_out for not_known.
+constexpr contract::Fault fault_of(Result result) noexcept {
+  switch (result) {
+    case Result::applied:
+    case Result::declined:
+      return contract::Fault::none;
+    case Result::refused:
+      return contract::Fault::refused;
+    case Result::not_known:
+      return contract::Fault::timed_out;
+  }
+  return contract::Fault::failed;
+}
 
 /// The answer to a change.
 struct Changed {
@@ -174,8 +200,15 @@ struct Changed {
   /// applied: the register's new place. declined: the place of what stands. not_known: the place
   /// the change would have taken.
   At at;
-  /// The stamp the change was decided under, where it carried one.
+  /// The stamp the change was decided under, where it carried one: the one the engine picked for the
+  /// attempt that stood.
   std::optional<contract::HlcStamp> stamp;
+  /// The set's stamp floor after the round, where a deciding half answered: no stamped change at or
+  /// below it is decided in the set afterwards.
+  contract::HlcStamp floor;
+  /// What the function handed back (`Next::answer`) from the run that was decided; with `declined`,
+  /// from the run that answered keep. Empty for a change carried as data.
+  Bytes answer;
   /// declined: the value that stands (none: nothing).
   std::optional<Bytes> stands;
   /// not_known: the round's ballot.
@@ -195,12 +228,7 @@ struct ReadAnswer {
   Absence absence = Absence::none;
   /// A local read may carry `behind` and `not_known_decided`; either read may carry `set_moving`.
   Marks marks;
-  Evidence evidence;
-};
-
-/// The answer to a question about a set's stamp floor.
-struct StampFloor {
-  Refusal refusal;
+  /// A strict read: the set's stamp floor as a deciding half answered it, after any raise asked.
   contract::HlcStamp floor;
   Evidence evidence;
 };
@@ -271,21 +299,31 @@ class Registers {
   virtual void change(const Space& space, Change change, contract::AckLevel level, contract::Deadline deadline, contract::Executor executor,
                       contract::Done<contract::Outcome<Changed>> done) = 0;
 
-  /// Decides a change given as a function of the current value, optionally under a stamp. This node
-  /// proposes it itself: that needs no vote here, only the list, the formation and a deciding half
-  /// of the set in reach. With a stamp, the stamp floor is taken from the members' answers and a
-  /// stamp at or below it is refused.
-  virtual void change_with(const Space& space, Name name, Decide decide, std::optional<contract::HlcStamp> stamp, contract::AckLevel level,
+  /// Decides a change given as a function of the current value, with no stamp. This node proposes
+  /// it itself: that needs no vote here, only the list, the formation and a deciding half of the
+  /// set in reach. `raise_floor_to` raises the set's stamp floor to at least that stamp in the same
+  /// round (a zero stamp: raise nothing, only tell it); the floor is told in `Changed::floor`. The
+  /// raise is taken with the round's first phase at a deciding half, so it holds whatever the
+  /// function answered, `keep` included; where the answer is refused or not known it may or may not
+  /// hold. An unstamped change is never refused for the floor (Kvasir: a lay and a resolve).
+  virtual void change_with(const Space& space, Name name, Decide decide, contract::HlcStamp raise_floor_to, contract::AckLevel level,
                            contract::Deadline deadline, contract::Executor executor, contract::Done<contract::Outcome<Changed>> done) = 0;
 
-  /// A strict read as of a stamp: the value that stood decided at `stamp`. Run by this node as the
-  /// proposer, like a change given as a function.
-  virtual void read_at(const Space& space, Name name, contract::HlcStamp stamp, contract::Deadline deadline, contract::Executor executor,
-                       contract::Done<contract::Outcome<ReadAnswer>> done) = 0;
+  /// Decides a change given as a function, under a stamp the engine picks: at each attempt a new
+  /// stamp from this node's clock, above the set's stamp floor as the members answered it and at or
+  /// above `not_before` (a zero stamp: no bound). The function is handed the stamp, the answer tells
+  /// the one that stood (`Changed::stamp`), and the decided change raises the set's floor to it. No
+  /// caller picks the stamp of a change of one register, so none is refused for a slow clock.
+  virtual void change_stamped(const Space& space, Name name, DecideStamped decide, contract::HlcStamp not_before, contract::AckLevel level,
+                              contract::Deadline deadline, contract::Executor executor, contract::Done<contract::Outcome<Changed>> done) = 0;
 
-  /// The stamp floor of the set that decides `name`: no stamped change at or below it is taken.
-  virtual void stamp_floor(const Space& space, Name name, contract::Deadline deadline, contract::Executor executor,
-                           contract::Done<contract::Outcome<StampFloor>> done) = 0;
+  /// A strict read of now that also raises the set's stamp floor to at least `raise_floor_to` (a
+  /// zero stamp: raise nothing, only tell it), in the one round; the floor is told in
+  /// `ReadAnswer::floor`. No stamped change at or below the floor is decided afterwards, so what a
+  /// reader at that stamp saw stays so. The engine keeps one decided value a register and no
+  /// history: there is no read of what stood at an earlier stamp. Run by this node as the proposer.
+  virtual void read_raising(const Space& space, Name name, contract::HlcStamp raise_floor_to, contract::Deadline deadline, contract::Executor executor,
+                            contract::Done<contract::Outcome<ReadAnswer>> done) = 0;
 
   /// A strict read: the value a deciding half of the set holds as decided now. Until this seat has
   /// arrived it answers `arriving`.

@@ -267,8 +267,9 @@ struct Start {
   Bytes stamp;
   /// The store's count of votes when that start began.
   uint64_t count = 0;
-  /// Whether the stamp was shown to any peer: kept, durably, before the start's first send. A start
-  /// never shown is remembered by no peer, so the engine need not keep it past the next start.
+  /// Whether the stamp was shown to any peer: kept, durably, before the first send of the start,
+  /// at whatever time in the start that send comes. A start never shown is remembered by no peer,
+  /// so the engine need not keep it past the next start.
   bool shown = false;
   bool operator==(const Start&) const = default;
 };

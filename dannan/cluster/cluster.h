@@ -22,13 +22,16 @@
 ///   Operator  the acts an operator runs, by Dannan's tool or by a host's one-time setup step.
 /// A value "readable at once" is a plain call that never waits and may be made from any thread. An
 /// asynchronous call takes its arguments, then a deadline, the caller's executor and `done`, which
-/// is posted to that executor exactly once and never called inline.
+/// is posted to that executor exactly once and never called inline. Where a failure goes is one
+/// rule for every call, stated beside `fault_of` in reason.h: the fault says in one word, the value
+/// says the rest.
 
 #include <chrono>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "dannan/cluster/founding.h"
@@ -128,13 +131,23 @@ struct SetState {
   /// state. Lost at a new incarnation. Until it holds, strict reads and decided operations of the
   /// set answer `arriving`; plain writes and local reads of a merged space never do.
   bool arrived = false;
-  /// Now: behind no holder it reaches, and those are more than half the set.
+  /// Now: behind no holder of the set that it reaches, however few those are. A node that reaches
+  /// none is not behind: a cluster of one, or of two with one away, is level with all it can see.
+  bool not_behind = false;
+  /// Now: how many holders of the set this node reaches, itself not counted. Nought beside
+  /// `not_behind` is a node level with nobody: there is no holder to pass a call on to, nor to be
+  /// behind. A node whose stores are lost reads this to tell "a holder is in reach" from "alone".
+  uint32_t holders_reached = 0;
+  /// Now: not behind, and the holders it reaches are more than half the set.
   bool caught_up = false;
   /// In touch with a deciding half of the set, arrived, and holding the fence's lease.
   bool may_decide = false;
   /// A new formation is due and not yet open.
   bool moving = false;
   LossMark loss;
+  /// Which life of the space this standing is in: a space ended and made again under the same name
+  /// counts one more. Nought: this node knows no such space.
+  uint64_t space_count = 0;
 };
 
 /// What placement is asked.
@@ -150,7 +163,9 @@ struct PlaceQuery {
   std::optional<uint64_t> at_version;
 };
 
-/// What placement answers. A pure function of the list at a version and the space's settings.
+/// What placement answers. `members`, the formation and `lacking_capability` are a pure function of
+/// the list at a version and the space's settings: the same on every node at that version.
+/// `not_arrived` is not: it is this node's advice, from what it has heard.
 struct Placed {
   /// `version_refused` when this node lacks the placement function in force (it does not place),
   /// `not_founded` with no list.
@@ -178,6 +193,8 @@ enum class EventKind : uint8_t {
   member_returned,
   member_leaving,
   member_retired,
+  /// A `gone` record: an operator declared a former member gone for good. Never told for a member
+  /// that was only retired; that is `member_retired`.
   member_gone,
   hold,
   hold_ended,
@@ -199,6 +216,9 @@ enum class EventKind : uint8_t {
   record,
   /// The subscription could not deliver every event since it began: read the values again.
   some_may_be_missed,
+  /// The make-new act asks each system whether its own leftovers remain (`system`): it answers by
+  /// Cluster::leftovers.
+  leftovers_asked,
 };
 
 /// One event. Events on one node are delivered in one order, to every subscriber alike.
@@ -213,8 +233,11 @@ struct Event {
   NodeState state = NodeState::member;
   bool gained = false;
   MemberCause cause = MemberCause::joined;
-  /// set_state, set_moving, set_reformed, lease_wait_ended: the space, and the node's standing in it.
+  /// set_state, set_moving, set_reformed, lease_wait_ended: the space, the slot of its register
+  /// table (nought where the space is one set), and the node's standing in it, which names the
+  /// space's life (`SetState::space_count`).
   Space space;
+  uint32_t slot = 0;
   SetState set;
   /// founded_over, other_founding, former_member_joined: the founding named.
   FoundingId founding;
@@ -248,7 +271,11 @@ struct SpaceSettings {
 
 /// A block of numbers that belongs to this node alone, or a number decided in one agreed order.
 struct Numbers {
+  /// applied, refused or not_known. Not known: the block may have been taken and is not this
+  /// caller's to use; a number is lost, never given twice.
+  Result result = Result::applied;
   Refusal refusal;
+  /// The numbers are `first` to `first + count - 1`. Numbers start at 1: nought is never given.
   uint64_t first = 0;
   uint64_t count = 0;
   /// `number_pending`: taken from the agreed order and not yet decided.
@@ -306,9 +333,19 @@ class Cluster {
   /// Delivers each record of the chain after `from`, in order, on `executor`.
   virtual contract::Cancel subscribe_records(uint64_t from, contract::Executor executor, std::function<void(const Record&)> told) = 0;
 
-  /// A block of `count` numbers under `name` that belongs to this node alone.
-  virtual void own_numbers(const System& system, std::string name, uint64_t count, contract::Deadline deadline, contract::Executor executor,
-                           contract::Done<contract::Outcome<Numbers>> done) = 0;
+  /// A block of `count` numbers under `name` that belongs to this node alone. A block is taken by a
+  /// decided change of one counter, named by the system and the name, so blocks are dense from 1 and
+  /// a number once given is never given again: not across a restart, a new incarnation of the node
+  /// or the system, a retirement and joining again, or members coming and going. A number can come
+  /// again only where decided state itself was lost, and then the host is told: a formation opened
+  /// with a reported loss (the loss mark, `set_reformed`), a founding again (`founded_over`), and
+  /// the stated gap of a lone decider restored from a copy. `last_allowed` bounds the numbers
+  /// (nought: no bound): a block that would pass it is refused, `numbers_spent`. A node that reaches
+  /// no deciding half is refused, `no_majority`: nothing is pending (`number_pending` is
+  /// ordered_number's mark alone). The blocks a node already has stay its own, so a host that must
+  /// number while cut off takes its blocks ahead.
+  virtual void own_numbers(const System& system, std::string name, uint64_t count, uint64_t last_allowed, contract::Deadline deadline,
+                           contract::Executor executor, contract::Done<contract::Outcome<Numbers>> done) = 0;
 
   /// The next number under `name` in the one order the cluster agrees.
   virtual void ordered_number(const System& system, std::string name, contract::Deadline deadline, contract::Executor executor,
@@ -319,7 +356,8 @@ class Cluster {
   virtual void hold(const System& system, std::optional<NodeId> member, std::vector<std::string> spaces, std::string reason, contract::Deadline deadline,
                     contract::Executor executor, contract::Done<contract::Outcome<Recorded>> done) = 0;
 
-  /// Ends a hold by its record's version; under a standing hold, for one member where named.
+  /// Ends a hold by its record's version; under a standing hold, for one member where named (the
+  /// list then shows the member in `Hold::ended_for`). Also ends a delay this system asked.
   virtual void end_hold(uint64_t hold_version, std::optional<NodeId> member, contract::Deadline deadline, contract::Executor executor,
                         contract::Done<contract::Outcome<Recorded>> done) = 0;
 
@@ -338,7 +376,9 @@ class Cluster {
   /// Marks this member as leaving: its sets move off it, and it is retired when they have.
   virtual void leave(contract::Deadline deadline, contract::Executor executor, contract::Done<contract::Outcome<Recorded>> done) = 0;
 
-  /// Delays this member's own `retired` at a stand-down, with a named reason; an operator can end it.
+  /// Delays this member's own `retired` at a stand-down, with a named reason. The delay is a record
+  /// like a hold: the answer's version is what ends it (end_hold, by this system or an operator),
+  /// and the list shows it among its holds with `Hold::delay` set.
   virtual void delay_retired(const System& system, std::string reason, contract::Deadline deadline, contract::Executor executor,
                              contract::Done<contract::Outcome<Recorded>> done) = 0;
 
@@ -350,6 +390,14 @@ class Cluster {
   /// never held.
   virtual void held(const System& system, std::vector<Held> holds, std::vector<Held> ended, contract::Deadline deadline, contract::Executor executor,
                     contract::Done<contract::Outcome<std::vector<HeldAnswer>>> done) = 0;
+
+  /// The system says whether leftovers of its own remain on this node (state it keeps outside any
+  /// store Dannan records), with a line for the operator. Dannan keeps the last word of each system
+  /// durably, outside the founding: `stranger` holds while stores set aside remain or any system
+  /// last said its leftovers do. A system says it at each start, when it changes, and when asked
+  /// (`leftovers_asked`). Answered once the word is kept.
+  virtual void leftovers(const System& system, bool remain, std::string text, contract::Deadline deadline, contract::Executor executor,
+                         contract::Done<contract::Outcome<>> done) = 0;
 };
 
 /// Whether this node's clock is inside the cluster's bound.
@@ -409,12 +457,19 @@ enum class FoundResult : uint8_t {
   refused,
   /// Founding again stopped part-way: run it again with `record` on any node it names.
   part_way,
+  /// A join whose `joined` record was asked and whose end could not be learnt: the node's states say
+  /// when it is a member. Added last.
+  not_known,
 };
 
 struct Found {
   FoundResult result = FoundResult::founded;
   Refusal refusal;
   Founding founding;
+  /// How this node is a member, where it is one: with `founded`, founded or founded_over; with
+  /// `already_founded`, how it came, so a setup step run again goes on only where it founded and
+  /// never where it joined. The same is readable at any time: `list().find(self)->came`.
+  MemberCause cause = MemberCause::founded;
   /// Founding again: record 1, written out before the first node is asked.
   Bytes record;
   /// Founding again: the nodes that have adopted, and those named and not in reach.
@@ -426,6 +481,8 @@ struct Found {
 
 /// The answer to an operator's act that is not a founding.
 struct Acted {
+  /// applied, refused, or not_known where the act is a record whose end could not be learnt.
+  Result result = Result::applied;
   Refusal refusal;
   /// The record decided for it, where the act is a record. Nought: none.
   uint64_t version = 0;
@@ -433,7 +490,10 @@ struct Acted {
 };
 
 /// The acts an operator runs through Dannan's own tool, needing no host's sign-in; a host's
-/// one-time setup step may call them through the library. No package runs one by itself.
+/// one-time setup step may call them through the library. No package runs one by itself. The tool
+/// reaches a running node, a waiting one included (it holds the state directory, so nothing else
+/// may open it), over the node's own listener on the loopback address, and shows it is the
+/// operator by reading the node's key.
 class Operator {
  public:
   virtual ~Operator() = default;
