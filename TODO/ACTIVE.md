@@ -107,7 +107,8 @@ everything below.
   neither was sent again. The 64 MiB value then took the fast path from a base only A holds: B refused it with "the fast
   path's last ballot is not the last here", and as A decided alone nothing fell back to the full way. Size is no part of it.
   From the code, NOT tested: the third of three replicas can be left behind the same way today. Told to the coordinating
-  session. Next: (a) the test waits until B votes; (b) a red of its own, for two and for three replicas: one misses a commit,
+  session. (b) is written, not run: `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` (feature/deciding-half
+  33e0f5ea). Next: (a) the test waits until B votes; (b) a red of its own, for two and for three replicas: one misses a commit,
   answers again, and the next change to that name must reach it; (c) if red, and once the coordinating session has
   answered: an acceptor's fast-path refusal makes the proposer's next change to those names go the full way.
 
