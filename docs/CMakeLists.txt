@@ -21,6 +21,7 @@ set(DANNAN_DOC_HEADERS
   agree/txn_step.h
   admin/administrators.h
   admin/api.h
+  admin/cluster_administrators.h
   admin/common.h
   admin/dannan_routes.h
   admin/list_schema.h
