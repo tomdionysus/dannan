@@ -1819,6 +1819,47 @@ TEST(DecidingHalf, APairCutInTwoChangesOnItsFirstMemberAlone) {
   EXPECT_EQ(read.values[0], reply("first alone"));
 }
 
+// A pair loses its first member's state, with what it decided alone: nobody left knows of that write, so no answer
+// from the second is enough. The recovery ends as soon as the second has answered, naming the reason; it hands no
+// register over, and the first member does not vote again as if nothing were lost.
+TEST(DecidingHalf, TheFirstOfTwoNeverRecoversByItself) {
+  World world(74);
+  Cluster cluster(world, 2, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 1, 0, numbered(0), reply("both")).committed);
+  cut_off(cluster, 1);
+  const auto alone = changed_in(world, cluster, 0, 0, numbered(0), reply("first alone"));
+  ASSERT_TRUE(alone.committed) << alone.why;
+  cluster.crash(0);
+  cluster.restart(0, true, false);
+  cluster.unblock_all();
+  const auto began = world.now_ms();
+  Recovered into;
+  const auto out = recovered(world, cluster, 0, into);
+  EXPECT_FALSE(out.committed);
+  EXPECT_NE(out.why.find("may have decided alone"), std::string::npos) << out.why;
+  EXPECT_LT(world.now_ms() - began, static_cast<uint64_t>(recovery_wait.count()) + 5000u) << "no later answer can help";
+  EXPECT_TRUE(into.registers.empty());
+  EXPECT_FALSE(cluster.store(0).ready());
+}
+
+// Its second member decided nothing without the first, so the first alone tells it everything.
+TEST(DecidingHalf, TheSecondOfTwoRecoversFromTheFirst) {
+  World world(75);
+  Cluster cluster(world, 2, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 1, 0, numbered(0), reply("both")).committed);
+  cut_off(cluster, 1);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(1), reply("first alone")).committed);
+  cluster.crash(1);
+  cluster.restart(1, true, false);
+  cluster.unblock_all();
+  Recovered into;
+  const auto out = recovered(world, cluster, 1, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ((into.registers[{0, numbered(0)}].first), reply("both"));
+  EXPECT_EQ((into.registers[{0, numbered(1)}].first), reply("first alone"));
+  EXPECT_TRUE(cluster.store(1).ready());
+}
+
 // Four lose their first member's state. What it decided with one other is held by that other alone, so the names
 // two of the three survivors tell are not every name: it recovers only once the third has answered too.
 TEST(DecidingHalf, TheFirstOfFourRecoversOnlyFromAllThreeOthers) {
