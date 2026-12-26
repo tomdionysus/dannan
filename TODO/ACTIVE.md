@@ -70,10 +70,13 @@ everything below.
      (27a2b5df). Its five reds ran red as meant, 109 others passed (build/red-shares.log). The code for the turns, the
      link and the ledger's floors is written and in its first build (build/shares-first.log); expected red there: only the
      two class tests, `Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` and
-     `RouteTable.AgreementsRoundsTravelInAnyClassOnControlAlone`. Next: the class carried through agreement (`Call`,
-     `Core::send`, `Run`, the node's hook, the three routes, the tests' fakes); a red by a break for each `FairTurns.*` and new
-     `RetainedMemory.*` test; a read named loader served within its floor under a steady foreground; then `Shares`,
-     `Demand`, `ShareConfig`, the node's wiring, the buffer pool's lease, figures, docs and the NOTICE.
+     `RouteTable.AgreementsRoundsTravelInAnyClassOnControlAlone`. Since that build began the class is carried (96ea4b71, not
+     compiled): `Agreement::Call` and `Core::send` take it, a read's and a catch-up's `Run` sends its prepares, fetches and
+     accepts in it, settles stay control's, the node's hook uses `frame_for`, and the three rounds and their answers are
+     open to any class on the control lane. No older wire can meet it: this build speaks wire 4 alone. With it,
+     `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`. Next: build and run those; a red by a break for
+     each `FairTurns.*`, each new `RetainedMemory.*` test and that one; then `Shares`, `Demand`, `ShareConfig`, the node's
+     wiring, the buffer pool's lease, figures, docs and the changelog's NOTICE (`Agreement::Call` changes too).
   5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
      Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
      kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. Written
