@@ -51,11 +51,19 @@ everything below.
      each acceptor's answer. Run `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` with it, then take it out.
   2. (g6), the slow heal after a short split: its red on develop (feature/split-heal-time cc7e4116, develop merged in) and
      on 0.14.2: DONE. Develop fails at all ten seeds; 0.14.2 heals at all ten, 65 to 96 ms after the split ends
-     (build/g6-develop.log, g6-0142-tests.log). `Node::exchange` is the same in both. Not yet settled whether the
-     difference is in the library or in the simulation's fixture: 0.14.2's tree has its own `fixtures/sim/nodes.h`, and
-     f68838ce changed how a silent route closes there. Suspects: f68838ce (fixture), 47628860 (gossip counts a node from
-     when it last spoke for itself), ed1a7403 (exchanges side by side). Next: read them, then undo each alone on
-     the built tree. The cause goes to the coordinating session BEFORE a mend.
+     (build/g6-develop.log, g6-0142-tests.log). Probably NOT a regression of the library but the simulated network: the
+     consumer's report was on it too. 0.14.2's `fixtures/sim/nodes.h` never closes a silent route, so its pings revive
+     everyone at the heal. Develop's closes it (f68838ce) but leaves the calls waiting on it to hang for the exchange budget,
+     30 s. The real client closes a silent route (client.cpp:1874), which fails every waiting call at once
+     (session.cpp:545), and a dial ends at `connect_timeout`. Two runs decide it, each changing the fixture alone, both edits
+     UNCOMMITTED: flip B, develop with a closed route failing its calls and dials bounded (build/wt-g6, `SimNodes.*`,
+     green expected, build/g6-flip-b.log), then flip A, 0.14.2 closing silent routes (build/wt-g6-0142, red expected,
+     build/g6-flip-a.log; its background job starts by itself after B). The claim board keeps ONE wait per session: a
+     second replaces the first. Then: both results to the coordinating session BEFORE a mend. If as expected, flip B is the
+     mend, with one test in net_client_test.cpp of the REAL client (the coordinating session's condition): b holds a call
+     and answers no ping, the route closes on the liveness budget, and the waiting call fails at once with "peer channel
+     closed: liveness failure". No test joins the two today (`Health.APeerThatStopsAnsweringLosesItsRoute` has the first
+     half, `Session.ClosingFromAnotherThreadMidTransferIsSafe` the second). Then the whole suite.
   3. The admin spread and page base ("Include them", the maintainer, relayed): 443 named tests passed
      (build/named-kit.log); the whole suite is running (build/gate-kit.log); then the breaks
      (build/kit-breaks-remote.sh, on the machine that holds the built tree), then two squashes onto develop.
@@ -69,8 +77,8 @@ everything below.
   5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
      Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
      kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. Written
-     (eed84493), Dagda agrees and its five points are in; its first build is running (build/named-users.log), of the
-     commit before those points, so it runs once more.
+     (eed84493), Dagda agrees and its five points are in; the commit before those points passed 367 of 367 named
+     tests (build/named-users.log); eed84493 itself is not compiled yet.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed: its six unfinished mutations are running
