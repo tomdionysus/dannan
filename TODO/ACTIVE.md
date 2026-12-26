@@ -66,13 +66,17 @@ everything below.
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), owed as text in
   `dannan/cluster/store.h`, and the state between a decided mark and the last keep of a levelling in the design's 4.5.
-- **Pushes still owed** (the maintainer, relayed: "Let Dannan scrub all"): 53 older branches (build/push/rest.txt), 159
-  commits and 36 merges never public. build/push/scan.py searches them for machine names, addresses and keys into
-  hits.txt, and marks SHORT any diff that came back incomplete (basemind's printed diff cuts lines; only its JSON is
-  whole); merges are not covered by it and need their own look. A branch with a hit goes up as a rewritten clean copy, on
-  both remotes, the original kept local; a name already on a remote is never forced: `<name>-clean-20261226`, or
-  `<name>-local-20261226` for a diverged one, listed for the coordinating session. A real key or password: nothing of that branch goes
-  anywhere until the coordinating session is told. Then CLEAR.
+- **Pushes done (2026-12-26, 21:12Z):** every local branch is on both remotes, unforced. The 195 commits never public before
+  (merges included, 545 file versions, each searched whole) held no machine name, cluster address, key or attribution line,
+  so nothing was rewritten. Nine names held another version on the forge and went up as `<name>-local-20261226` on both:
+  dependabot's checkout-7, audit-batch2, audit-config, audit-membership, audit-supervise, buffer-pool, zlib, pin-c536e4a
+  and verify/0.11.0-batch. The older forge copies are untouched and only there; deleting them is the maintainer's call.
+- **(g6) so far:** red on develop at all ten seeds (build/g6-develop.log); 0.14.2's run follows it.
+- **Step 1's mended tests:** 137 of 138 passed. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` fails: A commits alone,
+  as the first of two, and B holds neither the 8 MiB nor the 64 MiB value within 20 s of each. Not explained yet. The
+  reading to prove, by B's own answers to the accepts: A's next change reaches B before the transfer that makes B a
+  member, B refuses it, and a refusal after the commit is never sent again (`Run::accepted` returns once finished). No
+  mend and no change to the test before that.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
