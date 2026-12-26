@@ -54,22 +54,29 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   record is in COMPLETED.md); the sim outcome's lifetime has LANDED too (2026-12-26, gate 3240 of 3240, recorded);
   conditional forget (feature/conditional-forget, (g4)) is in its gate on a build machine. Each lands
   as one squash with its record in COMPLETED.md.
-- **Draft 4g of the design is complete and with Dagda** (a scratch file, build/cluster-design-draft4g-2026-12-26.md,
-  with all 51 changed sentences, old and new, in build/draft4g-changes.md; copied over
-  `TODO/2026-12-26-cluster-design.md`, still not committed). Entries 1 to 34 are the review's thirteen findings and
-  the mends A to H; 35 to 51 are Dagda's second word on starts and the gap it leaves, how a name finds its set,
-  the two refusal names of Dagda's half, `domain_not_decided` among the refusals other than `no_majority`, and four
-  sentences the model's design found unsaid (both floors for the drop of a removal's record, a key read and not
-  changed as a key of the offer, a value naming an offer as proof it was decided, a learning raising the promise),
-  each "wording mine, to be tested by the model". Dagda checks it entry by entry and answers once; its engine at a
-  member is not built, so none of the four changes code there. After Dagda: mend, add the maintainer's ruling on
-  the fixed domains' identities (below), and send the changed sentences to the coordinating session for the hosts.
+- **Draft 4g of the design has had three passes and Dagda's check** (a scratch file,
+  build/cluster-design-draft4g-2026-12-26.md, with all changed sentences, old and new, in build/draft4g-changes.md:
+  entries 1 to 51 the first two passes, 52 to 71 the third; copied over `TODO/2026-12-26-cluster-design.md`, still
+  not committed). The third pass wrote in the maintainer's ruling on a fixed domain declared while cut off, the
+  hosts' corrections to the contract's headers, and Dagda's rule for a merged removal's marker. Dagda checked the
+  51 entries: 38 stand, three objections and seven small corrections (its schedules are in its own scratch file,
+  named in the handoff note). A fourth pass mends them: the removal record's drop no longer reads the floors (a
+  member counts once seen to hold the removal, or standing past it at that key); the telling compares the records
+  held beside the summaries; a key read and not changed is accepted only by a member that holds the value at the
+  offer's count; and the seven. Then the changed sentences go to the coordinating session for the hosts.
 - **Next, in order:** land conditional forget when its gate ends and tell the coordinating session and Ath;
-  follow each develop CI run to its end; answer the hosts' corrections to the second contract version (below) and
-  change the headers; run the contract-2 header tests and the admin kit's If-Held tests red then green on a build
-  machine and commit them; review, build and run the model; send draft 4g on once Dagda has answered. Waiting on
-  others: Dagda's check of draft 4g; the maintainer, through the coordinating session's next batch, on `no_majority`
-  409 or 503 and on `If-Match` with a real tag on a merged object (the kit stays as it is until then).
+  follow each develop CI run to its end; the fourth pass over the draft, with the model's writer told of the two
+  objections that change the model (two keys of one set for the drop; the acceptance rule for a key read); run the
+  contract-2 header tests and the admin kit's If-Held tests red then green on a build machine (a place in the queue
+  is held) and commit them; one answer to the coordinating session (the header commit, each host's answer, the
+  draft's new sentences, the two names for a short spread); review, build and run the model; the found-over
+  question (whether the build at Macha's pin opens over a binding file); the log lines a waiting node repeats
+  (Aonbharr's report). Waiting on others: the hosts, on the draft's changed sentences and on the read at a stamp
+  going; the maintainer, through the coordinating session, on a host's own acts on the operator's route.
+- **Relayed as the maintainer's on the web standard (the coordinating session, 2026-12-26; under Decisions):** the
+  contract's codes win and the kit stays as it is; a real tag in `If-Match` on a merged object is `400 invalid`
+  with a message that names `If-Held`; a merged write short of its spread succeeds and says held and sought both in
+  a response header the kit sets and in a field of the answer's body, the kit fixing both names once.
 - **The hosts' corrections to the second contract version (through the coordinating session, 2026-12-26), each to be
   answered and the headers changed where right:** Kvasir, five on `registers.h` (a stamped change where the engine
   picks the stamp afresh on each attempt and tells it; a result returned from the run that was decided; an
@@ -1774,6 +1781,29 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-26, the web standard's codes and the short spread (relayed by the coordinating session as the
+  maintainer's words: "Contract wins, with explanations in standard form in the error body"; "Both").** The admin
+  kit's statuses stay as they are (`409 no_majority`, not made; `503 busy` and `unavailable`, not made;
+  `503 timed_out` and `short_of_majority`, may have been made), and every error body explains itself: a `message`
+  for a person and the facts beside `code`. A real tag in `If-Match` on a merged object is `400 invalid`, the
+  message naming `If-Held`. A merged write short of its spread still succeeds and reports held and sought twice, in
+  a response header set by the kit and exposed through CORS, and in a field of the body; the kit fixes both names
+  once for every service. The coordinating session's own reading, not the maintainer's word: such an answer is
+  never 204. Reason: one contract for every service, and a client that reads only headers or only bodies is told.
+- **2026-12-26, a key read and not changed (Dagda's third objection to draft 4g; the choice is this session's).** A
+  member whose count at that key is not the offer's does not accept the offer until it holds the value at that
+  count. The other mend, the offer carrying the value its proposer read, is not taken. Reason: it would put every
+  value read on the wire in every offer, and Dannan does not move data it need not; this one costs only progress
+  at a member that is behind, a decided value is held by a deciding half, and a member behind catches up by the
+  passing on it already does. Unproven until the model, which gets a deliberate break for it.
+- **2026-12-26, the removal record's drop does not read the floors (Dagda's first and second objections; Dagda
+  withdrew its own sentence).** A member drops the record only when every member of the formation holds the
+  removal or stands past it at that key; a member once seen to hold it counts from then on; a member that holds
+  nothing at the key is not counted and takes the record when offered. The telling compares the records held
+  beside the summaries, since a record is outside the summary. Reason: the floors are one for the set, so another
+  key's dropped record raises them and they say nothing of this key; Dagda's schedule brings a removed value back.
+  The model checks it over two keys of one set.
 
 - **One release line, on the second contract version (the maintainer through the coordinating session,
   2026-12-26: "4f line replaces them").** No separate 0.16.0 of this project or 0.9.0 of Dagda is cut; hosts ship
