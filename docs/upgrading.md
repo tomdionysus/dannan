@@ -374,6 +374,19 @@ The SONAME is new, and a program is rebuilt. `CHANGELOG.md`'s 0.15.0 section lis
 The first one met is that the program's root chooses the algorithms: it makes a
 dannan::crypto::openssl::StandardSuite and hands its Suite to the node.
 
+No outgoing TLS connection trusts the system's CAs by default any more: a `listen::ClientTls` that checks the chain
+(`ServerVerify::chain_and_name`, the default, or `chain_only`) and names no `trust` is refused before it dials, and that
+includes https in `http::Client`. The refusal names the setting: "<connector>: no trust is named to check the server's
+certificate chain against (ClientTls::trust)", which `http::Client` reports as `Fault::unavailable`, "no address of <host>
+answered: <address>: ...". A program that relied on the old default names the trust once, in its root, and shares it:
+
+```cpp
+auto trust = std::make_shared<const dannan::listen::ClientTrust>(environment);  // the system's: SSL_CERT_FILE, else the distribution's bundle, else SSL_CERT_DIR
+// or one CA file, or a directory of them, named:
+// auto trust = std::make_shared<const dannan::listen::ClientTrust>("/etc/ssl/my-ca.pem");
+options.tls.trust = trust;  // http::ClientOptions, or any ClientTls
+```
+
 Known in 0.15.0: a transaction's commit stamp can be lower than that of a transaction whose name it overwrites, where the
 overwriting node's clock is behind. The values are right either way; what can be wrong is a snapshot read at a stamp
 between the two, which then holds the second without the first. A program that knows the first's stamp passes it as
