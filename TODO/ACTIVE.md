@@ -614,9 +614,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   The first is written, not compiled (`Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` and
   `RouteTable.AgreementsRoundsTravelInAnyClassOnControlAlone`; the parameter is there and applied nowhere). The second
   waits for the class to be carried: until then the read goes as control and is served whatever the shares do.
-  NEXT: the five share reds' run (build/red-shares.log), then these two; code after (g6)'s report.
-  (g6)'s cause was reported 2026-12-26 22:25Z, so the code may start once the reds are read. THE SHARES' CODE, worked out,
-  not written:
+  The five share reds are read (build/red-shares.log, 2026-12-26 22:30Z): exactly those five FAILED, 109 PASSED. The code for
+  the turns, the link and the ledger is WRITTEN on feature/fair-shares, not compiled, with `FairTurns.*` (9) and five more
+  `RetainedMemory.*`. NEXT: build and run `FairTurns.*:Scheduler.*:WorkerPool.*:Outbound*:RetainedMemory.*:ClassWaits.*`,
+  see the new tests red by breaks, then the class reds, then the node-wide API below. (g6)'s cause was reported 22:25Z.
+  Changed from the outline while writing: foreground waits on the floors as SHARED, not own, so that small foreground work
+  cannot starve a large waiter; a floor's own work is `Fit::reserved_in_turn` (only its own class ahead holds it back);
+  control's wait still comes before a floor (law 1); a release also wakes the first loader and first speculative waiter,
+  since only the head was woken and it may be a foreground waiter that still does not fit; `set_floors` refuses floors that
+  do not fit beside control's, foreground's and reassembly's reserves; reclaimable bytes do not count towards a floor; a
+  data lane's reassembly leaves the reassembly reserve first, floor or not. THE SHARES' CODE, as outlined:
   - One pure class in dannan/sched/shares.h, used by `OutboundQueue::next`, `WorkerPool::pick` and
     `RequestScheduler::data_loop` (net/scheduler.cpp:450). Shares in thousandths and integers, 100 each by default. On
     every spend outside control, each background class with work waiting is credited its share of the cost; its own
