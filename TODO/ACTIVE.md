@@ -62,6 +62,8 @@ everything below.
      `RetainedMemory.ForegroundLeavesTheBackgroundFloors`. `RetainedMemoryLedger::set_floors` stores the floors and
      applies nothing yet. Still to write: agreement reads by class (two), then the code.
   5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
+     Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
+     kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed: its six unfinished mutations are running
@@ -1945,6 +1947,13 @@ once they are on apt.
   the formation it was made in, and a record not found after its set opened again with a loss newer than that
   answers `lost`, not `aborted`. Reason: the lost record may have said committed, and undoing one half of a committed
   transaction is worse than leaving it; the engine resolves nothing there and the host decides.
+
+- **2026-12-26, `UserStore` is a port over entries, and today's synchronous port becomes `ConfiguredUsers` (this session's).**
+  `UserStore` (`dannan/admin/user_store.h`) reads this node's whole copy, makes one change of several writes whole, and
+  says when the copy changed; entries are a key and bytes, which the kit makes and reads. Reasons: a removal and the
+  record that stops a setting are one change; Dagda's condition is that the adapter holds no policy; and a user's form can
+  change with no change to the adapter. A write short of its spread at the deadline is a success that says so. The old
+  `UserStore` was in no release; it is a node's own settings, the break-glass, so it keeps its shape under a name that says so.
 
 - **2026-12-26, the administrators' seed (entries 124 and 128, from the hosts' conditions; this session's wording, on
   its way to the hosts):** only the node that ran the founding act seeds, and never of itself once restored or its
