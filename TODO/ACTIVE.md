@@ -1832,6 +1832,11 @@ once they are on apt.
 
 ## Decisions
 
+- **A removal also stops the setting it came from (2026-12-26, entry 135; sent to the hosts).** Removing an administrator or a
+  token writes, in the same change, an ordinary record that the setting of that name or token hash is stopped, under
+  a key made from the kind and the name or hash alone. Reason: without it a cluster founded again, or a node that
+  never saw the removal, would seed the removed name from its own setting. The cost: a removed name never works from a
+  setting again, with a new password either.
 - **A set's first member is not recorded in the set (2026-12-26).** `ReplicaSet::nodes` has one order on every node
   (by id, until the list gives it with formations at step 5), and its first breaks an even tie. A field of its own
   would change the store port now and again at step 5, which the design rules out. A node of an earlier version counts
