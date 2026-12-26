@@ -71,6 +71,8 @@ struct Member {
   FoundingId former_of;
   /// The version of the record that brought it into the list.
   uint64_t since = 0;
+  /// The version of the record that gave it the node incarnation it has now (`since`, if it has had one).
+  uint64_t incarnation_since = 0;
   /// Marked silent: the cluster time since which it has not been heard. Still a member, still in its sets.
   std::optional<contract::HlcStamp> silent_since;
   /// It has asked to go: placed in no new formation, granted no new seat or lease.
@@ -183,6 +185,15 @@ struct List {
     for (const Member& member : members)
       if (member.node == node) return &member;
     return nullptr;
+  }
+
+  /// Whether this incarnation of this node has been a member at every version from `from_version`
+  /// to this list's own: it is in the list now under that incarnation, and has been since
+  /// `from_version` or before. A member that was retired and joined again has a new incarnation,
+  /// so a break shows.
+  bool member_throughout(const NodeId& node, uint64_t incarnation, uint64_t from_version) const noexcept {
+    const Member* member = find(node);
+    return member != nullptr && member->incarnation == incarnation && member->incarnation_since <= from_version && from_version <= version;
   }
 };
 

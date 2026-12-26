@@ -86,6 +86,9 @@ enum class Reason : uint8_t {
   no_merge_given,
   /// Dagda's half alone: a stored format this build does not read.
   format_not_read,
+  /// A decided call in a domain that has no decided entry and whose maker cannot decide it: the
+  /// host decides the entry or ends the domain.
+  domain_not_decided,
 };
 
 /// The reason's name as the design writes it: "not_founded", "no_majority", and so on.
@@ -145,12 +148,14 @@ constexpr std::string_view reason_name(Reason reason) noexcept {
       return "no_merge_given";
     case Reason::format_not_read:
       return "format_not_read";
+    case Reason::domain_not_decided:
+      return "domain_not_decided";
   }
   return "unknown";
 }
 
 /// The last reason, for a loop over them all.
-inline constexpr Reason last_reason = Reason::format_not_read;
+inline constexpr Reason last_reason = Reason::domain_not_decided;
 
 /// Exactly one of the names above; anything else is not a reason.
 constexpr std::optional<Reason> parse_reason(std::string_view name) noexcept {
