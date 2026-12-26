@@ -99,9 +99,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   written once, a snapshot's read pushing a pending record above it, the sweep. Next there: build, `Cluster*` tests,
   then the shape of the loss mark to Dagda, which waits for it for its header's fourth revision, and `transaction.h`
   to Kvasir. The engine's own change over several sets stays out until the model passes.
-- **Missing from the contract-2 headers:** the hand-over call of the design's section 5, for a host that keeps
-  registers in the engine directly: each brought value with its formation, ballot, version and founding as the
-  register is read (entry 134; Dagda keeps the opening's mark with the spaces a rebind sets aside).
+- **The hand-over call (design section 5) is in the contract-2 headers since 2026-12-26:** `handover.h`, for a host
+  that keeps registers in the engine directly; items by name and revision, `compare_brought` gives entry 134's order.
+  Dagda keeps the opening's mark with the spaces a rebind sets aside, so that a ballot is handed over as read.
 - **What the hold on 4.7 covers:** only the engine's own decided change over several keys of one set or over several
   sets, and what is built on it (a rename as one change; `transact()`). Not covered: a transaction record laid by a
   host in one-register steps (Kvasir), merged commits of several keys (AthenaSIP), a conditional commit in one merged
