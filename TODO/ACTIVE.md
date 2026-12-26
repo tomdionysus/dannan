@@ -74,14 +74,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   question (whether the build at Macha's pin opens over a binding file); the log lines a waiting node repeats
   (Aonbharr's report). Waiting on others: the hosts, on the draft's changed sentences and on the read at a stamp
   going; the maintainer, through the coordinating session, on a host's own acts on the operator's route.
-- **State of the pieces (2026-12-26, late afternoon):** the contract-2 headers have run green (43 named tests) and
-  are in their deliberate-break runs on a build machine, then committed; they gained the count of holders a node
+- **State of the pieces (2026-12-26, late afternoon):** the contract-2 headers gained the count of holders a node
   reaches (Mimir, beside Ilmarinen's "not behind"). The names for a short spread are sent to the coordinating
   session: header `Tir-Spread` (`held=<n>, sought=<m>`, exposed through CORS) and body field `spread` with `held`
   and `sought`; an answer short of its spread is never 204. They are built in the kit with the admin routing and
   page base, the first of the folded items, with `400 invalid` for a real tag in `If-Match` on a merged object.
-  The found-over question is half answered (the pin is 0.14.1; what that build does with a file it does not
-  know is being read). Not started: the two log lines a waiting node repeats.
+  The contract-2 headers are committed (e34cf0bb on feature/contract-2: 43 named tests, four deliberate breaks
+  each failing its test) and sent on. The found-over question is answered (under Decisions). The admin kit's
+  If-Held tests are in their red run. Not started: the two log lines a waiting node repeats.
 - **Relayed as the maintainer's on the web standard (the coordinating session, 2026-12-26; under Decisions):** the
   contract's codes win and the kit stays as it is; a real tag in `If-Match` on a merged object is `400 invalid`
   with a message that names `If-Held`; a merged write short of its spread succeeds and says held and sought both in
@@ -1790,6 +1790,16 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-26, the old build opens over what the new build writes (the found-over revert; answered to the
+  coordinating session).** Two rules for the build. One: the binding and every other record of the new founding
+  (the list's chain, the fence, formations) are files of their own under names no released build opens. Two: until
+  the separate layout move the new build does not rewrite, rename or remove a file the old build owns (the node's
+  key, the roster's state, the agreed sequence); it reads them at the act and writes beside them. Reason: the
+  maintainer's "Acceptable, keep newer aside" needs a node put back to the old build to find its state as at the
+  act; the released library opens its state files by name and never lists its state directory (read in the
+  present tree, not at the 0.14.1 tag; the proof on a copy is the check). The found act's tests (step 2) hold it:
+  the old readers open a directory the new build has written, as it stood at the act. The stores are Dagda's.
 
 - **2026-12-26, the web standard's codes and the short spread (relayed by the coordinating session as the
   maintainer's words: "Contract wins, with explanations in standard form in the error body"; "Both").** The admin
