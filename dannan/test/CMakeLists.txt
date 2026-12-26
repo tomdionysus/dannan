@@ -36,6 +36,7 @@ add_executable(dannan_tests
   agree_prefix_read_cost_test.cpp
   encoding_zlib_test.cpp
   contract_completion_test.cpp
+  cluster_contract_test.cpp
   contract_test.cpp
   config_node_settings_test.cpp
   crypto_openssl_test.cpp
