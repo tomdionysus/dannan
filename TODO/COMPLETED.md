@@ -4,6 +4,20 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The second contract's first headers: build step 0 (2026-12-26)
+
+One squash onto develop from feature/contract-2 at a850f56d. Headers only, nothing that built before changes.
+- What: `dannan/cluster/`: `founding.h`, `list.h`, `cluster.h` (the Cluster, Clock and Operator ports), `reason.h`,
+  `standing.h`, `registers.h`, `transaction.h`, `handover.h`, `store.h`; `dannan/test/cluster_contract_test.cpp` holds
+  the headers' own logic and a fake of every port.
+- Gate (release build, one build machine): no compile error; the first run of `Cluster*` had 55 PASSED and 1 FAILED,
+  `ClusterEvents.TheNewestKindIsLast`, whose numbers were miscounted in the test (the header has 23 and 24); corrected, then the
+  whole suite once: 3282 of 3282 PASSED. The branch was made before the last fixes on develop, which touch none of its
+  files; hosted CI runs the two together.
+- Not done: the tests were written after the headers' logic, and the run that breaks each covered line once is owed;
+  the documentation build was not run on the branch (hosted CI's); the store port gets its part for an offer
+  over several keys after the model of 4.7 passes; Kvasir is to judge `TxnState::lost`.
+
 ## A waiting node says why once (2026-12-26)
 
 One squash onto develop (7a90b3a6) from feature/quiet-waiting at c6558397: Aonbharr's report, Dannan's defect, a

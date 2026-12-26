@@ -1,5 +1,10 @@
 # Unreleased
 
+- The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
+  values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
+  record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can
+  write its ports and fakes against them. Nothing in Dannan answers with them yet, and a name or a shape may still
+  be corrected until the second version works. An addition: nothing that built before changes.
 - The admin kit guards a change of a merged object: `admin::Call::if_held(held)`, beside `if_match`. A request
   without `If-Held` goes on; one whose `If-Held` names another version than the node holds is answered 412
   `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. A preflight's

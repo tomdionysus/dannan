@@ -76,15 +76,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `rule_a_without_names` (its sweep of 112 assignments, 4928572 states; and with a restored member, wAB,wA,wA, 146561
   states). Either such a clause is redundant for three members or the cases are too small; until one is shown the
   clause stays in the rule. Every other mutation up to `drop_at_deciding_half` is found broken again (run 10); the run
-  met its limit there, so the mutations after it are owed, in parts (`--part I/N`). **Entry 117 runs:**
+  met its limit there, so the 16 after it run now (build/model-run12.log). **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
-  of their own; two rounds wA,xA 126578 states, 0 broken; the rest is run 11 (build/model-run11.log). Then: a carried
+  of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
+  `drop_while_opening` is found broken in 2562214 states. Then: a carried
   store; three rounds in parts; restarts with more time; `--explicit-close`; a step in hosted CI; the wording of
   4.7; and the result to Dagda and the coordinating session.
-- **Contract 2's headers (feature/contract-2):** they compile; `Cluster*` 55 of 56, the one a miscount in the test,
-  mended. The whole suite runs once (build/suite-contract2.log). Then one squash onto develop, and Dagda is told (its header
-  revision 4 waits).
-- **Step 1, the deciding half (feature/deciding-half):** building, its named tests after it (build/named-deciding.log). It
+- **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
+  revision 4 waited); `transaction.h` is with Kvasir to judge.
+- **Step 1, the deciding half (feature/deciding-half):** building, its named tests after it
+  (build/named-deciding2.log; the first try stopped at test names that shadowed others, mended). It
   waits on its branch for the founding that keeps older nodes out.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
@@ -117,16 +118,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   the names paging and the recovery (`DecidingHalf.*`, `RegistersNames.APairsFirst...`, the prefix merge). Head
   8c861eb7, not built. The guides (transactions, founding), the upgrade page, the changelog and one definition of "a
   majority" at the head of caspaxos.h are written; the membership guide's reading of a split is step 2's and stands.
-  Building since 19:25Z under the claim "deciding" (build/named-deciding.log; limit 110 minutes). Owed: a red run (the old count) and a green one
+  Owed: a red run (the old count) and a green one
   of the named tests; the whole suite once. Recovery after a wiped lone decider is step 5's (4.8), not this one's.
-- **The contract-2 headers (feature/contract-2), being built for the first time since e34cf0bb:** `lease_wait_left` on a change's
-  and a strict read's answer and `Registers::slot_of` (Ath); a node's standing on every read answer, in its own header
-  `standing.h`; the event `domain_identity`; `Cluster::keeps_no_leftovers`; a host's own acts on the operator's route
-  (`Cluster::operator_acts`, `Operator::run_host_act`); `LossMark::made_with_no_store` and `Evidence::loss`, the
-  durable "opened with no store" of entry 130; and `transaction.h`, the host-laid transaction record: the verdict
-  written once, a snapshot's read pushing a pending record above it, the sweep. Next there: the build's result,
-  then the shape of the loss mark to Dagda, which waits for it for its header's fourth revision, and `transaction.h`
-  to Kvasir. The engine's own change over several sets stays out until the model passes.
 - **The hand-over call (design section 5) is in the contract-2 headers since 2026-12-26:** `handover.h`, for a host
   that keeps registers in the engine directly; items by name and revision, `compare_brought` gives entry 134's order.
   Dagda keeps the opening's mark with the spaces a rebind sets aside, so that a ballot is handed over as read.
@@ -202,17 +195,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The model of the several-keys rule:** a hand-written exhaustive explorer in C++ in this repository, the cases of
   the design's section 9, run on the build cluster and as a hosted CI step; hosts are told through the coordinating
   session when it passes.
-- **Step 0 so far (feature/contract-2, pushed, at ed3c64ce):** six headers in `dannan/cluster/`: `reason.h` (one
-  list of reasons and marks for this project's half and Dagda's), `registers.h`, `founding.h`, `list.h`,
-  `cluster.h` (the Cluster, Clock and Operator ports) and `store.h` (the decided-space engine's store port:
-  formations, the closes promised, the opened mark, the floors, the summary's walk, a store directory's own mark;
-  what an offer over several keys stores stays out until the model passes). They compile together with a fake of
-  every port under C++20 and C++23 with warnings as errors; nothing implements them and they are in neither the
-  build nor the suite yet. Dagda and the coordinating session have been told of each.
-  **Next on that branch (written, compiles, not yet run or committed):** `dannan/test/cluster_contract_test.cpp` for the headers' own logic (names of reasons
-  and marks both ways, the order of a place, of a formation and of a round, a condition, the list's lookups), added
-  to the test list in `dannan/test/CMakeLists.txt`. The logic was written before its tests, so each test is shown
-  to bite by breaking the line it covers once, on a build machine, and the run is recorded.
+
 - **The safety review of the design's newest text** (thirteen findings; build/review-safety-draft4e-2026-12-26.md,
   a scratch file) touches only the several-keys rule, removal floors, the directory and the catalogue: steps 5 and 6,
   none of the stable parts. Dagda has taken the nine that touch its joins. They are folded into the design as
