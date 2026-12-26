@@ -115,14 +115,24 @@ struct Pair {
   std::unique_ptr<Node> a;
   std::unique_ptr<Node> b;
   // `setup_a` runs before A starts: a hosted system registers its routes then. With
-  // `genesis_on_a`, A alone is the agreement genesis set of both. `b_ports` gives B its own
-  // sink, time or wall.
+  // `genesis_on_a`, A alone is the agreement genesis set of both, and A's id is the lower, so A is
+  // the first member of a set of the two and decides for it alone. `b_ports` gives B its own sink,
+  // time or wall.
   explicit Pair(const std::function<void(NodeConfig&)>& tune_b = {}, const std::function<void(Node&)>& setup_a = {}, bool genesis_on_a = false,
                 test::RootPorts::With b_ports = {}) {
     auto a_config = config(dir.path() / "a", key);
     if (genesis_on_a) {
-      // A's id is made with its state; a node built and dropped unstarted leaves it there.
-      a_config.agreement_genesis = {Node(io.context, io.root.ports(), a_config).context().identity().id()};
+      // An id is made with its state; a node built and dropped unstarted leaves it there. Both are
+      // made here, and the state with the lower id becomes A's.
+      auto lower = Node(io.context, io.root.ports(), a_config).context().identity().id();
+      const auto other = Node(io.context, io.root.ports(), config(dir.path() / "b", key)).context().identity().id();
+      if (other < lower) {
+        std::filesystem::rename(dir.path() / "a", dir.path() / "swap");
+        std::filesystem::rename(dir.path() / "b", dir.path() / "a");
+        std::filesystem::rename(dir.path() / "swap", dir.path() / "b");
+        lower = other;
+      }
+      a_config.agreement_genesis = {lower};
     }
     a = std::make_unique<Node>(io.context, io.root.ports(), a_config);
     if (setup_a) setup_a(*a);
@@ -3515,7 +3525,7 @@ TEST(Node, ARestartedNodeKeepsTheRosterAsItWas) {
 // Agreement across the cluster (0.9.0): founded on A alone, the genesis, and grown to A and
 // B by a transfer; a change on both nodes' acceptors commits on both, and the other node's
 // strict read sees it; a node that does not advertise the space's capability is refused by
-// the others, so it cannot make a majority.
+// the others, so it cannot decide.
 TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) {
   Pair pair({}, {}, true);
   pair.b->start();
@@ -3523,7 +3533,8 @@ TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) 
   const auto b = pair.b->context().identity().id();
   ASSERT_TRUE(eventually([&] { return knows(*pair.a, b) && knows(*pair.b, a); }));
   pair.a->context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
-  pair.b->context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+  auto kept = std::make_shared<MemoryStore>();
+  pair.b->context().agreement().serve("test", "test", kept);
   pair.a->context().nodes().advertise("test", {});
   pair.b->context().nodes().advertise("test", {});
   const auto advertising = [](Node& node, const identity::NodeId& id) {
@@ -3551,7 +3562,8 @@ TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) 
 
   const auto written = agree_now(*pair.a, {a, b}, 1, put("agreed"), 10s, pair.io);
   ASSERT_TRUE(written.committed) << written.why;
-  EXPECT_GE(written.accepted.size(), 2u);
+  // A, the set's first member, decides for the two; B is sent the change all the same, and keeps it.
+  EXPECT_TRUE(eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(6); }));
   EXPECT_EQ(written.result, (agree::Bytes{'o', 'k'}));
 
   const auto read = told_within([&](auto done) {
@@ -3562,7 +3574,7 @@ TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) 
   EXPECT_EQ(std::string(read.values[0]->begin(), read.values[0]->end()), "agreed");
   EXPECT_EQ(read.changed_at[0], written.changed_at[0]);
 
-  // B no longer advertises the capability: A refuses it, and alone it is no majority.
+  // B no longer advertises the capability: A refuses it, and B, half of the two without the first, does not decide.
   pair.b->context().nodes().withdraw("test");
   ASSERT_TRUE(eventually([&] { return !advertising(*pair.a, b); }));
   const auto refused = agree_now(*pair.b, {a, b}, 1, put("stranger"), 500ms, pair.io);
@@ -3618,7 +3630,7 @@ TEST(Node, AnAcceptAPeerRefusesAsTooLargeEndsTheChangeWithItsReason) {
     std::lock_guard lock(*mutex);
     *refusing = a;
   }
-  // Of two replicas, A refusing for good leaves no majority. The reason is the peer's, which a
+  // Of two replicas, A, the first, refusing for good leaves nothing that decides. The reason is the peer's, which a
   // deadline's end would not carry. (B's own accept may be carried on by a later proposer, so
   // the outcome may say unknown.)
   const auto refused = agree_now(*pair.b, {a, b}, 1, put, 20s, pair.io);
@@ -3668,8 +3680,8 @@ TEST(Node, ASixtyFourMebibyteValueCommitsOnMimirsBudget) {
   for (const size_t bytes : {size_t{8} << 20, size_t{64} << 20}) {
     const auto written = agree_now(*pair.a, {a, b}, 1, put_of(bytes), 20s, pair.io);
     ASSERT_TRUE(written.committed) << bytes << " bytes: " << written.why;
-    EXPECT_GE(written.accepted.size(), 2u);
-    EXPECT_EQ(kept->value_size(k_slot, "k"), std::optional<size_t>(bytes));
+    // A decides for the two; what is tested is that B takes the accept, whose answer is not waited for.
+    EXPECT_TRUE(eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(bytes); }, 20s)) << bytes << " bytes never reached B";
   }
 }
 
