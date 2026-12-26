@@ -3318,7 +3318,7 @@ void Agreement::change_deltas(std::string space, Slot slot, std::vector<Name> na
 }
 
 void Agreement::read(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Reduce reduce,
-                     std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+                     std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done, sched::WorkClass) {
   // An identity change is repeatable: run again on any value, it changes nothing. Half taken, it
   // changes nothing either, so a read may name several registers.
   any_change_on(_core, std::move(space), slot, std::move(names), std::move(replicas), version, identity_change(), std::move(reduce), deadline,
@@ -3508,7 +3508,7 @@ void Agreement::forget_on(const std::shared_ptr<Core>& core, std::string space, 
 }
 
 void Agreement::catch_up(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
-                         std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+                         std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done, sched::WorkClass) {
   catch_up_on(_core, std::move(space), slot, std::move(names), std::move(replicas), version, deadline, std::move(executor), std::move(done));
 }
 

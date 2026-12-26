@@ -178,6 +178,21 @@ TEST(RouteTable, LanesAndFramesAreEnforcedByRegistration) {
   EXPECT_FALSE(routes.is_notification(message::ping));
 }
 
+// (g5): a read or a catch-up named as background work travels in its own class, so the rounds it is made of, and their
+// answers, are taken in any. What only control ever sends stays control's.
+TEST(RouteTable, AgreementsRoundsTravelInAnyClassOnControlAlone) {
+  const auto routes = RouteTable::with_dannan_types();
+  for (const auto type : {message::agree_prepare, message::agree_accept, message::agree_fetch, message::agree_prepare_reply, message::agree_accept_reply,
+                          message::agree_fetch_reply}) {
+    SCOPED_TRACE(routes.name(type));
+    for (const auto frame : {FrameType::control, FrameType::foreground, FrameType::loader, FrameType::speculative})
+      EXPECT_TRUE(routes.allowed(type, Lane::control, frame)) << sched::frame_type_name(frame);
+    EXPECT_FALSE(routes.allowed(type, Lane::data, FrameType::loader));
+  }
+  for (const auto type : {message::agree_purge, message::agree_settle, message::agree_notice, message::found_accept})
+    EXPECT_FALSE(routes.allowed(type, Lane::control, FrameType::loader)) << routes.name(type);
+}
+
 // Health and membership answer from the fast pool; ordering is opted into.
 TEST(RouteTable, HealthAndMembershipAreFastControl) {
   auto routes = RouteTable::with_dannan_types();

@@ -3582,6 +3582,60 @@ TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) 
   EXPECT_FALSE(refused.why.empty());
 }
 
+// (g5): a strict read and a catch-up a consumer names as loader work travel in the loader class, the request and its
+// answer, so they wait behind control on both nodes. Unnamed, they are control, as every change is.
+TEST(Node, AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames) {
+  Pair pair({}, {}, true);
+  pair.b->start();
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  ASSERT_TRUE(eventually([&] { return knows(*pair.a, b) && knows(*pair.b, a); }));
+  for (auto* node : {pair.a.get(), pair.b.get()}) {
+    node->context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+    node->context().nodes().advertise("test", {});
+  }
+  const auto advertising = [](Node& node, const identity::NodeId& id) {
+    for (const auto& record : node.context().nodes().active())
+      if (record.id == id) return record.adverts.contains("test");
+    return false;
+  };
+  ASSERT_TRUE(eventually([&] { return advertising(*pair.a, b) && advertising(*pair.b, a); }));
+  const auto founded = told_within([&](auto done) { pair.a->context().agreement().found("test", 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(founded.committed) << founded.why;
+  const auto put = [](std::span<const std::optional<agree::Bytes>> current) {
+    return agree::Changed{std::vector<std::optional<agree::Bytes>>(current.size(), agree::Bytes{'v'}), {}};
+  };
+  ASSERT_TRUE(agree_now(*pair.a, {a}, 0, put, 10s, pair.io).committed);
+  const auto grown = told_within(
+      [&](auto done) { pair.a->context().agreement().transfer("test", k_slot, {a}, 0, {a, b}, 1, 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(grown.committed) << grown.why;
+
+  constexpr auto loader = static_cast<size_t>(sched::FrameType::loader);
+  const auto read = [&](sched::WorkClass as) {
+    return told_within([&](auto done) {
+      pair.b->context().agreement().read("test", k_slot, {agree::Name{'k'}}, {a, b}, 1, {}, 10s, pair.io.context.get_executor(), std::move(done), as);
+    });
+  };
+  ASSERT_TRUE(read(sched::WorkClass::control).committed);
+  EXPECT_EQ(pair.b->traffic().out_bytes[loader], 0u);
+  EXPECT_EQ(pair.a->traffic().out_bytes[loader], 0u);
+
+  const auto named = read(sched::WorkClass::loader);
+  ASSERT_TRUE(named.committed) << named.why;
+  EXPECT_TRUE(eventually([&] { return pair.b->traffic().out_bytes[loader] > 0; })) << "the read's request went in another class";
+  EXPECT_TRUE(eventually([&] { return pair.a->traffic().out_bytes[loader] > 0; })) << "the read was answered in another class";
+
+  const auto asked = pair.b->traffic().out_bytes[loader];
+  const auto answered = pair.a->traffic().out_bytes[loader];
+  const auto caught = told_within([&](auto done) {
+    pair.b->context().agreement().catch_up("test", k_slot, {agree::Name{'k'}}, {a, b}, 1, 10s, pair.io.context.get_executor(), std::move(done),
+                                           sched::WorkClass::loader);
+  });
+  ASSERT_TRUE(caught.committed) << caught.why;
+  EXPECT_TRUE(eventually([&] { return pair.b->traffic().out_bytes[loader] > asked; })) << "the catch-up's request went in another class";
+  EXPECT_TRUE(eventually([&] { return pair.a->traffic().out_bytes[loader] > answered; })) << "the catch-up was answered in another class";
+}
+
 // A peer that refuses an accept as larger than it will ever queue (413 too_large) refuses it for
 // good: the change ends with the peer's reason once its answers are in, not by its deadline after
 // retrying (the capacity ruling, 2026-12-13). Between nodes that pass the startup check no queue

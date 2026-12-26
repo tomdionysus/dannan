@@ -35,6 +35,7 @@
 #include "dannan/net/message.h"
 #include "dannan/net/progress.h"
 #include "dannan/sched/retained_memory.h"
+#include "dannan/sched/work.h"
 
 /// Leaderless per-key agreement (TODO/2026-11-15-agreement-design.md, and docs/guide/founding.md):
 /// a hosted system serves its space's acceptors with a store of its own, and changes registers from
@@ -867,8 +868,10 @@ class DANNAN_API Agreement {
                      std::optional<uint64_t> raise_stamp = std::nullopt);
   /// A strict read: an identity change, so it returns only what a majority holds; a minority side is
   /// refused. Values in Outcome::values, one per name.
+  /// @param as the class its rounds travel and are answered in (0.16.0): control unless the reader says it is background work.
   void read(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Reduce reduce,
-            std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+            std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+            sched::WorkClass as = sched::WorkClass::control);
 
   /// Moves `slot` from `from` (version `from_version`) to `to` (a higher version): taken by
   /// a majority of the old set, then of the new, carrying every name the old set holds, then settled at both, after
@@ -923,8 +926,10 @@ class DANNAN_API Agreement {
   /// recover() does besides: recovery_wait between the restart and its first call; the names any of
   /// enough replicas holds, those holding a promise and no value included; and one call for a slot
   /// with no names.
+  /// @param as as read()'s.
   void catch_up(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
-                std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+                std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+                sched::WorkClass as = sched::WorkClass::control);
 
   /// The set that serves a slot, as the caller knows it.
   using Serving = std::function<ReplicaSet(Slot)>;
