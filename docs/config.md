@@ -119,6 +119,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.retire_linger_ms` | how long a retired session, once both ends have said so and nothing is left, waits for the peer to close after shutting its own sending side (default `cluster.dead_after_ms`; 0: closed outright, as a 0.15 node). Past it the session closes and the node counts it (`retire_lingers_cut` in `Node::traffic()`) |
 | `cluster.max_frame` | bytes in one frame on the wire, 4096 to 4194304 (262144) |
 | `cluster.memory_bytes`, `.memory_limit_bytes` | the retained-memory budget (768 MiB); a ceiling on all the node's memory (0: none) |
+| `cluster.shares.loader`, `.speculative`, `.bound` | what background work keeps while foreground never stops, in thousandths of a worker's turns, a link's bytes, a gate's time and the memory budget: loader's (100) and speculative's (100), at least 1 each; the most the two may be raised to together by a system that is behind (500, at most 999). See [running](running.md) |
 | `cluster.telemetry.floor_ms`, `.gossip_ms`, `.gossip_records`, `.min_ttl_ms` | the shortest sampling interval (250); the most often telemetry is gossiped (1000); records in one gossip (64); the least a gossiped record lives (60000, or twice dead_after) |
 | `cluster.roster_flush_ms`, `.cpu_report_ms` | between roster and counter flushes (1000); between a thread's CPU reports (5000) |
 | `cluster.thread_restart_ms`, `.thread_restart_max_ms` | a failed loop thread's first restart wait (1000), doubling to this (60000) |

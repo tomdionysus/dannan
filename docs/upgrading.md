@@ -95,6 +95,13 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   when it fits from what is its own alone; `wait()` takes no condition variable, `released()` wakes the head,
   `wake_all()` follows a stop or a cancel, and a try-once checks `blocked(work)` before taking what fits. A higher
   class can still hold a lower one for as long as it waits; the lower waiter's deadline bounds that.
+- Loader and speculative work each keep a tenth of the node while foreground never stops
+  ([running.md](running.md), "Background work's share"). A program that implements `Context` itself adds `shares()`.
+  A program with repair or upkeep of its own runs it as `loader` or `speculative` work, asks for more through
+  `Context::shares()` while it is behind, and no longer needs a limiter of its own to keep it moving. One that sized
+  `cluster.memory_bytes` closely reads its log once for `MEMORY FLOORS LOWERED`, and counts the floors out of the
+  largest thing it holds as foreground. A program that calls `RetainedMemoryLedger::try_acquire_or_notify()` does so
+  under no lock that a shed callback takes: those now run on its thread.
 - `agree::Agreement::Call` takes `std::chrono::milliseconds silence` and `net::Progress moving` after `deadline`.
   `moving` is noted each time the call moves (a byte either way, or a report from the peer), as the node does with
   `net::CallWatch::moving`; a transport that does not know may leave it alone, and a large operation forwarded

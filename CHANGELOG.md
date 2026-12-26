@@ -1,5 +1,25 @@
 # Unreleased
 
+- NOTICE, a change of behaviour, the reserved share: loader and speculative work each keep a tenth of the node while
+  foreground never stops, in the worker pool, the request scheduler, each session's link, the class gates and the
+  memory ledger. Before, a steady foreground could hold them off for good. Set by `NodeConfig::shares` or
+  `cluster.shares.loader`, `.speculative` and `.bound` (thousandths: 100, 100, 500). A system that is behind asks for
+  more through the new `Context::shares()`, `demand(work, name).set(thousandths)`; the largest demand for a class
+  counts, and the two together never pass the bound. Control stays first and uncounted. What a host may notice:
+  - a class gate at its default weights (95 to 5) gives background work a tenth rather than a twentieth; weights that
+    give more than the share are kept;
+  - a gate charges a burst the time it used, at least one microsecond, where it charged at least a millisecond, so
+    short background tasks get their share of the time;
+  - foreground's largest single admission to the memory ledger is smaller by the two floors. Where they would leave no
+    room for `SessionLimits::max_message_bytes` they are lowered, with a WARN at the start (`MEMORY FLOORS LOWERED`);
+    `RetainedMemoryStats` shows the floors in force;
+  - the buffer pool's idle buffers are reclaimable: freed for a waiter of any class, counted in
+    `BufferPoolStats::freed_shed`;
+  - `RetainedMemoryLedger::try_acquire_or_notify()` asks for shedding before it keeps the retry, so shed callbacks run
+    on its caller's thread: call it under no lock that one of them takes.
+- NOTICE, wire 4, unreleased until now: an agreement's prepares, accepts, fetches and their answers may travel in any
+  class, on the control lane only. An agreement read and `catch_up` take an optional class, control by default; votes,
+  commits and sweeps stay control's.
 - The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
   values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
   record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can

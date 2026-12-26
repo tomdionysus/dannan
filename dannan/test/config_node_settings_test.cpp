@@ -99,6 +99,9 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.max_frame",
                           "cluster.memory_bytes",
                           "cluster.memory_limit_bytes",
+                          "cluster.shares.loader",
+                          "cluster.shares.speculative",
+                          "cluster.shares.bound",
                           "cluster.telemetry.floor_ms",
                           "cluster.telemetry.gossip_ms",
                           "cluster.telemetry.gossip_records",
@@ -131,7 +134,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.external_ip.peer_wait_ms",
                           "cluster.clock_sample_ms"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 93u);
+  EXPECT_EQ(reader.settings.size(), 96u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -158,6 +161,28 @@ TEST(NodeSettings, TheNoticeInlineBoundIsSetAndHeldToItsCeiling) {
   const auto raised = node_config(reader.read({"--cluster-agree-notice-ceiling", "65536", "--cluster-agree-notice-inline", "65536"}), none);
   EXPECT_EQ(raised.agreement_notice_ceiling, 65536u);
   EXPECT_EQ(raised.agreement_notice_inline, 65536u);
+}
+
+// Background work's shares (0.16.0): a tenth each and a half together unless set, never nothing, and never past the bound.
+TEST(NodeSettings, BackgroundWorksSharesAreSetAndBounded) {
+  Reader reader;
+  add_node_settings(reader, "MIMIR");
+  NoEnvironment none;
+  reader.environment = &none;
+  const auto unset = node_config(reader.read({}), none).shares;
+  EXPECT_EQ(unset.loader, 100u);
+  EXPECT_EQ(unset.speculative, 100u);
+  EXPECT_EQ(unset.bound, 500u);
+  const auto set =
+      node_config(reader.read({"--cluster-shares-loader", "300", "--cluster-shares-speculative", "50", "--cluster-shares-bound", "350"}), none).shares;
+  EXPECT_EQ(set.loader, 300u);
+  EXPECT_EQ(set.speculative, 50u);
+  EXPECT_EQ(set.bound, 350u);
+  EXPECT_THROW(node_config(reader.read({"--cluster-shares-loader", "0"}), none), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-shares-speculative", "0"}), none), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-shares-bound", "1000"}), none), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-shares-bound", "199"}), none), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-shares-loader", "401"}), none), ConfigError);
 }
 
 // Agreement's pacing and bounds are the node's (0.13.0, the audit): defaulted as before, each set,
