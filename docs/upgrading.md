@@ -35,6 +35,9 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 - A call still in flight when its `agree::Agreement` is destroyed ends at once, not committed, with "the node is
   stopping" as its reason, where before it waited out its deadline. A caller that told an agreement's end from a
   deadline by the reason's wording reads it here. `Agreement::brought_forward()` is new.
+  That completion is posted during the `Agreement`'s destruction and runs on the caller's executor, which can be
+  inside the owner's own teardown: a pending callback's state (a captured reference, the object it writes) must
+  outlive the `Agreement`. Declare it before the node or fixture that owns the agreement.
 
 - The admin kit gains a password sign-on ([guide/admin.md](guide/admin.md)): `dannan/admin/sign_on.h`, with
   `admin::PasswordSignOn`, `admin::FirstOf`, `admin::UserStore`, `admin::users_from` and `admin::make_user`, and
@@ -370,6 +373,19 @@ There is no way back for a node once it has started on 0.15.0: 0.14 cannot open 
 The SONAME is new, and a program is rebuilt. `CHANGELOG.md`'s 0.15.0 section lists every changed interface.
 The first one met is that the program's root chooses the algorithms: it makes a
 dannan::crypto::openssl::StandardSuite and hands its Suite to the node.
+
+No outgoing TLS connection trusts the system's CAs by default any more: a `listen::ClientTls` that checks the chain
+(`ServerVerify::chain_and_name`, the default, or `chain_only`) and names no `trust` is refused before it dials, and that
+includes https in `http::Client`. The refusal names the setting: "<connector>: no trust is named to check the server's
+certificate chain against (ClientTls::trust)", which `http::Client` reports as `Fault::unavailable`, "no address of <host>
+answered: <address>: ...". A program that relied on the old default names the trust once, in its root, and shares it:
+
+```cpp
+auto trust = std::make_shared<const dannan::listen::ClientTrust>(environment);  // the system's: SSL_CERT_FILE, else the distribution's bundle, else SSL_CERT_DIR
+// or one CA file, or a directory of them, named:
+// auto trust = std::make_shared<const dannan::listen::ClientTrust>("/etc/ssl/my-ca.pem");
+options.tls.trust = trust;  // http::ClientOptions, or any ClientTls
+```
 
 Known in 0.15.0: a transaction's commit stamp can be lower than that of a transaction whose name it overwrites, where the
 overwriting node's clock is behind. The values are right either way; what can be wrong is a snapshot read at a stamp
