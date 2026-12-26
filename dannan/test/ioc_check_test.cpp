@@ -74,7 +74,6 @@ std::vector<Rule> rules() {
         {"supervise/node_program.cpp", root},
         // The waits that move onto a TimeSource in 0.17.0 (the maintainer, 2026-12-21: rule and exceptions; the list only
         // shrinks).
-        {"agree/agreement.cpp", later},
         {"agree/founding.cpp", later},
         {"contract/completion.h", later},
         {"listen/certificates.cpp", later},
@@ -181,7 +180,8 @@ std::vector<Rule> rules() {
        std::regex(R"(\bthread_local\b|\bstatic\s+(?:inline\s+)?(?!const\b|constexpr\b|inline\b)[\w:]+(?:<[^;()]*>)?[\s*&]+\w+\s*(?:;|=|\{|\[))"),
        {"static std::atomic<bool> warned{false};", "static int counter = 0;", "static std::map<int, int> seen;", "thread_local int depth = 0;"},
        {"static constexpr size_t limit = 4;", "static const std::regex name(\"a\");", "static Response text(std::string body);", "static_assert(true);"},
-       {{"node.cpp", "ScheduleGate::current, the gate this thread is in, compared by node"}}},
+       {{"node.cpp", "ScheduleGate::current, the gate this thread is in, compared by node"},
+        {"sched/worker_pool.cpp", "stepping_pool, the scheduled pool whose turn this thread is in, so stop() does not wait for itself"}}},
   };
 }
 

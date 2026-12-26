@@ -11,7 +11,9 @@
 #include <atomic>
 #include <boost/asio/post.hpp>
 #include <map>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "dannan/contract/thread_safety.h"
@@ -79,6 +81,9 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
   bool _restoring DANNAN_GUARDED_BY(_mutex) = false;
   bool _acknowledging DANNAN_GUARDED_BY(_mutex) = false;
   uint64_t _agreed DANNAN_GUARDED_BY(_mutex) = 0;
+  // Why the read last failed, as last said: a read that keeps failing says why once, and again when the reason
+  // changes, not at every try.
+  std::optional<std::string> _unread DANNAN_GUARDED_BY(_mutex);
 
   // Runs `step` on the executor while the gate lives.
   void later(std::function<void(Shared&)> step) {
@@ -111,11 +116,15 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
   void on_read(const RosterOutcome& outcome) {
     std::vector<std::string> recover;
     bool restoring = false;
+    bool tell = false;
     {
       contract::Lock lock(_mutex);
       if (!outcome.done) {
         hold("the sequence agreed for this node could not be read: " + outcome.why);
+        tell = _unread != outcome.why;
+        if (tell) _unread = outcome.why;
       } else {
+        _unread.reset();
         _checked = true;
         _agreed = outcome.sequence;
         if (_agreed > _record->sequence) {
@@ -129,7 +138,7 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
       }
     }
     if (!outcome.done) {
-      say("the sequence agreed for this node could not be read, and no served space votes yet: " + outcome.why);
+      if (tell) say("the sequence agreed for this node could not be read, and no served space votes until it is: " + outcome.why);
       return retry([](Shared& gate) { gate.read(); });
     }
     if (!restoring) return advance();

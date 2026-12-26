@@ -139,13 +139,14 @@ TEST(SimFounding, ARunningClusterIsFoundedLiveAndEveryNodeAdopts) {
   EXPECT_EQ(record.slots, slots);
   ASSERT_TRUE(world.run_until([&] { return hold(nodes, all(nodes), record); }, steps));
   for (size_t i = 0; i < nodes.size(); ++i) {
-    std::optional<agree::Outcome> out;
+    // Shared, as an early return leaves the call to be answered during ~SimNodes.
+    const auto out = std::make_shared<std::optional<agree::Outcome>>();
     nodes.node(i).context().agreement().change(
         space, 0, {agree::Name{static_cast<uint8_t>('a' + i)}}, record.set, 0,
         [](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{agree::Bytes{'v'}}, {}}; }, {}, 10000ms, world.io.get_executor(),
-        [&](agree::Outcome outcome) { out = std::move(outcome); });
-    ASSERT_TRUE(world.run_until([&] { return out.has_value(); }, steps));
-    EXPECT_TRUE(out->committed) << "through node " << i << ": " << out->why;
+        [out](agree::Outcome outcome) { *out = std::move(outcome); });
+    ASSERT_TRUE(world.run_until([&] { return out->has_value(); }, steps));
+    EXPECT_TRUE((*out)->committed) << "through node " << i << ": " << (*out)->why;
   }
   EXPECT_FALSE(watch.left) << *watch.left;
 }
@@ -322,7 +323,7 @@ struct Holders {
     out.adopted = [this](const Genesis& record) { adopted.push_back(record); };
     out.store = std::make_shared<agree::MemoryFoundingStore>();
     out.time = &clock;
-    out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) { world.after(static_cast<uint64_t>(after.count()), std::move(task)); };
+    out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) { return world.schedule_cancel(after, std::move(task)); };
     out.log = status::ScopedLogger(log, "found");
     return out;
   }

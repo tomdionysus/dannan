@@ -26,6 +26,19 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- A schedule returns a `contract::Cancel` (`std::function<void()>`) that takes the task back. Changed:
+  `contract::Schedule`, `agree::Agreement::Schedule`, `NodeConfig::schedule`, `sched::WorkerPoolConfig::schedule`
+  and `dannan::Time::after`. A schedule or a `Time` of a program's own returns one: the provider's own cancel, or
+  `[] {}` where nothing can be taken back. It must be safe from any thread, after the task ran and twice, and once
+  called the task must never run. A void function that ended `return time.after(...);` drops the `return`. A
+  `WorkerPool` on a schedule now waits in `stop()` for a turn already running, except from inside that turn.
+- A call still in flight when its `agree::Agreement` is destroyed ends at once, not committed, with "the node is
+  stopping" as its reason, where before it waited out its deadline. A caller that told an agreement's end from a
+  deadline by the reason's wording reads it here. `Agreement::brought_forward()` is new.
+  That completion is posted during the `Agreement`'s destruction and runs on the caller's executor, which can be
+  inside the owner's own teardown: a pending callback's state (a captured reference, the object it writes) must
+  outlive the `Agreement`. Declare it before the node or fixture that owns the agreement.
+
 - The admin kit gains a password sign-on ([guide/admin.md](guide/admin.md)): `dannan/admin/sign_on.h`, with
   `admin::PasswordSignOn`, `admin::FirstOf`, `admin::UserStore`, `admin::users_from` and `admin::make_user`, and
   `dannan-admin user`. Nothing changes for a service that does not use it: no route is added and no configuration
@@ -149,8 +162,8 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   `net::SessionOptions` gain `answer_progress`. A transport of a program's own that holds a deferred answer may tell
   its caller the same way, or leave it at 0 and behave as 0.15 did.
 - Register forwarding ([guide/transactions.md](guide/transactions.md)): `agree::Registers::apply(op, ...)` makes
-  an `agree::RegisterOp` (set, clear, compare-and-set, forget) here, or from a node outside the slot's set
-  forwards it to a member. A compare-and-set moves on to the next member when one goes silent; a set, a clear
+  an `agree::RegisterOp` (set, clear, compare-and-set, forget, and the conditional forget `forget_if_absent`) here, or from a node outside the slot's set
+  forwards it to a member. A compare-and-set or a conditional forget moves on to the next member when one goes silent; a set, a clear
   or a forget is answered `unknown` instead, so a caller that must retry safely uses compare-and-set. `change`,
   `read` and `forget` are still refused outside the set, with `Outcome::serving`. `agree::Unanswered` gains
   `refused`, set when the peer answered with a refusal rather than going silent; a peer-call port of a
@@ -360,6 +373,19 @@ There is no way back for a node once it has started on 0.15.0: 0.14 cannot open 
 The SONAME is new, and a program is rebuilt. `CHANGELOG.md`'s 0.15.0 section lists every changed interface.
 The first one met is that the program's root chooses the algorithms: it makes a
 dannan::crypto::openssl::StandardSuite and hands its Suite to the node.
+
+No outgoing TLS connection trusts the system's CAs by default any more: a `listen::ClientTls` that checks the chain
+(`ServerVerify::chain_and_name`, the default, or `chain_only`) and names no `trust` is refused before it dials, and that
+includes https in `http::Client`. The refusal names the setting: "<connector>: no trust is named to check the server's
+certificate chain against (ClientTls::trust)", which `http::Client` reports as `Fault::unavailable`, "no address of <host>
+answered: <address>: ...". A program that relied on the old default names the trust once, in its root, and shares it:
+
+```cpp
+auto trust = std::make_shared<const dannan::listen::ClientTrust>(environment);  // the system's: SSL_CERT_FILE, else the distribution's bundle, else SSL_CERT_DIR
+// or one CA file, or a directory of them, named:
+// auto trust = std::make_shared<const dannan::listen::ClientTrust>("/etc/ssl/my-ca.pem");
+options.tls.trust = trust;  // http::ClientOptions, or any ClientTls
+```
 
 Known in 0.15.0: a transaction's commit stamp can be lower than that of a transaction whose name it overwrites, where the
 overwriting node's clock is behind. The values are right either way; what can be wrong is a snapshot read at a stamp

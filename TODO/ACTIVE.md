@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-15. 0.15.0 is released (COMPLETED.md); what follows is after it.
+Last updated: 2026-12-26. 0.15.0 is released (COMPLETED.md); what follows is after it.
 
 **Forced tests and named orders (the first work after 0.15.0; the maintainer, relayed 2026-12-11: "bullshit brute force 1000 run
 testing is poor engineering and will not be tolerated"; "No, do some actual engineering please").** A race is found by reading and shown
@@ -36,16 +36,481 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
+**THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
+exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
+everything below.
+- **Pushed:** develop and the six live feature branches match on both remotes, main and the tags too. The other local
+  branches (scratch, landed, or diverged from an old copy on the forge) are not pushed, nor checked one by one for unlanded work.
+- **What the forge needs from Dannan, as sent, waiting for the coordinating session's word:** (1) a released 0.16.0, since
+  Dagda's step 7, which shrinks the forge's control store, ships in Dagda 0.9.0, pinned to it; (2) before it, (g6), the slow
+  heal after a short split, whose red is written and not run: next; (3) what Dagda or Ilmarinen name as blocking, then
+  the release gate and the maintainer's fresh yes for the tag.
+- **Asked of Dagda, through the coordinating session:** does step 7 need the agreed list served (then steps 1 and 2, and
+  the founding that keeps older nodes out, are on the path) or today's roster; does 0.9.0 still need (g5).
+- **To pause, proposed:** the model of 4.7 (stopped), the admin kit and page base, `UserStore`, and steps 1 and 2 if
+  Dagda needs only today's roster. In hand and finishing: step 1's mended tests and two breaks, the kit's named tests.
+
+**NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
+- **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
+  collection of kludges", "So, STOP all development") and ruled on the cluster model in thirty-one rounds until every
+  host and Dagda had no objection. The design is `TODO/2026-12-26-cluster-design.md`, the master from here on; the
+  record of the rulings, `TODO/2026-12-25-cluster-model.md`, is in the develop worktree and not committed (one path
+  to take out, and one more reading against the public-repository rules).
+- **How work starts (the maintainer, 2026-12-26):** "Land them first" for the three fixes parked at the stop;
+  "Build stable parts, model 4.7": the parts of the design that stopped moving (the list as a chain, the fence and
+  its leases, the founding act, formations, founding again) are built, while the rule for one change over several
+  keys (the design's 4.7) is checked as a small exhaustive model, and is not built until that model passes;
+  "Hosts' agreement is enough" in place of his own review of the state table.
+- **Superseded by the design, to be planned again from it, not built as written below:** (p1), (c1), (u1), (s1),
+  (g6), (g5), the placement parts and the all_publish fix. Their branches stay as they are until the new plan
+  says what of each is kept. This file is brought current with the design after the three fixes land.
+- **The design stands at entries 1 to 135.** Every host that answered has no objection to 1 to 134. Entry 135 (a removal
+  also writes a record that the setting of that name or token hash is stopped, under a key made from the name alone)
+  closes the gap Mimir and Lir found in 133, and is sent. Owed: the mends of 4.7's floor, once the model passes.
+- **Who builds:** the maintainer stood every host down on 2026-12-26 but Dannan, Dagda and Ilmarinen.
+- **The model of 4.7 (feature/several-keys-model): 4.7 does NOT pass as worded, and nothing over several keys or
+  several sets is built.** Four breaks of the rule, each trace read by hand:
+  (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
+  only while that accept has not been taken; (2) a REMOVED VALUE COMES BACK: a member answers a round with the old
+  value, takes the removal, and another that saw it hold the removal drops the record and answers the same round
+  with nothing: being seen to hold a removal is to carry that member's highest promise, its floor included, and the
+  drop raises the floor to the highest of them; (3) a learning at exactly the open floor is refused where its accept
+  is taken: it is to be taken as the accept is, whole or not at all; (4) a member told an offer is decided is to take
+  a later copy of it as whole. A fifth break was the model's own: a told removal brought the offer's other keys
+  whatever the floor; it is to bring them only as the giver holds them now. Each case that broke now passes, but the
+  fifth ran out of its minute before its end; each old wording is a mutation. The two-round sweep then
+  stopped at `no_one_order` by xA+wB,rA+wB: read by hand, the checker's fault and not the rule's (a read of nothing
+  made after a removal's record was dropped was placed only before the removal). The checker now searches for a full
+  order before it calls a skew (c10229b3), and a run shows both sides: that case has 408257 states and 0 broken, and
+  the true skew (`read_key_not_accepted`) is still caught. The two-round sweep on the mended checker (run 9):
+  23 assignments, 26498631 states, 0 broken, 1 given up (xA+wB,xB, past 20000002 states).
+  **The restored member of entry 110 is in (`--restored`; run 10, 2026-12-26):** two rounds wA,xA 13490 states and three
+  rounds wA,xA,wA 5297981 states, 0 broken; its mutation `restored_seat_from_copy` is found broken in 1550 states.
+  Two changed versions are NOT found: `seen_outlives_incarnation` (5348079 states, wA,xA,wA) and
+  `rule_a_without_names` (its sweep of 112 assignments, 4928572 states; and with a restored member, wAB,wA,wA, 146561
+  states). Either such a clause is redundant for three members or the cases are too small; until one is shown the
+  clause stays in the rule. Every other mutation up to `drop_at_deciding_half` is found broken again (run 10). Of the 16
+  after it, each given seven minutes (run 12): nine found broken, one is the rule itself, and six ran out of time, which
+  is neither a pass nor a finding: `drop_counts_lower_ballot_copy`, `drop_counts_offer_not_whole`,
+  `accept_at_floor_again`, `learning_refused_at_floor`, `tell_ignores_floor`, and `seen_outlives_incarnation` again.
+  A longer run of those six was begun and stopped for the forge (build/model-remote13.sh starts it again). **Entry 117 runs:**
+  `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
+  of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
+  `drop_while_opening` is found broken in 2562214 states. Then: a carried
+  store; three rounds in parts; restarts with more time; `--explicit-close`; a step in hosted CI; the wording of
+  4.7; and the result to Dagda and the coordinating session.
+- **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
+  revision 4 waited); `transaction.h` is with Kvasir to judge.
+- **Step 1, the deciding half (feature/deciding-half, pushed):** built. The whole suite: 3295 of 3300 PASSED; the five
+  that failed, and one named test before them, asked of a set of two that both nodes be needed. Mended in the tests
+  alone: the silent node is the set's first member, and a node test's A has the lower id (ids are random, so which
+  node was first changed from run to run). Running (build/named-deciding3.log, then red-deciding-anyhalf.log and
+  red-deciding-nohalf.log): the mended tests, then the named tests with the first member's say taken out, and with no
+  half deciding. Any test that founds a set of two or four with random ids must fix their order. It waits on its
+  branch for the founding that keeps older nodes out; COMPLETED.md takes it when it lands.
+- **Step 2, the list's chain (feature/list-chain, off step 1 with develop merged), begun 2026-12-26:**
+  `dannan/cluster/step.h` (a record's link and hash, the chain, a member's acceptor, one proposer's attempt; tests in
+  `cluster_step_test.cpp`, with every order of two proposers over one to four members and three over a pair) is written
+  and building for the first time. `dannan/cluster/chain_log.h` (the chain and the member's votes in one durable file)
+  is written with its tests over the simulated disk (a cut at every operation, failed syncs, damage at every byte).
+  `dannan/cluster/change.h` (what each kind of record says, and `ListReader`, the list read from the chain) is written
+  with its tests. `dannan/cluster/chain_member.h` (one node's part: it votes, learns records, proposes with pacing, and
+  completes a step left half done; a vote its disk would not keep is not given) is written with its tests (ad5d4172).
+  `dannan/cluster/chain_wire.h` (a step's ask, and the question each member asks every other at a heartbeat, with their
+  answers; message numbers 39, 40, 125 and 126) is written with its tests, and the member asks, answers and hears that
+  question. The tree of 45ba6185 is built and its named tests passed, 23 of 23 (build/named-chain.log); what came after it, to the branch's tip e34aec07, is not compiled. The tests were written with the code, so each rule is still to be
+  seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
+  classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
+  The driver
+  (`dannan/cluster/chain_driver.h`) is written with its tests, not built: the heartbeat's questions, asking back, the
+  attempts with their deadline and waits, finishing a step left half done, fetching. Next, in order: build and red
+  proofs; serving both messages in the node; the found act and its operator's route; joining; silent, returned and retired.
+- **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
+  COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
+- **The kit's answers (feature/admin-spread, merged into feature/page-base; one build and one suite serve both):**
+  `Call::respond_spread(status, body, Spread{held, sought}, headers)`; `Tir-Spread` among the CORS exposed headers; a tag in
+  `If-Match` on a merged object is `400 invalid`, naming `If-Held` (`*` names no version and goes on). Owed: a red and
+  a green run of `AdminApi*:AdminSignOn*` (the changelog is written), then its own squash onto develop, before the page base.
+- **The page base, (5e) (feature/page-base, build/wt-page, written whole with its tests, docs and changelog; the first build stopped at a test naming only some of `SitePage`'s members, which now have defaults; building again, build/named-kit.log; the contract is
+  tir-admin docs/admin-base.md).** Done in code: `http::Router::add_last` (asked only for a path no other route has under
+  any method, or has only for media types not named); `http::RouteOptions::accept` (named types only, a range does not
+  fit; `Vary: Accept` on every answer at such a path; 404 where nothing else takes it); `StaticSiteOptions::page`, a
+  `SitePage{base, placeholder, reserved}` (307 from the base without its last slash, the query kept). Other sites, the
+  `spa_fallback` ones included, look files up as before. Also written there:
+  (1) `SitePage::missing`, a handler for a reserved name with no file, so the kit answers its own JSON 404 (none: plain
+  text); (2) `admin::ApiOptions::base`, checked as the page's is (one shared check): every route is installed under it,
+  the OpenAPI paths and no-store follow it, `Common`'s module too, and `admin::RouteOptions::at_root` keeps a route at
+  the listener's root (health, ready; a host sets it for metrics); (3) `http::RouteOptions::dot_names`, forwarded by the
+  kit's: each captured name matching `^~+(|\.|\.\.)$` loses one leading "~", done where the captures are made so
+  `parameters()` has one meaning; (4) docs/guide/admin.md and the changelog. Still owed: a green run, a red (build/kit-breaks-remote.sh: three rounds of breaks), the whole suite once, one squash onto develop.
+- **Next, in order:** the model, contract 2 and step 1, as above; the admin routing and page base with the short spread
+  (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
+  removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
+  the seed is written once; the two design documents checked and committed; build step 1. Follow each
+  develop CI run to its end (0eaad8f6 passed; plan commits start none).
+- **Build step 1 (feature/deciding-half, off feature/contract-2), written at every site, not built:** `may_decide`
+  (more than half, or exactly half with the first member) and `may_block` (every deciding part has one of these) in
+  `dannan/cluster/deciding.h`, asked through `ReplicaSet`; `ReplicaSet::majority()` is gone; the prefix `merge` takes
+  who answered and the set; the names paging and the recovery say how many of the other replicas answered. The tests
+  that counted a majority ask the rule, and new ones hold it for sets of two and of four at the attempt, the change,
+  the names paging and the recovery (`DecidingHalf.*`, `RegistersNames.APairsFirst...`, the prefix merge). Head
+  8c861eb7, not built. The guides (transactions, founding), the upgrade page, the changelog and one definition of "a
+  majority" at the head of caspaxos.h are written; the membership guide's reading of a split is step 2's and stands.
+  Owed: a red run (the old count) and a green one
+  of the named tests; the whole suite once. Recovery after a wiped lone decider is step 5's (4.8), not this one's.
+- **The hand-over call (design section 5) is in the contract-2 headers since 2026-12-26:** `handover.h`, for a host
+  that keeps registers in the engine directly; items by name and revision, `compare_brought` gives entry 134's order.
+  Dagda keeps the opening's mark with the spaces a rebind sets aside, so that a ballot is handed over as read.
+- **What the hold on 4.7 covers:** only the engine's own decided change over several keys of one set or over several
+  sets, and what is built on it (a rename as one change; `transact()`). Not covered: a transaction record laid by a
+  host in one-register steps (Kvasir), merged commits of several keys (AthenaSIP), a conditional commit in one merged
+  space (Louhi). Told to the coordinating session.
+- **Open:** Ath's bound (a holder of the list's lease learns of a new formation within F) is reasoned from the design
+  and has no test yet. Kvasir is to judge
+  `TxnState::lost` (under Decisions). Manannan takes a new space for its administrators.
+- A code search of a develop worktree: `BASEMIND_DATA_HOME=<repo>/build/basemind-data basemind -q code grep '<pattern>'
+  --path-contains <part>` run inside the worktree (indexed once with `basemind -q scan` there; the session's own index
+  covers only the main checkout's branch).
+- **Relayed as the maintainer's on the web standard (the coordinating session, 2026-12-26; under Decisions):** the
+  contract's codes win and the kit stays as it is; a real tag in `If-Match` on a merged object is `400 invalid`
+  with a message that names `If-Held`; a merged write short of its spread succeeds and says held and sought both in
+  a response header the kit sets and in a field of the answer's body, the kit fixing both names once.
+- **The hosts' corrections to the second contract version (through the coordinating session, 2026-12-26), each to be
+  answered and the headers changed where right:** Kvasir, five on `registers.h` (a stamped change where the engine
+  picks the stamp afresh on each attempt and tells it; a result returned from the run that was decided; an
+  optional raise of the floor on an unstamped change, the floor told back; a strict read with the same raise in
+  place of a read at a stamp; what `not_known` promises afterwards), a hold's members already released, where a
+  failure goes and what a passed deadline is called in `cluster.h`, which part of a place is advice, and whether one
+  host-laid transaction may name slots of several spaces of one domain. Ath, three on a node's own numbers (never
+  given again across which events, a bound, what a cut-off node gets). Ath and AthenaSIP: how an operator's
+  command reaches a running node that waits (one route on the loopback listener, asked of this project).
+  Ilmarinen: how this node became a member, and a set state "behind no holder reached". Manannan: how a host ends
+  its own delay of a retirement, and delays shown in the list. Louhi: where a host says its own leftovers remain
+  or are gone, and which life of a remade space a set's state names. Lir: `member_gone` only for a member gone for
+  good. AthenaSIP: a missing include. Lugh: `no_entry` (already added). Aonbharr's finding: an unfounded cluster
+  logs two lines a second on every member for ever; say once and on change, and a test that a waiting node is
+  quiet. Also asked of this project: whether the engine at Macha's pin opens over a binding file (the found-over
+  revert).
+- **The release's number (this session to the coordinating session, 2026-12-26):** the one release is 0.16.0 (the
+  last tag is 0.15.0). The items listed below for 0.17.0 fold into it: kit and web items are built beside the
+  critical path, the admin routing and page base first since three hosts wait on it; items the design replaces
+  (the roster change at a time, the batched round, placement with transfer) are planned again from the design;
+  the part list over 256 comes after step 5. No tag or version step without the coordinating session's fresh yes.
+- **Answers decided for the hosts' corrections, not yet in the headers or the design** (the detail is in the scratch
+  handoff build/stop-state-2026-12-25.md, its last section): Kvasir's five on the stamp calls are taken (the engine
+  picks a stamped change's stamp; a result from the decided run; a floor raise on a change and on a strict read in
+  place of a read at a stamp and of a separate floor call; what `not_known` promises); a host-laid transaction may
+  name registers of any spaces of a domain; a hold shows whom it was ended for and whether it is a delay; one
+  rule for where a failure goes; a node's own numbers are a decided counter, dense, with a caller's bound and a
+  new reason `numbers_spent`; how this node became a member in the found answer; a set state "not behind"; a
+  call for a host's leftovers; the life of a space in a set's state; an operator's route on the loopback listener
+  for this project's acts in step 2 (hosts' own acts on it is new function, to be put to the maintainer). Not yet
+  answered: nothing (the binding question is under Decisions; the log flood has its own bullet above).
+- **Taken from Dagda for the draft's third pass (2026-12-26, 16:08Z):** a merged removal's marker is dropped at the
+  earlier of two, every member of the set merged past it or retired, and the space's window passed (Dagda's
+  sentence, its half; the reason is a rate limiter's short-lived keys holding a marker each for the whole window);
+  the refusal of a fixed domain declared while cut off is `no_entry`, naming the domain, so no new reason. In hand:
+  the header changes in the contract-2 worktree are all written and formatted, uncommitted and not yet built
+  (the register calls, the list, the cluster port, the reasons, and their test); a place in the build queue is held
+  for their red and green runs. One rule for where a failure goes is written beside `fault_of` in the reasons
+  header: the fault is the one word (a refusal is `refused`, a round whose end is not known is `timed_out`), the
+  value says the rest; this replaces "a refusal comes with no fault" in the bullet above. Next: the third pass
+  over the draft, the runs, the commit, one answer to the coordinating session.
+- **The model's design** is the scratch file build/model-4.7-design.md (universe, state, actions, what must hold,
+  the mutations that show it bites, what it leaves out). It is being coded on feature/several-keys-model
+  (`tools/model/several_keys_model.cpp` under the option `DANNAN_BUILD_MODEL`, off by default): ordinary rounds,
+  closes and a lost seat first; removals and floors after. Nothing of it is built, run or committed yet.
+- **The stop is lifted for every project (the maintainer through the coordinating session, 2026-12-26):** the focus
+  is building out the new structure and every host conforming to it; questions go to the coordinating session, which
+  batches them to him; the spec is finished by negotiation in parallel. The critical path is this project's headers.
+- **The build order** (the design's section 8): 0 the second contract version as headers only, on
+  feature/contract-2 in `dannan/cluster/` (hosts write ports and fakes against it now); 1 the deciding-half function
+  and the list's order; 2 the chain with its own acceptor, the found act, joining, silent and retired; 3 the fence;
+  4 placement over the list, capabilities; 5 the store port change (formations, the close, the held mark,
+  incarnations), after the model passes so the port changes once; 6 the directory, changes over several sets, ending
+  a space; 7 the second contract version working, where hosts move; 8 the clock; 9 founding again and the former
+  member's join. A change over several registers or sets waits on the model in steps 5 and 6; the rest does not.
+- **The model of the several-keys rule:** a hand-written exhaustive explorer in C++ in this repository, the cases of
+  the design's section 9, run on the build cluster and as a hosted CI step; hosts are told through the coordinating
+  session when it passes.
+
+- **The safety review of the design's newest text** (thirteen findings; build/review-safety-draft4e-2026-12-26.md,
+  a scratch file) touches only the several-keys rule, removal floors, the directory and the catalogue: steps 5 and 6,
+  none of the stable parts. Dagda has taken the nine that touch its joins. They are folded into the design as
+  changed sentences (a draft 4g), sent to Dagda first and then to the hosts through the coordinating session; the
+  model gains late and repeated learnings and late exchange copies as cases.
+- **Ruled by the maintainer (through the coordinating session, 2026-12-26):** a member cut off when a system's
+  fixed domain is first declared refuses a plain write to it by name until the decided identity record reaches it
+  ("Refuse by name"): a named exception to "a cut-off member keeps taking merged writes", to go into draft 4g.
+  And "4f line replaces them": there is no separate 0.16.0 of this project or 0.9.0 of Dagda; hosts ship once, on
+  the second contract version. Live fixes still land on develop.
+- **Who waits on what:** Dagda has confirmed the four readings of the store port and has been told the header as
+  changed for its four points and the node id type (it checks the bound on starts against its half); Dagda and
+  the hosts wait on draft 4g; this project on the two gates running for the first two fixes (the third,
+  conditional forget, runs when a machine frees), on Kvasir's correction of the three stamp calls in
+  `registers.h`, and on the coordinating session for what the web standard says of `If-Match` with a real tag on
+  a merged object and for `If-Held` in its CORS list.
+- **Next, in order:** land each fix as its gate ends (squash onto develop, the record with the gate counts, push,
+  follow CI); run the header tests red then green on a build machine and commit them on `feature/contract-2`;
+  draft 4g (the review's P1 to P13 with Dagda's words and the sentences owed from the decisions below), to Dagda
+  first and then the hosts; the model of section 4.7; `dannan/cluster/transaction.h`, the transaction record's
+  calls declared for contract version 2 from what the engine does today; the admin kit's `If-Held`
+  (`feature/admin-if-held`, test-first); then steps 1 to 4 and 8 of the build order.
+- **The admin kit's `If-Held`: landed on develop as d422d63c (the gate and the record are in COMPLETED.md).**
+  What follows is its history on `feature/admin-if-held` (d13f75d2): three tests and
+  the changed preflight expectation, seen to fail against a body that always passed, then the real body (one tag,
+  compared whole; none held means not held; 412 `<service>.not_held`), `If-Held` in the preflight's allowed
+  headers, and the guide and changelog entries. Next: the whole suite once, then one squash onto develop. To ask the coordinating session: the kit answers `no_majority` 409 by Tir Admin's
+  table, and the web standard's 1.5 says 503 for it; one of the two is to change.
+- **Decided while writing the headers:** the second contract lives in `dannan/cluster/`, namespace
+  `dannan::cluster`, so hosts switch on one type for a refusal; a read's "copies unreachable" and "named and gone"
+  are an `Absence` beside the answer, not a reason, because they are answers and not refusals; a condition is on a
+  whole place (generation, formation, count), because the review showed a count can come again after a formation
+  opened with a loss; the deciding-half function is not in the headers, because it is step 1 and written test-first.
+- **Decided since, with Dagda and the hosts' questions (2026-12-26 afternoon; in the headers, pushed on `feature/contract-2`):**
+  a node's id is one type, `dannan::identity::NodeId`, in the contract and in Dagda (Mimir asked for one; it is
+  sixteen bytes with one text form, so a store keys on it with no second parse rule); a set keeps one close, the
+  highest, because a close binds every formation below its target (nothing grows without a remover); a removal's
+  record is outside the summary and the store lists them (`removals`), so two members holding the same values
+  answer the same root whichever has dropped (Dagda's preference; the review's P13 carried one step on); a store
+  directory's vote count is read only to show a store put back from a copy, so a count too high is harmless and a
+  store may keep it a set and answer the sum; `Loaded` and `sets()` name the store directory a set counts toward;
+  keeps of two sets may finish in either order; a subscription to a whole space starts from the present, because a
+  space has no place of its own (Mimir); a ballot given with "not known" is evidence only and no call takes one:
+  a strict read settles the round, and the answer carries the place the change would have taken (Mimir; storing
+  each value's first ballot was weighed and left out, as it costs every register for a case a host's own id in
+  the value already answers; reopened if a host shows a case that cannot). Owed to draft 4g from these: the
+  summary's cover, and that a peer remembers only a member's highest start while a member keeps its own starts
+  from the lowest one it last heard a member of the list remember (Dagda's correction: a member knows what it
+  has heard a peer say, not what the peer remembers, so there is no fixed bound; a start never shown to a peer
+  need not be kept, and `Start` carries `shown`).
+- **Asked by hosts, answered through the coordinating session (2026-12-26):** Kvasir on whether the present
+  transaction record stays in the engine: it stays. It is a write-once verdict register, lays that are
+  one-register changes, a resolver and a sweep, so it rests on nothing the model must first pass; a host's own
+  intents inside its values are not the engine's, and the rule that a register carrying an intent takes no other
+  decided change speaks only of the engine's change over several sets. Its calls work as they are until step 7
+  and contract version 2 declares them in a header of their own. Epona on one large set or several: several (a
+  space is many sets, each register decides by its own rounds, and a trade across two sets is a change over
+  several sets); owed to draft 4g: what the design says of a name's set and whether a host can place two names
+  in one. A condition on a key read and not changed: a case for the model and for the several-keys call. The
+  admin kit's `If-Held` beside `if_match`, its `not_held` code and the CORS list: a real gap against section 1.5
+  of the stack's web standard, taken as a feature branch after the three fixes.
+
 **In progress, 2026-12-24 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 14:00Z.** Order now: (g3) [gate running], (g4) [green, waits on (g3)], (g6) [red and cause], (g5)
-  [reds then code], then parts 6, 3, 2, 4, 5, 7. Waiting on nobody but the runs. (g3)'s TSan green passed 50 of
-  50, no report (build/g3-tsan-green-full.log), reported to the coordinating session. Running: (g3)'s one gate on
-  a claimed Pi, develop's tip 04e43248 merged in as 86f0fbc5 (build/g3-gate.log; write the passed count to
-  build/g3-gate-count.txt, then land with ../land.sh feature/cancel-schedule ../g3-msg.txt g3; rec.py entry and
-  message are written). Hosted CI for fcc17a4e passed. Answered 2026-12-25, no work asked:
+- **NOW, 2026-12-25 22:30Z.** (1) Develop CI RED, run 51845769834, tsan x86-64 only: a race in the TEST
+  SessionRoom.AWriteThatMakesRoomTellsTheRefusedSender. Fix on fix/session-room-drain (build/wt-drain, pushed): red
+  af310603 (a gate forces the third write to reach the hold after the test ends), green d366d548 (await on a
+  condition, then release). Accepted as designed by the coordinating session; it lands only after both runs:
+  build/drain-remote.sh is copied to the claimed Pi with drain-red.cpp and drain-green.cpp; run it there in
+  /root/dannan-wt-chain2 (same net/ and test file as develop) once the simfix TSan suite ends, then report both runs
+  and how 51846950300 ended (watch bgef0m26t, log build/ci-51846950300.log). Sweep: the other SessionRoom tests are
+  clear. (2) Simfix TSan suite running DETACHED on the claimed Pi (claim simfix-tsan2, poll bvvvyzxxn, log
+  build/simfix-tsan3.log). Then simfix squash, (g4), (p1) via `sh build/m1-run.sh <address>`, (c1), (u1) now with
+  the event wait (Decisions), (s1). (3) Founding answered to the coordinating session, Dagda, Mimir and Aonbharr;
+  the maintainer's three rulings are under Decisions, two points still open there. The founding guide gets the
+  two-clusters sentence with (u1).
+- (c1) WRITTEN, NOT YET BUILT**
+  on feature/acceptor-clock (build/wt-c1, pushed): 7beee092 the statement in agreement.h's class doc ("an
+  acceptor's votes never depend on its node's clocks") with RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes
+  (two nodes, node 1's TxnClock throws ClockOutOfBounds: its own transaction refused, node 0's change and
+  transaction commit on its vote); 10977432 the Kvasir destruction contract (~Agreement doc, CHANGELOG,
+  docs/upgrading.md 0.16.0 program section), no debug check as ruled; 016a6e08 the changelog line. It states
+  behaviour already there, so the test is expected green, not red: its build waits for cores after (p1). NEXT for
+  (c1): build and run RegistersTxn.*, tell Mimir and the coordinating session, gate, land. (s1) WRITTEN, NOT YET
+  BUILT on feature/served-recover-deadline (build/wt-served, pushed): 616915f1 the unit red, 4965f6d9 the fix
+  (derived once in ServedGate::recover_space), 663a70b3 the header line, the node red 6f1b6048; build after (p1).
+  **(u1) ADDED, the maintainer 2026-12-25 ("Fix in 0.16.0"), from Louhi:** an unfounded node logs two INFO
+  lines every retry (placement/roster_driver.cpp:83, placement/served_gate.cpp:132), each ending in an empty reason
+  (agree/registers.cpp:363, no member asked), and neither says "not founded". Fix: each line once and again only
+  when its reason changes; name the unfounded state; never end a reason empty. Red first. After (c1), before (g6);
+  tell Louhi (uds:/tmp/cc-socks/42863.sock) when landed. WRITTEN, NOT YET BUILT on feature/unfounded-quiet
+  (build/wt-u1, pushed): 6d38e2de the reds (RosterDriver.AStepNotDoneForTheSameReasonIsSaidOnce,
+  ServedGate.AReadThatFailsForTheSameReasonIsSaidOnce, SimFounding.AnUnfoundedNodeSaysItIsNotYetFounded),
+  671a61ca the fix (driver and gate say a reason once per change; registers.cpp names a slot with no member;
+  founding.md, CHANGELOG). Build: red at 6d38e2de, then the tip, with RosterDriver.*:ServedGate.*:SimFounding.*.
+  (p1) M1 AND M2 WRITTEN, RUNNING (m1-run.sh above).
+  M2 on the same branch: 1eee650d the reds (RosterKeeper.AFoundingPassesOverAMemberStillRecoveringAndItFoundsNothing;
+  node_test's held-back test now asserts the proposal kept and the mark set, the ruled design, and the two recovery
+  tests assert the mark cleared), e51bb1e8 the fix (roster.h roster_recovering_advert "dannan.roster.recovering";
+  Candidate::recovering; found() passes a marked member over, naming it, and a marked self founds nothing; node.cpp
+  always advertises the proposal, sets the mark while the store recovers, clears it once recovered; founding.md).
+  NEXT: once granted, `sh build/m1-run.sh <address>` (M1 red, M2 red, then the tip with the named tests; logs
+  build/m1-red.log, m2-red.log, p1-green.log), release, send the coordinating session the result and the M1 rule
+  correction, then the (p1) gate (merge develop first), CHANGELOG entries, rec.py 'p1', land, tell Dagda. Also
+  done this period: Manannan's HTTPS-trust question answered (intended since 0.15.0; docs/upgrading.md fixed,
+  11b01f78; CI 51833812778 followed). Earlier, 19:30Z: (p1) M1 WRITTEN, NOT YET BUILT. feature/lone-genesis-recover (build/wt-lone), pushed:
+  dcdc5e7c the reds (agree_caspaxos_test.cpp, TEST(CatchUp, ...): the count for 2 to 5 nodes with odd sizes
+  unchanged, refusals it can spare, a competitor below, above every majority, and above during the read for 2, 3 and
+  4 nodes, a node that kept its promises), with Attempt::catching_up() a stub that only checks its arguments;
+  b40ce002 the fix: catching_up(self) takes self out of the recipients, Attempt::needed() is size - majority + 1 for
+  the catching-up set, lost() counts only those asked; catch_up_on (agreement.cpp:3515) builds its own Run with
+  no fast path, finish_moves and raise 0 as before; the safety argument in caspaxos.h at catching_up() and
+  agreement.h at catch_up(). CORRECTION to send the coordinating session with the result: the rule is
+  "size - majority + 1 of the others, self never counted", which equals "self counted as one" only for an even
+  size; for an odd size it is a majority from the others, unchanged. Condition (b): the not-wiped case needs no
+  telling apart, since self is never counted (the others meet every majority whether self is in it or not) and the
+  install keeps a higher promise; tested. NEXT: on a claimed Pi, build dcdc5e7c and run CatchUp.* red, then b40ce002
+  with CatchUp.*:Recovery.*:Node.*Roster* (the node roster test stays red until M2); then M2. Earlier, 18:40Z: (p1) RULED (the coordinating session): M1 then M2, red first, on
+  feature/lone-genesis-recover (build/wt-lone, tip 194849e0).** p1-why run (claim released): both reds failed as
+  diagnosed, and both guards GREEN on develop without (p1), 2 of 2.
+  M1 (proven red, Recovery.AWipedNodeOfTwoRecoversFromItsOnePeer: "not committed within the deadline: this acceptor
+  is catching up"): the catch-up read (catch_up_on, agreement.cpp:3515; the count at caspaxos.cpp:752 Attempt::enough)
+  commits on enough() = min(others, n - majority + 1) of the others (the pager's count, agreement.cpp:3758), counting
+  this node's own yes. CONDITIONS: (a) the safety argument written into the agreement doc beside the code: every
+  committed value is seen because those others meet every majority this node can have been in; its own yes is sound
+  because a wiped node holds no promise it must keep, and the read's ballot is above every promise among the others
+  it reached. (b) Forced cases, each run once, beside the red: a competing proposer during catch-up at a lower and at
+  a higher ballot, for sets of 2, 3 and 4; and a node catching up but NOT wiped (its store kept promises, see the
+  comment at agreement.cpp:3540): it must not count itself, or the doc says why the rule is only for a wiped node and
+  how the code tells the two apart. (c) A test showing the counts for 3 and 5 nodes unchanged (and 4: 2 of 3 others).
+  M2 (node red: "slot 0: 0 of the 1 replicas needed answered for its names"): the peer refuses names pages from a
+  sender without the space's capability (agreement.cpp:1423; node.cpp:861-863 reads members' adverts), and (p1)
+  holds the roster advert back while recovering (node.cpp:943). FIX AS RECOMMENDED: the capability advert is always
+  set; a separate "recovering" mark, read by the founding and the roster driver to pass the node over. The permission
+  check is not weakened. Red first: the node test (now prints the held reason) plus a unit test on the founding's
+  candidate reading. Then the (p1) gate, rec.py 'p1', land, tell Dagda; then (s1), then (c1) with the Kvasir contract
+  (ACCEPTED: its own commit, no debug check). Earlier, 18:05Z: RUNNING, two claims, one Pi each (scripts in build/, logs beside them):**
+  (i) simfix resume on bc557624 (build/gate-resume.sh, claim simfix-san, until 21:59Z): bc557624's two tests named
+  in release, then whole-suite ASan+UBSan and TSan, then docs; build/simfix-resume.log ends "exit N". Green: squash
+  1bd1710f+bc557624 onto develop (build/simfix-msg.txt), push, follow CI, counts (release 3240 from the cut gate,
+  asan, tsan) to the coordinating session, then land (g4). (ii) build/p1-why.sh (claim p1-why, until ~19:35Z):
+  Recovery.AWipedNodeOfTwoRecoversFromItsOnePeer plus the roster test on wt-lone (build/p1-why.log), then the
+  guards on develop (build/p1-guard.log). Release each claim when its job ends.
+  (p1) mechanism, drafted, goes to the coordinating session with the red BEFORE any fix (its ruling): an attempt
+  needs a majority of its set (caspaxos.cpp:752) and a catching-up node refuses its own vote, so in a set of two the
+  catch-up read can never commit. Recommendation: the catch-up read commits on min(others, n - majority + 1) of the
+  others, the pager's enough() count (agreement.cpp:3758), the node itself counted as it installs at the read's
+  ballot. Safe: those others meet every majority this node was in; with it they make a majority above every promise.
+  Same as now for 3 and 5 nodes, 2 instead of 3 for 4, and 1 instead of an impossible 2 for 2. Then 17:50Z: The lab LAN dropped from the Mac at 17:10-17:20Z (a host rebooting; node loss, not
+  the security sweep, which changed nothing on the ssh path). Live nodes now drop inbound by default, so any new
+  listening port goes to the coordinating session first. Cut: the
+  simfix gate (release 3240 of 3240 PASSED; ASan was running, its log ends mid-test, no error), and the (p1) guard
+  run (still compiling, stopped as unclaimed). Resume script build/gate-resume.sh (sanitizers and docs only, plus an
+  optional named filter for bc557624), waiting for the claimed Pi that holds the warm ASan tree (wait simfix-san; the board holds one wait a session, so
+  a second wait replaced the first: the coordinating session's board fault, for board 0.8.0; hold one wait at a time). (p1) mend run (65 of 66): ONE RED, Node.AKeptIdThatLostItsRosterDirectory-
+  RecoversFromItsPeer, 30 s, its roster reads "this acceptor is catching up". Mechanism suspected, not yet proven:
+  in a set of two, catch_up_on's committed read needs a majority of the set (2) while the catching-up node refuses
+  to vote, so a wiped node of two never catches up; the pager's enough() already asks only n - majority + 1 others.
+  194849e0 on the branch: the test now prints the held reason, and Recovery.AWipedNodeOfTwoRecoversFromItsOnePeer
+  (sim, stepped) is the red; run it first, then report to the coordinating session with a recommendation before any
+  fix (the design question: catch-up's read counting this node as it installs at the ballot). (s1) red written on
+  feature/served-recover-deadline (6f1b6048, build/wt-served), branched from (p1). (c1) PLACED IN 0.16.0, after (s1)
+  (the coordinating session for Mimir, 17:50Z): agreement.h states that an acceptor's votes never depend on its wall
+  clock, with a stepped test (out of bounds, and issuing() false: it still promises and accepts, and a peer's change
+  commits on it); no behaviour change, does not hold the tag. Same branch, separate commit (the coordinating
+  session, 18:15Z, from Kvasir's bus error on 92b859af, its fault and mended): ~Agreement (agreement.h:684, "Ends
+  every call in flight") gains the contract that take_back_all() (agreement.cpp:2521) posts each call's ending to
+  the caller's executor, run after the destructor returns, so the caller stops or drains that executor, or keeps
+  what its completions capture alive, before destroying what they reach; the same in the 0.16.0 changelog's
+  upgrade notes and docs/upgrading.md. A debug-build check was asked to be considered: view to give with the (p1)
+  report: Dannan cannot see the lifetimes of a caller's captures (the bad reads are in the caller's callbacks), and
+  ASan on hosted CI finds it, so none is proposed. Earlier, 16:20Z: Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
+  clean, build/g4-gate-count.txt; lands after the whole-suite sanitizer runs are green via land.sh with
+  build/g4-msg.txt (written) and rec.py 'g4', tell Ath], (p1) lone-genesis recover [reds all seen (Recovery 5 of 5,
+  node and unit 8 of 8 on the stubs); the first mend run had 4 failures, causes found and mended in 6cfbc76f:
+  recover_roster's deadline was 10 s against recovery_wait's 11 s (both node timeouts); the hearing-nobody test
+  withdrew live peers' adverts, which they republish (1 and 2 now stopped first); NodeSettings count 94. 2ad905f7:
+  agree::recovery_deadline(step) derives the deadline in one place, with its test (the coordinating session's ask);
+  the refusal by name already has Recovery.ADeadlineWithinTheWaitIsToldAtOnce. RUNNING on a claimed Pi (claim
+  p1-mend2, build/p1-pair.sh): the named filter on wt-lone (build/p1-mend2.log), then the two guards on develop
+  without (p1) in build/lone-guard (build/p1-guard.log; must be green there). Then the gate, rec.py 'p1', land
+  with build/p1-invariant.txt in the message, tell Dagda], (s1) served-gate recover deadline [the coordinating
+  session's ruling: own branch straight after (p1), node-level red first: ServedGate::recover_space gives
+  Agreement::recover ServedGatePorts::deadline (10 s), always within recovery_wait, so a space registered when
+  the gate finds a restore never recovers and is held for good. Only reached when the space is served before the
+  gate's read (ARestoredStateDirectoryRecoversBeforeItsSpacesVote serves after start, so it never meets it). Red:
+  two nodes sharing "test", B's served-spaces record restored, "test" served on B before start. Fix with
+  recovery_deadline; the only other caller is recover_roster. Not in 0.15.0, so no Fixed entry], (g6) [red
+  written; develop via REMOTE=wt-chain2 tree build/wt-g6, then 0.14.2 tree build/wt-g6-0142], (g5), then parts 6,
+  3 (with the founders fix), 2, 4, 5, 7. Hosted 51806413916 on develop 3fa74943: GREEN, every job.
+  HOSTED CI RED on develop 211b448b (run 51799279190): asan on both arches, LeakSanitizer at exit in
+  SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound. (g3)'s in-flight call is answered "the node is stopping"
+  during ~SimNodes, and the test's `out` was declared after `nodes`. Test defect; approved fix on
+  fix/sim-outcome-lifetime (build/wt-simfix):
+  - 3fa74943 on develop (audit of every sim_*_test.cpp and node_test.cpp: 8 sim_nodes tests and 4 helpers, the
+    sim_return and sim_hold Beds, 11 node_test tests, the founding test via shared_ptr; CHANGELOG and
+    upgrading.md say a pending completion runs during the Agreement's destruction). It went on before any build;
+    the coordinating session: squash only after a green build and gate. Hosted 51806413916 on it: green.
+  - On the branch, NOT LANDED: 1bd1710f (holders left below their node made safe: began by value, the map's value
+    by value, b_started above Io, ARestart's meeting armed after its last early return); bc557624 (two failure
+    paths end instead of hanging: Time.AfterAndA's opener and ARestart's let-go guard after the node).
+  - RUNNING: gate of the branch at 1bd1710f with SAN="address thread" (release suite, whole-suite ASan+UBSan and
+    TSan, docs) on the g6-red claim, build/simfix-gate.log. Then bc557624 once: its two tests named, same claim.
+    Counts to the coordinating session; squash 1bd1710f and bc557624 after.
+  - Why the local (g3) ASan 50/50 missed it: same ASAN_OPTIONS and LSan as hosted, the run reached exit, but it
+    was a chosen 50-test filter without the SimNodes tests. build/gate-remote.sh now runs SAN= over the whole
+    suite as tools/ci.sh does. The (g3) record in COMPLETED.md is corrected.
+  (p1) PLACED IN 0.16.0 by the coordinating session 2026-12-25, Dagda's find (Manannan's): a wiped node alone in
+  its genesis set, inside a larger cluster, finishes recover() alone and votes from an empty store.
+  Recovery::alone() (agreement.cpp:3794) counts an empty advert map as alone; SlotPager's "nobody" (3638) is
+  taken as nothing to catch up (3827). The same hole one level down: a wiped node can compare-and-set a roster
+  of only itself on the genesis-served roster register. View sent before code (alone() only on a founded
+  roster held durably naming this node alone; "nobody" a failure with its reason; a node still recovering is not
+  counted for the upgrade founding; four reds on stepped time); proposed its own branch
+  feature/lone-genesis-recover after (g4)'s gate, part 3 building on it. Waits on the coordinating session's
+  RULED 2026-12-25 (the coordinating session): accepted as set out, (a) to (c), the four reds each seen failing
+  first, (c) with its own forced case; feature/lone-genesis-recover after (g4)'s gate, before (g6); part 3 builds
+  on it. Additions: the refusal's reason names the explicit act that founds again a one-node cluster that lost its
+  store, documented in docs/guide; the changelog states it under "Changed". Tell Dagda when it lands.
+  RULED further 2026-12-25 (the coordinating session, "yes to both"): (1) after a whole-node wipe recovery is never
+  alone (the roster is a register in the same acceptor store); the explicit act is a caller option,
+  Agreement::recover(..., RecoverOptions{alone = true}), never a default, refused where the roster as learned (the
+  genesis set, the slot adverts heard) names another member; (2) Recovery.AClusterOfOneRecoversAtOnce keeps its name
+  and assertion, its setup gains the option, a new red beside it asserts the refusal without it; the setup change
+  goes in the changelog with the behaviour change, and the test commit says why. Condition: using the option logs at
+  WARN, naming the node and its statement that no other node can have counted its promises, and Status shows it once.
+  RULED further 2026-12-25 (the coordinating session, on this session's finding that node.cpp:905-911 serves the
+  roster space ready_if_empty, so a node that kept its id and lost its roster directory votes there from nothing):
+  the roster store is ready-if-empty only when this start created the node's identity; a kept id with an empty
+  roster store waits for recover() under the same alone rule. Same branch, same "Changed" entry, forced red seen
+  failing first. Conditions: (1) "this start created the identity" comes from the identity write itself, made
+  durable before the store is opened, never from the store being empty; a crash between creating the id and the
+  first vote restarts as a kept id and must recover (a lone new node states RecoverOptions{alone}), with its own
+  test; (2) the docs say where the identity lives relative to the state directory, and what each loss (whole wipe,
+  roster directory only, one space) does.
+  RULED further 2026-12-25 (the coordinating session) on this session's findings that init-custody creates the id
+  before the first start (supervise/node_program.cpp:403) and that every 0.15.0 node upgrades with no roster
+  directory: the mark is state/roster-kept beside node-id (node-id cannot take a field: a 0.15.0 reader refuses
+  anything past the id, so a rollback would not start; say so in the commit). Absent: the id never served the roster,
+  an empty store votes at once; present with the store empty: lost, it recovers. The gap (mark and roster directory
+  lost together, node-id kept) is documented with the kinds of loss. Forced tests, red first: a whole 0.15.0 cluster
+  upgraded together founds its roster; a custody node's first start votes at once; a kept id with a lost roster
+  directory recovers; a crash after the mark and before the first vote recovers (a lone node states alone). (c): the
+  roster proposal advert only once the roster store is ready; forced case held recovering, not counted, then counted.
+  Marking before the store's FIRST KEEP, not at its open: ACCEPTED by the coordinating session 2026-12-25, on
+  conditions: the commit states the invariant "no promise or vote leaves this node before the mark is durable",
+  names each answer the roster space gives without a keep (refusals, reads, repeated promises) and why it binds
+  nothing, verified in the acceptor code; the mark is fsynced with its directory (durable_replace_file). New forced
+  case: a Node built and destroyed unstarted leaves no mark, and its next start votes at once.
+  IN PROGRESS: build/wt-lone, feature/lone-genesis-recover, tip 38b7a686 (pushed), unbuilt until the runs
+  below. Written: agree mend; FileStoreOptions::before_first_keep; identity::roster_kept/mark_roster_kept;
+  cluster.agree.recover_alone (config, test, docs/config.md); Node roster hold and recover_roster() on the served
+  gate's deadline and retry; docs/guide/founding.md "Losing state, and recovering alone"; CHANGELOG "Changed";
+  node tests (unstarted leaves no mark; kept id lost roster held, not counted; recovers on the statement; crash
+  after the mark recovers; a 0.15.0 pair upgraded together founds; lost roster recovers from its peer); unit tests
+  (two for before_first_keep, one for the mark). The invariant text for the commit: build/p1-invariant.txt
+  (verified in agreement.cpp's judge and caspaxos.cpp on_prepare/on_accept).
+  RUNNING (build/p1-runs.sh, claim p1-reds on a second claimed Pi until 16:53Z, one remote tree REMOTE=wt-lone):
+  build/p1-red-agree.log ('Recovery.*' at build/lone-red, 39a20570), build/p1-red-node.log (node and unit reds at
+  build/lone-red2: the tip with the node mark and hold switched off, file_store hook off, mark stubs), then
+  build/p1-mend.log (all on wt-lone). The upgraded-pair and recover-from-peer tests are guards, green on the old
+  code too: say so. NEXT: read the three logs; fix compile errors on wt-lone if any; send reds, mend and commits to
+  the coordinating session; squash-ready commit message with the invariant and the node-id note; gate; rec.py
+  p1; land; tell Dagda. Release claim p1-reds when done.
+  (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
+  Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
+  after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
+  placed from the agreed roster at a sequence named in the founding request (genesis only before a roster),
+  behind a capability; else 0.17.0 with a documented limit. Dagda waits on neither. RULED 2026-12-25 by the
+  coordinating session: 0.16.0, folded into part 3; not a documented limit (breaks the 2026-12-24 order).
+  Conditions: (1) red first on current code, a cluster with a majority of its genesis set retired cannot found a
+  new space, then green; (2) forced: acceptors at different roster sequences, one refuses naming its sequence, the
+  founding retries and succeeds once they agree; (3) forced: a 0.15 peer without the capability advert gets the
+  genesis path only while no roster is founded, and is refused, never misplaced, once one is; (4) the wire step
+  behind the capability, in the NOTICE and changelog; (5) the paper amended for version 0 of an unrecorded slot. Answered 2026-12-25, no work asked:
   Dagda's L2 questions on using a slot's serving set as a head space's holder set (read yes but a hint; no
   set-change notice for a slot not served; catch_up does not gate the move and on_slots names no old set; one
   member at a time via the space's own Wanted; size and capability per space). Should Dagda ask for on_slots to
@@ -62,88 +527,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (g2) the owner's record: landed 48846a24 (record 9d41c730), gate 3226 of 3226, docs clean (COMPLETED.md). The
   narrower rule, ruled 2026-12-25 after "direct wins" failed the advert watch: newer stamp wins, or the owner's
   direct record when the held stamp is ahead of the wall; stamps clamped to wall plus stamp_tolerance. Follow CI.
-  (g3) IN PROGRESS, feature/cancel-schedule (build/wt-g3, off develop afe6d28a). Scope widened, ruled by the
-  coordinating session 2026-12-25: one type, contract::Cancel = std::function<void()>, and contract::Schedule
-  returns it; Agreement::Schedule, NodeConfig::schedule and WorkerPoolConfig::schedule become contract::Schedule;
-  Completion cancels its booked deadline on answer (forced: no live entry after finish()); Context::after returns
-  contract::Cancel (no [[nodiscard]]; a simulation's Context honours it). Every provider: the cancel is never empty,
-  safe from any thread, after the task ran and twice; once cancelled the task never runs and what it holds is
-  dropped. The consumer list from the code went to the coordinating session 2026-12-25 (Dagda, Kvasir,
-  Aonbharr, Mimir, Louhi, Lir, Anghammarad, Ath; none in Lugh, Manannan, Hearth, AthenaSIP, Fintan), which tells
-  them. The method is dannan::Time::after (context.h; "Context::after" was a misnaming), ruled to change
-  with the schedule. Branch (pushed): 5333bcd0 signatures and fakes, 11d380b4 the reds, 3f12865c the code,
-  c728229a the changelog NOTICE and docs/upgrading.md. Uncommitted in wt-g3 (compile fixes to the signature change,
-  also put in the red snapshot build/g3-red): agreement.h includes contract/completion.h; three more test fakes
-  (agree_prefix_read_cost, agree_store_page, agree_run_release) return a no-op cancel. Reds SEEN on a claimed Pi,
-  2026-12-25, each failing for its reason: CancelledWaits.AChangeEndedEarlyTakesBackItsDeadline ("the change's
-  deadline is still booked"), CancelledWaits.AnAgreementDestroyedTakesBackEveryWait ("a wait outlived its
-  agreement"), Completion.AFinishCancelsItsBookedDeadline (live 1, cancelled 0),
-  WorkerPool.OnAScheduleAStopTakesBackItsBookedTurn (live 1), TimeWait.ACancelAfterTheFireBeforeTheExecutorRuns...
-  (ran after cancel), TimeWait.ACancelDropsWhatTheTaskHeldAtOnce (still held). WorkerPool.OnAScheduleAStopWaitsFor
-  ATurnAlreadyRunning is the TSan red (plain build: undefined behaviour, it hung; its told-wait race fixed with a work
-  guard and run_one_for, accepted); OnAScheduleATaskMayStopItsOwnPool is a guard, green on the old code (record it
-  so). IocCheck: agreement.cpp's 'real timer' exception removed (unused since 5333bcd0). First green: 12 failures
-  (Agreement, RegistersTxn, Simulation, SimNodes): calls that end after their agreement has gone end through their
-  booked wait firing on the closed core, and take_back_all dropped them. RULED (the coordinating session,
-  2026-12-25): bring-forward, never drop. Core's book now keeps each wait's task with its Cancel; whichever takes it
-  out first runs or drops it (at most once); take_back_all cancels each wait and posts its task to the core's
-  executor; nothing is booked after the end. Uncommitted in wt-g3, with: Core::stopped(); the run's watch ends a
-  run on a closed core as "the node is stopping", not timed out; the fixture Ending and three forced cases
-  (CancelledWaits.AnEndWithItsExecutorStoppedStillEndsTheWaitingCall, AWaitFiredBeforeTheEndIsNotBroughtForwardAgain,
-  AFireArrivingAfterTheEndRunsNothing); the stopping reason asserted in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds
-  and Agreement.OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem. Rerun 2026-12-25 03:50Z: 134 passed, 3 failed:
-  those two (the call never ends: a waiting change's end is not yet brought forward on that path) and
-  RegistersTxn.AFacadeSaysItsAgreementHasEndedWhileWorkIsUnderWay (under_way still true after the end). Found: a
-  wait booked after the end was dropped (a brought-forward lock wait's look, its read's run watch and retry). Fixed
-  and ACCEPTED by the coordinating session 2026-12-25: (a) a wait asked for after the end is posted at once, never
-  dropped; (b) AFacadeSays... now asserts the work under way ends as stopped (changelog "Changed" entry and
-  docs/upgrading.md, beside the NOTICE, which now says bring-forward). Its further conditions, done uncommitted in
-  wt-g3: (i) Agreement::brought_forward() reads at_end and after_end counts; the sim Cluster keeps each crashed
-  agreement's reader and on destruction expects after_end <= max_after_end (64: watch, one retry, a lock wait's
-  look per call in flight); OneThatGoes and ACallWaiting also step to idle within 100000 steps (the measured
-  figures, printed to stderr for now, go to the coordinating session, then the print goes); (ii) ~Run answers an
-  unfinished run "the node is stopping" on the caller's executor: forced case
-  CancelledWaits.AnEndWhoseExecutorNeverRunsAgainStillEndsTheWaitingCall (Ending fixture now answers on its own
-  io context and owns the agreement's by unique_ptr). Condition-2 red SEEN 2026-12-25 on build/g3-red2 (~Run a
-  no-op): agree_registers_test.cpp:3184 "the call never ended". Wide named run on wt-g3 (Agreement, Registers,
-  Simulation, SimNodes, CancelledWaits, TimeWait, Completion, ContractCompletion, WorkerPool, IocCheck, Node,
-  Placement, Invariants, CounterCheck, SeedSending, FormerMember, GivingWay): 513 of 513. Measured after-end
-  counts over 2087 crashes in 698 clusters: 0 in all but two, 2 and 1 at most; OneThatGoes: 1 brought forward
-  at the end, 2 after, idle in 1 step. max_after_end tightened to 16, the figure stated in its comment; the
-  stderr prints removed. Committed ac311b9f, pushed. NEXT: the sanitizer runs on a claimed Pi (build/san-run.sh,
-  SAN=address|thread). ASan, 2026-12-25: TimeWait.AWaitOutlivingItsIoContextIsLetGoCleanly passed under ASan on
-  build/g3-red: NOT a red (the branch changes time_wait.cpp only for a cancel after the fire; this test fires
-  nothing). It is a guard, green on the old code, named so in the record beside OnAScheduleATaskMayStopItsOwnPool.
-  ASan plus UBSan on wt-g3: 50 of 50, no report (CancelledWaits.*, TimeWait*, Completion*, ContractCompletion*,
-  WorkerPool*, the three destroy cases). Reported; the coordinating session's verdict: conditions 1 to 3 met.
-  TSan red SEEN 2026-12-25 12:25Z on build/g3-red: WorkerPool.OnAScheduleAStopWaitsForATurnAlreadyRunning,
-  heap-use-after-free, the turn still in WorkerPool::run (worker_pool.cpp:285) locking the pool's mutex after the
-  test freed the pool (sched_worker_pool_test.cpp:445); full report build/g3-tsan-red-full.log. NEXT: the same
-  50-test set under TSan on wt-g3 (same claim), then report, merge develop's tip, gate once. The
-  conditions, each a forced case: (1) a call so ended answers with the agreement or node gone as its reason, never a
-  deadline: assert it in RegistersTxn.ACallWaitingWhenTheNodeGoesStillEnds and one sim crash case; (2) a
-  brought-forward task touches only the closed core: CancelledWaits and the destroy cases under ASan once, and TSan;
-  (3) executor stopped first, then the agreement destroyed: the waiting call still ends (say which: the posted task
-  runs when the executor runs again); (4) at most once: the fire taken by the book, then the end, the task runs
-  once (and the reverse); (5) name the guard as a guard. Then: the sanitizer runs, gate once after merging develop's
-  tip, rec.py key 'g3', land, counts to the coordinating session, follow CI, tell it the shape is final.
-  (g4) Ath's conditional forget, 0.16.0, after (g3) (the maintainer, 2026-12-25; Decisions): Registers can forget
-  a name only when it holds no value, answering declined otherwise; RegisterOp carries it for apply(). Own branch,
-  red first (a clear, another node's change, then the conditional forget declines and the value stays), gate,
-  squash. Tell Ath the final shape before it lands. Worktree build/wt-g4, branch feature/conditional-forget off
-  develop 08d0ed3d. The coordinating session's conditions: the red is the clear-then-forget burying a lock another
-  node took in between, forced by step, not timing; the decline answers with evidence (the value held as
-  Outcome::values), never a bare false. Shape in hand: RegisterOp::Kind::forget_if_absent = 5 with its static,
-  Registers::forget_if_absent(), forget_on's only_absent passed; the forward codec (decode_forward) takes kind 5,
-  with no value and no expected. Branch (pushed): 2ac168d7 the reds (registers, forward, codec; the code a stub
-  made as plain forget), a4fbb64e the code and docs (CHANGELOG, guide/transactions.md, upgrading.md), 2281bebc the
-  coordinating session's extra case ARepeatedConditionalForgetDeclinesOverAValueWrittenAfterTheFirst (node 0's
-  first round tuned to 20 s, the repeat held while member 3 writes). Shape accepted, Ath told. Red snapshot
-  build/g4-red (stub plus all six tests). Reds SEEN 2026-12-25 (build/g4-red-full.log): five fail on the stub for
-  their reasons, the guard passes; ARepeated... failed in its setup there (no silent-member pass), so a second
-  snapshot build/g4-red3 (the pass, an unconditional forget) shows it at its point: the repeat commits over "w"
-  (agree_registers_test.cpp:1313). Green on wt-g4: Registers.*, RegistersTxn.*, Notices.* 63 of 63. Then at the develop merge add kind 5 to (g3)'s NOTICE beside Time::after;
-  gate, rec.py 'g4', land.
+  (g3) the cancellable schedule: LANDED 92b859af (record 211b448b), gate 3240 of 3240, docs clean, TSan and
+  ASan plus UBSan 50 of 50 (COMPLETED.md). Hosted CI for 92b859af followed (build/ci-92b859af.log).
+  (g4) Ath's conditional forget: LANDED 2026-12-26 as one squash, gate 3246 of 3246, docs clean (COMPLETED.md).
   (g5) IN 0.16.0, after (g4), before part 6 (the maintainer, 2026-12-25: "Dannan 0.16.0"; Decisions). Dagda's ask, background work under user load (the maintainer's ruling
   to Dagda: a reserved share for background work, never zero; all of an idle node; rising with the backlog to
   about half). Read on develop, all three holes are real: RequestScheduler::data_loop (scheduler.cpp:450) serves
@@ -169,7 +555,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   speculative 10% each (the law gives the loader "a reserved share of its own"), bound 50% for the two together;
   each a documented ShareConfig option, zero refused. The docs' worked example is Dagda's rise driven through a
   Demand: to the bound at once while any object is on its last copy, else with the fraction below copy count.
+  ADDED 2026-12-25 (Mimir, through the coordinating session, accepted): every agreement call goes as control
+  (node.cpp, the Agreement::Call hook passes FrameType::control), so a consumer's catch-up or background read is
+  never in a lower class. Agreement::Call gains a class; an agreement read and catch_up take an optional class,
+  control by default; votes, commits and sweeps fixed at control. No wire step: every message carries its class
+  byte, the answering scheduler queues by it and the session answers in it. API and ABI, in (g5)'s NOTICE. Two
+  more reds: a read and a catch_up named loader queue behind control on both nodes; under a steady foreground
+  load a read named loader is still served within its floor on the answering node (governed by the share).
   NEXT: the reds on feature/fair-shares off develop after (g3) lands; code after (g6)'s report.
+  (g6) RED WRITTEN, feature/split-heal-time 856ab583 (build/wt-g6): SimNodes.ASplitShorterThanTheExchangeBudget
+  HealsWithinDeadAfter, 3 nodes, {0} cut off 2.7 s, then everyone knows everyone within dead_after (2 s), seeds 1
+  to 10, each seed's figure printed. The same test on 0.14.2 in build/wt-g6-0142 (uncommitted, the bar). To run
+  both on a claimed Pi after (g3)'s gate.
   (g6) 0.16.0 CHECK, a consumer's report (Ilmarinen, 2026-12-25; log ../ilmarinen/build/scratch/diag-world.log):
   on develop's simulated nodes a 2.7 s split leaves the three nodes not all knowing one another for ~27 s after the
   heal; passes on 0.14.2. Reading: exchanges sent as the split began are lost, and the membership pass ends only
@@ -183,28 +580,77 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   node that is down and never fails it, where the real transport fails it; a caller with no deadline of its own
   waits for good. Dagda proved it in its own fixture (red ce4160fd3, green 7d7e700c2 on its branch) and wraps it.
   To do: a red in Dannan's own sim tests first, then the maintainer's yes before any change.
+  (5d) 0.17.0, APPROVED by the maintainer 2026-12-25 ("Yes, in 0.17.0", relayed by the coordinating session) (Lir via the coordinating session, 2026-12-25, plan only, no
+  code before 0.16.0 is done): the admin kit's password sessions (PasswordSignOn) are known only to the node that
+  gave them, so behind a name any member answers, sign-on breaks. Proposed and sent: a sealed session token (subject,
+  scopes, expiry, session id) under a key derived from the cluster secret through the crypto ports, verified by any
+  member with no storage; sign-off through a small agreed register of revoked ids until expiry; failure counting
+  stays per node, stated in the admin guide. A kit API change, so 0.17.0. Notes from the coordinating session:
+  sealing and revocation behind the crypto and store ports; no token field on any page. Also in (5d): POST /session
+  checks no Origin on the server today (only JSON-only plus the cors_origins preflight, api.cpp:795, sign_on.cpp:574);
+  add a 403 for an Origin present that is neither the request's own scheme and Host nor in cors_origins.
+  The rule, as corrected by the coordinating session from Lir's case (a TLS-ending front passes plain HTTP, so the
+  browser's Origin is https://name while the kit sees http with Host name; no trusted-proxy header): accept an
+  absent Origin (programs); "https://" + Host whatever the listener's scheme; "http://" + Host only where plain
+  sign-on is already allowed; any origin in cors_origins; refuse the rest with 403. The TLS-ending front case is
+  in the tests, red first.
+  (5e) 0.17.0, admin routing (the maintainer's ruling 2026-12-25, relayed by the coordinating session: real paths,
+  no hash or query routes, the base injected, refresh and hard links work, no exceptions). Tir Admin and the library
+  bring ONE design for how the shell is given its base; the kit's side was sent to Tir Admin (a configured base; the
+  shell page for every path under it that is not an asset or an API route, spa_fallback; the base written into one
+  placeholder in index.html at serve time, no-cache with an ETag over the written bytes). Nothing built before the
+  coordinating session accepts the design. The manifest-base rule was withdrawn, so the guide keeps "/session".
+  Design (c) is Tir Admin's draft 4 (tir-admin build/designs/admin-base.md); the kit's answers went to Tir Admin:
+  a base option on the kit's Api over every route; health and ready at the root; StaticSite decides on the segments
+  as sent, with reserved prefixes, a dot never an extension, %2F never a separator (static_site.cpp:139,
+  server.cpp:94). Reds written, NOT RUN, on feature/spa-dotted-path (build/wt-spa, bc86b17f, 7af7fd4b, a95edee5).
+  ACCEPTED by the coordinating session: http_static_site_test.cpp:272's premise restated against a reserved assets
+  prefix (the test stays), named in the commit and the 0.17.0 notes since it alters StaticSite for every site.
+  The reds run once (c) is accepted, with no cores taken from 0.16.0.
+  Draft 6 (with the coordinating session for acceptance) adds: on the kit's admin site a file is served only under a
+  reserved name (assets/, the module's prefix), every other path under the base answers the page even if a file of
+  that name exists (a StaticSite option; other sites keep looking files up); health, ready and session stay
+  reserved under every base (404 there), health and ready served at the listener's root only.
+  DESIGN (c) ACCEPTED by the coordinating session (draft 6 plus: 405 for other methods on a screen path, a named end
+  for the slash-form manifest, %2F shown on the trial before relied on). The kit's part is 0.17.0, after the 0.16.0
+  tag; the reds on feature/spa-dotted-path run first. Item 7: on admin pages nothing outside the reserved names
+  answers a file; StaticSite keeps file lookup as an option for other sites.
+  Rulings relayed by Tir Admin: only "." and ".." are special ("..." passes unchanged, page and API parameter); any
+  method but GET or HEAD on a screen path is 405 (both now reds, 482054d8); the manifest's "entry" and "password"
+  without a leading slash (the console refuses the old form from its 0.2.0): docs/guide/admin.md's "/session"
+  example changes with the kit's 0.17.0 change. The one reference: tir-admin build/designs/admin-base.md.
+  Later rulings (the coordinating session): one base per listener (no list of mounts); a registered route always
+  answers before the fallback, a catch-all included: NOT met today (the router takes the first fitting route in
+  registration order, server.cpp:85-116; StaticSite is a tail route), so the fallback ranks last, with its own red;
+  user apps follow the same rule (the maintainer), so base, filled page and reserved names are StaticSite options,
+  the admin site one user. "metrics" reserved like health and ready (root only). The "~" escape (G), narrower form,
+  awaiting the coordinating session's confirmation: on routes that mark it, in the admin kit's Api, a captured decoded
+  parameter matching ^~+(|\.|\.\.)$ loses one leading "~"; red: "~","~.","~..","~~","~~." give "",".","..","~","~.",
+  and "~bob","~foo.","~~x" unchanged; an unmarked route gets all unchanged.
+  Route order refined (Tir Admin): the site is last of all, after other tails too (the router's last place); red: site
+  added first, then /v1/{path...}, GET /v1/nope answers the catch-all's 404. J (Hearth, not yet ruled by the
+  coordinating session): a GET route conditioned on named media types in Accept (q > 0, profile matched when named;
+  */* and none do not fit), the rest falling to the page; the router sets Vary: Accept on both answers (and 304s).
+  Answered: fits 0.17.0, in http::Router.
+  ALL RULED (the coordinating session, relayed by Tir Admin): the narrower "~" form accepted on marked routes; J
+  accepted with a red for each answer, Vary: Accept on every answer at such an address, 304s included; "metrics"
+  reserved; the site last of all. The reference is now tir-admin docs/admin-base.md; items 7 and 2 are Dannan's.
+  WAITING on Dannan 0.17.0 and the library (the maintainer, relayed): Anghammarad 0.2.0, Louhi's release on Dagda
+  0.9.0, Aonbharr's first install. So (5e) leads 0.17.0, straight after the 0.16.0 tag.
+  (5c) 0.17.0 list, for the batched round's design (Mimir, 2026-12-25, not blocking 0.16.0): a "background" mark on
+  a batch, so the acceptor charges its promise and accept work to the speculative share (expiry removals). First
+  view sent to Mimir, not a decision: the mark changes when the work is done, never whether (no refusal, no lost
+  vote, the caller's deadline kept); one class per batch; a caller's change meeting a pending marked batch on one
+  name promotes that batch to control (priority inheritance) rather than overtaking it. Mimir's point for the
+  design: promotion moves the whole batch, so a caller can wait behind every other name in it; promoting only
+  the touched names' work fits only if one vote per batch allows it. Mimir's side: its
+  build/designs/write-path-rethink.md sections 4.4 and 6 (g), not yet approved by the maintainer.
   (5a) 0.17.0 list (the coordinating session, 2026-12-24): owner-signed NodeRecords in certificate mode, signed by the
   node's own key under the P0 order (never RSA), checked on observe, with a wire version step; key mode's docs say
   records are trusted to every key holder.
   (5) 0.17.0 candidate, a consumer's ask (AthenaSIP, 2026-12-24, not blocking): dannan::config reads toggles only in
   lower case; YAML 1.2's core schema also takes True/TRUE/False/FALSE. Put to the maintainer at 0.17.0 planning;
   AthenaSIP keeps a migration-note line meanwhile.
-  (g3) RULED by the coordinating session 2026-12-24, in 0.16.0 after (g2), before part 6, red first. Kvasir's finding:
-  Run::arm_watch's closure (agreement.cpp:1727) captures the run's strand by value, so a schedule that keeps closures
-  past the io context destroys a strand after its io_context (the teardown crash). Mend: the closure holds only the
-  Watch and takes the strand from the run when it fires; Agreement::Schedule and NodeConfig::schedule return a cancel
-  function, always (no empty "cannot cancel": 0.16.0 breaks the API anyway and an optional path would go untested);
-  a run cancels its wait at finish, stop() cancels every wait, retries and sweeps likewise; Node::after returns
-  TimeWait's cancel. TimeWait::cancel() must also mean "never runs": today fire() posts the task and a cancel before
-  it runs is too late; the posted task checks the cancel under the same guard. Forced reds: no pending entry after an
-  early finish; a clock destroyed after the io context clean under ASan, TimeWait's own executor and strand included;
-  stop() cancels a retry; fire then cancel before the executor runs, the task never runs. Consumers told by the
-  coordinating session: Kvasir (its schedule, LedgerCommits::send), Dagda (sim_nodes.h:341). WorkerPoolConfig::schedule
-  (Aonbharr's tests pass one): same rule; show from the code that the pool drains what it booked at stop and holds no
-  io object, or give it the cancel shape with a teardown red: it takes the shape (the booked turn outlives stop();
-  the alive flag is check-then-use across threads). The coordinating session's two points: never call the consumer's
-  cancel under the pool's lock (take the handle, unlock, cancel); stop() waits for a turn already inside step(),
-  forced with a turn held there while stop() runs, clean under TSan. The changelog names the API change.
   (4) Anghammarad asked how to make an epoch fence over agree::Registers; answered (advice only, the coordinating
   session rules): a confirm before a batch is not a fence, the commit record must check the epoch in the same
   agreed operation (transact, or change with a guard); raise by compare_and_set through apply().
@@ -1407,6 +1853,259 @@ once they are on apt.
 
 ## Decisions
 
+- **A test's set of two has a known first member (2026-12-26).** Node ids are random, and by the deciding rule the lower
+  of two decides, so a test that does not fix the order passes or fails by luck. A set of two may also answer a change
+  as made while only its first member holds it; the second is still sent its copy, and a test waits for that copy.
+- **Who finishes a step left half done (2026-12-26).** Any member that sees a vote out of its newest version gives the
+  proposer between one and two heartbeats, at random, then completes the step itself. Reason: 4.6 asks this of a member
+  whose lease cannot be renewed; doing it always needs no lease, is safe by the step's own count, and leaves nothing
+  half done where no one happens to want a change.
+- **The chain has two messages (2026-12-26).** A step's ask, and the fence's question of 4.6 asked at each heartbeat. The
+  question also spreads records and acknowledges versions, so there is no message to fetch or to announce a record: a
+  node that has learnt a record asks at once, and one asked by a node ahead of it asks back. Pacing counts the same
+  acknowledgement as the fence. An answer carries at most 1 MiB of records, one at least. Reason: one way for a record
+  to travel is one way to check, and a chain that grows for ever must not be sent whole.
+- **A change that would not read back is refused before it is proposed (2026-12-26).** `encode_change` reads its own
+  bytes and throws where they differ from the change (a text over 65536 bytes, say). Reason: a voter never refuses a
+  record for what it says, so a chosen record that nobody can read would stop the list on every node for good.
+- **Reading the chain is total (2026-12-26).** A record that does not fit the list before it (retired twice, joined
+  under an incarnation already retired, a hold ended that is not there) keeps its place in the chain and has no effect,
+  and does not move the placement version. Reason: a voter never refuses a record for what it says, so every node must
+  read any record alike. A record of a kind this build does not know stops the list at the version before it, and the
+  node says which (`ListReader::unread`): it must not place by a list it has only partly read.
+- **Placement reads every per-system field but the stored format (2026-12-26).** Reason: the design says a `system`
+  record moves placement "if it changes a field placement reads"; who can read a format is a matter of capabilities
+  (4.11), and an upgrade of a format should not restart repair. To be held against 4.11 when step 4 is built.
+- **A member whose chain differs is named, and does not end a step (2026-12-26).** It is not counted, the operator is
+  told, and the rest go on where they are a deciding half. Reason: the step is safe by its own count, and otherwise one
+  damaged member would stop every change of the list.
+- **A damaged chain file is refused whole; only an entry cut short at its end is dropped (2026-12-26).** Reason: an
+  entry cut short was never answered on, while any other damage may be a vote given, and a member that has forgotten a
+  vote must not vote. Opening writes the file afresh, because a sync that succeeds after one that failed proves nothing.
+- **A removal also stops the setting it came from (2026-12-26, entry 135; sent to the hosts).** Removing an administrator or a
+  token writes, in the same change, an ordinary record that the setting of that name or token hash is stopped, under
+  a key made from the kind and the name or hash alone. Reason: without it a cluster founded again, or a node that
+  never saw the removal, would seed the removed name from its own setting. The cost: a removed name never works from a
+  setting again, with a new password either.
+- **A set's first member is not recorded in the set (2026-12-26).** `ReplicaSet::nodes` has one order on every node
+  (by id, until the list gives it with formations at step 5), and its first breaks an even tie. A field of its own
+  would change the store port now and again at step 5, which the design rules out. A node of an earlier version counts
+  otherwise (its recovery and paging can miss an exact half), so build step 1 reaches `develop` only with the founding
+  that keeps such nodes out: a cluster on contract 2 is founded anew, and another founding is refused at the
+  handshake. No patch of 0.15 may carry it.
+
+- **2026-12-26, break-glass (the maintainer's ruling, relayed by the coordinating session):** "Removal stops it". A
+  node's own setting that names a removed administrator grants nothing there once the removal has reached the node; a
+  cut-off node honours it until then. Reason: a removal that a file on one node undoes is not final.
+
+- **2026-12-26, a hand-over's ballots (this session's, on Mimir's finding):** a value a former member brings carries the
+  ballot it was accepted under, and the hand-over orders the values of one key by formation, then ballot. Reason: two
+  members can bring one version, one proposed only and one decided, and without the ballot an acknowledged write can lose.
+
+- **2026-12-26, a transaction's lost verdict (this session's, to be put to Kvasir):** a transaction's reference names
+  the formation it was made in, and a record not found after its set opened again with a loss newer than that
+  answers `lost`, not `aborted`. Reason: the lost record may have said committed, and undoing one half of a committed
+  transaction is worse than leaving it; the engine resolves nothing there and the host decides.
+
+- **2026-12-26, the administrators' seed (entries 124 and 128, from the hosts' conditions; this session's wording, on
+  its way to the hosts):** only the node that ran the founding act seeds, and never of itself once restored or its
+  stores lost, since a second seeding's new stamps would beat later edits; an operator starts it then. A seeded id
+  comes from the founding's id and the sign-in name, since a place in an edited file would give one id to two people.
+  Administrators held before an upgrade in any form stop the seed and are carried over once, by that same node (Macha,
+  Manannan; entry 132).
+
+- **2026-12-26, administrators (the maintainer's ruling, relayed by the coordinating session).** Removing one is final:
+  a record under a random id, whose removal beats any later edit; adding the person again makes a new id. The kit's
+  administrators space holds nothing else that is removed, because the store's policy of keeping markers covers the
+  whole space (Dagda). The seed is written once, at founding (Mimir), under ids derived from the founding's id.
+  Reason: a seed read at every start brings a removed administrator back. Break-glass stays a node's own.
+- **2026-12-26, the eighth pass over the cluster draft.** A name's claim is also given up when the thing asks for no
+  name; versions compare with three answers and "cannot say" frees nothing; decided answers carry the lease wait
+  still running (Ath), a field owed in the contract's headers.
+- **2026-12-26, the found-over answer checked at 0.12.4 and 0.13.1, by reading.** Neither build sweeps the state
+  directory, so the new build's files beside theirs are left alone.
+- **2026-12-26, the seventh pass over the cluster draft.** Any node may give up a renamed thing's old claim, by a
+  one-key compare: the claim's value carries the version of the field that asked, and the node's copy must cover a
+  later version, ask for no such name, and have its new name decided (Aonbharr's proposal; the last two conditions
+  are this session's). Reason: only the node that made the change knew the claim could go, so its loss held a name
+  for ever; and "later" alone would free the old name before the new one is won. An absent thing frees nothing,
+  only its removal's marker does. No removal's record is dropped between the decision that ends a seat and the end
+  of the opening that replaces it, and a carried store counts as state only where the old formation could not
+  consent (Dagda). A node adopting a newer founding may have its state chosen only for a set no formation has opened
+  since that founding. Reason: it may hold the only copy; where a set has opened, a removal may have been dropped.
+- **2026-12-26, Lir's administrators (relayed by the coordinating session as the maintainer's ruling).** They live in
+  a merged space, the later write wins; a removal reaches a cut-off side when the sides meet, and that gap is
+  documented. The port they are read through stays Dannan's, extended after the admin routing and page base.
+
+- **2026-12-26, the sixth pass over the cluster draft (the hosts' conditions).** "Seen to hold a removal" is of one
+  incarnation of a member and ends with it (Mimir), and a new incarnation's seat starts from what its opening gives
+  it, its old store answering no ask and no promise. Reason: Mimir's condition alone leaves the case where the
+  others dropped the record first, since a member may take a value at or below its floor in the answer to an ask of
+  its own, and a restored member would give it the removed one. Any end of the wait after a change was sent is
+  `timed_out` with `not_known`; `cancelled` is only before anything was sent. Reason: a caller branches on one word
+  for "it may yet land" (Ath, Macha). What a returning node brings is late by its position against the dropped
+  frontier, never by its time away (Manannan, Dagda). Reason: position is what says a removal can be undone.
+
+- **2026-12-26, a host may register its own acts on the operator's loopback route (the maintainer's ruling, relayed
+  by the coordinating session, 16:52Z).** The host names them at start and the node routes them behind the check
+  of the node's key. Reason: a waiting node holds its state directory, so no second process can open it, and a
+  host's command (Ath's `volume create`, `keep` and `end`) needs the same way in as the node's own acts.
+
+- **2026-12-26, the fifth pass over the cluster draft (Dagda's read of the fourth; design 4.7, not built until the
+  model passes).** Four rules of a removal's record change, each on a schedule Dagda worked by hand. One: "holds
+  the removal" and "stands past it" are by ballot, never by count (the record at the decided ballot or above; a
+  value or a whole offer accepted above it); a lower-ballot copy and an offer not yet whole are not counted, and a
+  member drops only a record it knows decided. Reason: either copy can be replaced or put back, and the removed
+  value then comes back. Two: a record is offered together with the members its holder has seen hold it. Reason:
+  without it one restart sends the record round the members for ever. Three: the answer to a close carries the
+  records, and the opener counts a record as "nothing" at its ballot. Reason: else an opening decides a removed
+  value again. Four: a key read and not changed is named by its decided state, a value or "nothing held", and
+  "nothing held" is one kind, held by a member with nothing at the key or with a record there. Reason: a member
+  cannot tell a record it dropped from one it never held, and "dropped everywhere" cannot be known without every
+  member; this replaces the three kinds decided earlier the same day. It is reasoned by hand only (the offer's
+  read is its prepare, so a decided value is seen by the half that reads) and is the rule the model is told to
+  break first. A host that must tell "removed" from "never written" writes a value of its own.
+
+- **2026-12-26, the old build opens over what the new build writes (the found-over revert; answered to the
+  coordinating session).** Two rules for the build. One: the binding and every other record of the new founding
+  (the list's chain, the fence, formations) are files of their own under names no released build opens. Two: until
+  the separate layout move the new build does not rewrite, rename or remove a file the old build owns (the node's
+  key, the roster's state, the agreed sequence); it reads them at the act and writes beside them. Reason: the
+  maintainer's "Acceptable, keep newer aside" needs a node put back to the old build to find its state as at the
+  act; the released library opens its state files by name and never lists its state directory (read in the
+  present tree, not at the 0.14.1 tag; the proof on a copy is the check). The found act's tests (step 2) hold it:
+  the old readers open a directory the new build has written, as it stood at the act. The stores are Dagda's.
+
+- **2026-12-26, the web standard's codes and the short spread (relayed by the coordinating session as the
+  maintainer's words: "Contract wins, with explanations in standard form in the error body"; "Both").** The admin
+  kit's statuses stay as they are (`409 no_majority`, not made; `503 busy` and `unavailable`, not made;
+  `503 timed_out` and `short_of_majority`, may have been made), and every error body explains itself: a `message`
+  for a person and the facts beside `code`. A real tag in `If-Match` on a merged object is `400 invalid`, the
+  message naming `If-Held`. A merged write short of its spread still succeeds and reports held and sought twice, in
+  a response header set by the kit and exposed through CORS, and in a field of the body; the kit fixes both names
+  once for every service. The coordinating session's own reading, not the maintainer's word: such an answer is
+  never 204. Reason: one contract for every service, and a client that reads only headers or only bodies is told.
+- **2026-12-26, a key read and not changed (Dagda's third objection to draft 4g; the choice is this session's).** A
+  member whose count at that key is not the offer's does not accept the offer until it holds the value at that
+  count; and since two values offered for one count may both be held, the offer names the digest of the decided
+  state its proposer read (its kind: nothing, a value or a removal; the count; the bytes), and a value only
+  accepted is not held for this rule (Dagda agreed and added the kinds). The other mend, the offer carrying the value its proposer read, is not taken. Reason: it would put every
+  value read on the wire in every offer, and Dannan does not move data it need not; this one costs only progress
+  at a member that is behind, a decided value is held by a deciding half, and a member behind catches up by the
+  passing on it already does. Unproven until the model, which gets a deliberate break for it.
+- **2026-12-26, the removal record's drop does not read the floors (Dagda's first and second objections; Dagda
+  withdrew its own sentence).** A member drops the record only when every member of the formation holds the
+  removal or stands past it at that key; a member once seen to hold it counts from then on; a member that holds
+  nothing at the key is not counted and takes the record when offered. The telling compares the records held
+  beside the summaries, since a record is outside the summary. Reason: the floors are one for the set, so another
+  key's dropped record raises them and they say nothing of this key; Dagda's schedule brings a removed value back.
+  The model checks it over two keys of one set.
+
+- **One release line, on the second contract version (the maintainer through the coordinating session,
+  2026-12-26: "4f line replaces them").** No separate 0.16.0 of this project or 0.9.0 of Dagda is cut; hosts ship
+  once, on the second contract version. Fixes to what runs today still land on develop. Reason: his, so that
+  hosts move once.
+- **A fixed domain declared while a member is cut off (the maintainer through the coordinating session,
+  2026-12-26: "Refuse by name").** The cut-off member refuses a plain write to that domain by name until the
+  decided identity record reaches it; a named exception to "a cut-off member keeps taking merged writes". It was
+  the one point draft 4g left open (the design's 3.1, the safety review's P8) and goes into 4g.
+- **How a name finds its set (this session, 2026-12-26, in draft 4g; it restates what 0.16.0 does).** A register
+  table's slot count is fixed at birth; a name's slot is a fixed function of the name and the count, the engine's
+  own or the host's scheme, whose label stands in the birth entry beside the count (an open with another meets
+  `options_differ`); the set is the place of that slot; a host's transaction record is a register like any other
+  in the slot its own name falls in. Reason: the design said each set votes for itself and never said which set a
+  name is in; code cannot stand in an entry, so the label does.
+- **Four sentences of the several-keys rule added to draft 4g as this session's wording, unproven until the model
+  tests each by a deliberate break (2026-12-26).** A removal's record is dropped only at both floors; a key read
+  and not changed is a key of the offer, taken under its ballot; an offer is also known decided by a value that
+  names it; a learning raises the member's promise. Reason: the model's design could not state its invariants
+  without them.
+- **Two refusal names for Dagda's half (this session with Dagda, 2026-12-26).** `no_entry` (an operation names a
+  domain the node holds no catalogue entry for; names the domain) and `no_such_class` (a write or a reference
+  names a class its domain was not born with; names the class) join the contract's reasons, last, as Dagda's half
+  alone. Reason: each names a refusal the design already makes, and Dagda's header was answering one that was not
+  in the one list. They are in the working tree of feature/contract-2 with the header tests, not yet committed.
+- **How the model of the several-keys rule is made (this session, 2026-12-26; the maintainer ruled only that a
+  model must pass before the rule is built).** A hand-written exhaustive explorer in C++20, one tool under an
+  option that is off by default, run on the build cluster and as a hosted CI step. It stores whole states, not
+  hashes. Its universe is small on purpose: three members (a deciding half of two), two keys, three rounds (a few
+  runs with four), every assignment of six kinds of change to the rounds, with accepts and learnings delivered
+  late and repeatedly, closes and one lost seat. It checks, in every state, that decided values at a key rise by
+  ancestry, that no offer is decided at some of its keys only, that a member holds an offer at all its keys or
+  none, that the orders of decided offers agree across keys, that a whole copy is a decided one, and the opening
+  as a predicate over every set that may close. Each named case of the design's section 9 is shown covered by a
+  deliberate break of the rule that must give a counter-example. Reasons: no new dependency (a model checker
+  would be one, and its language a second statement of the rule to keep true); whole states so a pass is exact;
+  the breaks because a model that finds nothing proves nothing until it is seen to find. It leaves out the
+  opening's own protocol, the cap on names and changes over several sets, and its report says so.
+- **The admin kit's `If-Held` (this session, 2026-12-26, from web standard 1.5).** `Call::if_held(held)`: no
+  header goes on; a header naming exactly the version held goes on; anything else (a weak tag, `*`, a list, an
+  empty tag, or the node holding nothing) is 412 `<service>.not_held`. Additive; `If-Held` joins the preflight's
+  allowed headers. Open with the coordinating session: `no_majority` is 409 in the kit and 503 in the standard.
+- **Who founds, the split guard, and (u1)'s wait (the maintainer, 2026-12-25, by AskUserQuestion).** (1) "Hosts decide":
+  Dannan never calls Founding::found() by itself and gets no admin route for it; a host founds by one explicit act.
+  (2) "No, document it": no majority-of-members() guard on the act in 0.16.0; docs/guide/founding.md states plainly
+  that two sides each past dead_after can found two clusters. (3) (u1) grows: while unfounded, the roster driver
+  and the served gate wait on the founding record's adoption (an event), no timer; the timed retry only once
+  founded. Reason: the host knows when its whole set is present; a guard was judged not worth it for 0.16.0; a
+  timer that cannot succeed until an event is the real fault (Aonbharr, from the trial's 403 lines in 7 minutes).
+  OPEN, sent to the maintainer through the coordinating session: (a) a configured node answering found_fetch with
+  a record built from its set (a joiner with no genesis into a configured cluster adopts nothing today, founding.cpp:
+  862-866, 403; the placement paper's line 180 claim is wrong for that case); (b) part 3's majority grants naming
+  the roster version, a grant at an older version refused (Dagda's members() reading, confirmed: node.cpp:273 reads
+  the local AgreedRoster, fed only by joins seen and local retire/stand_down).
+  Mimir's test cases for (a), if ruled: the same set in another order or with a node repeated gives the same record
+  and id on each configured node; two configured nodes that differ on the set or slot count give the joiner a clear
+  refusal, not the first answer.
+  Dagda's point for (b): a wiped node that has heard nobody holds no roster version at all, so (b) must also refuse
+  to count a majority until the node holds a founded roster (the recover() rule); a host that never founds stays
+  exposed, and Dagda's docs say so. Dagda's forced red: dagda 0f46d7e37, feature/member-count-red.
+
+- **The acceptor-clock contract in 0.16.0 (the coordinating session, 2026-12-25 18:00Z, for Mimir).** agreement.h
+  states that an acceptor's votes never depend on its wall clock, with a stepped test; its own branch after (s1).
+  Why: true on develop already (the acceptor paths read no clock, HLC or readiness), Mimir's write path rests on it,
+  and a stated contract with a test keeps it true; no behaviour change, so it cannot hold the tag.
+- **(5d) cluster-wide admin-kit sessions go in 0.17.0 (the maintainer, 2026-12-25, "Yes, in 0.17.0", relayed by
+  the coordinating session).** Sealed sessions any member verifies (a post-quantum key derived from the cluster
+  secret, behind the crypto ports), a revocation register in a Dannan space, lockout per node and stated, and the
+  POST /session 403 by the corrected Origin rule. Why: password sign-on breaks behind a name any member answers; it
+  changes the kit's API, so not in a patch, and nothing is built before 0.16.0 is done.
+- **One claim-board wait at a time (the coordinating session, 2026-12-25).** A second wait under another --name
+  replaces the first (a board fault, for board 0.8.0). Why: until that is fixed, a second wait silently drops the
+  first.
+
+- 2026-12-25, the coordinating session on (p1)'s mend: a recovery's deadline is derived in one place,
+  `agree::recovery_deadline(step)` = recovery_wait plus the step, never two constants that can drift apart; a
+  deadline within the wait is refused at once by name (it already was, with its test). Why: recover_roster and
+  the served gate each gave recover() a 10 s step deadline against an 11 s wait, so neither could ever commit.
+  Every caller of Agreement::recover is listed and fixed in the served-gate branch, red first.
+- 2026-12-25, the coordinating session: a guard meant to pass on the old code is shown green on the old code
+  (develop without the change, the change's own assertions removed), not only red on the stubs.
+- **2026-12-25, squash only after a green build and gate; a failing test never hangs (the coordinating
+  session).** 3fa74943 went onto develop before it had compiled anywhere; nothing lands before its build and gate
+  are green, and a red develop is reverted at once and mended on the branch. A test's early return must end the
+  test: whatever releases a held handler (a gate's opener, a promise's guard) is declared after the node, so it
+  runs before the node's stop waits. A holder below its node is the same hazard as one declared after it.
+- **2026-12-25, a local sanitizer run covers the whole suite (the coordinating session).** (g3)'s ASan+UBSan 50/50
+  ran a chosen filter, so a leak in a SimNodes test it left out reached develop and hosted asan found it. A
+  sanitizer gate run is the whole dannan_tests, configured and run as tools/ci.sh asan and tsan are
+  (build/gate-remote.sh, SAN=); a filter is for hunting, never for a gate. Test callbacks' targets are declared
+  before the fixture whose destruction can run them.
+- **2026-12-25, the roster mark is a file beside node-id, written before the first keep (the coordinating session,
+  and this session on the timing).** node-id cannot take a field without stopping a node rolled back to 0.15.0;
+  "this start created the id" fails custody and the 0.15.0 upgrade. Marked at the first keep, not the open, since an
+  unstarted node opens the store and answers nothing.
+
+- **2026-12-25, the roster store's readiness follows the identity, not emptiness (the coordinating session).** A
+  node that kept its id and lost its roster directory voted in the roster space from nothing (ready_if_empty,
+  node.cpp:905-911), wider than the lone-genesis case. Ruled: ready-if-empty only when this start created the
+  identity, decided from the identity write made durable before the store opens; otherwise recover() under the
+  alone rule. Reason: a new id has answered nothing; a kept id may have, and an empty store cannot tell which.
+
+- **The founders hole is fixed in 0.16.0, in placement part 3 (the coordinating session, 2026-12-25).** A slot no
+  acceptor has recorded takes version 0 from the agreed roster at a sequence named in the founding request, the
+  genesis set only before a roster is founded. Reason: founders special for ever break "No node special, no
+  (permanent) role special" (2026-12-24), so it cannot ship as a documented limit.
 - **The v1 key bridges stay through 0.16.x (the coordinating session for Dagda, 2026-12-25).** derive_local_v1,
   crypto::Suite::kdf_v1 and identity::cluster_key_v1 were to go in 0.16.0; they stay, for reading existing state
   only, until Dagda's v20 re-seal. They were still on develop, so nothing is restored. Reason: removing them would
