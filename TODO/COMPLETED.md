@@ -4,6 +4,26 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Test callbacks that outlive what they touch: the rest (2026-12-26)
+
+One squash onto develop from fix/sim-outcome-lifetime at d84425cb: the second of the three fixes parked at the
+stop. Test files only, `dannan/test/node_test.cpp` and `dannan/test/sim_nodes_test.cpp`; no library change.
+- What: since the cancellable schedule, an agreement call in flight when its Agreement goes is answered "the node
+  is stopping" at once, on the caller's executor, so a completion can run during a fixture's teardown; a local
+  declared after the fixture is gone by then (hosted asan, run 51799279190, LeakSanitizer in
+  SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound). The first part, moving each such target above its
+  fixture, landed earlier. This is the rest: the holders that had to stay below their node are made safe another
+  way (captures by value in APushIsTold, lost_call and AValueStillMoving's map; b_started above the Io in
+  NodesJoinWhileAdvertsChange; ARestartOnASharedIoContext arms its meeting after its last early return), and two
+  node tests' failure paths end cleanly: an early return in Time.AfterAndACallsDeadlineFollowTheInjectedTime or
+  Node.ARestartOnASharedIoContextLeavesNothingBehind left a handler held that the node's stop then waited on for
+  ever, so a failing test hung; the opener and a guard that lets the held call go are now declared after the node.
+- Sanitizers on a build machine, whole suite: ASan plus UBSan 3240 of 3240, no report. The whole-suite TSan run
+  there never finished (the machine went down twice in it); hosted CI runs TSan on the landing.
+- Gate at d84425cb (develop at 415e688f merged in; develop has since gained only the session-room test's change,
+  in another test file, and plan text): release build 0; dannan_tests 3240 of 3240; docs clean.
+
+
 ## The session-room test drains the write it took (2026-12-26)
 
 One squash onto develop from fix/session-room-drain at 004e8a2d: the first of the three fixes parked at the stop

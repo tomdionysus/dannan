@@ -51,8 +51,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   (g6), (g5), the placement parts and the all_publish fix. Their branches stay as they are until the new plan
   says what of each is kept. This file is brought current with the design after the three fixes land.
 - **The three fixes, in order:** the session-room test's drain has LANDED (2026-12-26, gate 3240 of 3240; the
-  record is in COMPLETED.md); the sim outcome's lifetime (fix/sim-outcome-lifetime; its gate is running on a build
-  machine); conditional forget (feature/conditional-forget, (g4); its gate runs when a machine frees). Each lands
+  record is in COMPLETED.md); the sim outcome's lifetime has LANDED too (2026-12-26, gate 3240 of 3240, recorded);
+  conditional forget (feature/conditional-forget, (g4)) is in its gate on a build machine. Each lands
   as one squash with its record in COMPLETED.md.
 - **Draft 4g of the design is written** (a scratch file, build/cluster-design-draft4g-2026-12-26.md, with every
   changed sentence in build/draft4g-changes.md): the review's thirteen findings and the mends A to H. Still to
