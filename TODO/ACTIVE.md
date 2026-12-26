@@ -70,7 +70,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   has seen hold it; 75: the opening's close answer lists no removal records; 88: "dropped everywhere" cannot be
   known and is withdrawn, the mend is to be broken by the model before it is worded) and eight small corrections;
   its report is in its own scratch file, named in the handoff note. The fifth pass is applied (entries 89 to
-  101, see Decisions), Dagda is answered and the model's writer has the four rules with the breaks each must show.
+  101, see Decisions), and the model's writer has the four rules with the breaks each must show. Dagda accepts the
+  fifth pass as described (its decided spaces need no engine difference between "never written" and "removed": a
+  tombstone kept for good is a value Dagda writes) and asks one break of the model: a drop while a member still
+  holds the removed value below the removal's ballot must decide that value again through an offer's read.
 - **Next, in order:** follow each develop CI run to its end; the fourth pass over the draft, with the model's writer told of the two
   objections that change the model (two keys of one set for the drop; the acceptance rule for a key read); run the
   contract-2 header tests and the admin kit's If-Held tests red then green on a build machine (done, both
