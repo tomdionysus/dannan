@@ -81,9 +81,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   To check: the found-over answer at the tags Macha runs or pins (0.12.4 live, 0.13.1 next), not at 0.14.1.
 - **Next, in order:** the gate over the log flood's mend and `If-Held`, and their two landings;
   the model of section 4.7, written and checked by this session (its helper stopped part-way with the session;
-  build/wt-model/tools/model/several_keys_model.cpp holds the rule and its 22 mutations up to the line
-  "@@CONTINUE@@"; owed are the checks, the search, the trace, the command line, the README and the build target;
-  never built); the admin routing and page base with the short spread; the
+  written to its end on feature/several-keys-model with its README and the option DANNAN_BUILD_MODEL;
+  its first compile and runs are next, then the orders of entries 110 and 117, which it does not hold yet); the admin routing and page base with the short spread; the
   contract's `transaction.h`; the two design documents checked and committed; build step 1. Follow each develop
   CI run to its end. Open with Dagda and the coordinating session: a returning node tested by position against
   the dropped frontier (Manannan, Dagda; design 3.9), Ilmarinen's head spaces in the hand-over calls, and where
