@@ -4,6 +4,22 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The session-room test drains the write it took (2026-12-26)
+
+One squash onto develop from fix/session-room-drain at 004e8a2d: the first of the three fixes parked at the stop
+(the maintainer, 2026-12-26: "Land them first"). Test file only, `dannan/test/net_session_test.cpp`; no library
+change.
+- What: hosted TSan had gone red on develop (run 51845769834, x86-64) with a race in the SessionRoom test: a write
+  the test had taken was still on its way to the test's hold when the test ended. The test now lets the taken
+  write in, waits on the hold's condition until it has arrived, then releases it, so nothing the test took
+  outlives what it touches. The other two SessionRoom tests take no write they do not wait for (by reading).
+- Red seen on a build machine, under TSan: with the write made late off the session's strand (e98c9f04; the
+  earlier device held the completion on the strand, so the pair's close queued behind it and the test could not
+  fail), the test's end FAILED 1 of 3 with the late-news message; with the drain (6382fa3d) PASSED 3 of 3, no
+  sanitizer report in either run.
+- Gate at 004e8a2d, develop's tip merged in: release build 0; dannan_tests 3240 of 3240; docs clean.
+
+
 ## (g3) The cancellable schedule, in 0.16.0 (2026-12-25)
 
 One squash onto develop, 92b859af, from feature/cancel-schedule at 86f0fbc5 (Kvasir's finding, ruled by the coordinating
