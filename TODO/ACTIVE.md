@@ -54,67 +54,38 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   record is in COMPLETED.md); the sim outcome's lifetime has LANDED too (2026-12-26, gate 3240 of 3240, recorded);
   conditional forget (feature/conditional-forget, (g4)) has LANDED as well (2026-12-26, gate 3246 of 3246, docs
   clean, recorded). All three are on develop, each as one squash with its record in COMPLETED.md.
-- **Draft 4g of the design has had three passes and Dagda's check** (a scratch file,
-  build/cluster-design-draft4g-2026-12-26.md, with all changed sentences, old and new, in build/draft4g-changes.md:
-  entries 1 to 51 the first two passes, 52 to 71 the third; copied over `TODO/2026-12-26-cluster-design.md`, still
-  not committed). The third pass wrote in the maintainer's ruling on a fixed domain declared while cut off, the
-  hosts' corrections to the contract's headers, and Dagda's rule for a merged removal's marker. Dagda checked the
-  51 entries: 38 stand, three objections and seven small corrections (its schedules are in its own scratch file,
-  named in the handoff note). A fourth pass mends them: the removal record's drop no longer reads the floors (a
-  member counts once seen to hold the removal, or standing past it at that key); the telling compares the records
-  held beside the summaries; a key read and not changed is accepted only by a member that holds the value at the
-  offer's count; and the seven. The fourth pass is applied (entries 72 to 88) and the draft is with the
-  coordinating session for the hosts. Dagda has read the fourth pass (2026-12-26): five entries stand, four
-  objections (73: "holds" and "stands past" are to be defined by ballot, never by count; 74: a restart does not
-  only delay the drop, the record goes round for ever unless it is offered together with the members its holder
-  has seen hold it; 75: the opening's close answer lists no removal records; 88: "dropped everywhere" cannot be
-  known and is withdrawn, the mend is to be broken by the model before it is worded) and eight small corrections;
-  its report is in its own scratch file, named in the handoff note. The fifth pass is applied (entries 89 to
-  101, see Decisions), and the model's writer has the four rules with the breaks each must show. Dagda accepts the
-  fifth pass as described (its decided spaces need no engine difference between "never written" and "removed": a
-  tombstone kept for good is a value Dagda writes) and asks one break of the model: a drop while a member still
-  holds the removed value below the removal's ballot must decide that value again through an offer's read.
-- **All 14 hosts answer draft 4g, entries 1 to 88, with no objection** (the coordinating session's tally,
-  2026-12-26); entries 89 to 114 have no objection from any of the 14 either (the same tally, 2026-12-26), with one
-  condition (Macha, on 110): a replaced seat's old store answers nothing for the set's registers only; objects and
-  merged items in it are still brought, and a register value the opening did not take is kept aside and told.
-  A seventh pass (entries 115 to 119) answers what Dagda found entry 110 to collide with, and Aonbharr's gap in 3.7.
-  Its hosts' answers are awaited. Owed as an eighth pass: Macha's condition; Dagda's two on 118 (that no formation
-  opened the set since the founding is read from a decided record, never from silence; a set opened with no store is
-  marked so, and an adopter's later state is a hand-over told by `set_reformed`); and on 115 Dagda's comparison of
-  versions with three answers (covers, does not cover, cannot say), where "cannot say" never frees a claim.
-  Open with the maintainer, by the coordinating session: how a removed administrator stays removed under
-  later-write-wins; nothing is written until he answers. Open here: whether `name_unconfirmed` is a fixed field name.
-  To check: the found-over answer at the tags Macha runs or pins (0.12.4 live, 0.13.1 next), not at 0.14.1.
-- **Next, in order:** the gate over the log flood's mend and `If-Held`, and their two landings;
-  the model of section 4.7, written and checked by this session (its helper stopped part-way with the session;
-  written to its end on feature/several-keys-model with its README and the option DANNAN_BUILD_MODEL;
-  compiled 2026-12-26, and 4.7 DOES NOT PASS as worded. Four breaks, each with its trace read by hand, the
-  mends being run and not yet proven: (1) a second copy of an accept already taken is taken again at exactly the
-  floor after its record's drop; the exception is to stand only while that accept has not been taken; (2) a REMOVED
-  VALUE COMES BACK: a member answers a round with the old value, then takes the removal; another sees it hold the
-  removal, drops the record and answers the same round with nothing, so the round builds on the old value; being
-  seen to hold a removal is to carry the member's highest promise there, and the drop raises the floor to the
-  highest of them; (3) a learning at exactly the open floor is refused where its accept is taken; it is to be taken
-  as the accept is, whole or not at all, and an offer counts as brought only where it landed; (4) a member told an
-  offer is decided is to take a later copy of it as whole. Then three rounds in parts, every mutation, and the
-  orders of entries 110 and 117, which it does not hold yet); the admin routing and page base with the short spread; the
-  contract's `transaction.h`; the two design documents checked and committed; build step 1. Follow each develop
-  CI run to its end. Open with Dagda and the coordinating session: a returning node tested by position against
-  the dropped frontier (Manannan, Dagda; design 3.9), Ilmarinen's head spaces in the hand-over calls, and where
-  the code for administrators kept as cluster data lives (Lir's proposal).
-- **State of the pieces (2026-12-26, late afternoon):** the contract-2 headers gained the count of holders a node
-  reaches (Mimir, beside Ilmarinen's "not behind"). The names for a short spread are sent to the coordinating
-  session: header `Tir-Spread` (`held=<n>, sought=<m>`, exposed through CORS) and body field `spread` with `held`
-  and `sought`; an answer short of its spread is never 204. They are built in the kit with the admin routing and
-  page base, the first of the folded items, with `400 invalid` for a real tag in `If-Match` on a merged object.
-  The contract-2 headers are committed (e34cf0bb on feature/contract-2: 43 named tests, four deliberate breaks
-  each failing its test) and sent on. The found-over question is answered (under Decisions). The admin kit's
-  If-Held tests ran red against a stub (four fail, the preflight among them), then green with the real body (66
-  of the kit's tests pass); it is committed and pushed (d13f75d2 on feature/admin-if-held) and waits for one run of
-  the whole suite before it lands on develop as one squash. Hosted CI for the session-room drain (31fa1ff0) is green, the thread
-  sanitizer included; the runs for 99e74785 and for 8b5d8d77 (conditional forget's landing) are being followed
-  (build/ci-99e74785.log, build/ci-8b5d8d77.log; each ends with a line "exit N").
+- **The design (draft 4g) stands at its eighth pass, entries 1 to 127** (scratch: build/cluster-design-draft4g-2026-12-26.md,
+  every changed sentence in build/draft4g-changes.md; `TODO/2026-12-26-cluster-design.md` is an older copy, not
+  committed). All 14 hosts answered entries 1 to 119 with no objection. Their conditions are written in: Macha's
+  and Lir's on 110, Dagda's on 115 and 118, Aonbharr's on 115; with them final removal of administrators, the seed
+  written once, and the lease wait told on decided answers. Owed: the mends of 4.7's floor, once the model passes.
+- **The model of 4.7 (feature/several-keys-model): 4.7 does NOT pass as worded, and nothing over several keys or
+  several sets is built.** Four breaks of the rule, each trace read by hand:
+  (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
+  only while that accept has not been taken; (2) a REMOVED VALUE COMES BACK: a member answers a round with the old
+  value, takes the removal, and another that saw it hold the removal drops the record and answers the same round
+  with nothing: being seen to hold a removal is to carry that member's highest promise, its floor included, and the
+  drop raises the floor to the highest of them; (3) a learning at exactly the open floor is refused where its accept
+  is taken: it is to be taken as the accept is, whole or not at all; (4) a member told an offer is decided is to take
+  a later copy of it as whole. A fifth break was the model's own: a told removal brought the offer's other keys
+  whatever the floor; it is to bring them only as the giver holds them now. Each case that broke now passes, but the
+  fifth ran out of its minute before its end; each old wording is a mutation. Being run: the whole sweep at two
+  rounds, every mutation, the restarts (build/model-run8.log). Then: three rounds in parts; the cases of entries 110
+  and 117, a carried store, a member restored from an older copy; README; a step in hosted CI; the wording of 4.7;
+  and the result to Dagda, Epona and the coordinating session.
+- **Next, in order:** the gate over the log flood's mend and `If-Held` (running), and their two landings; the model,
+  as above; the contract's remaining items and `transaction.h`; the admin routing and page base with the short spread
+  (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
+  removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
+  the seed is written once; the two design documents checked and committed; build step 1. Follow each develop CI run
+  to its end (8b5d8d77 is green).
+- **The contract-2 headers (feature/contract-2, 1ab78858):** `lease_wait_left` on a change's and a strict read's
+  answer, and `Registers::slot_of`, both for Ath, were added after the last header build and are not yet compiled.
+  Left: an event for a fixed domain's identity arriving; "no leftovers, ever" said once at registration; the
+  operator's class comment and a host's own acts on its route; Kvasir's transaction record.
+- **Open:** the coordinating session has not taken this session's last messages; the answer waits in
+  build/to-coordinating-2026-12-26-1815.md. Ath's bound (a holder of the list's lease learns of a new formation
+  within F) is reasoned from the design and has no test yet.
 - **The waiting node's log flood (Aonbharr's report; Dannan's defect, in hand, a live fix on develop):** a node of
   a cluster not founded logged two INFO lines a second for 17 hours (about 32 MB a node). Both are this
   project's: `placement/roster_driver.cpp` (`finished()`: "roster: <step> not done, tried again: <why>" at every
