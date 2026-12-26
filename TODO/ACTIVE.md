@@ -1824,6 +1824,16 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-26, administrators (the maintainer's ruling, relayed by the coordinating session).** Removing one is final:
+  a record under a random id, whose removal beats any later edit; adding the person again makes a new id. The kit's
+  administrators space holds nothing else that is removed, because the store's policy of keeping markers covers the
+  whole space (Dagda). The seed is written once, at founding (Mimir), under ids derived from the founding's id.
+  Reason: a seed read at every start brings a removed administrator back. Break-glass stays a node's own.
+- **2026-12-26, the eighth pass over the cluster draft.** A name's claim is also given up when the thing asks for no
+  name; versions compare with three answers and "cannot say" frees nothing; decided answers carry the lease wait
+  still running (Ath), a field owed in the contract's headers.
+- **2026-12-26, the found-over answer checked at 0.12.4 and 0.13.1, by reading.** Neither build sweeps the state
+  directory, so the new build's files beside theirs are left alone.
 - **2026-12-26, the seventh pass over the cluster draft.** Any node may give up a renamed thing's old claim, by a
   one-key compare: the claim's value carries the version of the field that asked, and the node's copy must cover a
   later version, ask for no such name, and have its new name decided (Aonbharr's proposal; the last two conditions
