@@ -4,6 +4,132 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The admin kit's short spread, and a page under a base (2026-12-26)
+
+Two squashes onto develop, a9d56ab1 from feature/admin-spread (73838a4d) and 3a79792a from feature/page-base (0e07cb2c).
+- What, the spread: `admin::Call::respond_spread(status, body, Spread{held, sought}, headers)`, the header `Tir-Spread` (among
+  the CORS exposed ones) and the body's `spread`; a tag in `If-Match` on a merged object is `400 invalid`, naming `If-Held`
+  (`*` names no version and goes on).
+- What, the base: `http::Router::add_last`; `http::RouteOptions::accept` (named types only) and `dot_names`;
+  `http::StaticSiteOptions::page`, a `SitePage{base, placeholder, reserved, missing}`; `admin::ApiOptions::base` and
+  `admin::RouteOptions::at_root`, health and ready staying at the root. A site without `page` looks files up as before.
+- Gate (release build, one build machine, at 0e07cb2c, which holds both): 443 of 443 named tests, then the whole suite once,
+  3271 of 3271 PASSED. Three rounds of deliberate breaks over the named tests: 7, 11 and 19 FAILED, among them the tests of
+  what each round broke; every break changed its file, and the files were put back (build/kit-breaks.log).
+- Not done: the branch was made before the cluster contract's headers landed, which touch none of its code files; hosted CI
+  is the first build of the two together.
+
+## Every local branch on both remotes (2026-12-26)
+
+- **Pushes done (2026-12-26, 21:12Z):** every local branch is on both remotes, unforced. The 195 commits never public before
+  (merges included, 545 file versions, each searched whole) held no machine name, cluster address, key or attribution line,
+  so nothing was rewritten. Nine names held another version on the forge and went up as `<name>-local-20261226` on both:
+  dependabot's checkout-7, audit-batch2, audit-config, audit-membership, audit-supervise, buffer-pool, zlib, pin-c536e4a
+  and verify/0.11.0-batch. The older forge copies are untouched and only there; deleting them is the maintainer's call.
+
+## The second contract's first headers: build step 0 (2026-12-26)
+
+One squash onto develop from feature/contract-2 at a850f56d. Headers only, nothing that built before changes.
+- What: `dannan/cluster/`: `founding.h`, `list.h`, `cluster.h` (the Cluster, Clock and Operator ports), `reason.h`,
+  `standing.h`, `registers.h`, `transaction.h`, `handover.h`, `store.h`; `dannan/test/cluster_contract_test.cpp` holds
+  the headers' own logic and a fake of every port.
+- Gate (release build, one build machine): no compile error; the first run of `Cluster*` had 55 PASSED and 1 FAILED,
+  `ClusterEvents.TheNewestKindIsLast`, whose numbers were miscounted in the test (the header has 23 and 24); corrected, then the
+  whole suite once: 3282 of 3282 PASSED. The branch was made before the last fixes on develop, which touch none of its
+  files; hosted CI runs the two together.
+- Not done: the tests were written after the headers' logic, and the run that breaks each covered line once is owed;
+  the documentation build was not run on the branch (hosted CI's); the store port gets its part for an offer
+  over several keys after the model of 4.7 passes; Kvasir is to judge `TxnState::lost`.
+
+## A waiting node says why once (2026-12-26)
+
+One squash onto develop (7a90b3a6) from feature/quiet-waiting at c6558397: Aonbharr's report, Dannan's defect, a
+live fix.
+- What: a node of a cluster not yet founded wrote two lines a second for as long as it ran (about 32 MB a node in
+  seventeen hours), each ending in an empty reason. `placement::RosterDriver` now says a step's reason once and
+  again only when it changes (the reason last said is kept for the step under way and cleared when it is done);
+  `placement::ServedGate` does the same for the read of the agreed sequence; the tries go on as before and
+  `standing()` and `refused()` keep the newest reason. `agree::Registers::apply()` and `names()` answer "no node
+  serves slot N yet" for a set with no member, where they appended the last member's refusal and there was none.
+- Tests first, seen to fail on a build machine before the mend (4 FAILED, 22 PASSED of the named run; the tries
+  were counted and went on, the line counts failed): `RosterDriver.AStepNotDoneSaysWhyOnceAndAgainOnlyWhenTheReasonChanges`,
+  `ServedGate.AReadThatKeepsFailingSaysWhyOnceAndAgainOnlyWhenTheReasonChanges`,
+  `Registers.AForwardedChangeWhereNoNodeServesTheSlotSaysSo`, `Registers.APageOfNamesWhereNoNodeServesTheSlotSaysSo`.
+- Gate (release build, whole suite, one build machine, run once over this branch merged with
+  feature/admin-if-held at d13f75d2): build 0, docs 0, 3252 PASSED and 1 FAILED of 3253. The one,
+  `AdminSignOnCors.ThePreflightOfTheRouteAllowsItsPostAndItsDelete`, pinned the kit's list of allowed headers without
+  `If-Held`; the expected list was corrected (526ebcc0, that line alone) and the tests of the kit and of this mend
+  run again by name: 403 PASSED, 0 FAILED. The whole suite was not run again here; hosted CI runs it on the push.
+- Not done: the driver's found step itself goes at build step 2 (a node never founds by itself); sanitizers are
+  hosted CI's.
+
+## The admin kit's `If-Held` (2026-12-26)
+
+One squash onto develop (d422d63c) from feature/admin-if-held at 526ebcc0: the guard a cut-off node can check,
+for merged objects, beside `If-Match`.
+- Tests first: red against the stub 4 FAILED; green `AdminApi.*` 66 PASSED; docs/guide/admin.md and the changelog
+  say what it does.
+- Gate: the same runs as the entry above.
+- Not done: the kit's other folded items (admin routing and page base, `Tir-Spread` and `spread` for a short
+  spread, `400 invalid` naming `If-Held` for a real tag in `If-Match` on a merged object, every error body with
+  `message` and the facts).
+
+## A forget that leaves a value alone: `forget_if_absent` (2026-12-26)
+
+One squash onto develop from feature/conditional-forget at 43f5d584: (g4), Ath's ask, the third of the three fixes
+parked at the stop (the maintainer, 2026-12-25: into 0.16.0; 2026-12-26: "Land them first").
+- What: `agree::Registers::forget_if_absent(name, ...)` and `agree::RegisterOp::forget_if_absent(name)` (kind 5 on
+  the forward's wire): a forget that deletes the name only when it holds no value, and otherwise declines with the
+  value that stands in `Outcome::values`, never a bare false. A lock released by a clear and then a plain forget
+  could bury a lock another node took between the two; the conditional forget leaves it. Made twice it deletes no
+  value, so a forwarded one moves on from a silent member as a compare-and-set does. A transaction's lock declines
+  it as it does `forget`. Files: `dannan/agree/registers.{h,cpp}`, `dannan/agree/wire.cpp` (the forward codec takes
+  kind 5, with no value and no expected), `docs/guide/transactions.md`, `docs/upgrading.md`, the changelog (the wire
+  NOTICE: forwarding is new in 0.16.0, so no released node meets kind 5).
+- Tests, written first (`dannan/test/agree_registers_test.cpp`, six): seen red on 2026-12-25 against a stub made as
+  the plain forget (five fail for their reasons, the guard passes), and the coordinating session's extra case,
+  a repeated conditional forget over a value written after the first, seen red against a second stub (the pass
+  made unconditional: the repeat commits over the value). Forced by step, not by timing.
+- Gate at 43f5d584 (develop at 99e74785 merged in; develop has since gained plan text only): release build 0;
+  dannan_tests 3246 of 3246 (3240 and these six); docs clean. Sanitizers: hosted CI on the landing.
+
+
+## Test callbacks that outlive what they touch: the rest (2026-12-26)
+
+One squash onto develop from fix/sim-outcome-lifetime at d84425cb: the second of the three fixes parked at the
+stop. Test files only, `dannan/test/node_test.cpp` and `dannan/test/sim_nodes_test.cpp`; no library change.
+- What: since the cancellable schedule, an agreement call in flight when its Agreement goes is answered "the node
+  is stopping" at once, on the caller's executor, so a completion can run during a fixture's teardown; a local
+  declared after the fixture is gone by then (hosted asan, run 51799279190, LeakSanitizer in
+  SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound). The first part, moving each such target above its
+  fixture, landed earlier. This is the rest: the holders that had to stay below their node are made safe another
+  way (captures by value in APushIsTold, lost_call and AValueStillMoving's map; b_started above the Io in
+  NodesJoinWhileAdvertsChange; ARestartOnASharedIoContext arms its meeting after its last early return), and two
+  node tests' failure paths end cleanly: an early return in Time.AfterAndACallsDeadlineFollowTheInjectedTime or
+  Node.ARestartOnASharedIoContextLeavesNothingBehind left a handler held that the node's stop then waited on for
+  ever, so a failing test hung; the opener and a guard that lets the held call go are now declared after the node.
+- Sanitizers on a build machine, whole suite: ASan plus UBSan 3240 of 3240, no report. The whole-suite TSan run
+  there never finished (the machine went down twice in it); hosted CI runs TSan on the landing.
+- Gate at d84425cb (develop at 415e688f merged in; develop has since gained only the session-room test's change,
+  in another test file, and plan text): release build 0; dannan_tests 3240 of 3240; docs clean.
+
+
+## The session-room test drains the write it took (2026-12-26)
+
+One squash onto develop from fix/session-room-drain at 004e8a2d: the first of the three fixes parked at the stop
+(the maintainer, 2026-12-26: "Land them first"). Test file only, `dannan/test/net_session_test.cpp`; no library
+change.
+- What: hosted TSan had gone red on develop (run 51845769834, x86-64) with a race in the SessionRoom test: a write
+  the test had taken was still on its way to the test's hold when the test ended. The test now lets the taken
+  write in, waits on the hold's condition until it has arrived, then releases it, so nothing the test took
+  outlives what it touches. The other two SessionRoom tests take no write they do not wait for (by reading).
+- Red seen on a build machine, under TSan: with the write made late off the session's strand (e98c9f04; the
+  earlier device held the completion on the strand, so the pair's close queued behind it and the test could not
+  fail), the test's end FAILED 1 of 3 with the late-news message; with the drain (6382fa3d) PASSED 3 of 3, no
+  sanitizer report in either run.
+- Gate at 004e8a2d, develop's tip merged in: release build 0; dannan_tests 3240 of 3240; docs clean.
+
+
 ## (g3) The cancellable schedule, in 0.16.0 (2026-12-25)
 
 One squash onto develop, 92b859af, from feature/cancel-schedule at 86f0fbc5 (Kvasir's finding, ruled by the coordinating
@@ -27,6 +153,10 @@ session 2026-12-24, widened 2026-12-25).
 - Sanitizers on the 50-test set (CancelledWaits, TimeWait, Completion, ContractCompletion, WorkerPool, the three
   destroy cases): ASan plus UBSan 50 of 50, TSan 50 of 50, no report. After-end counts over 2087 crashes in 698
   clusters: 0 in all but two, at most 2; max_after_end 16.
+  CORRECTED 2026-12-25: both were FILTERED runs on that 50-test set, not the whole suite, so (g3) had no
+  whole-suite sanitizer run before landing. Hosted asan then went red on the landing, 211b448b (run 51799279190,
+  LeakSanitizer at exit in SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound, a test outside the set); mended
+  on fix/sim-outcome-lifetime. Whole-suite ASan+UBSan and TSan on develop follow, before (g4) lands.
 - Gate at 86f0fbc5, develop's tip merged in: dannan_tests 3240 of 3240; docs clean.
 
 ## The owner's record and the stamp clamp, in 0.16.0 (2026-12-25)

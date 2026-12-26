@@ -1655,13 +1655,20 @@ TEST(Session, AHandlerThatClosesItsSessionByReplyingOutlivesTheClose) {
 // The dialler's writes of news_for_test, each held at its end until the test lets it go; others go on.
 struct HeldNews {
   std::mutex mutex;
+  std::condition_variable arrived;
   std::vector<std::function<void()>> held;
   std::function<void(MessageType, std::function<void()>)> hook() {
     return [this](MessageType type, std::function<void()> go) {
       if (type != news_for_test) return go();
       std::lock_guard lock(mutex);
       held.push_back(std::move(go));
+      arrived.notify_all();
     };
+  }
+  // Whether `n` writes are held within ten seconds: a wait on the io thread's work, not a clock.
+  bool await(size_t n) {
+    std::unique_lock lock(mutex);
+    return arrived.wait_for(lock, 10s, [&] { return held.size() >= n; });
   }
   size_t count() {
     std::lock_guard lock(mutex);
@@ -1677,6 +1684,52 @@ struct HeldNews {
   }
 };
 
+// Makes the dialler's writes of news_for_test late on their way to the hold, once the test says begin(): each waits
+// here, blocking nothing, until the test lets it in, and then reaches the hold on an io thread, as a write's
+// completion does. A test that ends with one still waiting has ended before a write it had taken reached the hold,
+// and fails for it. Declared after the hold and before the pair, so it goes after the one and before the other.
+struct LateNews {
+  Io& io;
+  HeldNews& news;
+  std::mutex mutex;
+  std::condition_variable came;
+  std::vector<std::function<void()>> waiting;
+  bool holding = false;
+  LateNews(Io& io_, HeldNews& news_) : io(io_), news(news_) {}
+  ~LateNews() {
+    std::lock_guard lock(mutex);
+    EXPECT_TRUE(waiting.empty()) << "the test ended while a write it had taken had yet to reach the hold";
+  }
+  std::function<void(MessageType, std::function<void()>)> hook() {
+    return [this, to = news.hook()](MessageType type, std::function<void()> go) {
+      std::unique_lock lock(mutex);
+      if (type != news_for_test || !holding) {
+        lock.unlock();
+        return to(type, std::move(go));
+      }
+      waiting.push_back([to, type, go = std::move(go)] { to(type, go); });
+      came.notify_all();
+    };
+  }
+  void begin() {
+    std::lock_guard lock(mutex);
+    holding = true;
+  }
+  // Whether `n` writes wait here within ten seconds: a wait on the io thread's work, not a clock.
+  bool await(size_t n) {
+    std::unique_lock lock(mutex);
+    return came.wait_for(lock, 10s, [&] { return waiting.size() >= n; });
+  }
+  void let_in() {
+    std::vector<std::function<void()>> going;
+    {
+      std::lock_guard lock(mutex);
+      going.swap(waiting);
+    }
+    for (auto& arrive : going) asio::post(io.context, std::move(arrive));
+  }
+};
+
 OutboundLimits one_at_a_time() {
   OutboundLimits limits;
   limits.max_messages = 1;
@@ -1688,7 +1741,8 @@ OutboundLimits one_at_a_time() {
 TEST(SessionRoom, AWriteThatMakesRoomTellsTheRefusedSender) {
   Io io;
   HeldNews news;
-  Pair pair(io, echo(), echo(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, one_at_a_time(), news.hook());
+  LateNews late(io, news);
+  Pair pair(io, echo(), echo(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, one_at_a_time(), late.hook());
   pair.dialler->notify({news_for_test, Bytes(10, 1), {}}, FrameType::control, io.context.get_executor());
   ASSERT_TRUE(within_ten_seconds([&] { return news.count() == 1; }));
   auto room = std::make_shared<std::promise<bool>>();
@@ -1700,7 +1754,12 @@ TEST(SessionRoom, AWriteThatMakesRoomTellsTheRefusedSender) {
   news.release();
   ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the write that made room did not tell the refused sender";
   EXPECT_TRUE(told.get());
+  // The taken write is late on its way to the hold, so the test drains it before ending: nothing outlives what it touches.
+  late.begin();
   EXPECT_NO_THROW(pair.dialler->notify({news_for_test, Bytes(10, 2), {}}, FrameType::control, io.context.get_executor()));
+  ASSERT_TRUE(late.await(1)) << "the taken write never left";
+  late.let_in();
+  ASSERT_TRUE(news.await(1)) << "the taken write never reached the hold";
   news.release();
 }
 

@@ -124,6 +124,10 @@ struct DANNAN_API ApiOptions {
   std::string version;
   /// The origins CORS answers; none by default.
   std::vector<std::string> cors_origins;
+  /// Where the service's admin stands on this listener (0.16.0): "/", or "/name/" (http::SitePage::base). Every route is
+  /// served, and named in the OpenAPI document, under it: "/api/v1/things" is "/lir/api/v1/things" at "/lir/". The
+  /// operator's configuration, never taken from a request.
+  std::string base = "/";
   /// A route's deadline unless it sets its own.
   std::chrono::milliseconds deadline{30000};
   /// The most body read_json reads unless the route sets its own.
@@ -186,6 +190,11 @@ struct DANNAN_API RouteOptions {
   /// A GET route answers HEAD too, by the same handler and checks: the head of its answer, no body. The
   /// kit's own GET routes set it; a service's answer HEAD only when they set it.
   bool head = false;
+  /// The route stays at the listener's root whatever ApiOptions::base says: `/health`, `/ready` and `/metrics`, which a probe
+  /// asks for with no knowledge of the base (0.16.0). The kit sets it for its own two.
+  bool at_root = false;
+  /// Its captured names are read with the "~" escape (http::RouteOptions::dot_names, 0.16.0).
+  bool dot_names = false;
   /// OpenAPI, as given and not validated: Parameter objects after the kit's own (path captures, a list's).
   json::array parameters;
   /// OpenAPI: the route's Request Body object; none: the document names none.
@@ -216,6 +225,12 @@ struct DANNAN_API CallBounds {
   std::chrono::milliseconds transfer{30000};  ///< the body's time past the deadline
 };
 
+/// How far a merged write has gone: the members that hold it, and those it was to reach.
+struct DANNAN_API Spread {
+  uint64_t held = 0;    ///< members that hold the write, this node counted
+  uint64_t sought = 0;  ///< members it was to be held by
+};
+
 /// One admin request, past CORS, the credential, the scope and step-up. Its members may be called from
 /// any thread. The answer is given once; the kit's headers (CORS, Vary, no-store) are added to it.
 class DANNAN_API Call : public std::enable_shared_from_this<Call> {
@@ -243,6 +258,11 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   bool respond(http::Status status, const json::value& body, http::Headers headers = {});
   /// Answers with no body (204, say). False when already answered.
   bool respond_empty(http::Status status, http::Headers headers = {});
+  /// Answers a merged write that was made, saying so when fewer members hold it than it sought: the answer then
+  /// carries `Tir-Spread: held=<n>, sought=<m>` and a `spread` field `{"held","sought"}` in its body, and a
+  /// 204 is sent as 200, since a 204 has no body to say it in. Held by all it sought, it is respond() with
+  /// `body`, or respond_empty() for a 204. False when already answered.
+  bool respond_spread(http::Status status, json::object body, const Spread& spread, http::Headers headers = {});
   /// Answers an error in the contract's shape, `evidence` beside the code when not empty (error_json). False
   /// when already answered.
   bool refuse(const Code& code, const std::string& message, http::Headers headers = {}, json::object evidence = {});
@@ -279,6 +299,12 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   /// If-Match) or 412 `changed` (another, or `*` naming nothing when current is empty) and returns
   /// false. Nothing is to be changed when it returns false.
   bool if_match(const std::string& current);
+  /// For a change of a merged object, which a cut-off node accepts: true when the request carries no
+  /// If-Held, or one that names `held`, the version this node holds (empty: it holds none); otherwise
+  /// answers 412 `<service>.not_held` and returns false, and nothing is to be changed. The guard is one tag,
+  /// compared whole: it promises "this node held what you saw", never "nobody else changed it". A request whose
+  /// If-Match names a tag asks for a promise merged data cannot give: 400 `invalid`, naming If-Held.
+  bool if_held(const std::string& held);
 
   /// Whether the caller holds `scope` by the route rule: by that scope, or, for a scope of this service, by
   /// `<service>:admin`. An open route's call holds none. From any thread; waits on nothing.
@@ -353,7 +379,7 @@ using Handler = std::function<void(std::shared_ptr<Call>)>;
 /// The admin API: routes, each with its scope, behind one Verifier, on one http::Router. It adds its own
 /// `GET /api/v1/openapi.json` at `<service>:read`, which answers openapi(). Every answer,
 /// the kit's own included, carries `Vary: Origin`, and the CORS fields for an allowed origin; every
-/// answer to a path under `/api/v1/`, `/health` or `/ready` carries `Cache-Control: no-store`.
+/// answer to a path under the base's `api/v1/`, `/health` or `/ready` carries `Cache-Control: no-store`.
 ///
 /// For each request, before its handler: a preflight (OPTIONS) is answered without a credential; no
 /// credential or one that does not resolve is 401 `unauthorized` with `WWW-Authenticate: Bearer
@@ -376,7 +402,7 @@ using Handler = std::function<void(std::shared_ptr<Call>)>;
 class DANNAN_API Api {
  public:
   /// `verifier`, `time` and `wall` outlive the Api and every call it makes.
-  /// @throws std::invalid_argument when page_default is 0 or above page_ceiling.
+  /// @throws std::invalid_argument when page_default is 0 or above page_ceiling, or for a base that is not one.
   Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& time, const contract::WallClock& wall, boost::asio::any_io_executor executor,
       status::ScopedLogger logger);
 
@@ -421,6 +447,8 @@ class DANNAN_API Api {
   json::object openapi() const;
   /// The service's name, as ApiOptions gave it: a route's scopes are `<service>:<what>`.
   const std::string& service() const noexcept { return _options.service; }
+  /// ApiOptions::base.
+  const std::string& base() const noexcept { return _options.base; }
 
   /// The headers the kit adds to an answer to `exchange`: Vary, and the CORS fields for an allowed origin,
   /// and no-store on the paths that take it.
@@ -441,6 +469,8 @@ class DANNAN_API Api {
     http::RouteOptions http_options;
     std::shared_ptr<RouteCounters> counters;
   };
+  // Where a route added as `pattern` is served.
+  std::string placed(const std::string& pattern, const RouteOptions& options) const;
   // The core's bounds for a route of these settings, its whole bound counted in `counters`.
   http::RouteOptions core_options(const RouteOptions& options, std::shared_ptr<RouteCounters> counters) const;
   // A Call's bounds for a route of these settings.

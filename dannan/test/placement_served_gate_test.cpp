@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <boost/asio/io_context.hpp>
 #include <chrono>
 #include <functional>
@@ -19,10 +20,12 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "dannan/agree/memory_store.h"
 #include "dannan/placement/served_gate.h"
+#include "dannan/status/log.h"
 
 namespace dannan::placement {
 namespace {
@@ -62,9 +65,21 @@ agree::Outcome failed(std::string why) {
   return out;
 }
 
+// Every line a component says, as written.
+struct Lines final : status::LogSink {
+  std::vector<std::string> lines;
+  bool enabled(status::LogLevel) const noexcept override { return true; }
+  void write(status::LogLevel, std::string_view, std::string_view message) override { lines.emplace_back(message); }
+  // How many of them hold `part`.
+  size_t holding(const std::string& part) const {
+    return static_cast<size_t>(std::count_if(lines.begin(), lines.end(), [&](const std::string& line) { return line.find(part) != std::string::npos; }));
+  }
+};
+
 // Ports whose every call waits for the test to answer it.
 struct Fakes {
   boost::asio::io_context io;
+  std::shared_ptr<Lines> said = std::make_shared<Lines>();
   std::optional<ServedSpaces> kept;
   std::vector<ServedSpaces> stored;
   bool store_throws = false;
@@ -101,6 +116,7 @@ struct Fakes {
     out.deadline = 5s;
     out.retry = 2s;
     out.bootstrap = "dannan.roster";
+    out.log = status::ScopedLogger(said, "served");
     return out;
   }
 
@@ -286,6 +302,40 @@ TEST(ServedGate, AReadThatFailsVotesNothingAndIsTriedAgain) {
   ASSERT_EQ(gate.refused().size(), 1u);
   EXPECT_NE(gate.refused()[0].why.find("the deadline passed"), std::string::npos);
   fakes.wait_out();
+  fakes.read(done_with(1));
+  EXPECT_TRUE(store->ready());
+}
+
+// A read that keeps failing says why once, and again only when the reason changes: on a cluster not founded it fails
+// at every retry for as long as the node runs, and a line each time filled the log. It is still tried again, and the
+// status keeps the newest reason.
+TEST(ServedGate, AReadThatKeepsFailingSaysWhyOnceAndAgainOnlyWhenTheReasonChanges) {
+  Fakes fakes;
+  fakes.kept = record_of(1, {"hearth"});
+  ServedGate gate(fakes.ports());
+  const auto store = gate.wrap("hearth", store_of(fakes));
+  gate.start();
+  fakes.settle();
+  const std::string line = "the sequence agreed for this node could not be read";
+  for (int i = 0; i < 5; ++i) {
+    fakes.read(not_done("no member answered"));
+    fakes.wait_out();
+  }
+  ASSERT_EQ(fakes.reads.size(), 1u);
+  EXPECT_EQ(fakes.said->holding(line), 1u);
+  for (int i = 0; i < 3; ++i) {
+    fakes.read(not_done("the deadline passed"));
+    fakes.wait_out();
+  }
+  EXPECT_EQ(fakes.said->holding(line), 2u);
+  EXPECT_EQ(fakes.said->holding("the deadline passed"), 1u);
+  ASSERT_EQ(gate.refused().size(), 1u);
+  EXPECT_NE(gate.refused()[0].why.find("the deadline passed"), std::string::npos);
+  // The first reason come back is a change, and is said.
+  fakes.read(not_done("no member answered"));
+  fakes.wait_out();
+  EXPECT_EQ(fakes.said->holding(line), 3u);
+  // The read that succeeds lets the space through, as before.
   fakes.read(done_with(1));
   EXPECT_TRUE(store->ready());
 }

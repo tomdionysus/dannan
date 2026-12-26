@@ -929,7 +929,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     _roster_keeper = std::make_unique<placement::RosterKeeper>(*_agreement, *_roster_registers, placement::roster_space, _identity.id, own, [this] {
       std::vector<placement::RosterKeeper::Candidate> out;
       for (const auto& record : _members.active()) {
-        placement::RosterKeeper::Candidate candidate{record.id, std::nullopt};
+        placement::RosterKeeper::Candidate candidate{record.id, std::nullopt, record.adverts.contains(placement::roster_recovering_advert)};
         if (const auto value = record.advert(placement::roster_space)) {
           try {
             candidate.proposal = placement::decode_proposal(*value);
@@ -940,11 +940,13 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       }
       return out;
     });
-    // Advertised once the store votes: a node still recovering it is no candidate for the founding.
+    // Always advertised: a peer serves the space only to a node advertising it (the capability check), and a node
+    // recovering the store fetches it from them. While it recovers its record also carries the recovering mark, so a
+    // founding passes it over ((p1), M2).
     _roster_proposal = placement::encode(own);
-    if (_roster_store->ready())
-      _members.set_advert(placement::roster_space, _roster_proposal);
-    else {
+    _members.set_advert(placement::roster_space, _roster_proposal);
+    if (!_roster_store->ready()) {
+      _members.set_advert(placement::roster_recovering_advert, net::Bytes{1});
       contract::Lock lock(_roster_store_mutex);
       _roster_store_why = "the roster space's store was lost under this node's kept id: it recovers from its peers before it votes";
     }
@@ -1965,7 +1967,7 @@ void Node::recover_roster() {
             }
             status::ScopedLogger(_log, "roster").warn(said);
           }
-          _members.set_advert(placement::roster_space, _roster_proposal);
+          _members.clear_advert(placement::roster_recovering_advert);
         });
       },
       agree::RecoverOptions{.alone = alone});

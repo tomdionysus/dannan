@@ -906,6 +906,56 @@ TEST(Registers, AForgetTakenBeforeANewerWriteLeavesIt) {
   EXPECT_EQ(read.values.at(0), reply("v2"));
 }
 
+// A lock's release (Ath, 0.16.0): clear the lock, then forget the name. Between the two another node takes
+// the lock. A plain forget buries it, freeing the name under its new holder; the conditional forget
+// declines, with the lock that stands as its evidence, and the name stays held. Each step is run to its end
+// before the next, so the order is forced.
+TEST(Registers, AConditionalForgetLeavesALockTakenAfterTheClear) {
+  World world(29);
+  Cluster cluster(world, 3, NetworkFaults{});
+  Registers releasing(cluster.agreement(0), Cluster::space, cluster.time());
+  Registers taking(cluster.agreement(1), Cluster::space, cluster.time());
+  const auto exec = world.io.get_executor();
+  const Name name{'l', 'o', 'c', 'k'};
+  ASSERT_TRUE(ran(world, [&](auto done) { releasing.change(name, write(reply("held by 0")), 5000ms, exec, done); }).committed);
+  const auto cleared = ran(world, [&](auto done) { releasing.apply(RegisterOp::clear(name), 5000ms, exec, done); });
+  ASSERT_TRUE(cleared.committed) << cleared.why;
+  ASSERT_TRUE(ran(world, [&](auto done) { taking.change(name, write(reply("held by 1")), 5000ms, exec, done); }).committed);
+
+  const auto forgot = ran(world, [&](auto done) { releasing.forget_if_absent(name, 5000ms, exec, done); });
+  EXPECT_FALSE(forgot.committed);
+  EXPECT_TRUE(forgot.declined) << forgot.why;
+  EXPECT_FALSE(forgot.forgotten);
+  ASSERT_EQ(forgot.values.size(), 1u);
+  EXPECT_EQ(forgot.values[0], reply("held by 1"));
+  const auto read = ran(world, [&](auto done) { taking.read(name, 5000ms, exec, done); });
+  ASSERT_TRUE(read.committed) << read.why;
+  EXPECT_EQ(read.values.at(0), reply("held by 1"));
+}
+
+// With nothing written since the clear, the conditional forget deletes the name, as forget() does; a name
+// never written is deleted as well, and asked again it still commits.
+TEST(Registers, AConditionalForgetDeletesANameThatHoldsNoValue) {
+  World world(31);
+  Cluster cluster(world, 3, NetworkFaults{});
+  Registers registers(cluster.agreement(0), Cluster::space, cluster.time());
+  Registers other(cluster.agreement(2), Cluster::space, cluster.time());
+  const auto exec = world.io.get_executor();
+  const Name name{'k', '1'};
+  ASSERT_TRUE(ran(world, [&](auto done) { registers.change(name, write(reply("one")), 5000ms, exec, done); }).committed);
+  ASSERT_TRUE(ran(world, [&](auto done) { registers.apply(RegisterOp::clear(name), 5000ms, exec, done); }).committed);
+  const auto forgot = ran(world, [&](auto done) { registers.forget_if_absent(name, 5000ms, exec, done); });
+  ASSERT_TRUE(forgot.committed) << forgot.why;
+  EXPECT_FALSE(forgot.declined);
+  const auto gone = ran(world, [&](auto done) { other.read(name, 5000ms, exec, done); });
+  ASSERT_TRUE(gone.committed) << gone.why;
+  EXPECT_FALSE(gone.values.at(0));
+  const auto again = ran(world, [&](auto done) { other.forget_if_absent(name, 5000ms, exec, done); });
+  EXPECT_TRUE(again.committed) << again.why;
+  const auto never = ran(world, [&](auto done) { other.forget_if_absent(Name{'n', 'e', 'w'}, 5000ms, exec, done); });
+  EXPECT_TRUE(never.committed) << never.why;
+}
+
 TEST(Registers, ADeclineIsToldApart) {
   World world(22);
   Cluster cluster(world, 3, NetworkFaults{});
@@ -1118,6 +1168,57 @@ TEST(Registers, ANodeOutsideTheSetIsRefusedSayingSo) {
   EXPECT_NE(out.why.find("not in the replica set"), std::string::npos) << out.why;
 }
 
+// A space no node serves yet (a cluster not founded: the slot's set has no member). A change that would be
+// forwarded, and a page of names, are refused saying that, not as a refusal by a member that ends in nothing; and
+// no node is asked.
+struct Unserved {
+  boost::asio::io_context io;
+  test::SteppedTime time;
+  size_t asked = 0;
+  // A table as it is before any founding: its genesis set is empty.
+  Agreement agreement{io.get_executor(),
+                      node(1),
+                      node(7),
+                      Agreement::Table{},
+                      [this](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
+                             std::function<void(std::optional<net::Bytes>, std::string)>) { ++asked; },
+                      [](const identity::NodeId&, const std::string&) { return true; },
+                      &time};
+  Registers registers{agreement, "unfounded", &time};
+};
+
+TEST(Registers, AForwardedChangeWhereNoNodeServesTheSlotSaysSo) {
+  Unserved u;
+  std::optional<Outcome> out;
+  u.registers.apply(RegisterOp::set(Name{'k'}, reply("v")), 5000ms, u.io.get_executor(), [&](Outcome outcome) { out = std::move(outcome); });
+  u.io.poll();
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->declined);
+  EXPECT_FALSE(out->unknown);
+  EXPECT_EQ(u.asked, 0u);
+  EXPECT_NE(out->why.find("no node serves slot"), std::string::npos) << out->why;
+  EXPECT_EQ(out->why.find("no member made it"), std::string::npos) << out->why;
+  ASSERT_FALSE(out->why.empty());
+  EXPECT_NE(out->why.back(), ' ') << out->why;
+  ASSERT_TRUE(out->serving);
+  EXPECT_TRUE(out->serving->nodes.empty());
+}
+
+TEST(Registers, APageOfNamesWhereNoNodeServesTheSlotSaysSo) {
+  Unserved u;
+  std::optional<NamesPage> page;
+  u.registers.names(0, std::nullopt, 10, 5000ms, u.io.get_executor(), [&](NamesPage answer) { page = std::move(answer); });
+  u.io.poll();
+  ASSERT_TRUE(page);
+  EXPECT_FALSE(page->listed);
+  EXPECT_EQ(u.asked, 0u);
+  EXPECT_NE(page->why.find("no node serves slot"), std::string::npos) << page->why;
+  EXPECT_EQ(page->why.find("no member paged"), std::string::npos) << page->why;
+  ASSERT_FALSE(page->why.empty());
+  EXPECT_NE(page->why.back(), ' ') << page->why;
+}
+
 // Register forwarding (0.16.0): a node outside the slot's set has a member make its change, carried as
 // data. Five nodes, every slot founded onto 2, 3 and 4; node 0 is outside, as a node that joined after
 // founding is.
@@ -1180,6 +1281,95 @@ TEST(Registers, AForwardedSetClearAndForgetEachTakeEffect) {
   const auto forgotten = f.apply(RegisterOp::forget(f.name));
   ASSERT_TRUE(forgotten.committed) << forgotten.why;
   EXPECT_EQ(f.read_at(4), std::nullopt);
+}
+
+// A forwarded conditional forget over a value declines with it, and the value stays; once cleared, it
+// deletes the name.
+TEST(Registers, AForwardedConditionalForgetDeclinesOverAValue) {
+  Forwarding f;
+  ASSERT_TRUE(f.apply(RegisterOp::set(f.name, reply("v"))).committed);
+  const auto out = f.apply(RegisterOp::forget_if_absent(f.name));
+  EXPECT_FALSE(out.committed);
+  EXPECT_TRUE(out.declined) << out.why;
+  ASSERT_EQ(out.values.size(), 1u);
+  EXPECT_EQ(out.values[0], reply("v"));
+  EXPECT_EQ(f.read_at(2), reply("v"));
+  ASSERT_TRUE(f.apply(RegisterOp::clear(f.name)).committed);
+  const auto forgot = f.apply(RegisterOp::forget_if_absent(f.name));
+  ASSERT_TRUE(forgot.committed) << forgot.why;
+  EXPECT_EQ(f.read_at(3), std::nullopt);
+}
+
+// Made twice, a conditional forget still deletes no value, so a silent member is passed for the next, as
+// for a compare-and-set.
+TEST(Registers, AForwardedConditionalForgetMovesOnFromASilentMember) {
+  Forwarding f;
+  ASSERT_TRUE(f.apply(RegisterOp::set(f.name, reply("v"))).committed);
+  ASSERT_TRUE(f.apply(RegisterOp::clear(f.name)).committed);
+  f.cluster.block(0, 2);
+  const auto out = f.apply(RegisterOp::forget_if_absent(f.name));
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_FALSE(out.unknown);
+  EXPECT_EQ(f.read_at(3), std::nullopt);
+}
+
+// Why passing a silent member is safe: member 2 makes the conditional forget and its answer is lost; the
+// repeat sent to member 3 is held on the way while member 3 writes the name; released, the repeat declines
+// with what was written, which stays. Node 0 waits 20 s of silence on a member, so the hold, not the
+// clock, orders the steps, and each is run to its end before the next.
+TEST(Registers, ARepeatedConditionalForgetDeclinesOverAValueWrittenAfterTheFirst) {
+  World world{61};
+  Cluster cluster{world, 5, NetworkFaults{}};
+  cluster.tuning_for = [](size_t i) {
+    Agreement::Tuning tuning;
+    if (i == 0) tuning.first_round = 20000ms;
+    return tuning;
+  };
+  cluster.crash(0);
+  cluster.restart(0);
+  const auto exec = world.io.get_executor();
+  const Name name{'z', 'o', 'n', 'e'};
+  const auto slot = slot_of(name, Cluster::slots);
+  Registers founder(cluster.agreement(2), Cluster::space, cluster.time());
+  ASSERT_TRUE(ran(world, [&](auto done) { founder.found_on(cluster.ids({2, 3, 4}), 20000ms, exec, done); }).committed);
+  Registers outside(cluster.agreement(0), Cluster::space, cluster.time());
+  const auto apply = [&](RegisterOp op) { return ran(world, [&](auto done) { outside.apply(std::move(op), 60000ms, exec, done); }); };
+  ASSERT_TRUE(apply(RegisterOp::set(name, reply("v"))).committed);
+  ASSERT_TRUE(apply(RegisterOp::clear(name)).committed);
+
+  cluster.block(2, 0);
+  bool repeated = false;
+  cluster.holding = [&](size_t from, size_t to, net::MessageType type) {
+    if (from != 0 || to != 3 || type != net::message::agree_forward) return false;
+    repeated = true;
+    return true;
+  };
+  std::optional<Outcome> out;
+  outside.apply(RegisterOp::forget_if_absent(name), 60000ms, exec, [&](Outcome answer) { out = std::move(answer); });
+  const auto forgotten = [&] { return !cluster.store(2).state(slot, name) && !cluster.store(3).state(slot, name) && !cluster.store(4).state(slot, name); };
+  world.run_until([&] { return repeated && forgotten(); }, 4'000'000);
+  ASSERT_TRUE(forgotten()) << "the first forget was not made";
+  ASSERT_TRUE(repeated) << "the silent member was not passed";
+  ASSERT_FALSE(out);
+
+  Registers writing(cluster.agreement(3), Cluster::space, cluster.time());
+  const auto wrote = ran(world, [&](auto done) { writing.change(name, write(reply("w")), 5000ms, exec, done); });
+  ASSERT_TRUE(wrote.committed) << wrote.why;
+  ASSERT_FALSE(out) << "the repeat did not wait for the write";
+
+  cluster.holding = nullptr;
+  cluster.release(0, 3);
+  world.run_until([&] { return out.has_value(); }, 4'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->unknown) << out->why;
+  EXPECT_TRUE(out->declined) << out->why;
+  ASSERT_EQ(out->values.size(), 1u);
+  EXPECT_EQ(out->values[0], reply("w"));
+  cluster.unblock_all();
+  const auto read = ran(world, [&](auto done) { writing.read(name, 5000ms, exec, done); });
+  ASSERT_TRUE(read.committed) << read.why;
+  EXPECT_EQ(read.values.at(0), reply("w"));
 }
 
 // A caller's slot function (Mimir's hash slots): a forwarded operation is made in the slot the sender's
@@ -1387,6 +1577,32 @@ TEST(Registers, AForwardAndItsAnswerEncodeAndDecode) {
   auto kind = encode(message);
   EXPECT_THROW(decode_forward(std::span(kind).first(kind.size() - 1)), net::DecodeError);
   EXPECT_THROW(decode_forward_answer(std::vector<uint8_t>{1, 2}), net::DecodeError);
+}
+
+// The conditional forget on the wire (0.16.0): kind 5, carrying no value and no expected one; a kind past
+// it is refused.
+TEST(Registers, AForwardedConditionalForgetEncodesAndDecodes) {
+  ForwardMessage message;
+  message.space = "sim";
+  message.table = 7;
+  message.set = ReplicaSet::of({node(2)}, 4);
+  message.slot = 3;
+  message.op = RegisterOp::forget_if_absent(Name{'a'});
+  message.deadline = 10ms;
+  const auto read = decode_forward(encode(message));
+  EXPECT_EQ(read.op.kind, RegisterOp::Kind::forget_if_absent);
+  EXPECT_EQ(read.op.name, Name{'a'});
+  EXPECT_FALSE(read.op.value);
+  EXPECT_FALSE(read.op.expected);
+  auto valued = message;
+  valued.op.value = reply("x");
+  EXPECT_THROW(decode_forward(encode(valued)), net::DecodeError);
+  auto expecting = message;
+  expecting.op.expected = reply("x");
+  EXPECT_THROW(decode_forward(encode(expecting)), net::DecodeError);
+  auto beyond = message;
+  beyond.op.kind = static_cast<RegisterOp::Kind>(6);
+  EXPECT_THROW(decode_forward(encode(beyond)), net::DecodeError);
 }
 
 // 0.16.0 freezes the forward's wire, so a field a later version appends (an operation id, say) is passed
@@ -1927,6 +2143,25 @@ TEST(Recovery, TheDerivedDeadlineLeavesTheStepAfterTheWait) {
   const auto out = recovered(world, cluster, 2, into, recovery_deadline(10000ms));
   EXPECT_TRUE(out.committed) << out.why;
   EXPECT_TRUE(cluster.store(2).ready());
+}
+
+// A wiped node of a set of two recovers from its one peer (0.16.0, a lone-genesis pair): every majority it was in held
+// that peer, so the peer alone tells it everything that counted.
+TEST(Recovery, AWipedNodeOfTwoRecoversFromItsOnePeer) {
+  World world(62);
+  Cluster cluster(world, 2, NetworkFaults{});
+  const auto name = numbered(7);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, name, reply("kept")).committed);
+  cluster.crash(1);
+  cluster.restart(1, true, false);
+  ASSERT_FALSE(cluster.store(1).ready());
+  Recovered into;
+  const auto out = recovered(world, cluster, 1, into, recovery_deadline(10000ms));
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(cluster.store(1).ready());
+  const auto found = into.registers.find({Slot{0}, name});
+  ASSERT_NE(found, into.registers.end());
+  EXPECT_EQ(found->second.first, reply("kept"));
 }
 
 // A deadline the wait alone would use up is refused at once, saying how long the wait is.

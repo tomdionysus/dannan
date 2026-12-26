@@ -580,6 +580,16 @@ class DANNAN_API Attempt {
   static Attempt fast_deltas(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name> names, DeltaChange change, Ballot last,
                              const std::vector<Bytes>& summaries, const std::vector<Ballot>& changed_at, bool local, identity::NodeId self,
                              const std::vector<std::vector<Ballot>>& ancestry = {});
+  /// A catching-up node's read (0.16.0). `self`'s store refuses to vote while it catches up, so `self` is asked
+  /// nothing, and the attempt commits on size - majority + 1 of the set's other nodes: a majority of the set for an
+  /// odd size, as before; one fewer for an even one, so a wiped node of two recovers from its one peer. Safety: any
+  /// majority of the set holds at least majority - 1 others, and those with the size - majority + 1 make more than
+  /// the size - 1 others there are, so every majority meets them, whether or not `self` is in it. Each value
+  /// committed is therefore seen, and once they have promised at this ballot no ballot below it commits; any two
+  /// catching-up nodes' reads meet in the same way. `self`'s own state, wiped or kept, is never counted, so a store
+  /// that kept its promises across a restart catches up by the same rule. Throws std::invalid_argument for a
+  /// transfer, a `self` outside the set or alone in it, or once answered.
+  void catching_up(const identity::NodeId& self);
   // Whether this attempt is on the fast path.
   bool is_fast() const noexcept { return _accept && _accept->fast_from.has_value(); }
   // A value-less change: whether the owner declined; the acceptors that needed a name whole;
@@ -769,6 +779,10 @@ class DANNAN_API Attempt {
 
   Prepare _prepare;
   std::vector<identity::NodeId> _recipients;
+  // catching_up()'s node, asked nothing and never counted.
+  std::optional<identity::NodeId> _catching_up;
+  // How many of `set`'s nodes that answer make enough: a majority, or for a catching-up read size - majority + 1 of the others.
+  size_t needed(const ReplicaSet& set) const;
   Change _change;
   Reduce _reduce;
   ReplicaSet _genesis;
