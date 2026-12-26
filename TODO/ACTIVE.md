@@ -87,8 +87,14 @@ everything below.
      reviewer, 2026-12-26; it tells the maintainer as information, and says before step 1 lands if he wants it otherwise): a recovery finishes only when the members that have not answered, itself
      included, could not be a deciding half: `!deciding_half(set, set less those that answered)`. So the first of two never
      finishes by itself and says why, the second recovers from the first, the first of four needs all three, another of four
-     needs the first and one more, odd sets are unchanged. Red first on `feature/deciding-half`: the first of two decides
-     alone, loses its store, and must not return as if nothing were lost. Later the design's new incarnation, re-formed set
+     needs the first and one more, odd sets are unchanged. WRITTEN on `feature/deciding-half` (565bb0fd the two tests
+     `DecidingHalf.TheFirstOfTwoNeverRecoversByItself` and `DecidingHalf.TheSecondOfTwoRecoversFromTheFirst`, then the
+     rule in `SlotPager::enough()`, the header, the changelog's NOTICE and docs/upgrading.md); running green, then red by a
+     break (build/deciding-green.log, build/deciding-red.log), then the whole suite. WHEN DEVELOP WITH (p1) IS MERGED IN,
+     the loss would turn silent unless: the catching-up read (`Attempt::needed()`, `catching_up()`, which count by majority)
+     commits on `may_block(the others that answered)`; `SlotPager::enough()` keeps this branch's rule; `CatchUp.*`
+     are restated by that rule; and (p1)'s tests of a wiped node of two wipe the SECOND member. Look also at
+     `RecoverOptions{.alone}` in a set whose only member is this node. Later the design's new incarnation, re-formed set
      and loss mark (4.7, 4.8) take its place. FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided write may be on
      one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
   5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
