@@ -1929,6 +1929,13 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-26, a replica that answers that it is behind gets the full round next time (the coordinating session's word).**
+  The fast path left a replica that missed one commit behind for ever: it refuses each later base and nothing falls back
+  (shown for two and three replicas). When a replica answers a fast-path accept with that refusal, a late answer included,
+  the proposer forgets its kept entry, so its next change to those names goes the full way. A replica merely down costs
+  nothing. No 0.15 fix: nothing committed is lost, and the one release carries it. A KNOWN FAULT of the 0.15 line until then.
+- **2026-12-26, (g6) is mended in the simulated network alone** (the coordinating session's word): flip B and the real-client
+  test, no library change. Ilmarinen is told the cause when it lands.
 - **2026-12-26, agreement's prepare, accept, fetch and their replies may travel in any class, from wire 4.** (g5)'s accepted
   design lets a read or a catch-up be named background work, and said no wire step was needed as every message carries its
   class. A receiver refuses those messages in any class but control, so the rule is opened in wire 4, which has not shipped;
