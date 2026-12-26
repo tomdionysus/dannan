@@ -85,6 +85,9 @@ RouteTable RouteTable::with_dannan_types(contract::NameTable::Number number) {
   table.add_core(message::agree_step, {"agree_step", control, control_only, false});
   // And a page of a slot's names, the same.
   table.add_core(message::agree_list, {"agree_list", control, control_only, false});
+  // The list's chain: everything waits on it, and its records are sent in bounded parts.
+  table.add_core(message::chain_step, {"chain_step", control, control_only, false});
+  table.add_core(message::chain_question, {"chain_question", control, control_only, false});
   // A clock probe is timed: answered by the fast pool, never behind other control work.
   table.add_core(message::clock_probe, {"clock_probe", control, control_only, false, true});
   // Replies inherit their request's class.
@@ -113,6 +116,8 @@ RouteTable RouteTable::with_dannan_types(contract::NameTable::Number number) {
   table.add_core(message::agree_step_reply, {"agree_step_reply", control, control_only, false});
   table.add_core(message::agree_list_reply, {"agree_list_reply", control, control_only, false});
   table.add_core(message::agree_prefix_reply, {"agree_prefix_reply", control, control_only, false});
+  table.add_core(message::chain_step_reply, {"chain_step_reply", control, control_only, false});
+  table.add_core(message::chain_question_reply, {"chain_question_reply", control, control_only, false});
   table.add_core(message::error, {"error", both, any, false});
   return table;
 }

@@ -103,6 +103,9 @@ inline constexpr MessageType agree_step{36};
 // A strict page of a slot's names, asked of a member of its set by a node outside it (0.16.0).
 inline constexpr MessageType agree_list{37};
 inline constexpr MessageType agree_prefix{38};
+// The list's chain (0.16.0): a step's ask, and the question each member asks every other at a heartbeat.
+inline constexpr MessageType chain_step{39};
+inline constexpr MessageType chain_question{40};
 inline constexpr MessageType ok{100};
 inline constexpr MessageType members_reply{101};
 inline constexpr MessageType telemetry_reply{102};
@@ -128,6 +131,8 @@ inline constexpr MessageType agree_forward_reply{121};
 inline constexpr MessageType agree_step_reply{122};
 inline constexpr MessageType agree_list_reply{123};
 inline constexpr MessageType agree_prefix_reply{124};
+inline constexpr MessageType chain_step_reply{125};
+inline constexpr MessageType chain_question_reply{126};
 inline constexpr MessageType error{127};
 /// @endcond
 }  // namespace message

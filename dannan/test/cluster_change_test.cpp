@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -424,6 +425,15 @@ TEST(ClusterChange, AListStopsAtARecordItCannotReadAndSaysWhere) {
   EXPECT_FALSE(no_founding.take(link_record({.version = 1, .previous = {}}, encode_change({.stamp = at_ms(5), .change = LeavingChange{node(1)}}))).has_value());
   EXPECT_EQ(no_founding.unread(), 1u);
   EXPECT_EQ(no_founding.list().version, 0u);
+}
+
+TEST(ClusterChange, AChangeThatWouldNotReadBackIsNotWritten) {
+  HoldChange hold;
+  hold.reason = std::string(65536, 'r');
+  EXPECT_NO_THROW(encode_change({.stamp = {}, .change = hold}));
+  hold.reason += 'r';
+  EXPECT_THROW(encode_change({.stamp = {}, .change = hold}), std::invalid_argument);
+  EXPECT_THROW(encode_change({.stamp = {}, .change = SettingChange{static_cast<SettingName>(200), 1}}), std::invalid_argument);
 }
 
 }  // namespace

@@ -58,9 +58,16 @@ std::optional<RecordHash> Chain::hash_at(uint64_t version) const {
   return _hashes[version - 1];
 }
 
-std::vector<Bytes> Chain::above(uint64_t version) const {
-  if (version >= _records.size()) return {};
-  return {_records.begin() + static_cast<std::ptrdiff_t>(version), _records.end()};
+std::vector<Bytes> Chain::above(uint64_t version, size_t most) const {
+  std::vector<Bytes> records;
+  size_t bytes = 0;
+  for (uint64_t at = version; at < _records.size(); ++at) {
+    const size_t next = _records[at].size();
+    if (!records.empty() && (bytes > most || next > most - bytes)) break;
+    records.push_back(_records[at]);
+    bytes += next;
+  }
+  return records;
 }
 
 StepAnswer answer_step(const Chain& chain, StepState& state, const StepAsk& ask, bool may_vote) {
@@ -76,7 +83,7 @@ StepAnswer answer_step(const Chain& chain, StepState& state, const StepAsk& ask,
   if (!held) return say(StepSaid::lacks_records);
   if (*held != ask.hash) return say(StepSaid::chains_differ);
   if (chain.version() > ask.out_of) {
-    answer.records = chain.above(ask.out_of);
+    answer.records = chain.above(ask.out_of, most_records_bytes);
     return say(StepSaid::newer);
   }
   if (!may_vote) return say(StepSaid::may_not_vote);

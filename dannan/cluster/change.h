@@ -163,6 +163,8 @@ struct StampedChange {
   Change change;
   bool operator==(const StampedChange&) const = default;
 };
+/// @throws std::invalid_argument for a change that would not read back as it is (a text over 65536
+/// bytes, a value of no known meaning): once chosen, such a record would stop the list on every node.
 DANNAN_API Bytes encode_change(const StampedChange& change);
 /// @throws net::DecodeError for anything that is not exactly one change of a kind this node knows.
 DANNAN_API StampedChange decode_change(std::span<const uint8_t> bytes);
@@ -173,8 +175,9 @@ class DANNAN_API ListReader {
  public:
   /// Reads the next record; the caller gives them in order, as a Chain holds them.
   /// @return the record as a subscription delivers it, where `placement_reads` says whether it moved
-  /// the placement version, which a record of no effect does not. None when this node cannot read it, or could not read one before it: the list then stands
-  /// at the last version read, and `unread()` names the first that was not.
+  /// the placement version, which a record of no effect does not. None when this node cannot read
+  /// it, or could not read one before it: the list then stands at the last version read, and
+  /// `unread()` names the first that was not.
   std::optional<Record> take(const Bytes& record);
 
   const List& list() const noexcept { return _list; }

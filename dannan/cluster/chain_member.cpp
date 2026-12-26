@@ -27,8 +27,8 @@ std::vector<NodeId> voters_of(const List& list) {
 
 }  // namespace
 
-ChainMember::ChainMember(ChainLog& log, const contract::TimeSource& time, const NodeId& self, const NodeId& epoch, bool may_vote)
-    : _time(time), _self(self), _epoch(epoch), _log(log), _may_vote(may_vote), _learnt_at(time.now()) {
+ChainMember::ChainMember(ChainLog& log, const contract::TimeSource& time, const NodeId& self, uint64_t incarnation, const NodeId& epoch, bool may_vote)
+    : _time(time), _self(self), _incarnation(incarnation), _epoch(epoch), _log(log), _may_vote(may_vote), _learnt_at(time.now()) {
   contract::Lock lock(_mutex);
   for (const Bytes& record : _log.chain().above(0)) _reader.take(record);
   show();
@@ -72,6 +72,10 @@ void ChainMember::set_may_vote(bool may_vote) {
 
 Learnt ChainMember::learn(std::span<const Bytes> records, const RecordHash& founding) {
   contract::Lock lock(_mutex);
+  return take_records(records, founding);
+}
+
+Learnt ChainMember::take_records(std::span<const Bytes> records, const RecordHash& founding) {
   if (const auto held = _log.chain().founding(); held && *held != founding) return Learnt::other_founding;
   const uint64_t before = _log.chain().version();
   Learnt came = Learnt::nothing_new;
@@ -123,9 +127,40 @@ Learnt ChainMember::learn(std::span<const Bytes> records, const RecordHash& foun
   return came;
 }
 
-void ChainMember::acknowledged(const NodeId& node, uint64_t version) {
+ChainQuestion ChainMember::question(const RecordHash& joining) const {
+  const std::shared_ptr<const ChainView> now = view();
+  return {.founding = now->version == 0 ? joining : now->founding, .holds = now->version, .hash = now->hash, .incarnation = _incarnation};
+}
+
+ChainStanding ChainMember::stand(const NodeId& from, const ChainQuestion& question) const {
   contract::Lock lock(_mutex);
-  if (version >= _log.chain().version()) _acknowledged.insert(node);
+  const Chain& chain = _log.chain();
+  ChainStanding standing;
+  if (chain.version() == 0) return standing;
+  standing.founding = *chain.founding();
+  standing.holds = chain.version();
+  standing.hash = *chain.hash_at(chain.version());
+  if (standing.founding != question.founding) return standing;
+  const StepState& step = _log.step();
+  standing.voted = step.out_of == chain.version() && step.accepted.has_value();
+  const Member* seat = _reader.unread() ? nullptr : _reader.list().find(from);
+  standing.acknowledges = !standing.voted && _may_vote && seat != nullptr && seat->incarnation == question.incarnation;
+  // Above the newest here there is nothing to hold against the asker's.
+  if (question.holds > chain.version()) return standing;
+  standing.differs = question.holds > 0 && chain.hash_at(question.holds) != question.hash;
+  if (!standing.differs) standing.records = chain.above(question.holds, most_records_bytes);
+  return standing;
+}
+
+Learnt ChainMember::heard(const NodeId& from, const ChainQuestion& asked, const ChainStanding& standing) {
+  contract::Lock lock(_mutex);
+  if (standing.founding != asked.founding) return Learnt::other_founding;
+  if (standing.differs) return Learnt::chains_differ;
+  const Learnt came = take_records(standing.records, asked.founding);
+  const Chain& chain = _log.chain();
+  if (const auto held = chain.hash_at(standing.holds); held && *held != standing.hash) return Learnt::chains_differ;
+  if (standing.acknowledges && standing.holds == chain.version()) _acknowledged.insert(from);
+  return came;
 }
 
 void ChainMember::outrun_by(const StepBallot& ballot) {

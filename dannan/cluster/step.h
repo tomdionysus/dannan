@@ -21,7 +21,7 @@
 
 #include <compare>
 #include <cstdint>
-#include <map>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -63,13 +63,18 @@ class DANNAN_API Chain {
   std::optional<RecordHash> hash_at(uint64_t version) const;
   /// The founding: the hash of record 1; none when nothing is held.
   std::optional<RecordHash> founding() const { return hash_at(1); }
-  /// The records above `version`, oldest first.
-  std::vector<Bytes> above(uint64_t version) const;
+  /// The records above `version`, oldest first: as many as come to no more than `most` bytes, and
+  /// one at least where there is one.
+  std::vector<Bytes> above(uint64_t version, size_t most = std::numeric_limits<size_t>::max()) const;
 
  private:
   std::vector<Bytes> _records;
   std::vector<RecordHash> _hashes;
 };
+
+/// How many bytes of records one message carries, one record at least. The chain grows for ever: a
+/// node far behind is given it a part at a time.
+inline constexpr size_t most_records_bytes = 1024 * 1024;
 
 /// Orders the attempts at one step: no two attempts share one.
 struct DANNAN_API StepBallot {
@@ -117,7 +122,7 @@ enum class StepSaid : uint8_t {
   accepted,
   /// It has promised a higher ballot, which `ballot` names.
   outrun,
-  /// It holds newer records: `records` are those the asker lacks.
+  /// It holds newer records: `records` are those the asker lacks, or the first of them (most_records_bytes).
   newer,
   /// It does not hold the version yet; `holds` is its newest. It votes once it has been given the rest.
   lacks_records,

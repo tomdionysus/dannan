@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <stdexcept>
 #include <utility>
 
 #include "dannan/net/codec.h"
@@ -399,7 +400,15 @@ Bytes encode_change(const StampedChange& change) {
   out.u8(static_cast<uint8_t>(kind_of(change.change)));
   out.u64(change.stamp.value);
   std::visit([&out](const auto& of) { put(out, of); }, change.change);
-  return out.take();
+  Bytes bytes = out.take();
+  bool readable = false;
+  try {
+    readable = decode_change(bytes) == change;
+  } catch (const DecodeError&) {
+    readable = false;
+  }
+  if (!readable) throw std::invalid_argument("a change no node could read back from its record");
+  return bytes;
 }
 
 StampedChange decode_change(std::span<const uint8_t> bytes) {

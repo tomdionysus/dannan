@@ -59,7 +59,7 @@ struct Node {
     member.reset();
     log = std::make_unique<ChainLog>(disk, "/state/chain");
     ASSERT_TRUE(log->open().ok());
-    member = std::make_unique<ChainMember>(*log, time, self, id_of(static_cast<uint8_t>(100 + ++starts)), may_vote);
+    member = std::make_unique<ChainMember>(*log, time, self, 1, id_of(static_cast<uint8_t>(100 + ++starts)), may_vote);
   }
   uint64_t version() const { return member->view()->version; }
 
@@ -95,8 +95,13 @@ class ClusterChainMember : public testing::Test {
     }
     return attempt.phase();
   }
+  // One heartbeat's question from one node to another, and its answer.
+  Learnt ask(size_t from, size_t to) {
+    const ChainQuestion question = member(from).question();
+    return member(from).heard(nodes[to]->self, question, member(to).stand(nodes[from]->self, question));
+  }
   void all_acknowledge(size_t to) {
-    for (const auto& node : nodes) member(to).acknowledged(node->self, node->version());
+    for (size_t from = 0; from < nodes.size(); ++from) ask(to, from);
   }
 
   HandTime time;
@@ -144,15 +149,19 @@ TEST_F(ClusterChainMember, ANewStepWaitsAHeartbeatAndADecidingHalf) {
   EXPECT_EQ(member(1).may_begin(), MayBegin::too_soon);
   time.pass(milliseconds(1));
   EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged);
-  member(1).acknowledged(id_of(3), 1);
+  ask(1, 2);
   EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged) << "half, without the first member";
-  member(1).acknowledged(id_of(4), 0);
-  member(1).acknowledged(id_of(9), 1);
-  EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged) << "an older version, and no member";
+  const ChainQuestion question = member(1).question();
+  ChainStanding other = member(2).stand(id_of(2), question);
+  member(1).heard(id_of(9), question, other);
+  EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged) << "no member";
+  other.acknowledges = false;
+  member(1).heard(id_of(4), question, other);
+  EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged) << "an answer that acknowledges nothing";
   EXPECT_FALSE(member(1).propose(node_two_leaves).has_value());
-  member(1).acknowledged(id_of(4), 1);
+  ask(1, 3);
   EXPECT_EQ(member(1).may_begin(), MayBegin::now);
-  member(0).acknowledged(id_of(2), 1);
+  ask(0, 1);
   EXPECT_EQ(member(0).may_begin(), MayBegin::now) << "half, with the first member";
 
   auto attempt = member(1).propose(node_two_leaves);
@@ -282,6 +291,105 @@ TEST_F(ClusterChainMember, RecordsAreLearntOnlyWhereTheyFollow) {
   EXPECT_EQ(joiner.member->view()->list.members.size(), 4u);
 }
 
+TEST_F(ClusterChainMember, ANodeBehindLearnsByAskingAndTheAnswerAcknowledges) {
+  found(3);
+  time.pass(heartbeat);
+  all_acknowledge(0);
+  auto attempt = member(0).propose(node_two_leaves);
+  ASSERT_TRUE(attempt.has_value());
+  ASSERT_EQ(run(*attempt, {0, 1}), StepAttempt::Phase::chosen);
+  ASSERT_EQ(member(0).learn(std::vector<Bytes>{*attempt->record()}, founding), Learnt::learnt);
+
+  const ChainStanding in_flight = member(1).stand(id_of(3), member(2).question());
+  EXPECT_TRUE(in_flight.voted);
+  EXPECT_FALSE(in_flight.acknowledges) << "it has voted out of the version it holds";
+  EXPECT_EQ(in_flight.holds, 1u);
+  EXPECT_TRUE(member(2).stand(id_of(1), member(0).question()).acknowledges);
+  EXPECT_TRUE(member(2).stand(id_of(1), member(0).question()).records.empty()) << "the asker is ahead";
+
+  EXPECT_EQ(ask(1, 2), Learnt::nothing_new);
+  EXPECT_EQ(ask(1, 0), Learnt::learnt);
+  EXPECT_EQ(nodes[1]->version(), 2u);
+  const ChainStanding after = member(1).stand(id_of(1), member(0).question());
+  EXPECT_FALSE(after.voted) << "the step it voted on is in its chain";
+  EXPECT_TRUE(after.acknowledges);
+  EXPECT_EQ(after.hash, member(0).view()->hash);
+  time.pass(heartbeat);
+  EXPECT_EQ(member(1).may_begin(), MayBegin::now) << "the answer that taught it the version acknowledged it too";
+}
+
+TEST_F(ClusterChainMember, OnlyTheSeatInTheListIsAcknowledgedAndOnlyByOneThatMayVote) {
+  found(2);
+  const ChainQuestion question = member(0).question();
+  EXPECT_EQ(question.founding, founding);
+  EXPECT_EQ(question.holds, 1u);
+  EXPECT_EQ(question.incarnation, 1u);
+  EXPECT_TRUE(member(1).stand(id_of(1), question).acknowledges);
+  EXPECT_FALSE(member(1).stand(id_of(9), question).acknowledges) << "no member";
+  ChainQuestion replaced = question;
+  replaced.incarnation = 2;
+  EXPECT_FALSE(member(1).stand(id_of(1), replaced).acknowledges) << "another incarnation";
+  member(1).set_may_vote(false);
+  EXPECT_FALSE(member(1).stand(id_of(1), question).acknowledges) << "restored";
+}
+
+TEST_F(ClusterChainMember, ANodeThatJoinsIsGivenTheChainOfTheFoundingItNames) {
+  found(1);
+  Node joiner(5, time);
+  const auto ask_as_joiner = [&](const RecordHash& named) {
+    const ChainQuestion question = joiner.member->question(named);
+    return joiner.member->heard(id_of(1), question, member(0).stand(id_of(5), question));
+  };
+  EXPECT_EQ(ask_as_joiner({}), Learnt::other_founding);
+  EXPECT_EQ(ask_as_joiner(hash_record(founding_record({1}, 2))), Learnt::other_founding);
+  EXPECT_EQ(joiner.version(), 0u);
+  const ChainQuestion of_nothing = member(0).question();
+  EXPECT_EQ(member(0).heard(id_of(5), of_nothing, joiner.member->stand(id_of(1), of_nothing)), Learnt::other_founding);
+  EXPECT_EQ(ask_as_joiner(founding), Learnt::learnt);
+  EXPECT_EQ(joiner.member->view()->hash, member(0).view()->hash);
+  EXPECT_EQ(joiner.member->question(RecordHash{}).founding, founding) << "it asks about its own from now on";
+}
+
+TEST_F(ClusterChainMember, TwoChainsOfOneFoundingAreToldApartWhicheverIsLonger) {
+  found(2);
+  const auto next = [this](size_t place, const StampedChange& change) {
+    const auto view = member(place).view();
+    return member(place).learn(std::vector<Bytes>{link_record({.version = view->version + 1, .previous = view->hash}, encode_change(change))}, founding);
+  };
+  ASSERT_EQ(next(0, node_two_leaves), Learnt::learnt);
+  ASSERT_EQ(next(1, {.stamp = {}, .change = LeavingChange{id_of(1)}}), Learnt::learnt);
+  EXPECT_TRUE(member(1).stand(id_of(1), member(0).question()).differs);
+  EXPECT_EQ(ask(0, 1), Learnt::chains_differ);
+  ASSERT_EQ(next(1, node_two_leaves), Learnt::learnt);
+  EXPECT_EQ(ask(0, 1), Learnt::chains_differ) << "the longer one answers";
+  EXPECT_TRUE(member(1).stand(id_of(1), member(0).question()).records.empty());
+  EXPECT_FALSE(member(0).stand(id_of(2), member(1).question()).differs) << "it holds nothing at the asker's version";
+  EXPECT_EQ(ask(1, 0), Learnt::chains_differ) << "so the asker sees it by the hash it is told";
+  EXPECT_EQ(nodes[0]->version(), 2u);
+  EXPECT_EQ(nodes[1]->version(), 3u);
+}
+
+TEST_F(ClusterChainMember, ALongChainIsGivenAPartAtATime) {
+  found(1);
+  // Three of these are more than one answer carries.
+  const std::vector<std::string> spaces(6, std::string(60000, 's'));
+  for (int more = 0; more < 5; ++more) {
+    const auto view = member(0).view();
+    const HoldChange hold{.member = {}, .system = {}, .spaces = spaces, .reason = {}, .delay = false};
+    const Bytes record = link_record({.version = view->version + 1, .previous = view->hash}, encode_change({.stamp = {}, .change = hold}));
+    ASSERT_EQ(member(0).learn(std::vector<Bytes>{record}, founding), Learnt::learnt);
+  }
+  Node joiner(5, time);
+  std::vector<uint64_t> versions;
+  while (joiner.version() < nodes[0]->version()) {
+    const ChainQuestion question = joiner.member->question(founding);
+    ASSERT_EQ(joiner.member->heard(id_of(1), question, member(0).stand(id_of(5), question)), Learnt::learnt);
+    versions.push_back(joiner.version());
+  }
+  EXPECT_EQ(versions, (std::vector<uint64_t>{3, 5, 6}));
+  EXPECT_FALSE(joiner.member->view()->unread.has_value());
+}
+
 TEST_F(ClusterChainMember, ARetiredNodeAndOneThatCannotReadTheListBeginNothing) {
   found(2);
   const Bytes retired = link_record({.version = 2, .previous = founding}, encode_change({.stamp = {}, .change = RetiredChange{.node = id_of(2)}}));
@@ -290,6 +398,7 @@ TEST_F(ClusterChainMember, ARetiredNodeAndOneThatCannotReadTheListBeginNothing) 
   EXPECT_EQ(member(0).may_begin(), MayBegin::now) << "alone in the list";
   EXPECT_EQ(member(1).may_begin(), MayBegin::not_a_member);
   EXPECT_FALSE(member(1).complete().has_value());
+  EXPECT_FALSE(member(0).stand(id_of(2), member(1).question()).acknowledges);
 
   Bytes later = encode_change(node_two_leaves);
   later[0] = 200;  // a kind of a later build
@@ -298,6 +407,7 @@ TEST_F(ClusterChainMember, ARetiredNodeAndOneThatCannotReadTheListBeginNothing) 
   time.pass(heartbeat);
   EXPECT_EQ(member(0).may_begin(), MayBegin::unread);
   EXPECT_FALSE(member(0).complete().has_value());
+  EXPECT_FALSE(member(0).stand(id_of(1), member(0).question()).acknowledges) << "it cannot tell whom its list shows";
   EXPECT_EQ(member(0).view()->version, 3u);
   EXPECT_EQ(member(0).view()->unread, 3u);
   EXPECT_EQ(member(0).view()->list.version, 2u);

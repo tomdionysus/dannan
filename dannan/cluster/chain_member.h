@@ -18,6 +18,7 @@
 #include <span>
 
 #include "dannan/cluster/chain_log.h"
+#include "dannan/cluster/chain_wire.h"
 #include "dannan/cluster/change.h"
 #include "dannan/cluster/step.h"
 #include "dannan/contract/thread_safety.h"
@@ -74,8 +75,8 @@ class DANNAN_API ChainMember {
  public:
   /// `log` is open, and is used by nothing else from here on; it and `time` outlive this. `epoch` is
   /// drawn at random at every start of the process. `may_vote`: false where this node stands as
-  /// restored: it may have forgotten a vote.
-  ChainMember(ChainLog& log, const contract::TimeSource& time, const NodeId& self, const NodeId& epoch, bool may_vote);
+  /// restored: it may have forgotten a vote. `incarnation` is this node's own.
+  ChainMember(ChainLog& log, const contract::TimeSource& time, const NodeId& self, uint64_t incarnation, const NodeId& epoch, bool may_vote);
 
   /// The chain and the list, at the version held. Never waits for the disk.
   std::shared_ptr<const ChainView> view() const;
@@ -90,13 +91,22 @@ class DANNAN_API ChainMember {
   /// The records before a bad one are kept.
   Learnt learn(std::span<const Bytes> records, const RecordHash& founding);
 
-  /// `node` holds the chain up to `version`, as it told this node.
-  void acknowledged(const NodeId& node, uint64_t version);
+  /// What to ask another member at a heartbeat, or at once when a record is new here: one that is
+  /// behind asks back. `joining` is the founding to ask about where this node holds nothing.
+  ChainQuestion question(const RecordHash& joining = {}) const;
+  /// The answer to `from`'s question. It gives the records of the founding asked about to any node
+  /// that asks, a retired one too, which so learns that it is retired.
+  ChainStanding stand(const NodeId& from, const ChainQuestion& question) const;
+  /// Takes `from`'s answer to `asked`: learns its records and notes its acknowledgement. Nothing is
+  /// learnt from an answer of another founding than the one asked about.
+  Learnt heard(const NodeId& from, const ChainQuestion& asked, const ChainStanding& standing);
+
   /// Whether a step of this node's own may begin now.
   MayBegin may_begin() const;
   /// An attempt to have `change` chosen as the next record; or none, where may_begin() is not `now`.
   /// Whether the change still applies to the list is the caller's to judge, at the version of
   /// `view()`, which it reads again after this: a record of no effect is harmless.
+  /// @throws std::invalid_argument for a change that no node could read back (encode_change).
   std::optional<StepAttempt> propose(const StampedChange& change);
   /// An attempt to finish a step some member has voted on, if there is one. It is not paced: none
   /// only where the voters are not known.
@@ -105,6 +115,7 @@ class DANNAN_API ChainMember {
   void outrun_by(const StepBallot& ballot);
 
  private:
+  Learnt take_records(std::span<const Bytes> records, const RecordHash& founding) DANNAN_REQUIRES(_mutex);
   MayBegin can_count() const DANNAN_REQUIRES(_mutex);
   MayBegin paced() const DANNAN_REQUIRES(_mutex);
   StepAttempt attempt(std::optional<Bytes> own) DANNAN_REQUIRES(_mutex);
@@ -112,6 +123,7 @@ class DANNAN_API ChainMember {
 
   const contract::TimeSource& _time;
   const NodeId _self;
+  const uint64_t _incarnation;
   const NodeId _epoch;
 
   // Held across the disk's writes, and taken before _view_mutex.
@@ -121,7 +133,7 @@ class DANNAN_API ChainMember {
   bool _may_vote DANNAN_GUARDED_BY(_mutex);
   // The highest ballot counter used or heard of.
   uint64_t _counter DANNAN_GUARDED_BY(_mutex) = 0;
-  // When the newest version was learnt, and who has said it holds it.
+  // When the newest version was learnt, and who has acknowledged it.
   contract::TimePoint _learnt_at DANNAN_GUARDED_BY(_mutex);
   std::set<NodeId> _acknowledged DANNAN_GUARDED_BY(_mutex);
 
