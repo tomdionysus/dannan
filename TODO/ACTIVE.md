@@ -66,17 +66,20 @@ everything below.
      and Ilmarinen told the cause. build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. The hosted CI run of 937efde0 ended in success.
-  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares 9b952385.
+  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares 3475e4e9.
      Seen: the five first reds (build/red-shares.log); the first build, 150 PASSED, 3 FAILED (build/shares-first.log), two of
      them the class tests' red, as meant. The third, `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`, is
      explained from the code: `DutyShare::finished()` counted every burst as at least 1 ms, so a 10 microsecond task at 95 to 5
      rested 19 ms and the pool's turns never got a say. Mended (Decisions). WRITTEN SINCE, NOT COMPILED: `Shares`, `Demand`,
      `ShareConfig`; the gates', the ledger's, the queues' and the pool's use of them; `NodeConfig::shares`;
-     `Context::shares()`; the class an agreement read travels in; tests `Shares.*` (12) and two `DutyShare.*`;
+     `Context::shares()`; the class an agreement read travels in; tests `Shares.*` (12), four `DutyShare.*`, two `Node.Floors*`;
      `Node.TheGatesRunOnTheirOwnTime` restated for the tenth (90 ms, was 190). Next: build and run them; a red by a break for
      each test written with its code (`FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, `DutyShare.*`,
      `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`); then a test of the node's wiring and of
-     `budget().declare` with the floors, the settings, the buffer pool's lease, the figures, `Registers::read`'s class, the docs,
+     `budget().declare` with the floors, the settings, the buffer pool's lease (its idle buffers reclaimable, so that they do not count towards
+     speculative's floor: the shed frees them, never under the ledger's lock, and must be safe against the pool going; look too at
+     `try_acquire_or_notify`, which never asks for shedding), the figures (shares, demands and the floors in force wherever the
+     node's status is read; today only `budget().stats()` has the floors), `Registers::read`'s class, the docs,
      docs/upgrading.md and the NOTICE.
   4b. **Lone-genesis recovery, ahead of the rest since 2026-12-26 22:55Z (the coordinating session asked: Dagda's founding
      suite waits on it).** `feature/lone-genesis-recover` 5e7d93ae (develop merged in, not compiled; it was never gated, its
@@ -1963,11 +1966,16 @@ once they are on apt.
 
 - **2026-12-26, a gate charges the time a burst used, to the nanosecond (this session's, writing (g5)).** It charged at least
   1 ms, so short background tasks had about 0.05% of the time under foreground, not their share. No test pinned the 1 ms.
+  ACCEPTED by the coordinating session, on condition that a flood of bursts too short to measure still leaves foreground its
+  share, tested both ways. So a burst is charged at least 1 microsecond, about what taking a turn costs. The flood test's red
+  is owed, by a break that takes the least charge away.
 - **2026-12-26, the memory floors give way to foreground's largest message (this session's, writing (g5)).** Foreground may
   never hold what the floors keep, so a rise to the bound could have a large message refused for good. Both floors are made
   smaller in proportion until `session_limits.max_message_bytes` fits; a ledger too small for that message anyway gives it no
   heed. Chosen over refusing the configuration, which would stop nodes that start today. `Budget::declare` judges a unit
-  against the floors at the bound, so a unit accepted at the start fits whatever is asked for later.
+  against the floors at the bound, so a unit accepted at the start fits whatever is asked for later. ACCEPTED by the
+  coordinating session, on condition that it is never silent: a warning at the start names the configured and the effective
+  floors, at the configured shares and at the bound, and the effective ones show wherever the configuration can be read.
 - **2026-12-26, how the shares reach what divides by them (this session's, writing (g5)).** Shares are thousandths; neither
   may be 0, and the bound is under 1000, since at the whole foreground would stop. `changed` is called under the shares' own
   lock, so two changes are never told out of order. A gate keeps its configured weights while they give a class more than its
