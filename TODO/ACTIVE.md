@@ -71,8 +71,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   contract-2 header tests and the admin kit's If-Held tests red then green on a build machine (a place in the queue
   is held) and commit them; one answer to the coordinating session (the header commit, each host's answer, the
   draft's new sentences, the two names for a short spread); review, build and run the model; the found-over
-  question (whether the build at Macha's pin opens over a binding file); the log lines a waiting node repeats
-  (Aonbharr's report). Waiting on others: the hosts, on the draft's changed sentences and on the read at a stamp
+  question (answered, under Decisions); the log flood of a waiting node (Aonbharr's report; its own bullet
+  below). Waiting on others: the hosts, on the draft's changed sentences and on the read at a stamp
   going; the maintainer, through the coordinating session, on a host's own acts on the operator's route.
 - **State of the pieces (2026-12-26, late afternoon):** the contract-2 headers gained the count of holders a node
   reaches (Mimir, beside Ilmarinen's "not behind"). The names for a short spread are sent to the coordinating
@@ -81,7 +81,21 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   page base, the first of the folded items, with `400 invalid` for a real tag in `If-Match` on a merged object.
   The contract-2 headers are committed (e34cf0bb on feature/contract-2: 43 named tests, four deliberate breaks
   each failing its test) and sent on. The found-over question is answered (under Decisions). The admin kit's
-  If-Held tests are in their red run. Not started: the two log lines a waiting node repeats.
+  If-Held tests ran red against a stub (four fail, the preflight among them) and the real body is in its green
+  run; then commit, push, release the claim. Hosted CI for the session-room drain (31fa1ff0) is green, the thread
+  sanitizer included; the run for 99e74785 is being followed.
+- **The waiting node's log flood (Aonbharr's report; Dannan's defect, in hand, a live fix on develop):** a node of
+  a cluster not founded logged two INFO lines a second for 17 hours (about 32 MB a node). Both are this
+  project's: `placement/roster_driver.cpp` (`finished()`: "roster: <step> not done, tried again: <why>" at every
+  retry) and `placement/served_gate.cpp` (`on_read()`: "the sequence agreed for this node could not be read, and
+  no served space votes yet: <why>" at every retry). Each reason ends empty: `agree/registers.cpp`
+  `unforwarded()` appends the last member's refusal, and a set with no member (a cluster not founded) has none.
+  The mend, test-first on `feature/quiet-waiting` off develop: each says a reason once and again only when it
+  changes (the retry itself stays; the driver's found step goes at build step 2, by the ruling that a node never
+  founds by itself); a set with no member says so in place of the empty reason. Tests: the driver's fakes take a
+  log; the gate's likewise; a forwarded change on a set of no members. An earlier answer of mine to Aonbharr and
+  Dagda, that the lines were not this project's, was wrong (an index of an older branch) and is corrected with
+  both.
 - **Relayed as the maintainer's on the web standard (the coordinating session, 2026-12-26; under Decisions):** the
   contract's codes win and the kit stays as it is; a real tag in `If-Match` on a merged object is `400 invalid`
   with a message that names `If-Held`; a merged write short of its spread succeeds and says held and sought both in
@@ -116,8 +130,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   new reason `numbers_spent`; how this node became a member in the found answer; a set state "not behind"; a
   call for a host's leftovers; the life of a space in a set's state; an operator's route on the loopback listener
   for this project's acts in step 2 (hosts' own acts on it is new function, to be put to the maintainer). Not yet
-  answered: whether an earlier build opens over a binding file; the waiting node's two log lines a second (a live
-  defect, to be fixed test-first).
+  answered: nothing (the binding question is under Decisions; the log flood has its own bullet above).
 - **Taken from Dagda for the draft's third pass (2026-12-26, 16:08Z):** a merged removal's marker is dropped at the
   earlier of two, every member of the set merged past it or retired, and the space's window passed (Dagda's
   sentence, its half; the reason is a rate limiter's short-lived keys holding a marker each for the whole window);
