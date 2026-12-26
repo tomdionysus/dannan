@@ -74,6 +74,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   question (whether the build at Macha's pin opens over a binding file); the log lines a waiting node repeats
   (Aonbharr's report). Waiting on others: the hosts, on the draft's changed sentences and on the read at a stamp
   going; the maintainer, through the coordinating session, on a host's own acts on the operator's route.
+- **State of the pieces (2026-12-26, late afternoon):** the contract-2 headers have run green (43 named tests) and
+  are in their deliberate-break runs on a build machine, then committed; they gained the count of holders a node
+  reaches (Mimir, beside Ilmarinen's "not behind"). The names for a short spread are sent to the coordinating
+  session: header `Tir-Spread` (`held=<n>, sought=<m>`, exposed through CORS) and body field `spread` with `held`
+  and `sought`; an answer short of its spread is never 204. They are built in the kit with the admin routing and
+  page base, the first of the folded items, with `400 invalid` for a real tag in `If-Match` on a merged object.
+  The found-over question is half answered (the pin is 0.14.1; what that build does with a file it does not
+  know is being read). Not started: the two log lines a waiting node repeats.
 - **Relayed as the maintainer's on the web standard (the coordinating session, 2026-12-26; under Decisions):** the
   contract's codes win and the kit stays as it is; a real tag in `If-Match` on a merged object is `400 invalid`
   with a message that names `If-Held`; a merged write short of its spread succeeds and says held and sought both in
