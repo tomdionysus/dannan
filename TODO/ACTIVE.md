@@ -60,20 +60,20 @@ everything below.
      failing its calls and dials bounded: GREEN, all ten seeds heal in 567 to 594 ms, and `SimNodes.*` and `Health.*` pass
      but for the new test below (build/g6-flip-b.log). So the cause is the simulated network, and flip B is the mend, with
      one test of the REAL client (the coordinating session's condition):
-     `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt`. Its first run was red by the test's own fault: a call's
-     no-progress watchdog runs on `liveness_time` too, and its 1 h ended the call before the 3 h budget closed the route.
-     Next: the watchdog off in that test, seen green, then red by a break in `Session::mark_closed`; both results to the
-     coordinating session BEFORE the mend lands; then the whole suite. Both edits are UNCOMMITTED in build/wt-g6; flip A's
-     tree, build/wt-g6-0142, goes after the report.
+     `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt`. The mend is ACCEPTED (Decisions) and that test is green with
+     the rest of `Health.*`, 24 of 24 (build/g6-real-green.log); its red by a break in `Session::mark_closed` is running
+     (build/g6-real-red.log). Next: commit both edits (UNCOMMITTED in build/wt-g6), the whole suite, develop as one squash,
+     and Ilmarinen told the cause. build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. Follow their hosted CI: develop's own cluster headers and the kit were first built together there.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares
-     (66900aca). Reds written, NONE yet run:
-     `Scheduler.BackgroundWorkHasItsTenthUnderASteadyForeground` (all queued as one run, claim "shares", build/shares-wait.log, then
-     build/red-shares.log), `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`,
-     `Outbound.BackgroundWorkHasItsTenthOfTheLinkUnderASteadyForeground`, `Outbound.TheShareOfTheLinkIsCountedInBytes`,
-     `RetainedMemory.ForegroundLeavesTheBackgroundFloors`. `RetainedMemoryLedger::set_floors` stores the floors and
-     applies nothing yet. Still to write: agreement reads by class (two), then the code.
+     (27a2b5df). Its five reds ran red as meant, 109 others passed (build/red-shares.log). The code for the turns, the
+     link and the ledger's floors is written and in its first build (build/shares-first.log); expected red there: only the
+     two class tests, `Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` and
+     `RouteTable.AgreementsRoundsTravelInAnyClassOnControlAlone`. Next: the class carried through agreement (`Call`,
+     `Core::send`, `Run`, the node's hook, the three routes, the tests' fakes); a red by a break for each `FairTurns.*` and new
+     `RetainedMemory.*` test; a read named loader served within its floor under a steady foreground; then `Shares`,
+     `Demand`, `ShareConfig`, the node's wiring, the buffer pool's lease, figures, docs and the NOTICE.
   5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
      Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
      kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. Written
@@ -111,8 +111,10 @@ everything below.
   until both nodes vote (`diagnostics().held_spaces` empty), PASSES; (b)
   `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` is RED as expected for two and for three replicas: the
   replica holds 1 where the others hold 4, two changes after it votes again. So the three-replica case is a fault of
-  the engine's fast path, not of step 1's rule. `Simulation.TheFastPath*` pass. Next: (c) if red, and once the coordinating session has
-  answered: an acceptor's fast-path refusal makes the proposer's next change to those names go the full way.
+  the engine's fast path, not of step 1's rule. `Simulation.TheFastPath*` pass. The mend (Decisions) is
+  written on feature/fast-path-behind (673185cf, off develop), not yet compiled; build/behind-run.sh waits for cores, then runs
+  the test red on plain develop (which says how old the fault is), green with the mend, and red by three breaks. Next: the
+  whole suite, develop as one squash, then develop merged into feature/deciding-half, both versions of the test kept.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
@@ -1929,6 +1931,9 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-26, agents may commit, merge and push (the maintainer, relayed by the coordinating session: "No. Agents may
+  commit, merge and push.").** Work lands on develop and goes to both remotes as it is ready, after the review steps already
+  agreed: the cause to the coordinating session before a mend, the gate before develop. A tag still needs his fresh yes.
 - **2026-12-26, a replica that answers that it is behind gets the full round next time (the coordinating session's word).**
   The fast path left a replica that missed one commit behind for ever: it refuses each later base and nothing falls back
   (shown for two and three replicas). When a replica answers a fast-path accept with that refusal, a late answer included,
