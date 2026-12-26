@@ -73,16 +73,23 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   rounds, every mutation, the restarts (build/model-run8.log). Then: three rounds in parts; the cases of entries 110
   and 117, a carried store, a member restored from an older copy; README; a step in hosted CI; the wording of 4.7;
   and the result to Dagda, Epona and the coordinating session.
-- **Next, in order:** the gate over the log flood's mend and `If-Held` (running), and their two landings; the model,
+- **The gate over the log flood's mend and `If-Held` ran (2026-12-26): 3252 PASSED, 1 FAILED,** docs clean. The one,
+  `AdminSignOnCors.ThePreflightOfTheRouteAllowsItsPostAndItsDelete`, pinned the preflight's list of headers without
+  `If-Held`; the kit answers one list for every route, so the expected list was corrected (526ebcc0 on
+  feature/admin-if-held, that line alone). The kit's named tests run once more when a core is free; then both land.
+- **Next, in order:** those two landings; the model,
   as above; the contract's remaining items and `transaction.h`; the admin routing and page base with the short spread
   (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
   the seed is written once; the two design documents checked and committed; build step 1. Follow each develop CI run
   to its end (8b5d8d77 is green).
-- **The contract-2 headers (feature/contract-2, 1ab78858):** `lease_wait_left` on a change's and a strict read's
-  answer, and `Registers::slot_of`, both for Ath, were added after the last header build and are not yet compiled.
-  Left: an event for a fixed domain's identity arriving; "no leftovers, ever" said once at registration; the
-  operator's class comment and a host's own acts on its route; Kvasir's transaction record.
+- **The contract-2 headers (feature/contract-2, df3d6768), not yet compiled since e34cf0bb:** `lease_wait_left` on a change's
+  and a strict read's answer and `Registers::slot_of` (Ath); a node's standing on every read answer, in its own header
+  `standing.h`; the event `domain_identity`; `Cluster::keeps_no_leftovers`; a host's own acts on the operator's route
+  (`Cluster::operator_acts`, `Operator::run_host_act`). Next there: build, `Cluster*` tests, then `transaction.h`.
+  What that one declares, from today's calls in `dannan/agree/agreement.h` and the design's section 5: the id, an intent
+  that names its record by space and name, the record, reading a record's state at a snapshot (which pushes a pending
+  one above it), finishing and revoking; the engine's own change over several sets stays out until the model passes.
 - **Open:** the coordinating session has not taken this session's last messages; the answer waits in
   build/to-coordinating-2026-12-26-1815.md. Ath's bound (a holder of the list's lease learns of a new formation
   within F) is reasoned from the design and has no test yet.
