@@ -76,7 +76,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   holds the removed value below the removal's ballot must decide that value again through an offer's read.
 - **All 14 hosts answer draft 4g, entries 1 to 88, with no objection** (the coordinating session's tally,
   2026-12-26); entries 89 to 101 go to them as a delta. Their conditions and wording are in as the sixth
-  pass (entries 102 to 114, 2026-12-26; see Decisions), and go to Dagda and the hosts with that delta.
+  pass (entries 102 to 114, 2026-12-26; see Decisions), with the hosts now; Ath, Louhi and Lir have no objection.
+  A seventh pass (entries 115 to 119) answers what Dagda found entry 110 to collide with, and Aonbharr's gap in 3.7.
+  To check: the found-over answer at the tags Macha runs or pins (0.12.4 live, 0.13.1 next), not at 0.14.1.
 - **Next, in order:** the gate over the log flood's mend and `If-Held`, and their two landings;
   the model of section 4.7, written and checked by this session (its helper stopped part-way with the session;
   build/wt-model/tools/model/several_keys_model.cpp holds the rule and its 22 mutations up to the line
@@ -1806,6 +1808,19 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-26, the seventh pass over the cluster draft.** Any node may give up a renamed thing's old claim, by a
+  one-key compare: the claim's value carries the version of the field that asked, and the node's copy must cover a
+  later version, ask for no such name, and have its new name decided (Aonbharr's proposal; the last two conditions
+  are this session's). Reason: only the node that made the change knew the claim could go, so its loss held a name
+  for ever; and "later" alone would free the old name before the new one is won. An absent thing frees nothing,
+  only its removal's marker does. No removal's record is dropped between the decision that ends a seat and the end
+  of the opening that replaces it, and a carried store counts as state only where the old formation could not
+  consent (Dagda). A node adopting a newer founding may have its state chosen only for a set no formation has opened
+  since that founding. Reason: it may hold the only copy; where a set has opened, a removal may have been dropped.
+- **2026-12-26, Lir's administrators (relayed by the coordinating session as the maintainer's ruling).** They live in
+  a merged space, the later write wins; a removal reaches a cut-off side when the sides meet, and that gap is
+  documented. The port they are read through stays Dannan's, extended after the admin routing and page base.
 
 - **2026-12-26, the sixth pass over the cluster draft (the hosts' conditions).** "Seen to hold a removal" is of one
   incarnation of a member and ends with it (Mimir), and a new incarnation's seat starts from what its opening gives
