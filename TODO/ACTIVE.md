@@ -106,9 +106,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   earlier of two, every member of the set merged past it or retired, and the space's window passed (Dagda's
   sentence, its half; the reason is a rate limiter's short-lived keys holding a marker each for the whole window);
   the refusal of a fixed domain declared while cut off is `no_entry`, naming the domain, so no new reason. In hand:
-  the header changes in the contract-2 worktree (the register calls are edited, uncommitted; the list, the cluster
-  port and the reasons are next), then the third pass, the header tests red and green, one answer to the
-  coordinating session.
+  the header changes in the contract-2 worktree are all written and formatted, uncommitted and not yet built
+  (the register calls, the list, the cluster port, the reasons, and their test); a place in the build queue is held
+  for their red and green runs. One rule for where a failure goes is written beside `fault_of` in the reasons
+  header: the fault is the one word (a refusal is `refused`, a round whose end is not known is `timed_out`), the
+  value says the rest; this replaces "a refusal comes with no fault" in the bullet above. Next: the third pass
+  over the draft, the runs, the commit, one answer to the coordinating session.
 - **The model's design** is the scratch file build/model-4.7-design.md (universe, state, actions, what must hold,
   the mutations that show it bites, what it leaves out). It is being coded on feature/several-keys-model
   (`tools/model/several_keys_model.cpp` under the option `DANNAN_BUILD_MODEL`, off by default): ordinary rounds,
