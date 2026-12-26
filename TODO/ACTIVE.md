@@ -93,22 +93,19 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `Call::respond_spread(status, body, Spread{held, sought}, headers)`; `Tir-Spread` among the CORS exposed headers; a tag in
   `If-Match` on a merged object is `400 invalid`, naming `If-Held` (`*` names no version and goes on). Owed: a red and
   a green run of `AdminApi*:AdminSignOn*`, the changelog, then one squash onto develop.
-- **The page base, (5e): how it is to be built (read, not written; the contract is tir-admin docs/admin-base.md).**
-  The reds are on feature/spa-dotted-path (build/wt-spa); bring them over with a cherry-pick onto a branch off
-  develop. In `http::Router` (server.cpp, `match`): (1) `RouteOptions::last`: such a route is looked at only when no other
-  route fits the path under any method, or when the only routes that fit are limited by Accept, whatever the order of
-  adding; so a path registered under another method is still the service's own 405 or 404. (2) `RouteOptions::accept`:
-  media types a GET route is limited to; it fits only when Accept names one with q above 0 (a profile matched when
-  named; `*/*`, `type/*` or no Accept do not fit). `match` needs the request's Accept and says whether any limited
-  route fitted the path; the connection keeps that for the exchange and `add_defaults` adds `Vary: Accept`, so every
-  answer, a 304 and the core's own included, carries it. In `StaticSite`, options for a page: the base (checked:
-  `^/([A-Za-z0-9._~-]+/)*$`, no `.` or `..` segment, thrown on at construction), the placeholder filled in the index
-  (escaped for an attribute, `no-cache`, ETag over the filled bytes), and the reserved first segments, matched on the
-  segments as sent (`%2F` is never a separator, so the handler needs the segments and not the joined capture). Under a
-  base: a reserved name answers its file or 404; GET and HEAD of all else the page, whatever its extension; other
-  methods 405; the base without its last slash redirects; outside it 404. Other sites keep looking files up. In
-  `admin::Api`: a base over every route, health and ready at the listener's root only, and route parameters marked to
-  be read with the "~" form (`^~+(|\.|\.\.)$` loses one leading "~").
+- **The page base, (5e) (feature/page-base, build/wt-page, d5aa49e3, written with its tests, not compiled; the contract is
+  tir-admin docs/admin-base.md).** Done in code: `http::Router::add_last` (asked only for a path no other route has under
+  any method, or has only for media types not named); `http::RouteOptions::accept` (named types only, a range does not
+  fit; `Vary: Accept` on every answer at such a path; 404 where nothing else takes it); `StaticSiteOptions::page`, a
+  `SitePage{base, placeholder, reserved}` (307 from the base without its last slash, the query kept). Other sites, the
+  `spa_fallback` ones included, look files up as before. Still to write there:
+  (1) `SitePage::missing`, a handler for a reserved name with no file, so the kit answers its own JSON 404 (none: plain
+  text); (2) `admin::ApiOptions::base`, checked as the page's is (one shared check): every route is installed under it,
+  the OpenAPI paths and no-store follow it, `Common`'s module too, and `admin::RouteOptions::at_root` keeps a route at
+  the listener's root (health, ready; a host sets it for metrics); (3) `http::RouteOptions::dot_names`, forwarded by the
+  kit's: each captured name matching `^~+(|\.|\.\.)$` loses one leading "~", done where the captures are made so
+  `parameters()` has one meaning; (4) docs/guide/admin.md (the manifest's `"password"` without its slash, the base, the
+  page), the changelog; then a red (each rule mutated) and a green run, the whole suite once, one squash onto develop.
 - **Next, in order:** the model, as above; the contract-2 build (running, build/named-contract2.log); the admin routing and page base with the short spread
   (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
