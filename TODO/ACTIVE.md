@@ -100,7 +100,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   question. None but the first file is built yet. The tests were written with the code, so each rule is still to be
   seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
   classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
-  Next, in order: build and red proofs; what drives it (the
+  The driver's contract is
+  `dannan/cluster/chain_driver.h`; its code and tests are not written. Next, in order: build and red proofs; what drives it (the
   heartbeat's questions, asking back when the asker is ahead or a step names a version not held, the attempts with
   their deadline and waits); serving both messages in the node; the found act and its operator's route; joining; silent, returned and retired.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
