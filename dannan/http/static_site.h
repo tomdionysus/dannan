@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -45,6 +46,8 @@ struct DANNAN_API SitePage {
   std::string placeholder;
   /// The first segments under the base that are never a screen ("assets", "api").
   std::vector<std::string> reserved;
+  /// Answers a path under a reserved name that has no file (admin::Api::refuse, say). None: 404 as plain text.
+  std::function<void(std::shared_ptr<Exchange>)> missing;
 };
 
 /// What a StaticSite loads and how it answers.

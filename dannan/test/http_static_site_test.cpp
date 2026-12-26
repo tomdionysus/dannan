@@ -323,6 +323,15 @@ TEST(StaticSite, AReservedNameUnderAPageAnswersItsFileOr404) {
   EXPECT_EQ(site.ask("/ui/api/v1/nope", "Content-Length: 0\r\n", "POST").result(), Status::not_found);
 }
 
+TEST(StaticSite, AHostAnswersWhatIsMissingUnderAReservedNameItself) {
+  auto options = paged("/ui/");
+  options.page->missing = [](std::shared_ptr<Exchange> exchange) { exchange->respond_json(Status::not_found, json::object{{"error", "own"}}); };
+  Site site(std::move(options));
+  for (const auto* path : {"/ui/api/v1/nope", "/ui/assets/gone.js", "/ui/assets/x%2Fy.js"}) EXPECT_EQ(site.ask(path).body(), R"({"error":"own"})") << path;
+  EXPECT_EQ(site.ask("/ui/assets/app.3f2a.js").body(), "console.log(1)");
+  EXPECT_EQ(site.ask("/ui/screen").body(), "<html>home</html>");
+}
+
 TEST(StaticSite, APagesBaseWithoutItsLastSlashRedirectsToIt) {
   Site site(paged("/ops/ui/"));
   const auto plain = site.ask("/ops/ui");

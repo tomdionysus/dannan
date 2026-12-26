@@ -250,6 +250,28 @@ Target parse_target(std::string_view target) {
   return out;
 }
 
+std::vector<std::string> base_segments(const std::string& base) {
+  const auto refuse = [&base] { throw std::invalid_argument("a base begins and ends with '/' and has plain segments, not " + base); };
+  if (base.empty() || base.front() != '/' || base.back() != '/') refuse();
+  std::vector<std::string> out;
+  if (base == "/") return out;
+  for (const auto part : split(std::string_view(base).substr(1, base.size() - 2), '/')) {
+    const bool plain = std::all_of(part.begin(), part.end(), [](char c) {
+      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '~' || c == '-';
+    });
+    if (part.empty() || part == "." || part == ".." || !plain) refuse();
+    out.emplace_back(part);
+  }
+  return out;
+}
+
+std::string undotted(std::string_view name) {
+  const auto rest = name.find_first_not_of('~');
+  const auto after = rest == std::string_view::npos ? std::string_view() : name.substr(rest);
+  const bool escaped = !name.empty() && name.front() == '~' && (after.empty() || after == "." || after == "..");
+  return std::string(escaped ? name.substr(1) : name);
+}
+
 bool accept_names(const Headers& head, const std::vector<std::string>& wanted) {
   const auto lines = head.equal_range(bhttp::field::accept);
   for (auto line = lines.first; line != lines.second; ++line)

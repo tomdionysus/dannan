@@ -290,6 +290,48 @@ TEST(AdminApi, NoCredentialIs401WithTheRealmAndNoVerifierAsked) {
   EXPECT_EQ(served.verifier.asked.load(), 0);
 }
 
+// (5e): the operator's base is before every route but those kept at the root, and in the OpenAPI document.
+TEST(AdminApi, EveryRouteStandsUnderTheBaseButThoseKeptAtTheRoot) {
+  ApiOptions options;
+  options.base = "/ops/lir/";
+  Served served(
+      [](Api& api) {
+        things(api);
+        RouteOptions named;
+        named.dot_names = true;
+        api.add(
+            http::Verb::get, "/api/v1/zones/{name}", "lir:read",
+            [](std::shared_ptr<Call> call) { call->respond(http::Status::ok, json::object{{"name", call->exchange()->parameters().at("name")}}); }, named);
+        RouteOptions probe;
+        probe.at_root = true;
+        api.open(http::Verb::get, "/metrics", [](std::shared_ptr<Call> call) { call->respond(http::Status::ok, json::object{}); }, probe);
+      },
+      options);
+  EXPECT_EQ(served.api->base(), "/ops/lir/");
+  const auto under = ask(served, request("GET", "/ops/lir/api/v1/things", bearer("reader")));
+  EXPECT_EQ(under.result(), http::Status::ok);
+  EXPECT_EQ(under[bhttp::field::cache_control], "no-store");
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/things", bearer("reader"))).result(), http::Status::not_found);
+  EXPECT_EQ(ask(served, request("GET", "/ops/lir/api/v1/zones/~.", bearer("reader"))).body(), R"({"name":"."})");
+  EXPECT_EQ(ask(served, request("GET", "/metrics")).result(), http::Status::ok);
+  EXPECT_EQ(ask(served, request("GET", "/ops/lir/metrics")).result(), http::Status::not_found);
+  EXPECT_EQ(ask(served, request("OPTIONS", "/ops/lir/api/v1/things", console_origin)).result(), http::Status::no_content);
+  const auto document = json::parse(ask(served, request("GET", "/ops/lir/api/v1/openapi.json", bearer("reader"))).body());
+  ASSERT_TRUE(document);
+  const auto& paths = document->as_object().at("paths").as_object();
+  EXPECT_TRUE(paths.contains("/ops/lir/api/v1/things"));
+  EXPECT_TRUE(paths.contains("/metrics"));
+  EXPECT_FALSE(paths.contains("/api/v1/things"));
+}
+
+TEST(AdminApi, ABaseThatIsNotOneIsRefusedAtTheStart) {
+  for (const auto* base : {"", "lir", "/lir", "lir/", "/a/../"}) {
+    ApiOptions options;
+    options.base = base;
+    EXPECT_THROW(Served([](Api&) {}, options), std::invalid_argument) << base;
+  }
+}
+
 TEST(AdminApi, ACredentialThatDoesNotResolveIs401) {
   Served served(things);
   const auto answer = ask(served, request("GET", "/api/v1/things", bearer("nobody")));

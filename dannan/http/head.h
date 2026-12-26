@@ -39,6 +39,12 @@ bool names(const std::vector<std::string>& values, std::string_view name);
 // parameter of the wanted type must be there too, a profile as one of those listed.
 bool accept_names(const Headers& head, const std::vector<std::string>& wanted);
 
+// The names between the slashes of a site's base, "/" or "/name/name/" of unreserved characters, none "." or "..". Throws
+// std::invalid_argument for what is not one.
+std::vector<std::string> base_segments(const std::string& base);
+// A name sent with the "~" escape, read: "~", "~." and "~..", with any number more of "~" before them, lose one; any other is itself.
+std::string undotted(std::string_view name);
+
 // The path and query of a request target, split and decoded strictly: the path's segments (each
 // decoded), the decoded path, and the query; for one in absolute form (RFC 9112 3.2.2, http or
 // https in any case, no userinfo), its authority too, and a path of "/" where it has none. Throws

@@ -211,6 +211,10 @@ struct DANNAN_API RouteOptions {
   /// Router::add_last. A parameter given here (`application/ld+json;profile="https://..."`) must be named too. Every answer at
   /// a path such a route fits, whichever route or none gives it, carries `Vary: Accept`. Empty: any request.
   std::vector<std::string> accept;
+  /// Each captured name is read with the "~" escape (0.16.0): a client cannot send an empty name, "." or ".." in a path, so it
+  /// sends "~", "~." or "~..", and one more "~" before a name that is already one of those. Any other name, one
+  /// beginning with "~" included, is itself. In a `{name...}` each of its names.
+  bool dot_names = false;
 };
 
 /// The routes. Patterns are split on '/': `{name}` matches one segment, `{name...}` the rest of

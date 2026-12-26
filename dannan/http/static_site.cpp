@@ -63,29 +63,13 @@ struct Listing {
   uint64_t bytes = 0;
 };
 
-// The names between the slashes of a page's base; throws for what is not one.
-std::vector<std::string> base_segments(const std::string& base) {
-  const auto refuse = [&base] { throw std::invalid_argument("a page's base begins and ends with '/' and has plain segments, not " + base); };
-  if (base.empty() || base.front() != '/' || base.back() != '/') refuse();
-  std::vector<std::string> out;
-  if (base == "/") return out;
-  for (const auto part : detail::split(std::string_view(base).substr(1, base.size() - 2), '/')) {
-    const bool plain = std::all_of(part.begin(), part.end(), [](char c) {
-      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '~' || c == '-';
-    });
-    if (part.empty() || part == "." || part == ".." || !plain) refuse();
-    out.emplace_back(part);
-  }
-  return out;
-}
-
 }  // namespace
 
 struct StaticSite::Shared {
   Shared(StaticSiteOptions o, storage::FileSystem& f) : options(std::move(o)), files(f) {
     types = built_in_types();
     for (const auto& [extension, type] : options.types) types[lowered(extension)] = type;
-    if (options.page) base = base_segments(options.page->base);
+    if (options.page) base = detail::base_segments(options.page->base);
   }
 
   const StaticSiteOptions options;
@@ -348,14 +332,15 @@ void StaticSite::answer_page(const std::shared_ptr<Exchange>& exchange) const {
   const auto depth = shared.base.size();
   const auto method = exchange->head().method();
   const bool read = method == Verb::get || method == Verb::head;
+  const auto missing = [&] { return page.missing ? page.missing(exchange) : exchange->respond(plain(Status::not_found, "nothing is here\n")); };
   if (segments.size() > depth && std::find(page.reserved.begin(), page.reserved.end(), segments[depth]) != page.reserved.end()) {
     std::string path;
     for (size_t i = depth; i < segments.size(); ++i) {
-      if (segments[i].find('/') != std::string::npos) return exchange->respond(plain(Status::not_found, "nothing is here\n"));
+      if (segments[i].find('/') != std::string::npos) return missing();
       path += "/" + segments[i];
     }
     // A file by its own name, and never a directory's index.
-    if (shared.current()->types.count(path) == 0) return exchange->respond(plain(Status::not_found, "nothing is here\n"));
+    if (shared.current()->types.count(path) == 0) return missing();
     return answer(exchange, path);
   }
   if (!read) {

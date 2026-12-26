@@ -83,18 +83,19 @@ Router::Route made_route(Verb method, const std::string& pattern, Handler handle
 // What `route` captures of the path, or none when it has another.
 std::optional<std::map<std::string, std::string>> captures(const Router::Route& route, const std::vector<std::string>& segments) {
   std::map<std::string, std::string> captured;
+  const auto name_of = [&route](const std::string& sent) { return route.options.dot_names ? detail::undotted(sent) : sent; };
   for (size_t i = 0; i < route.segments.size(); ++i) {
     const auto& part = route.segments[i];
     const bool capture = part.size() >= 2 && part.front() == '{' && part.back() == '}';
     if (capture && part.ends_with("...}")) {
       std::string rest;
-      for (size_t j = i; j < segments.size(); ++j) rest += (j == i ? "" : "/") + segments[j];
+      for (size_t j = i; j < segments.size(); ++j) rest += (j == i ? "" : "/") + name_of(segments[j]);
       captured[part.substr(1, part.size() - 5)] = rest;
       return captured;
     }
     if (i >= segments.size()) return std::nullopt;
     if (capture)
-      captured[part.substr(1, part.size() - 2)] = segments[i];
+      captured[part.substr(1, part.size() - 2)] = name_of(segments[i]);
     else if (part != segments[i])
       return std::nullopt;
   }

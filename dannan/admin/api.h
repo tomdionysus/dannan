@@ -124,6 +124,10 @@ struct DANNAN_API ApiOptions {
   std::string version;
   /// The origins CORS answers; none by default.
   std::vector<std::string> cors_origins;
+  /// Where the service's admin stands on this listener (0.16.0): "/", or "/name/" (http::SitePage::base). Every route is
+  /// served, and named in the OpenAPI document, under it: "/api/v1/things" is "/lir/api/v1/things" at "/lir/". The
+  /// operator's configuration, never taken from a request.
+  std::string base = "/";
   /// A route's deadline unless it sets its own.
   std::chrono::milliseconds deadline{30000};
   /// The most body read_json reads unless the route sets its own.
@@ -186,6 +190,11 @@ struct DANNAN_API RouteOptions {
   /// A GET route answers HEAD too, by the same handler and checks: the head of its answer, no body. The
   /// kit's own GET routes set it; a service's answer HEAD only when they set it.
   bool head = false;
+  /// The route stays at the listener's root whatever ApiOptions::base says: `/health`, `/ready` and `/metrics`, which a probe
+  /// asks for with no knowledge of the base (0.16.0). The kit sets it for its own two.
+  bool at_root = false;
+  /// Its captured names are read with the "~" escape (http::RouteOptions::dot_names, 0.16.0).
+  bool dot_names = false;
   /// OpenAPI, as given and not validated: Parameter objects after the kit's own (path captures, a list's).
   json::array parameters;
   /// OpenAPI: the route's Request Body object; none: the document names none.
@@ -358,7 +367,7 @@ using Handler = std::function<void(std::shared_ptr<Call>)>;
 /// The admin API: routes, each with its scope, behind one Verifier, on one http::Router. It adds its own
 /// `GET /api/v1/openapi.json` at `<service>:read`, which answers openapi(). Every answer,
 /// the kit's own included, carries `Vary: Origin`, and the CORS fields for an allowed origin; every
-/// answer to a path under `/api/v1/`, `/health` or `/ready` carries `Cache-Control: no-store`.
+/// answer to a path under the base's `api/v1/`, `/health` or `/ready` carries `Cache-Control: no-store`.
 ///
 /// For each request, before its handler: a preflight (OPTIONS) is answered without a credential; no
 /// credential or one that does not resolve is 401 `unauthorized` with `WWW-Authenticate: Bearer
@@ -381,7 +390,7 @@ using Handler = std::function<void(std::shared_ptr<Call>)>;
 class DANNAN_API Api {
  public:
   /// `verifier`, `time` and `wall` outlive the Api and every call it makes.
-  /// @throws std::invalid_argument when page_default is 0 or above page_ceiling.
+  /// @throws std::invalid_argument when page_default is 0 or above page_ceiling, or for a base that is not one.
   Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& time, const contract::WallClock& wall, boost::asio::any_io_executor executor,
       status::ScopedLogger logger);
 
@@ -426,6 +435,8 @@ class DANNAN_API Api {
   json::object openapi() const;
   /// The service's name, as ApiOptions gave it: a route's scopes are `<service>:<what>`.
   const std::string& service() const noexcept { return _options.service; }
+  /// ApiOptions::base.
+  const std::string& base() const noexcept { return _options.base; }
 
   /// The headers the kit adds to an answer to `exchange`: Vary, and the CORS fields for an allowed origin,
   /// and no-store on the paths that take it.
@@ -446,6 +457,8 @@ class DANNAN_API Api {
     http::RouteOptions http_options;
     std::shared_ptr<RouteCounters> counters;
   };
+  // Where a route added as `pattern` is served.
+  std::string placed(const std::string& pattern, const RouteOptions& options) const;
   // The core's bounds for a route of these settings, its whole bound counted in `counters`.
   http::RouteOptions core_options(const RouteOptions& options, std::shared_ptr<RouteCounters> counters) const;
   // A Call's bounds for a route of these settings.

@@ -272,6 +272,34 @@ TEST(HttpServer, ARouteLimitedByAcceptLeavesTheRestToTheLastPlaceAndEveryAnswerV
   EXPECT_EQ(other.answer().count(bhttp::field::vary), 0u);
 }
 
+// (5e): a name a URL cannot carry is sent with one "~" before it; only on a route that asks for it.
+TEST(HttpServer, ANameSentWithTheTildeEscapeIsReadOnARouteThatAsks) {
+  Router router;
+  const auto names = [](std::shared_ptr<Exchange> exchange) {
+    Response response;
+    for (const auto& [name, value] : exchange->parameters()) response.body += "[" + value + "]";
+    exchange->respond(std::move(response));
+  };
+  RouteOptions marked;
+  marked.dot_names = true;
+  router.add(Verb::get, "/zones/{name}", names, marked);
+  router.add(Verb::get, "/tails/{rest...}", names, marked);
+  router.add(Verb::get, "/plain/{name}", names);
+  Served served(std::move(router));
+  Client client(served.port());
+  const std::vector<std::pair<std::string, std::string>> pairs{{"~", ""},        {"~.", "."},      {"~..", ".."},      {"~~", "~"},    {"~~.", "~."},
+                                                               {"~~..", "~.."},  {"~bob", "~bob"}, {"~foo.", "~foo."}, {"~~x", "~~x"}, {"...", "..."},
+                                                               {"~...", "~..."}, {"a~", "a~"},     {"%7E.", "."}};
+  for (const auto& [sent, read] : pairs) {
+    client.send(get("/zones/" + sent));
+    EXPECT_EQ(client.answer().body(), "[" + read + "]") << sent;
+  }
+  client.send(get("/tails/a/~./~~/b"));
+  EXPECT_EQ(client.answer().body(), "[a/./~/b]");
+  client.send(get("/plain/~."));
+  EXPECT_EQ(client.answer().body(), "[~.]");
+}
+
 TEST(HttpServer, ALimitedRouteWithNoPageBehindItIs404ForWhatItDoesNotServe) {
   Router router;
   RouteOptions limited;
