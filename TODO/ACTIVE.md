@@ -76,12 +76,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   order before it calls a skew (c10229b3), and a run shows both sides: that case has 408257 states and 0 broken, and
   the true skew (`read_key_not_accepted`) is still caught. `rule_a_without_names` was NOT FOUND by its
   sweep (112 assignments, 4928572 states), and a four-change run ran out of its 240 s with no answer: by reasoning,
-  the clause can matter only for a member restored from an older copy, which is not modelled yet. Running:
-  build/model-run9.log (the two-round sweep, then every mutation). Written, not compiled or committed: the restored
+  the clause can matter only for a member restored from an older copy, which is not modelled yet. The
+  two-round sweep on the mended checker (run 9, 2026-12-26): 23 assignments, 26498631 states, 0 broken, 1 given up
+  (xA+wB,xB, past 20000002 states). Its run of every mutation was lost when the build machine it ran on went down; it is to be
+  run again there or elsewhere (one core is waited for). Written, committed, not compiled: the restored
   member of entry 110 (`--restored`, and the mutations `restored_seat_from_copy` and `seen_outlives_incarnation`); its
   first runs are build/model-remote10.sh, its design the last section of build/model-4.7-design.md. Then: the other
   owed cases (117, a carried store); three rounds in parts; restarts with more time;
-  `--explicit-close`; README (its five newest mutations and the exact order search are missing); a step in hosted
+  `--explicit-close`; README (the restored member and its two mutations are missing); a step in hosted
   CI; the wording of 4.7; and the result to Dagda, Epona and the coordinating session.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI on the push
@@ -90,13 +92,21 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
   the seed is written once; the two design documents checked and committed; build step 1. Follow each develop CI run
-  to its end (0eaad8f6 runs, e2e168e5 is next).
-- **The contract-2 headers (feature/contract-2), not compiled since e34cf0bb:** `lease_wait_left` on a change's
+  to its end (0eaad8f6 runs, the plan's commits after it queue).
+- **Build step 1 (feature/deciding-half, off feature/contract-2):** `dannan/cluster/deciding.h` gives `may_decide`
+  (more than half, or exactly half with the first member) and `may_block` (every deciding part has one of these), with
+  tests over every part of every group to nine; not built yet. Then every site that counts: `ReplicaSet::majority()`,
+  `Attempt::enough`, `refuse`, `gather` and `due`, `unsendable`, `no_majority_left`, the prefix read and its `merge`,
+  the recovery's `enough`, the registers' paging, and the simulator's own checks. A set's nodes are sorted by id today,
+  so its first member is the lowest id until sets come from the list (step 4). To settle first: a node of an earlier
+  version recovers from, and pages, just enough replicas to meet every MAJORITY, which can miss an exact half that a
+  new node decided by, so the two rules must not serve one set side by side.
+- **The contract-2 headers (feature/contract-2), being built for the first time since e34cf0bb:** `lease_wait_left` on a change's
   and a strict read's answer and `Registers::slot_of` (Ath); a node's standing on every read answer, in its own header
   `standing.h`; the event `domain_identity`; `Cluster::keeps_no_leftovers`; a host's own acts on the operator's route
   (`Cluster::operator_acts`, `Operator::run_host_act`); `LossMark::made_with_no_store` and `Evidence::loss`, the
   durable "opened with no store" of entry 130; and `transaction.h`, the host-laid transaction record: the verdict
-  written once, a snapshot's read pushing a pending record above it, the sweep. Next there: build, `Cluster*` tests,
+  written once, a snapshot's read pushing a pending record above it, the sweep. Next there: the build's result,
   then the shape of the loss mark to Dagda, which waits for it for its header's fourth revision, and `transaction.h`
   to Kvasir. The engine's own change over several sets stays out until the model passes.
 - **The hand-over call (design section 5) is in the contract-2 headers since 2026-12-26:** `handover.h`, for a host
