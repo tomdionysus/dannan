@@ -206,17 +206,27 @@ struct DANNAN_API RouteOptions {
   /// false when it closes the connection (0.16.0). Told before either, so a count kept here is there for a
   /// client that has seen the end. Empty: told nothing.
   std::function<void(bool answered)> total_passed;
+  /// The media types the route is limited to: it fits only a request whose Accept names one of them with a weight above
+  /// 0, so one with no Accept, or only a range (`*/*`, `application/*`), goes on to the routes after it, and to
+  /// Router::add_last. A parameter given here (`application/ld+json;profile="https://..."`) must be named too. Every answer at
+  /// a path such a route fits, whichever route or none gives it, carries `Vary: Accept`. Empty: any request.
+  std::vector<std::string> accept;
 };
 
 /// The routes. Patterns are split on '/': `{name}` matches one segment, `{name...}` the rest of
 /// the path and only as the last segment, anything else itself. The first route added that matches
-/// wins.
+/// wins, and one of add_last only where none of the others has the path.
 class DANNAN_API Router {
  public:
   /// A route.
   /// @throws std::invalid_argument for a pattern not starting with '/', an empty or repeated
   ///   capture name, or a `{name...}` that is not the last segment.
   void add(Verb method, std::string pattern, Handler handler, RouteOptions options = {});
+  /// A route for every method, in the last place whatever the order of adding: it is asked only for a path no route of
+  /// add() has under any method, or has only for media types the request does not name (RouteOptions::accept). So what a
+  /// host registers, a catch-all included, always answers before a site's page. Its handler judges the method.
+  /// @throws std::invalid_argument as add().
+  void add_last(std::string pattern, Handler handler, RouteOptions options = {});
   /// Called when no route matched: `method_differs` when a route matched the path under another
   /// method, and `allowed` those methods. None: the core answers 404, or 405 with Allow.
   void fallback(std::function<void(std::shared_ptr<Exchange>, bool method_differs, std::vector<Verb> allowed)> handler);
@@ -232,10 +242,13 @@ class DANNAN_API Router {
     const Route* route = nullptr;
     std::map<std::string, std::string> parameters;
     std::vector<Verb> allowed;
+    // Whether a route limited by Accept has the path: every answer there says Vary: Accept.
+    bool by_accept = false;
   };
-  // The route for `method` and the decoded `segments`, and the other methods that match the path.
-  Match match(Verb method, const std::vector<std::string>& segments) const;
+  // The route for `method`, the decoded `segments` and the Accept of `head`, and the other methods that match the path.
+  Match match(Verb method, const std::vector<std::string>& segments, const Headers& head) const;
   std::vector<Route> routes;
+  std::vector<Route> last;
   std::function<void(std::shared_ptr<Exchange>, bool, std::vector<Verb>)> unmatched;
   /// @endcond
 };

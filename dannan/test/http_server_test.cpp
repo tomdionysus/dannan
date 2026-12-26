@@ -185,6 +185,107 @@ TEST(HttpServer, NoRouteIs404AndAnotherMethodIs405WithAllow) {
   EXPECT_EQ(answer[bhttp::field::allow], "GET, PUT");
 }
 
+// What a route's handler answers with, to tell which was asked.
+Handler says(const std::string& text) {
+  return [text](std::shared_ptr<Exchange> exchange) {
+    Response response;
+    response.body = text;
+    exchange->respond(std::move(response));
+  };
+}
+
+// 0.16.0 (5e): a site takes the last place whatever the order of adding, so a host's catch-all answers its own 404.
+TEST(HttpServer, ARouteInTheLastPlaceIsAskedOnlyForAPathNoOtherHas) {
+  Router router;
+  router.add_last("/{path...}", says("page"));
+  router.add(Verb::get, "/v1/{path...}", [](std::shared_ptr<Exchange> exchange) {
+    Response response;
+    response.status = Status::not_found;
+    response.body = "no such resource";
+    exchange->respond(std::move(response));
+  });
+  router.add(Verb::put, "/thing", says("put"));
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/v1/nope"));
+  const auto nope = client.answer();
+  EXPECT_EQ(nope.result(), Status::not_found);
+  EXPECT_EQ(nope.body(), "no such resource");
+  client.send(get("/screens/one"));
+  EXPECT_EQ(client.answer().body(), "page");
+  client.send("POST /screens/one HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n");
+  EXPECT_EQ(client.answer().body(), "page");
+  // A path another method has is that service's, never the page.
+  client.send(get("/thing"));
+  const auto differs = client.answer();
+  EXPECT_EQ(differs.result(), Status::method_not_allowed);
+  EXPECT_EQ(differs[bhttp::field::allow], "PUT");
+  EXPECT_EQ(differs.count(bhttp::field::vary), 0u);
+}
+
+TEST(HttpServer, ARouteLimitedByAcceptLeavesTheRestToTheLastPlaceAndEveryAnswerVaries) {
+  Router router;
+  router.add_last("/{path...}", says("page"));
+  RouteOptions limited;
+  limited.accept = {"application/activity+json", "application/ld+json;profile=\"https://example.org/ns\""};
+  router.add(Verb::get, "/users/{name}", says("actor"), limited);
+  router.add(
+      Verb::get, "/kept",
+      [](std::shared_ptr<Exchange> exchange) {
+        Response response;
+        response.status = Status::not_modified;
+        response.headers.set(bhttp::field::vary, "Origin");
+        exchange->respond(std::move(response));
+      },
+      limited);
+  Served served(std::move(router));
+  const auto ask = [&](const std::string& accept) {
+    Client client(served.port());
+    client.send(get("/users/ann", accept.empty() ? "" : "Accept: " + accept + "\r\n"));
+    const auto answer = client.answer();
+    EXPECT_EQ(answer[bhttp::field::vary], "Accept") << accept;
+    return answer.body();
+  };
+  for (const auto* accept :
+       {"application/activity+json", "text/html, Application/Activity+JSON;q=0.1", "application/activity+json; charset=utf-8",
+        "application/ld+json; profile=\"https://example.org/ns\"", "application/ld+json;profile=\"https://a.example/x https://example.org/ns\"",
+        "text/plain;note=\"a, b; \\\"c\", application/activity+json"})
+    EXPECT_EQ(ask(accept), "actor") << accept;
+  for (const auto* accept : {"", "*/*", "application/*", "text/html,application/xhtml+xml,*/*;q=0.8", "application/activity+json;q=0",
+                             "application/activity+json;q=0.000", "application/ld+json", "application/ld+json;profile=\"https://example.org/other\"",
+                             "text/plain;note=\"application/activity+json, application/activity+json\""})
+    EXPECT_EQ(ask(accept), "page") << accept;
+  Client client(served.port());
+  client.send(get("/kept", "Accept: application/activity+json\r\n"));
+  const auto kept = client.answer();
+  EXPECT_EQ(kept.result(), Status::not_modified);
+  EXPECT_EQ(kept[bhttp::field::vary], "Origin, Accept");
+  // A HEAD is answered from where its GET would be, and a path with no limited route says nothing of Accept.
+  Client head(served.port());
+  head.send("HEAD /users/ann HTTP/1.1\r\nHost: x\r\n\r\n");
+  const auto page = head.head_answer();
+  EXPECT_EQ(page.result(), Status::ok);
+  EXPECT_EQ(page[bhttp::field::content_length], "4");
+  EXPECT_EQ(page[bhttp::field::vary], "Accept");
+  Client other(served.port());
+  other.send(get("/elsewhere"));
+  EXPECT_EQ(other.answer().count(bhttp::field::vary), 0u);
+}
+
+TEST(HttpServer, ALimitedRouteWithNoPageBehindItIs404ForWhatItDoesNotServe) {
+  Router router;
+  RouteOptions limited;
+  limited.accept = {"application/activity+json"};
+  router.add(Verb::get, "/users/{name}", says("actor"), limited);
+  router.add(Verb::post, "/users/{name}", says("posted"));
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/users/ann", "Accept: text/html\r\n"));
+  const auto answer = client.answer();
+  EXPECT_EQ(answer.result(), Status::not_found);
+  EXPECT_EQ(answer[bhttp::field::vary], "Accept");
+}
+
 // RFC 9112 3.2: an HTTP/1.1 request with no Host, and any with several or an invalid one, is answered 400 before any route
 // or /health; an empty Host is a valid one, and HTTP/1.0 may leave it out.
 TEST(HttpServer, AMissingRepeatedOrInvalidHostIs400) {

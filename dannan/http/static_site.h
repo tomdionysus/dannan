@@ -21,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "dannan/export.h"
 #include "dannan/http/compression.h"
@@ -28,6 +29,23 @@
 #include "dannan/storage/file_system.h"
 
 namespace dannan::http {
+
+/// A site that is one page whose screens have paths of their own (0.16.0), so any of them can be refreshed or linked to.
+///
+/// Under `base`, a path whose first segment is one of `reserved` answers its file, or 404; every other path answers the
+/// page, for GET and HEAD, whatever dots its names have, and 405 for another method. No other file is served. The segments
+/// are those sent: "%2F" is part of a name and never divides two. `base` without its last slash redirects to it (307, the
+/// query kept), and what is outside it is not the site's.
+struct DANNAN_API SitePage {
+  /// Where the site stands: "/", or a path of unreserved characters beginning and ending with a slash ("/admin/"), with no
+  /// "." or ".." segment. It is the operator's configuration, never taken from a request.
+  std::string base = "/";
+  /// What the page's file has where the base belongs: every one is replaced by `base` as the page is served, and the ETag is
+  /// of the bytes sent. A base has no character HTML escapes. Empty: the file as it is.
+  std::string placeholder;
+  /// The first segments under the base that are never a screen ("assets", "api").
+  std::vector<std::string> reserved;
+};
 
 /// What a StaticSite loads and how it answers.
 struct DANNAN_API StaticSiteOptions {
@@ -53,6 +71,9 @@ struct DANNAN_API StaticSiteOptions {
   /// A path with no file and no extension answers with the root's index (a single-page app's
   /// client-side routes); false: 404.
   bool spa_fallback = false;
+  /// The site is this page, StaticSiteOptions::index at the root (0.16.0); none: its paths are its files'. add_routes() then takes
+  /// the router's last place (Router::add_last), and answer() still answers a file.
+  std::optional<SitePage> page;
   /// MIME types by extension (".wasm" -> "application/wasm"), added to or replacing the built-in
   /// ones; a file with neither is application/octet-stream.
   std::map<std::string, std::string> types;
@@ -86,14 +107,16 @@ class DANNAN_API StaticSite {
   /// Lists every file under options.root, read through `files`, which outlives the site and its
   /// routes.
   /// @throws std::runtime_error for a root that cannot be listed, or past max_files or max_bytes.
-  /// @throws std::invalid_argument for a compression level outside 0 to 9.
+  /// @throws std::invalid_argument for a compression level outside 0 to 9, or a SitePage::base that is not one.
   StaticSite(StaticSiteOptions options, storage::FileSystem& files);
 
   /// Lists the root again: a file added is served from then on. Waits on the device.
   /// @throws std::runtime_error as the constructor; the listing held is then kept.
   void reload();
 
-  /// GET and HEAD routes for `mount` ("/" or "/ui") and everything under it.
+  /// GET and HEAD routes for `mount` ("/" or "/ui") and everything under it. A site with a page stands at its base, in
+  /// the router's last place whatever the order of adding, and `mount` is left as it is.
+  /// @throws std::invalid_argument for a site with a page and another `mount`.
   void add_routes(Router& router, const std::string& mount = "/") const;
   /// Answers `exchange` with the file at `path` (relative to the site, "/" its index): 200 with a
   /// strong ETag, 304 or 412 as the request's preconditions say (dannan/http/conditional.h; there is no Last-Modified,
@@ -109,6 +132,8 @@ class DANNAN_API StaticSite {
   uint64_t bytes() const noexcept;
 
  private:
+  // Answers a path under the page's base, or the redirect to it.
+  void answer_page(const std::shared_ptr<Exchange>& exchange) const;
   struct Shared;
   std::shared_ptr<Shared> _shared;
 };
