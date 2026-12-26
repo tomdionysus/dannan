@@ -105,11 +105,17 @@ TEST_F(UserStorePort, ARemovalThatArrivesBeforeItsEntryStillWins) {
 }
 
 TEST_F(UserStorePort, ARemoveThatFindsNothingIsNoConflict) {
-  EXPECT_TRUE(change({UserWrite::remove("never")}).ok());
+  const auto out = change({UserWrite::remove("never")});
+  ASSERT_TRUE(out.ok());
+  EXPECT_EQ(out.value.not_here, std::vector<std::string>{"never"});
+  EXPECT_EQ(out.value.spread.held, 0u);
+  EXPECT_EQ(out.value.spread.sought, 0u);
   EXPECT_TRUE(read().value.removed.empty());
   ASSERT_TRUE(change({UserWrite::put("a", "1")}).ok());
   ASSERT_TRUE(change({UserWrite::remove("a")}).ok());
-  EXPECT_TRUE(change({UserWrite::remove("a")}).ok());
+  const auto again = change({UserWrite::remove("a")});
+  ASSERT_TRUE(again.ok());
+  EXPECT_TRUE(again.value.not_here.empty()) << "it is known here to be removed";
   EXPECT_EQ(read().value.removed.size(), 1u);
 }
 
@@ -127,7 +133,8 @@ TEST_F(UserStorePort, AChangeIsMadeWholeOrNotAtAll) {
 TEST_F(UserStorePort, AMisshapenChangeIsRefused) {
   EXPECT_EQ(change({}).fault, Fault::invalid);
   EXPECT_EQ(change({UserWrite::put("", "1")}).fault, Fault::invalid);
-  EXPECT_EQ(change({UserWrite::put(std::string(257, 'k'), "1")}).fault, Fault::invalid);
+  EXPECT_EQ(change({UserWrite::put(std::string(admin::max_user_key + 1, 'k'), "1")}).fault, Fault::invalid);
+  EXPECT_EQ(change({UserWrite::put("a", std::string(admin::max_user_value + 1, 'v'))}).fault, Fault::invalid);
   EXPECT_EQ(change({UserWrite::put("a", "1"), UserWrite::remove("a")}).fault, Fault::invalid);
   EXPECT_TRUE(read().value.entries.empty());
 }
@@ -138,6 +145,19 @@ TEST_F(UserStorePort, AChangeShortOfItsSpreadIsASuccessThatSaysSo) {
   ASSERT_TRUE(out.ok());
   EXPECT_EQ(out.value.spread.held, 1u);
   EXPECT_EQ(out.value.spread.sought, 3u);
+}
+
+TEST_F(UserStorePort, AWatcherHearsWhenTheCopyFallsBehindOrComesLevel) {
+  int told = 0;
+  const auto cancel = store.watch(io.get_executor(), [&] { ++told; });
+  held.set_behind(true);
+  run();
+  EXPECT_EQ(told, 1);
+  EXPECT_TRUE(read().value.behind);
+  held.set_behind(false);
+  run();
+  EXPECT_EQ(told, 2);
+  EXPECT_FALSE(read().value.behind);
 }
 
 TEST_F(UserStorePort, AWatcherHearsOfAChangeMadeHereOrElsewhereUntilItEnds) {

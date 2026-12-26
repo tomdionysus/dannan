@@ -16,6 +16,7 @@
 /// the keys and reads the values, so every rule about administrators is the kit's and an adapter holds none.
 /// A node's own configured users are another port, ConfiguredUsers (sign_on.h).
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -27,6 +28,10 @@
 #include "dannan/export.h"
 
 namespace dannan::admin {
+
+/// The most bytes a key may hold, and a value.
+inline constexpr size_t max_user_key = 256;
+inline constexpr size_t max_user_value = 64 * 1024;
 
 /// One entry as this node holds it.
 struct DANNAN_API UserEntry {
@@ -64,9 +69,9 @@ struct DANNAN_API UserWrite {
   };
   /// What it does.
   Kind kind = Kind::put;
-  /// The key: 1 to 256 bytes, any of them.
+  /// The key: 1 to `max_user_key` bytes, any of them.
   std::string key;
-  /// put: the bytes. A secret, as UserEntry::value.
+  /// put: the bytes, at most `max_user_value`. A secret, as UserEntry::value.
   std::string value;
   /// What it requires.
   Expect expect = Expect::any;
@@ -87,8 +92,13 @@ struct DANNAN_API UserWrite {
 
 /// What came of a change.
 struct DANNAN_API UsersChanged {
-  /// Made: the members that hold it, this node counted, and those it was to be held by.
+  /// Made: how many members hold it, this node counted, and how many the store sought before it answered: the
+  /// adapter's to choose, a majority of the members say. 0 of 0 where the change had nothing to write.
   Spread spread;
+  /// Made: the keys to be removed that this node's copy has never held, in the change's order. Nothing was done at
+  /// them: where the copy is behind, such an entry may stand elsewhere and arrive later, so it is not to be told
+  /// as removed.
+  std::vector<std::string> not_here;
   /// Fault::conflict: the key of the first write, in the change's order, whose condition did not hold.
   std::string conflicting;
   /// Fault::conflict: whether that key has been removed.
@@ -128,23 +138,24 @@ class DANNAN_API UserStore {
 
   /// Makes one change. It is made once this node holds it durably, with or without any other member in reach.
   ///
-  /// It answers when every member it was to be held by holds it, or at the deadline: a change that is made and short
-  /// of its spread by then is a success that says so in UsersChanged::spread, never `timed_out`, and goes on
-  /// spreading.
+  /// It answers once as many members hold it as the store sought, or at the deadline: a change that is made and
+  /// short of that by then is a success that says so in UsersChanged::spread, never `timed_out`. Either way it goes
+  /// on to every member.
   /// @param writes the change's writes, each of another key.
   /// @param deadline how long it may take.
   /// @param executor where `done` is posted.
   /// @param done told what came of it. Not made: `conflict`, when a write's condition does not hold or a put
-  ///   names a removed key, whatever it expects; `invalid`, for no writes, a key given twice, or a key that is
-  ///   empty or too long; `unavailable`, when this node's store cannot be written now. `timed_out`: the
-  ///   deadline passed and whether this node holds it is not known, so read again. A remove of a key that was
-  ///   never written, or is removed already, is no conflict and changes nothing at that key.
+  ///   names a removed key, whatever it expects; `invalid`, for no writes, a key given twice, or a key or value
+  ///   out of bounds; `unavailable`, when this node's store cannot be written now. `timed_out`: the deadline
+  ///   passed and whether this node holds it is not known, so read again. A remove is never a conflict: one of a
+  ///   removed key changes nothing, and one of a key never held here is told in UsersChanged::not_here.
   virtual void change(std::vector<UserWrite> writes, contract::Deadline deadline, contract::Executor executor,
                       contract::Done<contract::Outcome<UsersChanged>> done) = 0;
 
-  /// Tells `changed`, on `executor`, after this node's copy has changed, by a change made here or one that
-  /// reached it. Several changes may be told as one, and it may be told with nothing changed; none is left
-  /// untold. It says nothing of what changed: subscribe first, then read, and read again each time.
+  /// Tells `changed`, on `executor`, after this node's copy has changed, by a change made here or one that reached
+  /// it, and after UserEntries::behind has changed with no entry changed. Several may be told as one, and it may be
+  /// told with nothing changed; none is left untold. It says nothing of what changed: subscribe first, then read,
+  /// and read again each time.
   /// @return ends it: once called, `changed` is not posted again.
   virtual contract::Cancel watch(contract::Executor executor, std::function<void()> changed) = 0;
 };
