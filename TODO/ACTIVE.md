@@ -56,8 +56,8 @@ everything below.
      (build/kit-breaks-remote.sh, on the machine that holds the built tree), then two squashes onto develop.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares
      (66900aca). Reds written, NONE yet run:
-     `Scheduler.BackgroundWorkHasItsTenthUnderASteadyForeground` (queued, claim name "shares", build/shares-wait.log, then
-     build/red-shares-scheduler.log), `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`,
+     `Scheduler.BackgroundWorkHasItsTenthUnderASteadyForeground` (all queued as one run, claim "shares", build/shares-wait.log, then
+     build/red-shares.log), `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`,
      `Outbound.BackgroundWorkHasItsTenthOfTheLinkUnderASteadyForeground`, `Outbound.TheShareOfTheLinkIsCountedInBytes`,
      `RetainedMemory.ForegroundLeavesTheBackgroundFloors`. `RetainedMemoryLedger::set_floors` stores the floors and
      applies nothing yet. Still to write: agreement reads by class (two), then the code.
