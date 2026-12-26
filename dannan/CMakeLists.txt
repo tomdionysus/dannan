@@ -70,6 +70,7 @@ add_library(dannan SHARED
   reach/upnp.cpp
   agree/agreement.cpp
   agree/founding.cpp
+  cluster/step.cpp
   agree/caspaxos.cpp
   agree/memory_store.cpp
   agree/file_store.cpp
