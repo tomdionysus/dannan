@@ -59,15 +59,16 @@ everything below.
      (session.cpp:545), and a dial ends at `connect_timeout`. Two runs decide it, each changing the fixture alone, both edits
      UNCOMMITTED: flip B, develop with a closed route failing its calls and dials bounded (build/wt-g6, `SimNodes.*`,
      green expected, build/g6-flip-b.log), then flip A, 0.14.2 closing silent routes (build/wt-g6-0142, red expected,
-     build/g6-flip-a.log). RUNNING since 22:02Z as one job, A first and then B (with `Health.*`), under the claim "g6a", which it
-     releases itself. The claim board keeps ONE wait per session: a second replaces the first. Then: both results to the coordinating session BEFORE a mend. If as expected, flip B is the
+     build/g6-flip-a.log). Flip A DONE, RED as expected: with its fixture alone changed to close silent routes, 0.14.2 heals
+     27.3 to 27.5 s after the split ends at every seed read (it was 65 to 96 ms), so the library's change is not the cause.
+     Flip B RUNNING after it, with `Health.*` (build/g6-flip-b.log), under the claim "g6a", which the job releases itself. The claim board keeps ONE wait per session: a second replaces the first. Then: both results to the coordinating session BEFORE a mend. If as expected, flip B is the
      mend, with one test in net_client_test.cpp of the REAL client (the coordinating session's condition): b holds a call
      and answers no ping, the route closes on the liveness budget, and the waiting call fails at once with "peer channel
      closed: liveness failure". WRITTEN, neither compiled nor committed: `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt` in build/wt-g6; see it red by a
      break in `Session::mark_closed`. No test joined the two before (`Health.APeerThatStopsAnsweringLosesItsRoute` has the first
      half, `Session.ClosingFromAnotherThreadMidTransferIsSafe` the second). Then the whole suite.
   3. The admin spread and page base ("Include them", the maintainer, relayed): 443 named tests passed
-     (build/named-kit.log); the whole suite green, 3271 of 3271 (build/gate-kit.log, 22:01Z); NEXT the breaks
+     (build/named-kit.log); the whole suite green, 3271 of 3271 (build/gate-kit.log, 22:01Z); RUNNING the breaks, claim "kitbreaks", into build/kit-breaks.log
      (build/kit-breaks-remote.sh, on the machine that holds the built tree), then two squashes onto develop.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares
      (66900aca). Reds written, NONE yet run:
@@ -80,11 +81,17 @@ everything below.
      Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
      kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. Written
      (eed84493), Dagda agrees and its five points are in; the commit before those points passed 367 of 367 named
-     tests (build/named-users.log); eed84493 itself is not compiled yet.
+     tests (build/named-users.log); eed84493 itself is not compiled yet. On it, 7a09c1a1, not compiled either: the kit's
+     records, `dannan/admin/administrators.h` with 14 tests `AdminRecords.*` (written with the code, so each owes a red
+     by a break). Dagda needs only `user_store.h`. Next there: the part that reads the store, keeps the copy, adds,
+     edits and removes (a removal writes the stopped setting in the same change), the seed, the break-glass check in
+     `PasswordSignOn` and `TokenVerifier`, the routes, the guide and the changelog.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
-  7. The model of 4.7 beside them on a spare core, NOT passed: its six unfinished mutations are running
-     (build/model-run13.log). Then steps 3 to 9; step 5, the store port, only after the model passes.
+  7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were
+     run 30 minutes each and ended at the time limit with orders given up past 20,000,001 states, not found broken; 19, 21,
+     23 and 29 were stopped unread when the scheduler asked for the core (build/model-run13.log). More time alone does not
+     settle 15 and 16: they need a smaller scenario that aims at each. No run is going. Then steps 3 to 9; step 5, the store port, only after the model passes.
   8. The gate: whole suite, sanitizers, fuzzing, the upgrade from the forge's live line proven on a copy, and the
      maintainer's fresh yes for the tag.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
@@ -1972,6 +1979,12 @@ once they are on apt.
   the formation it was made in, and a record not found after its set opened again with a loss newer than that
   answers `lost`, not `aborted`. Reason: the lost record may have said committed, and undoing one half of a committed
   transaction is worse than leaving it; the engine resolves nothing there and the host decides.
+
+- **2026-12-26, what the kit writes in the administrators' space (this session's).** An administrator under
+  `administrator/<128 random bits>`; a stopped setting under a key of the kind and the name or token's hash alone, which stops
+  whatever its value, so a value from a newer version stops too; the seed's judgement and "seeded" under two fixed keys.
+  Values are JSON with a version: an unknown field is passed over and kept by an edit, an unknown version grants nothing.
+  Reason: nodes of two versions share the space, and a field that takes a right away must never be ignored.
 
 - **2026-12-26, `UserStore` is a port over entries, and today's synchronous port becomes `ConfiguredUsers` (this session's).**
   `UserStore` (`dannan/admin/user_store.h`) reads this node's whole copy, makes one change of several writes whole, and
