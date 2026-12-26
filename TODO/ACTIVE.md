@@ -89,10 +89,15 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **Next, in order:** the gate over the log flood's mend and `If-Held`, and their two landings;
   the model of section 4.7, written and checked by this session (its helper stopped part-way with the session;
   written to its end on feature/several-keys-model with its README and the option DANNAN_BUILD_MODEL;
-  compiled 2026-12-26; its first runs, two rounds only, hold for one offer without removals (18525 states,
-  407088 with explicit closes) and break once with a removal: a second copy of an accept already taken is taken
-  again after its record's drop, by 4.7's exception for an accept at exactly the ballot floor. The mend, to be run
-  next: the exception stands only while that accept has not been taken. Then three rounds, the mutations, and the
+  compiled 2026-12-26, and 4.7 DOES NOT PASS as worded. Four breaks, each with its trace read by hand, the
+  mends being run and not yet proven: (1) a second copy of an accept already taken is taken again at exactly the
+  floor after its record's drop; the exception is to stand only while that accept has not been taken; (2) a REMOVED
+  VALUE COMES BACK: a member answers a round with the old value, then takes the removal; another sees it hold the
+  removal, drops the record and answers the same round with nothing, so the round builds on the old value; being
+  seen to hold a removal is to carry the member's highest promise there, and the drop raises the floor to the
+  highest of them; (3) a learning at exactly the open floor is refused where its accept is taken; it is to be taken
+  as the accept is, whole or not at all, and an offer counts as brought only where it landed; (4) a member told an
+  offer is decided is to take a later copy of it as whole. Then three rounds in parts, every mutation, and the
   orders of entries 110 and 117, which it does not hold yet); the admin routing and page base with the short spread; the
   contract's `transaction.h`; the two design documents checked and committed; build step 1. Follow each develop
   CI run to its end. Open with Dagda and the coordinating session: a returning node tested by position against
