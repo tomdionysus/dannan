@@ -21,6 +21,7 @@ namespace dannan::admin {
 namespace {
 
 using Changed = contract::Outcome<AdministratorChanged>;
+using Seeded = contract::Outcome<AdministratorsSeeded>;
 using contract::Fault;
 using Lines = std::set<std::pair<status::LogLevel, std::string>>;
 
@@ -61,6 +62,25 @@ Lines lines_of(const InForce& in_force) {
   for (const auto& held : in_force.administrators)
     if (held.marked) lines.emplace(status::LogLevel::warn, held.key + " does not sign in: another administrator has the same username or token");
   return lines;
+}
+
+bool contains(const std::vector<std::string>& all, const std::string& one) { return std::find(all.begin(), all.end(), one) != all.end(); }
+
+const UserEntry* entry_at(const UserEntries& all, std::string_view key) {
+  for (const auto& one : all.entries)
+    if (one.key == key) return &one;
+  return nullptr;
+}
+
+// A removed administrator counts: a seed from settings would not know that its name was stopped.
+bool held_administrators(const UserEntries& old) {
+  const auto of_one = [](std::string_view key) { return records::is_administrator(key) || key.starts_with(records::stopped_prefix); };
+  return std::any_of(old.entries.begin(), old.entries.end(), [&](const auto& entry) { return of_one(entry.key); }) ||
+         std::any_of(old.removed.begin(), old.removed.end(), of_one);
+}
+
+bool grants_any(const InForce& judged) {
+  return std::any_of(judged.settings.begin(), judged.settings.end(), [](const auto& one) { return one.standing == JudgedSetting::Standing::granted; });
 }
 
 }  // namespace
@@ -210,6 +230,62 @@ struct ClusterAdministrators::State : std::enable_shared_from_this<ClusterAdmini
     } catch (const std::exception& e) {
       logger.error(std::string("the administrators changed, and the sign-on did not take them: ") + e.what());
     }
+  }
+
+  // The administrators a seed writes, and how many; none written twice, and none that has a record or a removal.
+  std::pair<std::vector<UserWrite>, size_t> seeds(const AdministratorsSeed& from, SeedJudged judged, const UserEntries& now) DANNAN_EXCLUDES(turn) {
+    std::vector<UserWrite> writes;
+    size_t administrators = 0;
+    const auto write = [&](std::string key, std::string value) {
+      if (entry_at(now, key) || contains(now.removed, key)) return;
+      if (records::is_administrator(key)) ++administrators;
+      writes.push_back(UserWrite::put_new(std::move(key), std::move(value)));
+    };
+    if (judged == SeedJudged::carrying) {
+      for (const auto& entry : from.old->entries) {
+        // As they stand, one this version cannot read included.
+        if (records::is_administrator(entry.key)) write(records::carried_key_of(sha3_256, from.founding, entry.key), entry.value);
+        if (entry.key.starts_with(records::stopped_prefix)) write(entry.key, entry.value);
+      }
+    } else if (judged == SeedJudged::seeding) {
+      contract::Lock one(turn);
+      // Judged as at a sign-in, so that what is written is what would be granted: not a stopped name, nor one twice.
+      const auto settings = judge(now, settings_users, settings_tokens, sha3_256);
+      const auto granted = [&](size_t at) { return settings.settings.at(at).standing == JudgedSetting::Standing::granted; };
+      const auto seed_one = [&](Administrator who, const std::string& shown) {
+        who.made_unix_ms = wall.unix_ms();
+        try {
+          auto value = records::value_of(who);
+          write(records::seeded_key_of(sha3_256, from.founding, who), std::move(value));
+        } catch (const std::invalid_argument& e) {
+          logger.warn("the setting of " + shown + " is not seeded: " + e.what());
+        }
+      };
+      for (size_t i = 0; i < settings_users.size(); ++i) {
+        const auto& user = settings_users[i];
+        if (granted(i)) seed_one({AdministratorKind::user, user.username, user.stored, {}, user.subject, user.name, user.scopes, 0}, user.username);
+      }
+      for (size_t i = 0; i < settings_tokens.size(); ++i) {
+        const auto& token = settings_tokens[i];
+        if (granted(settings_users.size() + i))
+          seed_one({AdministratorKind::token, {}, {}, token.digest, token.subject, token.name, token.scopes, 0}, token.subject);
+      }
+    }
+    return {std::move(writes), administrators};
+  }
+
+  void seed_judged(const AdministratorsSeed& from, SeedJudged judged, contract::Deadline deadline, contract::Executor to, contract::Done<Seeded> done) {
+    UserEntries now;
+    {
+      contract::Lock lock(mutex);
+      now = *held;
+    }
+    auto [writes, count] = seeds(from, judged, now);
+    writes.push_back(UserWrite::put_new(std::string(records::seeded_key), records::seeded_value(wall.unix_ms())));
+    change(std::string(records::seeded_key), std::move(writes), deadline, std::move(to), [judged, count = count, done = std::move(done)](Changed out) {
+      if (!out.ok()) return done(Seeded::failure(out.fault, std::move(out.message), {judged, 0, out.value.spread, false}));
+      done(Seeded::success({judged, count, out.value.spread, false}));
+    });
   }
 
   void answer(contract::Executor to, contract::Done<Changed> done, Changed out) { contract::answer_now(to, std::move(done), std::move(out)); }
@@ -393,6 +469,34 @@ void ClusterAdministrators::remove(std::string key, contract::Deadline deadline,
   std::vector<UserWrite> writes{UserWrite::remove(key),
                                 UserWrite::put(records::stopped_key_of(_state->sha3_256, *who), records::stopped_value(_state->wall.unix_ms()))};
   _state->change(std::move(key), std::move(writes), deadline, std::move(executor), std::move(done));
+}
+
+void ClusterAdministrators::seed(AdministratorsSeed from, contract::Deadline deadline, contract::Executor executor, contract::Done<Seeded> done) {
+  const auto answer = [&](Seeded out) { contract::answer_now(executor, std::move(done), std::move(out)); };
+  std::optional<UserEntries> held;
+  InForce in_force;
+  {
+    contract::Lock lock(_state->mutex);
+    held = _state->held;
+    in_force = _state->in_force;
+  }
+  if (!held) return answer(Seeded::failure(Fault::unavailable, "the administrators have not been read on this node yet"));
+  const auto* mark = entry_at(*held, records::seed_judged_key);
+  auto judged = mark ? records::judged_of(mark->value) : std::nullopt;
+  if (entry_at(*held, records::seeded_key)) return answer(Seeded::success({judged, 0, {0, 0}, true}));
+  if (mark && !judged) return answer(Seeded::failure(Fault::refused, "this version cannot read how the seed was judged"));
+  if (judged == SeedJudged::carrying && !from.old)
+    return answer(Seeded::failure(Fault::invalid, "the seed was judged to carry administrators over, and the old state's were not given"));
+  if (judged) return _state->seed_judged(from, *judged, deadline, std::move(executor), std::move(done));
+
+  const auto now_judged = from.old && held_administrators(*from.old) ? SeedJudged::carrying : grants_any(in_force) ? SeedJudged::seeding : SeedJudged::nothing;
+  std::string key(records::seed_judged_key);
+  std::vector<UserWrite> writes{UserWrite::put_new(key, records::judged_value(now_judged))};
+  _state->change(std::move(key), std::move(writes), deadline, executor,
+                 [state = _state, from = std::move(from), now_judged, deadline, executor, done = std::move(done)](Changed out) mutable {
+                   if (!out.ok()) return done(Seeded::failure(out.fault, std::move(out.message), {now_judged, 0, out.value.spread, false}));
+                   state->seed_judged(from, now_judged, deadline, std::move(executor), std::move(done));
+                 });
 }
 
 }  // namespace dannan::admin

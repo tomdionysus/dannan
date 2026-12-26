@@ -534,5 +534,130 @@ TEST_F(AdminCluster, AnotherHashThanSha3IsRefused) {
                std::invalid_argument);
 }
 
+struct AdminSeed : AdminCluster {
+  using Seeded = contract::Outcome<admin::AdministratorsSeeded>;
+  const crypto::Bytes founding = crypto::Bytes(16, 0x11);
+
+  Seeded seed(std::optional<admin::UserEntries> old = std::nullopt) {
+    std::optional<Seeded> out;
+    node->seed({founding, std::move(old)}, 1s, io.get_executor(), [&](Seeded came) { out = std::move(came); });
+    EXPECT_FALSE(out) << "answered inline";
+    run();
+    return out.value();
+  }
+  static admin::UserEntry old_one(const std::string& key, const std::string& value) { return {key, value, "old"}; }
+};
+
+TEST_F(AdminSeed, TheSettingsAreWrittenOnceAndNeverReadIntoTheSpaceAgain) {
+  own_users.list = {setting("alice"), setting("alice")};
+  own_tokens.list = {{"robot", std::nullopt, crypto::Bytes(32, 7), {"dannan:read"}}};
+  start();
+  const auto out = seed();
+  ASSERT_TRUE(out.ok()) << out.message;
+  EXPECT_EQ(out.value.judged, admin::SeedJudged::seeding);
+  EXPECT_EQ(out.value.written, 2u);
+  const auto held = node->now().in_force.administrators;
+  ASSERT_EQ(held.size(), 2u);
+  for (const auto& one : held) EXPECT_EQ(one.key, admin::records::seeded_key_of(sha3, founding, one.who));
+  EXPECT_EQ(node->now().in_force.settings.at(0).standing, admin::JudgedSetting::Standing::held);
+  for (const auto& one : held) ASSERT_TRUE(remove(one.key).ok());
+  const auto again = seed();
+  EXPECT_TRUE(again.ok());
+  EXPECT_TRUE(again.value.already);
+  EXPECT_TRUE(node->users().empty());
+  EXPECT_TRUE(node->tokens().empty());
+}
+
+TEST_F(AdminSeed, ARunCutShortIsGoneOnWithByItsOwnJudgement) {
+  own_users.list = {setting("alice")};
+  start();
+  store.arrive({UserWrite::put(std::string(admin::records::seed_judged_key), admin::records::judged_value(admin::SeedJudged::nothing))});
+  run();
+  const auto out = seed();
+  ASSERT_TRUE(out.ok()) << out.message;
+  EXPECT_EQ(out.value.judged, admin::SeedJudged::nothing);
+  EXPECT_EQ(out.value.written, 0u);
+  EXPECT_TRUE(node->now().in_force.administrators.empty());
+  EXPECT_TRUE(seed().value.already);
+}
+
+TEST_F(AdminSeed, ANameThatWasStoppedIsPassedOver) {
+  own_users.list = {setting("alice"), setting("bob")};
+  start();
+  store.arrive({UserWrite::put(admin::records::stopped_key_of(sha3, user("alice")), admin::records::stopped_value(1))});
+  run();
+  EXPECT_EQ(seed().value.written, 1u);
+  EXPECT_EQ(names(), Names{"bob"});
+}
+
+TEST_F(AdminSeed, AnOldStatesAdministratorsAreCarriedOverAndTheSettingsAreNot) {
+  own_users.list = {setting("alice"), setting("bob")};
+  start();
+  admin::UserEntries old;
+  old.entries = {old_one(first_key, admin::records::value_of(user("carol"))), old_one(other_key, "{\"v\":99}"),
+                 old_one(admin::records::stopped_key_of(sha3, user("bob")), admin::records::stopped_value(1)),
+                 old_one(std::string(admin::records::seeded_key), admin::records::seeded_value(1))};
+  const auto out = seed(old);
+  ASSERT_TRUE(out.ok()) << out.message;
+  EXPECT_EQ(out.value.judged, admin::SeedJudged::carrying);
+  EXPECT_EQ(out.value.written, 2u);
+  const auto now = node->now().in_force;
+  ASSERT_EQ(now.administrators.size(), 1u);
+  EXPECT_EQ(now.administrators.at(0).key, admin::records::carried_key_of(sha3, founding, first_key));
+  EXPECT_EQ(now.administrators.at(0).who, user("carol"));
+  EXPECT_EQ(now.unreadable, Names{admin::records::carried_key_of(sha3, founding, other_key)});
+  // Alice's setting is this node's break-glass; bob was removed in the old state.
+  EXPECT_EQ(names(), (Names{"carol", "alice"}));
+}
+
+TEST_F(AdminSeed, AnOldStateWhoseAdministratorsWereAllRemovedIsCarriedOverToo) {
+  own_users.list = {setting("alice")};
+  start();
+  admin::UserEntries old;
+  old.removed = {first_key};
+  EXPECT_EQ(seed(old).value.judged, admin::SeedJudged::carrying);
+  EXPECT_TRUE(node->now().in_force.administrators.empty());
+}
+
+TEST_F(AdminSeed, AnOldStateThatHeldNoneIsSeededFromTheSettings) {
+  own_users.list = {setting("alice")};
+  start();
+  EXPECT_EQ(seed(admin::UserEntries{}).value.judged, admin::SeedJudged::seeding);
+}
+
+TEST_F(AdminSeed, WhatCannotBeSeededSaysWhy) {
+  make();
+  EXPECT_EQ(seed().fault, Fault::unavailable);
+  node->start([] {});
+  store.arrive({UserWrite::put(std::string(admin::records::seed_judged_key), admin::records::judged_value(admin::SeedJudged::carrying))});
+  run();
+  EXPECT_EQ(seed().fault, Fault::invalid);
+  store.arrive({UserWrite::put(std::string(admin::records::seed_judged_key), "{\"v\":99}")});
+  run();
+  EXPECT_EQ(seed().fault, Fault::refused);
+  EXPECT_EQ(store.changes, 0);
+}
+
+TEST_F(AdminSeed, ASettingThatCannotBeWrittenIsPassedOverAndSaid) {
+  auto formless = setting("alice");
+  formless.stored.clear();
+  own_users.list = {formless, setting("bob")};
+  start();
+  EXPECT_EQ(seed().value.written, 1u);
+  EXPECT_EQ(log->count(LogLevel::warn, "the setting of alice is not seeded"), 1u) << log->text();
+}
+
+TEST_F(AdminSeed, AStoreThatFailsLeavesTheSpaceUnseeded) {
+  own_users.list = {setting("alice")};
+  start();
+  store.broken = Fault::unavailable;
+  EXPECT_EQ(seed().fault, Fault::unavailable);
+  store.broken.reset();
+  later.run();
+  run();
+  EXPECT_FALSE(seed().value.already);
+  EXPECT_EQ(node->now().in_force.administrators.size(), 1u);
+}
+
 }  // namespace
 }  // namespace dannan::test

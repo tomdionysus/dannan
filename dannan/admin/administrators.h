@@ -74,6 +74,8 @@ namespace records {
 
 /// What an administrator's key begins with; its id, 32 characters of lower-case hex, follows.
 inline constexpr std::string_view administrator_prefix = "administrator/";
+/// What the key of a stopped setting begins with.
+inline constexpr std::string_view stopped_prefix = "stopped/";
 /// Where the seed's judgement is written, before anything else of it.
 inline constexpr std::string_view seed_judged_key = "seed/judged";
 /// Where "seeded" is written, once every record of the seed stands.
