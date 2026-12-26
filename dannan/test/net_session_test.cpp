@@ -1754,10 +1754,12 @@ TEST(SessionRoom, AWriteThatMakesRoomTellsTheRefusedSender) {
   news.release();
   ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the write that made room did not tell the refused sender";
   EXPECT_TRUE(told.get());
-  // The taken write is late on its way to the hold: the end must wait for it.
+  // The taken write is late on its way to the hold, so the test drains it before ending: nothing outlives what it touches.
   late.begin();
   EXPECT_NO_THROW(pair.dialler->notify({news_for_test, Bytes(10, 2), {}}, FrameType::control, io.context.get_executor()));
   ASSERT_TRUE(late.await(1)) << "the taken write never left";
+  late.let_in();
+  ASSERT_TRUE(news.await(1)) << "the taken write never reached the hold";
   news.release();
 }
 
