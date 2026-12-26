@@ -212,22 +212,22 @@ TEST(Agreement, AChangeCommitsOnAMajorityAndAReadSeesIt) {
 
 // The deciding half (the cluster design, 4.2): a set of even size also decides with exactly half of it, where
 // that half has the set's first member. So of a pair the first decides alone, and the second never does.
-const ReplicaSet pair = ReplicaSet::of({node(1), node(2)}, 1);
-const ReplicaSet four = ReplicaSet::of({node(1), node(2), node(3), node(4)}, 1);
+const ReplicaSet set_of_two = ReplicaSet::of({node(1), node(2)}, 1);
+const ReplicaSet set_of_four = ReplicaSet::of({node(1), node(2), node(3), node(4)}, 1);
 
 Attempt putting(const ReplicaSet& set, Ballot b) { return Attempt(set, slot, b, {bytes("k")}, put("v"), {}, set); }
 
 TEST(DecidingHalf, TheFirstOfAPairDecidesAloneAndTheSecondDoesNot) {
   Acceptors first;
-  first.founders = pair;
-  auto alone = putting(pair, ballot(1, 1));
+  first.founders = set_of_two;
+  auto alone = putting(set_of_two, ballot(1, 1));
   drive(first, alone, node(1), {node(1)}, {node(1)});
   EXPECT_EQ(alone.phase(), Attempt::Phase::committed);
   EXPECT_EQ(alone.accepted(), std::vector<identity::NodeId>{node(1)});
 
   Acceptors second;
-  second.founders = pair;
-  auto other = putting(pair, ballot(1, 2));
+  second.founders = set_of_two;
+  auto other = putting(set_of_two, ballot(1, 2));
   drive(second, other, node(2), {node(2)}, {node(2)});
   EXPECT_EQ(other.phase(), Attempt::Phase::preparing) << "it waits for the first";
 }
@@ -235,10 +235,10 @@ TEST(DecidingHalf, TheFirstOfAPairDecidesAloneAndTheSecondDoesNot) {
 // Promised by both, then accepted by the second alone: not decided until the first takes it.
 TEST(DecidingHalf, ThePairsSecondAcceptingAloneDecidesNothing) {
   Acceptors acceptors;
-  acceptors.founders = pair;
-  auto attempt = putting(pair, ballot(1, 2));
+  acceptors.founders = set_of_two;
+  auto attempt = putting(set_of_two, ballot(1, 2));
   std::optional<Accept> accept;
-  for (const auto& at : pair.nodes)
+  for (const auto& at : set_of_two.nodes)
     if (auto next = attempt.on_prepare(at, acceptors.prepare(at, node(2), attempt.prepare()))) accept = next;
   ASSERT_TRUE(accept);
   attempt.on_accept(node(2), acceptors.accept(node(2), node(2), *accept));
@@ -251,15 +251,15 @@ TEST(DecidingHalf, ThePairsSecondAcceptingAloneDecidesNothing) {
 // second's alone does not.
 TEST(DecidingHalf, APairsFirstRefusingEndsTheAttemptAndItsSecondRefusingDoesNot) {
   Acceptors acceptors;
-  acceptors.founders = pair;
+  acceptors.founders = set_of_two;
   const Refusal passed{"promised a higher ballot", ballot(9, 2), std::nullopt, std::nullopt};
   PrepareAnswer refusal;
   refusal.refused = passed;
-  auto by_first = putting(pair, ballot(1, 1));
+  auto by_first = putting(set_of_two, ballot(1, 1));
   by_first.on_prepare(node(1), refusal);
   EXPECT_EQ(by_first.phase(), Attempt::Phase::refused);
 
-  auto by_second = putting(pair, ballot(1, 1));
+  auto by_second = putting(set_of_two, ballot(1, 1));
   by_second.on_prepare(node(2), refusal);
   EXPECT_EQ(by_second.phase(), Attempt::Phase::preparing);
   drive(acceptors, by_second, node(1), {node(1)}, {node(1)});
@@ -268,14 +268,14 @@ TEST(DecidingHalf, APairsFirstRefusingEndsTheAttemptAndItsSecondRefusingDoesNot)
 
 TEST(DecidingHalf, HalfOfFourDecidesOnlyWithTheFirst) {
   Acceptors with;
-  with.founders = four;
-  auto deciding = putting(four, ballot(1, 1));
+  with.founders = set_of_four;
+  auto deciding = putting(set_of_four, ballot(1, 1));
   drive(with, deciding, node(1), {node(1), node(4)}, {node(1), node(4)});
   EXPECT_EQ(deciding.phase(), Attempt::Phase::committed);
 
   Acceptors without;
-  without.founders = four;
-  auto waiting = putting(four, ballot(1, 2));
+  without.founders = set_of_four;
+  auto waiting = putting(set_of_four, ballot(1, 2));
   drive(without, waiting, node(2), {node(2), node(3)}, {node(2), node(3)});
   EXPECT_EQ(waiting.phase(), Attempt::Phase::preparing);
   // The third makes it more than half.
@@ -286,11 +286,11 @@ TEST(DecidingHalf, HalfOfFourDecidesOnlyWithTheFirst) {
 // What one half decided the next deciding part finds, since the two share the first member.
 TEST(DecidingHalf, WhatOneHalfOfFourDecidedTheOtherHalfWithTheFirstFinds) {
   Acceptors acceptors;
-  acceptors.founders = four;
-  auto written = putting(four, ballot(1, 1));
+  acceptors.founders = set_of_four;
+  auto written = putting(set_of_four, ballot(1, 1));
   drive(acceptors, written, node(1), {node(1), node(2)}, {node(1), node(2)});
   ASSERT_EQ(written.phase(), Attempt::Phase::committed);
-  Attempt read(four, slot, ballot(2, 3), {bytes("k")}, identity_change(), {}, four);
+  Attempt read(set_of_four, slot, ballot(2, 3), {bytes("k")}, identity_change(), {}, set_of_four);
   drive(acceptors, read, node(3), {node(1), node(3)}, {node(1), node(3)});
   ASSERT_EQ(read.phase(), Attempt::Phase::committed);
   ASSERT_TRUE(read.values()[0]);
