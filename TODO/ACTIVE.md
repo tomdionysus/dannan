@@ -93,14 +93,15 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
   the seed is written once; the two design documents checked and committed; build step 1. Follow each develop CI run
   to its end (0eaad8f6 runs, the plan's commits after it queue).
-- **Build step 1 (feature/deciding-half, off feature/contract-2):** `dannan/cluster/deciding.h` gives `may_decide`
-  (more than half, or exactly half with the first member) and `may_block` (every deciding part has one of these), with
-  tests over every part of every group to nine; not built yet. Then every site that counts: `ReplicaSet::majority()`,
-  `Attempt::enough`, `refuse`, `gather` and `due`, `unsendable`, `no_majority_left`, the prefix read and its `merge`,
-  the recovery's `enough`, the registers' paging, and the simulator's own checks. A set's nodes are sorted by id today,
-  so its first member is the lowest id until sets come from the list (step 4). To settle first: a node of an earlier
-  version recovers from, and pages, just enough replicas to meet every MAJORITY, which can miss an exact half that a
-  new node decided by, so the two rules must not serve one set side by side.
+- **Build step 1 (feature/deciding-half, off feature/contract-2), written at every site, not built:** `may_decide`
+  (more than half, or exactly half with the first member) and `may_block` (every deciding part has one of these) in
+  `dannan/cluster/deciding.h`, asked through `ReplicaSet`; `ReplicaSet::majority()` is gone; the prefix `merge` takes
+  who answered and the set; the names paging and the recovery say how many of the other replicas answered. The tests
+  that counted a majority ask the rule. Owed: tests at the protocol, change, prefix, paging and recovery level for a
+  set of two and of four (the first member alone decides, the second alone does not, a refusal by the first ends the
+  attempt); a red run (the old count) and a green one of the named tests; the whole suite once; the comments that say
+  "majority" at those sites; `docs/upgrading.md` and the guides (membership, transactions, founding) where they say
+  what a pair needs. A deciding half's recovery after a wiped lone decider is step 5's (4.8), not this one's.
 - **The contract-2 headers (feature/contract-2), being built for the first time since e34cf0bb:** `lease_wait_left` on a change's
   and a strict read's answer and `Registers::slot_of` (Ath); a node's standing on every read answer, in its own header
   `standing.h`; the event `domain_identity`; `Cluster::keeps_no_leftovers`; a host's own acts on the operator's route
@@ -1813,6 +1814,13 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A set's first member is not recorded in the set (2026-12-26).** `ReplicaSet::nodes` has one order on every node
+  (by id, until the list gives it with formations at step 5), and its first breaks an even tie. A field of its own
+  would change the store port now and again at step 5, which the design rules out. A node of an earlier version counts
+  otherwise (its recovery and paging can miss an exact half), so build step 1 reaches `develop` only with the founding
+  that keeps such nodes out: a cluster on contract 2 is founded anew, and another founding is refused at the
+  handshake. No patch of 0.15 may carry it.
 
 - **2026-12-26, break-glass (the maintainer's ruling, relayed by the coordinating session):** "Removal stops it". A
   node's own setting that names a removed administrator grants nothing there once the removal has reached the node; a
