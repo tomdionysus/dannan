@@ -109,7 +109,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The kit's answers (feature/admin-spread, merged into feature/page-base; one build and one suite serve both):**
   `Call::respond_spread(status, body, Spread{held, sought}, headers)`; `Tir-Spread` among the CORS exposed headers; a tag in
   `If-Match` on a merged object is `400 invalid`, naming `If-Held` (`*` names no version and goes on). Owed: a red and
-  a green run of `AdminApi*:AdminSignOn*`, the changelog, then its own squash onto develop, before the page base.
+  a green run of `AdminApi*:AdminSignOn*` (the changelog is written), then its own squash onto develop, before the page base.
 - **The page base, (5e) (feature/page-base, build/wt-page, written whole with its tests, docs and changelog, building, build/named-kit.log; the contract is
   tir-admin docs/admin-base.md).** Done in code: `http::Router::add_last` (asked only for a path no other route has under
   any method, or has only for media types not named); `http::RouteOptions::accept` (named types only, a range does not
