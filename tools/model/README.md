@@ -22,6 +22,8 @@ than once. A run covers every assignment of the stage's intents to the rounds.
 - Stage `b`: removals: the record, its telling to the other members, its drop, and the ballot floor.
 - `--explicit-close`: closing and losing a member are steps of their own.
 - `--restarts`: a member forgets which members it saw hold a record.
+- `--restored`: a member may come back from an older copy of its store, with a new incarnation, and is given its
+  seat again only as the rule for such a member allows.
 
 ## What is checked
 
@@ -59,14 +61,15 @@ A rule that passes proves little unless the checks can fail. `--list` names the 
 `--all-mutations` runs each: every one must be found broken, and one that is not found is a failure of the
 model. `read_key_none_is_removed` became the rule itself and is listed, not run.
 
-`rule_a_without_names` has not been found broken yet, by a full sweep of three rounds: the clause it removes is
-expected to matter only for a member restored from an older copy, which is not modelled yet (below).
+Two are not found broken yet, and count as failures until they are, or until their clause is shown to be redundant:
+`rule_a_without_names`, by a full sweep of three rounds and by three rounds with a restored member; and
+`seen_outlives_incarnation`, by three rounds with a restored member.
 
 ## What is not modelled
 
 - More than three members, more than two keys, more than four rounds.
 - The count floor: no check reads a count across a drop.
-- A member restored from an older copy, a store carried into a new incarnation, and a drop between the
+- A store carried into a new incarnation, and a drop between the
   decision that ends a seat and the opening that replaces it. The design names these as cases; they are owed.
 - Time, leases and the fence.
 
