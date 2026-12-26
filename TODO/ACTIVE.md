@@ -74,14 +74,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   fifth pass as described (its decided spaces need no engine difference between "never written" and "removed": a
   tombstone kept for good is a value Dagda writes) and asks one break of the model: a drop while a member still
   holds the removed value below the removal's ballot must decide that value again through an offer's read.
-- **Next, in order:** follow each develop CI run to its end; the fourth pass over the draft, with the model's writer told of the two
-  objections that change the model (two keys of one set for the drop; the acceptance rule for a key read); run the
-  contract-2 header tests and the admin kit's If-Held tests red then green on a build machine (done, both
-  committed); the log flood's tests and mend on `feature/quiet-waiting` (worktree made, tests being written); one answer to the coordinating session (the header commit, each host's answer, the
-  draft's new sentences, the two names for a short spread); review, build and run the model; the found-over
-  question (answered, under Decisions); the log flood of a waiting node (Aonbharr's report; its own bullet
-  below). Waiting on others: the hosts, on the draft's changed sentences and on the read at a stamp
-  going; the maintainer, through the coordinating session, on a host's own acts on the operator's route.
+- **All 14 hosts answer draft 4g, entries 1 to 88, with no objection** (the coordinating session's tally,
+  2026-12-26); entries 89 to 101 go to them as a delta. Their conditions and wording (Ath and Macha, Kvasir,
+  Manannan, Mimir, Louhi, Fintan, AthenaSIP, Lir, Lugh) go in as a sixth pass, listed in the handoff note.
+- **Next, in order:** the gate over the log flood's mend and `If-Held`, and their two landings; the sixth pass;
+  the model of section 4.7, written and checked by this session (its helper stopped part-way with the session;
+  the file is in build/wt-model, never built); the admin routing and page base with the short spread; the
+  contract's `transaction.h`; the two design documents checked and committed; build step 1. Follow each develop
+  CI run to its end. Open with Dagda and the coordinating session: a returning node tested by position against
+  the dropped frontier (Manannan, Dagda; design 3.9), Ilmarinen's head spaces in the hand-over calls, and where
+  the code for administrators kept as cluster data lives (Lir's proposal).
 - **State of the pieces (2026-12-26, late afternoon):** the contract-2 headers gained the count of holders a node
   reaches (Mimir, beside Ilmarinen's "not behind"). The names for a short spread are sent to the coordinating
   session: header `Tir-Spread` (`held=<n>, sought=<m>`, exposed through CORS) and body field `spread` with `held`
@@ -103,15 +105,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   The mend, test-first on `feature/quiet-waiting` off develop: each says a reason once and again only when it
   changes (the retry itself stays; the driver's found step goes at build step 2, by the ruling that a node never
   founds by itself); a set with no member says so in place of the empty reason. Tests: the driver's fakes take a
-  log; the gate's likewise; a forwarded change on a set of no members. Where it stands (2026-12-26, 16:52Z):
-  all the tests are written and pushed as work in progress with the changelog entry (6344005f on
-  `feature/quiet-waiting`, worktree build/wt-quiet): the driver's, the gate's, and two for the registers (an
-  `Agreement` over a default `Table`, whose genesis set is empty, a `Registers` over it, `apply()` and `names()`
-  answering that no node serves the slot). The failing run is under way on a build machine. The mend is written
-  as a script outside the tree and is applied only once the tests have been seen to fail (the driver keeps the
-  reason it last said for the step under way, cleared when the step is done; the gate keeps the reason last said
-  for the read; the registers answer for a set of no members); then the passing run, the whole suite, one squash,
-  and the commit sent to Aonbharr and the coordinating session. A code search of a develop worktree: `BASEMIND_DATA_HOME=<repo>/build/basemind-data
+  log; the gate's likewise; a forwarded change on a set of no members. Where it stands (2026-12-26, 17:35Z):
+  the four tests were seen to fail (4 failed, 22 passed; the tries went on, the line counts failed), then the mend
+  was written and pushed (c6558397 on `feature/quiet-waiting`). The whole suite runs once over it merged, locally
+  only, with `feature/admin-if-held`; a first run was lost when the session ended and gave no result. After it,
+  each branch lands on develop as its own squash, and the commit goes to Aonbharr and the coordinating session. A code search of a develop worktree: `BASEMIND_DATA_HOME=<repo>/build/basemind-data
   basemind -q code grep '<pattern>' --path-contains <part>` run inside the worktree (indexed once with
   `basemind -q scan` there; the session's own index covers only the main checkout's branch). An earlier answer of mine to Aonbharr and
   Dagda, that the lines were not this project's, was wrong (an index of an older branch) and is corrected with
@@ -1806,6 +1804,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-26, a host may register its own acts on the operator's loopback route (the maintainer's ruling, relayed
+  by the coordinating session, 16:52Z).** The host names them at start and the node routes them behind the check
+  of the node's key. Reason: a waiting node holds its state directory, so no second process can open it, and a
+  host's command (Ath's `volume create`, `keep` and `end`) needs the same way in as the node's own acts.
 
 - **2026-12-26, the fifth pass over the cluster draft (Dagda's read of the fourth; design 4.7, not built until the
   model passes).** Four rules of a removal's record change, each on a schedule Dagda worked by hand. One: "holds
