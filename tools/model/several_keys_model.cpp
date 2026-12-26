@@ -1330,7 +1330,35 @@ class Model {
     return std::nullopt;
   }
 
-  // The decided changes fit one order: a change that read a key goes before the one that next changed it.
+  // Whether the changes left can follow, one at a time, on what stands at each key: each acts on what it read
+  // there, nothing held being one kind, and those that changed a key keep the order they were decided in there.
+  bool order_exists(const State& s, const Derived& d, Mask left, const std::array<int, kKeys>& standing) const {
+    if (left == 0) return true;
+    for (int v = 1; v <= _rule.rounds; ++v) {
+      if (!has(left, v) || (d.anc[v] & left) != 0) continue;
+      bool fits = true;
+      std::array<int, kKeys> then = standing;
+      for (int k = 0; k < kKeys && fits; ++k) {
+        if (!has(_touched[v], k)) continue;
+        const int read = s.rounds[v - 1].at_key[k];
+        fits = read == standing[k] || (nothing_kind(read, k) && nothing_kind(standing[k], k));
+        if (!changes(v, k)) continue;
+        then[k] = v;
+        const int mine = first_decided(d, v, k);
+        for (int w = 1; w <= _rule.rounds && fits; ++w) {
+          if (w == v || !has(left, w) || !changes(w, k)) continue;
+          const int theirs = first_decided(d, w, k);
+          if (mine != 0 && theirs != 0 && theirs < mine) fits = false;
+        }
+      }
+      if (fits && order_exists(s, d, left & ~bit(v), then)) return true;
+    }
+    return false;
+  }
+
+  // The decided changes fit one order. The quick test places a change that read a key before the one that next
+  // changed it. It takes a read of nothing for one made before a removal, where the removal's record may have been
+  // dropped and the read made after it, so what it finds is then searched for an order in full.
   std::optional<Violation> check_no_skew(const State& s, const Derived& d) const {
     Mask decided = 0;
     for (int k = 0; k < kKeys; ++k) {
@@ -1364,8 +1392,13 @@ class Model {
         }
       }
     }
+    Mask all = decided;
     for (int v = 1; v <= _rule.rounds; ++v) {
-      if (has(after[v], v)) return Violation{"no_one_order", value_text(v) + " is decided and must stand both before and after another decided change"};
+      if (has(decided, v)) all |= d.anc[v] & ~bit(0);
+    }
+    for (int v = 1; v <= _rule.rounds; ++v) {
+      if (has(after[v], v) && !order_exists(s, d, all, {}))
+        return Violation{"no_one_order", value_text(v) + " is decided and must stand both before and after another decided change"};
     }
     return std::nullopt;
   }
