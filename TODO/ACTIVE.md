@@ -39,16 +39,22 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 **THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
 exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
 everything below.
-- **Pushed:** develop and the six live feature branches match on both remotes, main and the tags too. The other local
-  branches (scratch, landed, or diverged from an old copy on the forge) are not pushed, nor checked one by one for unlanded work.
-- **What the forge needs from Dannan, as sent, waiting for the coordinating session's word:** (1) a released 0.16.0, since
-  Dagda's step 7, which shrinks the forge's control store, ships in Dagda 0.9.0, pinned to it; (2) before it, (g6), the slow
-  heal after a short split, whose red is written and not run: next; (3) what Dagda or Ilmarinen name as blocking, then
-  the release gate and the maintainer's fresh yes for the tag.
-- **Asked of Dagda, through the coordinating session:** does step 7 need the agreed list served (then steps 1 and 2, and
-  the founding that keeps older nodes out, are on the path) or today's roster; does 0.9.0 still need (g5).
-- **To pause, proposed:** the model of 4.7 (stopped), the admin kit and page base, `UserStore`, and steps 1 and 2 if
-  Dagda needs only today's roster. In hand and finishing: step 1's mended tests and two breaks, the kit's named tests.
+- **Pushed:** develop and the six live feature branches match on both remotes, main and the tags too. The older
+  branches are below.
+- **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
+  release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
+- **The order, sent to the coordinating session:** (1) step 1's mended tests and two breaks, running; (2) (g6), the slow
+  heal after a short split: its red on develop and on 0.14.2 (build/g6-develop.log, build/g6-0142.log), the cause
+  reported before a mend; (3) (g5), reds then code, on its design accepted 2026-12-25: the cluster design does not
+  replace it, whatever an older line here says; (4) steps 1 and 2, step 1 not on develop before the founding that keeps older
+  nodes out; (5) the model of 4.7 beside them on a spare core, NOT passed; (6) steps 3 to 9; (7) the gate, the upgrade
+  from the forge's live line on a copy, and the maintainer's fresh yes for the tag.
+- **Dagda's answer:** its step 7 works on today's roster; it needs `Nodes::members()` kept on disk and shortened only by a
+  retire, as now. Its step 9 needs the list and founding, 10 the engine, 12 the model.
+- **Paused:** the admin kit, page base and `UserStore`, until the coordinating session says whether the whole line has them.
+  The kit's named tests passed, 443 (build/named-kit.log); its breaks (build/kit-breaks-remote.sh) and suite are not run.
+- **Pushes still owed:** 53 older branches, 195 commits never public. Each is searched first for machine names, addresses
+  and keys (build/push/diffs.log); then unforced, a diverged one as `<name>-local-20261226`.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
