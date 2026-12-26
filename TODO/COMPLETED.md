@@ -4,6 +4,14 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Every local branch on both remotes (2026-12-26)
+
+- **Pushes done (2026-12-26, 21:12Z):** every local branch is on both remotes, unforced. The 195 commits never public before
+  (merges included, 545 file versions, each searched whole) held no machine name, cluster address, key or attribution line,
+  so nothing was rewritten. Nine names held another version on the forge and went up as `<name>-local-20261226` on both:
+  dependabot's checkout-7, audit-batch2, audit-config, audit-membership, audit-supervise, buffer-pool, zlib, pin-c536e4a
+  and verify/0.11.0-batch. The older forge copies are untouched and only there; deleting them is the maintainer's call.
+
 ## The second contract's first headers: build step 0 (2026-12-26)
 
 One squash onto develop from feature/contract-2 at a850f56d. Headers only, nothing that built before changes.

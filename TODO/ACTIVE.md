@@ -44,15 +44,19 @@ everything below.
 - **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
   release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
 - **The order, accepted by the coordinating session:**
-  1. Step 1's mended tests and two breaks: running, build/named-deciding3.log, red-deciding-anyhalf.log and
-     red-deciding-nohalf.log (one "the break changed nothing" of 20:31Z there is of an earlier launch).
+  1. Step 1: mended tests 137 of 138 (the red below). Break one, "any half decides": 13 tests red, the pair and half-set
+     ones among them, as meant (build/red-deciding-anyhalf.log). Break two, "no half decides", is running
+     (build/red-deciding-nohalf.log; claim "deciding" on build_c, released by hand). Then the diagnostic for the red:
+     build/wt-deciding holds an UNCOMMITTED print in `Run::accepted` (dannan/agree/agreement.cpp, marked DIAGNOSTIC) of
+     each acceptor's answer. Run `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` with it, then take it out.
   2. (g6), the slow heal after a short split: its red on develop (feature/split-heal-time cc7e4116, develop merged in) and
      on 0.14.2: running, build/g6-develop*.log and g6-0142*.log. The cause goes to the coordinating session BEFORE a mend.
   3. The admin spread and page base ("Include them", the maintainer, relayed): 443 named tests passed
      (build/named-kit.log); the whole suite is running (build/gate-kit.log); then the breaks
      (build/kit-breaks-remote.sh, on the machine that holds the built tree), then two squashes onto develop.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares off
-     develop, nothing written yet. Reds first: the scheduler (dannan/net/scheduler.h, tests net_scheduler_test.cpp),
+     develop: the scheduler's red is written (d6aabce6,
+     `Scheduler.BackgroundWorkHasItsTenthUnderASteadyForeground`), not yet run; no code. Reds first: the scheduler (dannan/net/scheduler.h, tests net_scheduler_test.cpp),
      the worker pool, the retained-memory ledger, the link's send order (dannan/net/outbound.h), agreement reads by class.
   5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
@@ -66,11 +70,8 @@ everything below.
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), owed as text in
   `dannan/cluster/store.h`, and the state between a decided mark and the last keep of a levelling in the design's 4.5.
-- **Pushes done (2026-12-26, 21:12Z):** every local branch is on both remotes, unforced. The 195 commits never public before
-  (merges included, 545 file versions, each searched whole) held no machine name, cluster address, key or attribution line,
-  so nothing was rewritten. Nine names held another version on the forge and went up as `<name>-local-20261226` on both:
-  dependabot's checkout-7, audit-batch2, audit-config, audit-membership, audit-supervise, buffer-pool, zlib, pin-c536e4a
-  and verify/0.11.0-batch. The older forge copies are untouched and only there; deleting them is the maintainer's call.
+- **Pushes:** all done (COMPLETED.md). Open, the maintainer's call: whether to delete the nine older versions that are only
+  on the forge, beside their `<name>-local-20261226` copies.
 - **(g6) so far:** red on develop at all ten seeds (build/g6-develop.log); 0.14.2's run follows it.
 - **Step 1's mended tests:** 137 of 138 passed. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` fails: A commits alone,
   as the first of two, and B holds neither the 8 MiB nor the 64 MiB value within 20 s of each. Not explained yet. The
