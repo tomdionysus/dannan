@@ -234,6 +234,7 @@ struct SpaceSettings {
   /// The spread asked for, by name.
   std::string spread;
   std::vector<std::string> capabilities_needed;
+  bool operator==(const SpaceSettings&) const = default;
 };
 
 /// A block of numbers that belongs to this node alone, or a number decided in one agreed order.

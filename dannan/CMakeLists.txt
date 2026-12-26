@@ -71,6 +71,7 @@ add_library(dannan SHARED
   agree/agreement.cpp
   agree/founding.cpp
   cluster/chain_log.cpp
+  cluster/change.cpp
   cluster/step.cpp
   agree/caspaxos.cpp
   agree/memory_store.cpp
