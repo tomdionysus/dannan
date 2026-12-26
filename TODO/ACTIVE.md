@@ -63,7 +63,8 @@ everything below.
      second replaces the first. Then: both results to the coordinating session BEFORE a mend. If as expected, flip B is the
      mend, with one test in net_client_test.cpp of the REAL client (the coordinating session's condition): b holds a call
      and answers no ping, the route closes on the liveness budget, and the waiting call fails at once with "peer channel
-     closed: liveness failure". No test joins the two today (`Health.APeerThatStopsAnsweringLosesItsRoute` has the first
+     closed: liveness failure". WRITTEN, neither compiled nor committed: `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt` in build/wt-g6; see it red by a
+     break in `Session::mark_closed`. No test joined the two before (`Health.APeerThatStopsAnsweringLosesItsRoute` has the first
      half, `Session.ClosingFromAnotherThreadMidTransferIsSafe` the second). Then the whole suite.
   3. The admin spread and page base ("Include them", the maintainer, relayed): 443 named tests passed
      (build/named-kit.log); the whole suite is running (build/gate-kit.log); then the breaks
@@ -1907,6 +1908,10 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-26, agreement's prepare, accept, fetch and their replies may travel in any class, from wire 4.** (g5)'s accepted
+  design lets a read or a catch-up be named background work, and said no wire step was needed as every message carries its
+  class. A receiver refuses those messages in any class but control, so the rule is opened in wire 4, which has not shipped;
+  after 0.16.0 it would need a wire of its own. Purges, settles, notices and foundings stay control's.
 - **Levelling is cut into several keeps (2026-12-26, to Dagda, tested first at step 5).** One keep with the decided mark,
   then the registers under two settings (most registers, most value bytes; one register over it goes alone), then a last one that
   changes `held_as` and `state_of`. Between, the member neither votes in that formation nor counts as holding its state,
