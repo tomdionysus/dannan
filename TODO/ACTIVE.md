@@ -83,7 +83,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   If-Held tests ran red against a stub (four fail, the preflight among them), then green with the real body (66
   of the kit's tests pass); it is committed and pushed (d13f75d2 on feature/admin-if-held) and waits for one run of
   the whole suite before it lands on develop as one squash. Hosted CI for the session-room drain (31fa1ff0) is green, the thread
-  sanitizer included; the run for 99e74785 is being followed.
+  sanitizer included; the runs for 99e74785 and for 8b5d8d77 (conditional forget's landing) are being followed
+  (build/ci-99e74785.log, build/ci-8b5d8d77.log; each ends with a line "exit N").
 - **The waiting node's log flood (Aonbharr's report; Dannan's defect, in hand, a live fix on develop):** a node of
   a cluster not founded logged two INFO lines a second for 17 hours (about 32 MB a node). Both are this
   project's: `placement/roster_driver.cpp` (`finished()`: "roster: <step> not done, tried again: <why>" at every
@@ -93,7 +94,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   The mend, test-first on `feature/quiet-waiting` off develop: each says a reason once and again only when it
   changes (the retry itself stays; the driver's found step goes at build step 2, by the ruling that a node never
   founds by itself); a set with no member says so in place of the empty reason. Tests: the driver's fakes take a
-  log; the gate's likewise; a forwarded change on a set of no members. An earlier answer of mine to Aonbharr and
+  log; the gate's likewise; a forwarded change on a set of no members. Where it stands (2026-12-26, 16:55Z):
+  the driver's and the gate's tests are written and pushed as work in progress (83b8bfb4 on
+  `feature/quiet-waiting`, worktree build/wt-quiet), not yet run; still to write: the registers test (an
+  `Agreement` over a default `Table`, whose genesis set is empty, a `Registers` over it, `apply()` answering that
+  no node serves the slot; the same for `names()`), then the failing run on a build machine, the mend (the driver
+  keeps the reason it last said for the step under way, cleared when the step is done; the gate keeps the reason
+  last said for the read), the passing run, the whole suite, one squash, and the commit sent to Aonbharr and the
+  coordinating session. A code search of a develop worktree: `BASEMIND_DATA_HOME=<repo>/build/basemind-data
+  basemind -q code grep '<pattern>' --path-contains <part>` run inside the worktree (indexed once with
+  `basemind -q scan` there; the session's own index covers only the main checkout's branch). An earlier answer of mine to Aonbharr and
   Dagda, that the lines were not this project's, was wrong (an index of an older branch) and is corrected with
   both.
 - **Relayed as the maintainer's on the web standard (the coordinating session, 2026-12-26; under Decisions):** the
