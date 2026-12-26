@@ -46,11 +46,16 @@ everything below.
 - **The order, accepted by the coordinating session:**
   1. Step 1: mended tests 137 of 138 (the red below). Break one, "any half decides": 13 tests red, the pair and half-set
      ones among them, as meant (build/red-deciding-anyhalf.log). Break two, "no half decides", is running
-     (build/red-deciding-nohalf.log; claim "deciding" on build_c, released by hand). Then the diagnostic for the red:
+     (build/red-deciding-nohalf.log; claim "deciding", released by the job after it). Then the diagnostic for the red, queued behind it (build/diag-64m*.log):
      build/wt-deciding holds an UNCOMMITTED print in `Run::accepted` (dannan/agree/agreement.cpp, marked DIAGNOSTIC) of
      each acceptor's answer. Run `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` with it, then take it out.
   2. (g6), the slow heal after a short split: its red on develop (feature/split-heal-time cc7e4116, develop merged in) and
-     on 0.14.2: running, build/g6-develop*.log and g6-0142*.log. The cause goes to the coordinating session BEFORE a mend.
+     on 0.14.2: DONE. Develop fails at all ten seeds; 0.14.2 heals at all ten, 65 to 96 ms after the split ends
+     (build/g6-develop.log, g6-0142-tests.log). `Node::exchange` is the same in both. Not yet settled whether the
+     difference is in the library or in the simulation's fixture: 0.14.2's tree has its own `fixtures/sim/nodes.h`, and
+     f68838ce changed how a silent route closes there. Suspects: f68838ce (fixture), 47628860 (gossip counts a node from
+     when it last spoke for itself), ed1a7403 (exchanges side by side). Next: read them, then undo each alone on
+     the built tree. The cause goes to the coordinating session BEFORE a mend.
   3. The admin spread and page base ("Include them", the maintainer, relayed): 443 named tests passed
      (build/named-kit.log); the whole suite is running (build/gate-kit.log); then the breaks
      (build/kit-breaks-remote.sh, on the machine that holds the built tree), then two squashes onto develop.
@@ -63,7 +68,9 @@ everything below.
      applies nothing yet. Still to write: agreement reads by class (two), then the code.
   5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
      Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
-     kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop.
+     kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. Written
+     (eed84493), Dagda agrees and its five points are in; its first build is running (build/named-users.log), of the
+     commit before those points, so it runs once more.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed: its six unfinished mutations are running
@@ -77,7 +84,6 @@ everything below.
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Pushes:** all done (COMPLETED.md). Open, the maintainer's call: whether to delete the nine older versions that are only
   on the forge, beside their `<name>-local-20261226` copies.
-- **(g6) so far:** red on develop at all ten seeds (build/g6-develop.log); 0.14.2's run follows it.
 - **Step 1's mended tests:** 137 of 138 passed. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` fails: A commits alone,
   as the first of two, and B holds neither the 8 MiB nor the 64 MiB value within 20 s of each. Not explained yet. The
   reading to prove, by B's own answers to the accepts: A's next change reaches B before the transfer that makes B a
@@ -1950,7 +1956,9 @@ once they are on apt.
 
 - **2026-12-26, `UserStore` is a port over entries, and today's synchronous port becomes `ConfiguredUsers` (this session's).**
   `UserStore` (`dannan/admin/user_store.h`) reads this node's whole copy, makes one change of several writes whole, and
-  says when the copy changed; entries are a key and bytes, which the kit makes and reads. Reasons: a removal and the
+  says when the copy changed; entries are a key and bytes, which the kit makes and reads. A remove of a key this node
+  never held succeeds and is named in the answer, since that entry may stand elsewhere (Dagda); how many members are sought is
+  the adapter's, a majority being enough, and the change goes on to every member after the answer. Reasons: a removal and the
   record that stops a setting are one change; Dagda's condition is that the adapter holds no policy; and a user's form can
   change with no change to the adapter. A write short of its spread at the deadline is a success that says so. The old
   `UserStore` was in no release; it is a node's own settings, the break-glass, so it keeps its shape under a name that says so.
