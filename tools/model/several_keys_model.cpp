@@ -69,15 +69,15 @@ std::string intent_name(std::uint8_t code) {
   const std::array<char, 4> letters{'-', 'r', 'w', 'x'};
   const int a = access_at(code, 0);
   const int b = access_at(code, 1);
-  if (a == b) return a == kAccessNone ? std::string("-") : std::string(1, letters[a]) + "AB";
+  if (a == b) return a == kAccessNone ? std::string("-") : std::string(1, letters[static_cast<std::size_t>(a)]) + "AB";
   std::string text;
   if (a != kAccessNone) {
-    text += letters[a];
+    text += letters[static_cast<std::size_t>(a)];
     text += 'A';
   }
   if (b != kAccessNone) {
     if (!text.empty()) text += '+';
-    text += letters[b];
+    text += letters[static_cast<std::size_t>(b)];
     text += 'B';
   }
   return text;
@@ -134,10 +134,16 @@ struct Held {
 constexpr Held kNothing = Held::of(0, 0, true);
 
 struct MemberKey {
-  Held cur = kNothing;    // what the member holds at the key; a removal's record is the removal held here
-  Held ben;               // what an offer not yet whole replaced there; no copy otherwise
-  std::uint8_t prom = 0;  // the highest ballot promised at the key
-  std::uint8_t seen = 0;  // in memory only: the other members seen to hold the record held here, or to stand past it
+  Held cur = kNothing;         // what the member holds at the key; a removal's record is the removal held here
+  Held ben;                    // what an offer not yet whole replaced there; no copy otherwise
+  std::uint8_t prom = 0;       // the highest ballot promised at the key
+  std::uint8_t seen = 0;       // in memory only: the other members seen to hold the record held here, or to stand past it
+  std::uint8_t seen_prom = 0;  // with it: the highest ballot any of them had promised at the key when seen
+
+  void forget_seen() {
+    seen = 0;
+    seen_prom = 0;
+  }
 
   friend constexpr bool operator==(const MemberKey&, const MemberKey&) = default;
 };
@@ -152,6 +158,9 @@ struct MemberState {
   // The ballot floor of the set: the highest ballot promised or accepted in any record this member dropped.
   // The count floor is not modelled: no check here reads a count across a drop.
   std::uint8_t floor = 0;
+  // Kept with the floor. One: the floor is the ballot of a promise whose accept has not been taken, so that one
+  // accept, at exactly the floor, still is. Nought: a value was accepted or learnt at that ballot already.
+  std::uint8_t floor_open = 0;
 
   friend constexpr bool operator==(const MemberState&, const MemberState&) = default;
 };
@@ -229,6 +238,10 @@ enum class Mutation {
   kDropCountsOfferNotWhole,
   kDropWhileValueHeldBelow,
   kNoBallotFloor,
+  kAcceptAtFloorAgain,
+  kSeenWithoutPromise,
+  kLearningRefusedAtFloor,
+  kKnownOfferTakenUnmarked,
   kSeenSetNotPassed,
   kReadKeyNothingHeldByValue,
   kReadKeyNoneIsRemoved,
@@ -243,7 +256,7 @@ struct MutationInfo {
   bool is_the_rule;   // since the mend it changes nothing: listed, not run
 };
 
-constexpr std::array<MutationInfo, 22> kMutations{{
+constexpr std::array<MutationInfo, 26> kMutations{{
     {Mutation::kNoPutBack, "no_put_back", 'A', false, false},
     {Mutation::kSettleByCount, "settle_by_count", 'A', false, false},
     {Mutation::kBeneathIsOldOffer, "beneath_is_old_offer", 'A', false, false},
@@ -262,6 +275,10 @@ constexpr std::array<MutationInfo, 22> kMutations{{
     {Mutation::kDropCountsOfferNotWhole, "drop_counts_offer_not_whole", 'B', false, false},
     {Mutation::kDropWhileValueHeldBelow, "drop_while_value_held_below", 'B', false, false},
     {Mutation::kNoBallotFloor, "no_ballot_floor", 'B', false, false},
+    {Mutation::kAcceptAtFloorAgain, "accept_at_floor_again", 'B', false, false},
+    {Mutation::kSeenWithoutPromise, "seen_without_promise", 'B', false, false},
+    {Mutation::kLearningRefusedAtFloor, "learning_refused_at_floor", 'B', false, false},
+    {Mutation::kKnownOfferTakenUnmarked, "known_offer_taken_unmarked", 'A', false, false},
     {Mutation::kSeenSetNotPassed, "seen_set_not_passed", 'B', true, false},
     {Mutation::kReadKeyNothingHeldByValue, "read_key_nothing_held_by_value", 'B', false, false},
     {Mutation::kReadKeyNoneIsRemoved, "read_key_none_is_removed", 'B', false, true},
@@ -660,7 +677,7 @@ class Model {
       if (slot.cur.val() != offer || slot.cur.whole()) continue;
       slot.cur = beneath_or_nothing(slot.ben);
       slot.ben = Held{};
-      slot.seen = 0;
+      slot.forget_seen();
       clear_bit(me.stale, k);
       add_bit(action.put_back, m * kKeys + k);
     }
@@ -802,7 +819,11 @@ class Model {
     const MemberState& me = s.members[m];
     const Mask keys = rnd.keys;
     for (int k = 0; k < kKeys; ++k) {
-      if (has(keys, k) && r < effective_promise(me, k)) return;
+      if (!has(keys, k)) continue;
+      if (r < effective_promise(me, k)) return;
+      // A second copy of an accept taken before the record was dropped is refused whole, like any below the floor.
+      // MUTATION accept_at_floor_again: an accept at exactly the floor is always taken.
+      if (me.key[k].cur.val() == 0 && r == me.floor && me.floor_open == 0 && !mutated(Mutation::kAcceptAtFloorAgain)) return;
     }
     // MUTATION accept_naming_without_whole: a value is accepted though an offer it names is not whole here.
     if (!mutated(Mutation::kAcceptNamingWithoutWhole) && (payload_names(s, d, rnd, r) & ~Mask{me.known}) != 0) return;
@@ -818,7 +839,10 @@ class Model {
       if (!has(keys, k)) continue;
       const int incoming = rnd.kind == kOwn ? r : rnd.kind == kReoffer ? static_cast<int>(rnd.offer) : static_cast<int>(rnd.at_key[k]);
       // A copy of an offer's value carried by a drop round is of an offer its proposer knew decided.
-      const bool marked = rnd.kind == kDrop && _offer[incoming];
+      // So is one of an offer this member was already told is decided.
+      // MUTATION known_offer_taken_unmarked: the member takes it as an offer not known decided.
+      const bool told = has(me.known, incoming) && !mutated(Mutation::kKnownOfferTakenUnmarked);
+      const bool marked = _offer[incoming] && (rnd.kind == kDrop || told);
       const bool pending = _offer[incoming] && !marked;
       MemberKey& slot = mine.key[k];
       const Held held = slot.cur;
@@ -842,7 +866,7 @@ class Model {
         }
         slot.cur = Held::of(incoming, r, marked);
         slot.ben = pending ? base : Held{};
-        slot.seen = 0;
+        slot.forget_seen();
         clear_bit(mine.stale, k);
         if (rnd.kind == kOwn && access_of(r, k) == kAccessRead) {
           const int named = rnd.at_key[k];
@@ -863,6 +887,14 @@ class Model {
   // A decided value brought to a member: marked where held, landed where what is held has a lower ballot,
   // left where the member is past it (safety P1).
   void land(MemberState& me, int m, const Derived& d, int v, int ballot, Action& action) const {
+    // At a key where the member holds nothing it takes nothing at or below its floor, but a removal's own record
+    // and what the accept still open at the floor would bring. An offer is taken whole or not at all.
+    // MUTATION learning_refused_at_floor: a learning at the open floor is refused key by key, and counts as brought.
+    const bool by_key = mutated(Mutation::kLearningRefusedAtFloor);
+    for (int k = 0; k < kKeys && !by_key; ++k) {
+      if (!has(_stored[v], k) || me.key[k].cur.val() != 0 || removal_at(v, k)) continue;
+      if (ballot < me.floor || (ballot == me.floor && me.floor_open == 0)) return;
+    }
     for (int k = 0; k < kKeys; ++k) {
       if (!has(_stored[v], k)) continue;
       MemberKey& slot = me.key[k];
@@ -875,12 +907,11 @@ class Model {
       }
       // MUTATION learn_lands_whatever_ballot: a learning lands over a value with a higher ballot.
       if (held.ballot() >= ballot && !mutated(Mutation::kLearnLandsWhateverBallot)) continue;
-      // A member that holds nothing takes nothing at or below its floor, but a removal's own record.
-      if (held.val() == 0 && ballot <= me.floor && !removal_at(v, k)) continue;
+      if (by_key && held.val() == 0 && ballot <= me.floor && !removal_at(v, k)) continue;
       if (_offer[held.val()] && !held.whole() && !has(d.anc[v], held.val())) put_back_others(me, m, held.val(), _stored[v], action);
       slot.cur = Held::of(v, ballot, true);
       slot.ben = Held{};
-      slot.seen = 0;
+      slot.forget_seen();
       clear_bit(me.stale, k);
       bind_promise(slot, ballot);
     }
@@ -986,6 +1017,9 @@ class Model {
       }
     }
     add_bit(step.next.members[a].key[k].seen, b);
+    MemberKey& giver = step.next.members[a].key[k];
+    // A promise outlives its record's drop only in the floor, so the floor is told with it.
+    giver.seen_prom = std::max({giver.seen_prom, taker.key[k].prom, taker.floor});
     if (taker.key[k].cur.val() == v) {
       // That a member held the removal is a fact about that member, true whoever saw it.
       Mask gained = Mask{mine.seen} | bit(a);
@@ -993,6 +1027,7 @@ class Model {
       // the record learns nothing.
       if (mutated(Mutation::kSeenSetNotPassed)) gained = took ? bit(a) : 0u;
       taker.key[k].seen = u8((Mask{taker.key[k].seen} | gained) & ~bit(b) & kAllMembers);
+      taker.key[k].seen_prom = std::max({taker.key[k].seen_prom, mine.seen_prom, mine.prom, step.next.members[a].floor});
     }
     push_if_changed(s, step, out);
   }
@@ -1011,7 +1046,19 @@ class Model {
     step.action.key = u8(k);
     MemberState& me = step.next.members[m];
     // MUTATION no_ballot_floor: the drop raises no floor.
-    if (!mutated(Mutation::kNoBallotFloor)) me.floor = u8(std::max<int>({me.floor, slot.prom, record.ballot()}));
+    if (!mutated(Mutation::kNoBallotFloor)) {
+      // A member that promised a round before it took the removal answered it with the value removed. The floor
+      // rises to the highest such promise, so that no such round reads "nothing" here.
+      // MUTATION seen_without_promise: the floor rises to this member's own ballots only.
+      const int seen_prom = mutated(Mutation::kSeenWithoutPromise) ? 0 : int{slot.seen_prom};
+      const int raised = std::max<int>({me.floor, slot.prom, record.ballot(), seen_prom});
+      if (raised == record.ballot()) {
+        me.floor_open = 0;
+      } else if (raised > me.floor) {
+        me.floor_open = raised == slot.prom ? 1 : 0;
+      }
+      me.floor = u8(raised);
+    }
     me.key[k] = MemberKey{};
     clear_bit(me.stale, k);
     out.push_back(step);
@@ -1020,7 +1067,7 @@ class Model {
   // Restart(m): what m has seen is in memory only.
   void restart(const State& s, int m, std::vector<Step>& out) const {
     Step step = step_from(s, ActionKind::kRestart, 0, m);
-    for (int k = 0; k < kKeys; ++k) step.next.members[m].key[k].seen = 0;
+    for (int k = 0; k < kKeys; ++k) step.next.members[m].key[k].forget_seen();
     push_if_changed(s, step, out);
   }
 
@@ -1139,7 +1186,7 @@ class Model {
         text += " promised " + std::to_string(int{slot.prom});
         if (slot.seen != 0) text += " seen " + members_text(slot.seen);
       }
-      if (me.floor != 0) text += "  floor " + std::to_string(int{me.floor});
+      if (me.floor != 0) text += "  floor " + std::to_string(int{me.floor}) + (me.floor_open != 0 ? " open" : "");
       text += '\n';
     }
     return text;
