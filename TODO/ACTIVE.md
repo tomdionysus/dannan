@@ -75,14 +75,25 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   tombstone kept for good is a value Dagda writes) and asks one break of the model: a drop while a member still
   holds the removed value below the removal's ballot must decide that value again through an offer's read.
 - **All 14 hosts answer draft 4g, entries 1 to 88, with no objection** (the coordinating session's tally,
-  2026-12-26); entries 89 to 101 go to them as a delta. Their conditions and wording are in as the sixth
-  pass (entries 102 to 114, 2026-12-26; see Decisions), with the hosts now; Ath, Louhi and Lir have no objection.
+  2026-12-26); entries 89 to 114 have no objection from any of the 14 either (the same tally, 2026-12-26), with one
+  condition (Macha, on 110): a replaced seat's old store answers nothing for the set's registers only; objects and
+  merged items in it are still brought, and a register value the opening did not take is kept aside and told.
   A seventh pass (entries 115 to 119) answers what Dagda found entry 110 to collide with, and Aonbharr's gap in 3.7.
+  Its hosts' answers are awaited. Owed as an eighth pass: Macha's condition; Dagda's two on 118 (that no formation
+  opened the set since the founding is read from a decided record, never from silence; a set opened with no store is
+  marked so, and an adopter's later state is a hand-over told by `set_reformed`); and on 115 Dagda's comparison of
+  versions with three answers (covers, does not cover, cannot say), where "cannot say" never frees a claim.
+  Open with the maintainer, by the coordinating session: how a removed administrator stays removed under
+  later-write-wins; nothing is written until he answers. Open here: whether `name_unconfirmed` is a fixed field name.
   To check: the found-over answer at the tags Macha runs or pins (0.12.4 live, 0.13.1 next), not at 0.14.1.
 - **Next, in order:** the gate over the log flood's mend and `If-Held`, and their two landings;
   the model of section 4.7, written and checked by this session (its helper stopped part-way with the session;
   written to its end on feature/several-keys-model with its README and the option DANNAN_BUILD_MODEL;
-  its first compile and runs are next, then the orders of entries 110 and 117, which it does not hold yet); the admin routing and page base with the short spread; the
+  compiled 2026-12-26; its first runs, two rounds only, hold for one offer without removals (18525 states,
+  407088 with explicit closes) and break once with a removal: a second copy of an accept already taken is taken
+  again after its record's drop, by 4.7's exception for an accept at exactly the ballot floor. The mend, to be run
+  next: the exception stands only while that accept has not been taken. Then three rounds, the mutations, and the
+  orders of entries 110 and 117, which it does not hold yet); the admin routing and page base with the short spread; the
   contract's `transaction.h`; the two design documents checked and committed; build step 1. Follow each develop
   CI run to its end. Open with Dagda and the coordinating session: a returning node tested by position against
   the dropped frontier (Manannan, Dagda; design 3.9), Ilmarinen's head spaces in the hand-over calls, and where
