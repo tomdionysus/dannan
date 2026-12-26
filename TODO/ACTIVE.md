@@ -68,8 +68,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **Next, in order:** land conditional forget when its gate ends and tell the coordinating session and Ath;
   follow each develop CI run to its end; the fourth pass over the draft, with the model's writer told of the two
   objections that change the model (two keys of one set for the drop; the acceptance rule for a key read); run the
-  contract-2 header tests and the admin kit's If-Held tests red then green on a build machine (a place in the queue
-  is held) and commit them; one answer to the coordinating session (the header commit, each host's answer, the
+  contract-2 header tests and the admin kit's If-Held tests red then green on a build machine (done, both
+  committed); the log flood's tests and mend on `feature/quiet-waiting` (worktree made, tests being written); one answer to the coordinating session (the header commit, each host's answer, the
   draft's new sentences, the two names for a short spread); review, build and run the model; the found-over
   question (answered, under Decisions); the log flood of a waiting node (Aonbharr's report; its own bullet
   below). Waiting on others: the hosts, on the draft's changed sentences and on the read at a stamp
@@ -81,8 +81,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   page base, the first of the folded items, with `400 invalid` for a real tag in `If-Match` on a merged object.
   The contract-2 headers are committed (e34cf0bb on feature/contract-2: 43 named tests, four deliberate breaks
   each failing its test) and sent on. The found-over question is answered (under Decisions). The admin kit's
-  If-Held tests ran red against a stub (four fail, the preflight among them) and the real body is in its green
-  run; then commit, push, release the claim. Hosted CI for the session-room drain (31fa1ff0) is green, the thread
+  If-Held tests ran red against a stub (four fail, the preflight among them), then green with the real body (66
+  of the kit's tests pass); it is committed and pushed (d13f75d2 on feature/admin-if-held) and waits for one run of
+  the whole suite before it lands on develop as one squash. Hosted CI for the session-room drain (31fa1ff0) is green, the thread
   sanitizer included; the run for 99e74785 is being followed.
 - **The waiting node's log flood (Aonbharr's report; Dannan's defect, in hand, a live fix on develop):** a node of
   a cluster not founded logged two INFO lines a second for 17 hours (about 32 MB a node). Both are this
@@ -191,11 +192,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   first and then the hosts; the model of section 4.7; `dannan/cluster/transaction.h`, the transaction record's
   calls declared for contract version 2 from what the engine does today; the admin kit's `If-Held`
   (`feature/admin-if-held`, test-first); then steps 1 to 4 and 8 of the build order.
-- **The admin kit's `If-Held`, where it stands:** on `feature/admin-if-held` (not committed): three tests and the
-  changed preflight expectation, the declaration, a body that always passes so the tests are seen to fail first, and
-  the guide and changelog entries. Next: the failing run on a build machine, then the real body (one tag, compared
-  whole; none held means not held; 412 `<service>.not_held`) and `If-Held` in the preflight's allowed headers, the
-  passing run, the whole suite. To ask the coordinating session: the kit answers `no_majority` 409 by Tir Admin's
+- **The admin kit's `If-Held`, where it stands:** on `feature/admin-if-held` (d13f75d2, pushed): three tests and
+  the changed preflight expectation, seen to fail against a body that always passed, then the real body (one tag,
+  compared whole; none held means not held; 412 `<service>.not_held`), `If-Held` in the preflight's allowed
+  headers, and the guide and changelog entries. Next: the whole suite once, then one squash onto develop. To ask the coordinating session: the kit answers `no_majority` 409 by Tir Admin's
   table, and the web standard's 1.5 says 503 for it; one of the two is to change.
 - **Decided while writing the headers:** the second contract lives in `dannan/cluster/`, namespace
   `dannan::cluster`, so hosts switch on one type for a refusal; a read's "copies unreachable" and "named and gone"
