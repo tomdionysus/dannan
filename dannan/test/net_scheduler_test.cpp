@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <future>
 #include <map>
@@ -117,6 +118,52 @@ TEST(Scheduler, AJobWhoseSessionClosedIsNotStarted) {
   ASSERT_TRUE(answered_within(behind, 5s));
   EXPECT_EQ(started_closed.load(), 0);
   scheduler.stop();
+}
+
+// Background work always happens (the maintainer's rule: a tenth, never nought): while foreground
+// requests never run out, loader and speculative requests still have their tenth of the turns each,
+// and foreground keeps at least half. One worker, held until all are queued, and jobs of one size,
+// so the turns are counted in the order they were given.
+TEST(Scheduler, BackgroundWorkHasItsTenthUnderASteadyForeground) {
+  ServerLimits limits;
+  limits.data_workers = 1;
+  limits.foreground_data_reserve = 0;
+  test::Gate gate;
+  std::mutex mutex;
+  std::vector<FrameType> turns;
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType frame, const Message& request, Answer&) {
+        if (request.type == put_object) {
+          gate.enter_and_wait();
+          return Handled::processed();
+        }
+        std::lock_guard lock(mutex);
+        turns.push_back(frame);
+        return Handled::processed();
+      },
+      &ledger_clock, std::make_shared<status::NullSink>());
+  const test::GateOpener opener(gate);
+  auto held = ask(scheduler, peer(1), 1, put_object, FrameType::foreground);
+  ASSERT_TRUE(gate.wait_for_entries(1));
+  std::vector<std::future<Message>> asked;
+  uint64_t id = 3;
+  for (int i = 0; i < 100; ++i) {
+    for (const auto frame : {FrameType::foreground, FrameType::loader, FrameType::speculative}) {
+      asked.push_back(ask(scheduler, peer(1), id, get_object, frame, Bytes(1000)));
+      id += 2;
+    }
+  }
+  gate.open();
+  for (auto& answer : asked) ASSERT_TRUE(answered_within(answer, 5s));
+  ASSERT_TRUE(answered_within(held, 5s));
+  std::lock_guard lock(mutex);
+  ASSERT_EQ(turns.size(), 300u);
+  // Foreground was still queued through all of these: it had a hundred of its own.
+  const auto of = [&](FrameType frame) { return std::count(turns.begin(), turns.begin() + 100, frame); };
+  EXPECT_GE(of(FrameType::loader), 10);
+  EXPECT_GE(of(FrameType::speculative), 10);
+  EXPECT_GE(of(FrameType::foreground), 50);
 }
 
 // A stopped scheduler takes no job, not even one handled on its arrival: whatever reaches it from a
