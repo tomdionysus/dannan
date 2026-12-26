@@ -64,7 +64,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   member counts once seen to hold the removal, or standing past it at that key); the telling compares the records
   held beside the summaries; a key read and not changed is accepted only by a member that holds the value at the
   offer's count; and the seven. The fourth pass is applied (entries 72 to 88) and the draft is with the
-  coordinating session for the hosts; Dagda reads the fourth pass's words and answers once more.
+  coordinating session for the hosts. Dagda has read the fourth pass (2026-12-26): five entries stand, four
+  objections (73: "holds" and "stands past" are to be defined by ballot, never by count; 74: a restart does not
+  only delay the drop, the record goes round for ever unless it is offered together with the members its holder
+  has seen hold it; 75: the opening's close answer lists no removal records; 88: "dropped everywhere" cannot be
+  known and is withdrawn, the mend is to be broken by the model before it is worded) and eight small corrections;
+  its report is in its own scratch file, named in the handoff note. A fifth pass mends them, and the model's
+  writer is told of 73, 74 and 88.
 - **Next, in order:** follow each develop CI run to its end; the fourth pass over the draft, with the model's writer told of the two
   objections that change the model (two keys of one set for the drop; the acceptance rule for a key read); run the
   contract-2 header tests and the admin kit's If-Held tests red then green on a build machine (done, both
@@ -94,14 +100,15 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   The mend, test-first on `feature/quiet-waiting` off develop: each says a reason once and again only when it
   changes (the retry itself stays; the driver's found step goes at build step 2, by the ruling that a node never
   founds by itself); a set with no member says so in place of the empty reason. Tests: the driver's fakes take a
-  log; the gate's likewise; a forwarded change on a set of no members. Where it stands (2026-12-26, 16:55Z):
-  the driver's and the gate's tests are written and pushed as work in progress (83b8bfb4 on
-  `feature/quiet-waiting`, worktree build/wt-quiet), not yet run; still to write: the registers test (an
-  `Agreement` over a default `Table`, whose genesis set is empty, a `Registers` over it, `apply()` answering that
-  no node serves the slot; the same for `names()`), then the failing run on a build machine, the mend (the driver
-  keeps the reason it last said for the step under way, cleared when the step is done; the gate keeps the reason
-  last said for the read), the passing run, the whole suite, one squash, and the commit sent to Aonbharr and the
-  coordinating session. A code search of a develop worktree: `BASEMIND_DATA_HOME=<repo>/build/basemind-data
+  log; the gate's likewise; a forwarded change on a set of no members. Where it stands (2026-12-26, 16:52Z):
+  all the tests are written and pushed as work in progress with the changelog entry (6344005f on
+  `feature/quiet-waiting`, worktree build/wt-quiet): the driver's, the gate's, and two for the registers (an
+  `Agreement` over a default `Table`, whose genesis set is empty, a `Registers` over it, `apply()` and `names()`
+  answering that no node serves the slot). The failing run is under way on a build machine. The mend is written
+  as a script outside the tree and is applied only once the tests have been seen to fail (the driver keeps the
+  reason it last said for the step under way, cleared when the step is done; the gate keeps the reason last said
+  for the read; the registers answer for a set of no members); then the passing run, the whole suite, one squash,
+  and the commit sent to Aonbharr and the coordinating session. A code search of a develop worktree: `BASEMIND_DATA_HOME=<repo>/build/basemind-data
   basemind -q code grep '<pattern>' --path-contains <part>` run inside the worktree (indexed once with
   `basemind -q scan` there; the session's own index covers only the main checkout's branch). An earlier answer of mine to Aonbharr and
   Dagda, that the lines were not this project's, was wrong (an index of an older branch) and is corrected with
