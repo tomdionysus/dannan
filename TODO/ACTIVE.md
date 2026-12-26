@@ -409,7 +409,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   behaviour already there, so the test is expected green, not red: its build waits for cores after (p1). NEXT for
   (c1): build and run RegistersTxn.*, tell Mimir and the coordinating session, gate, land. (s1) WRITTEN, NOT YET
   BUILT on feature/served-recover-deadline (build/wt-served, pushed): 616915f1 the unit red, 4965f6d9 the fix
-  (derived once in ServedGate::recover_space), 663a70b3 the header line, the node red 6f1b6048; build after (p1).
+  (derived once in ServedGate::recover_space), 663a70b3 the header line, the node red 6f1b6048; (p1)'s branch at 5e7d93ae merged in on
+  2026-12-26; build after (p1).
   **(u1) ADDED, the maintainer 2026-12-25 ("Fix in 0.16.0"), from Louhi:** an unfounded node logs two INFO
   lines every retry (placement/roster_driver.cpp:83, placement/served_gate.cpp:132), each ending in an empty reason
   (agree/registers.cpp:363, no member asked), and neither says "not founded". Fix: each line once and again only
@@ -1977,7 +1978,7 @@ once they are on apt.
 
 ## Decisions
 
-- **2026-12-27, the administrators' routes (this session's, writing them).** All at `<service>:admin`: list, one, add, edit,
+- **2026-12-26, the administrators' routes (this session's, writing them).** All at `<service>:admin`: list, one, add, edit,
   remove. The version is the store's own bytes, so its tag is their hex; `If-Held` guards a change (412
   `<service>.not_held`), never `If-Match`, since the data is merged. The version is taken before the password is hashed, so
   a change meanwhile is a conflict and is not written over. A record this version cannot read is 409 `<service>.unreadable`.
@@ -1985,7 +1986,7 @@ once they are on apt.
   `refuse_plain` is checked before the body is read, so a password that will not be taken is never in memory. Hashes at once
   are bounded by the hashing executor's threads, with no second bound. Step-up is a host's option, off by default, and
   nothing refuses removing the last administrator or oneself: no nanny code.
-- **2026-12-27, no new event for a member's reach (answered to the coordinating session, for Dagda and a host).**
+- **2026-12-26, no new event for a member's reach (answered to the coordinating session, for Dagda and a host).**
   `Nodes::watch` already tells `joined` and `left`, heard of within `dead_after` directly or by gossip. Losing only the direct
   route is `directly_reachable()`, a read; an event for it waits for a host's real case. "Back and caught up" is Dagda's.
 - **2026-12-26, the buffer pool's idle buffers are reclaimable, and shed for a waiter of any class (this session's, writing
