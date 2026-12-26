@@ -74,34 +74,32 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   stopped at `no_one_order` by xA+wB,rA+wB: read by hand, the checker's fault and not the rule's (a read of nothing
   made after a removal's record was dropped was placed only before the removal). The checker now searches for a full
   order before it calls a skew (c10229b3), and a run shows both sides: that case has 408257 states and 0 broken, and
-  the true skew (`read_key_not_accepted`) is still caught. `rule_a_without_names` was NOT FOUND by its
-  sweep (112 assignments, 4928572 states), and a four-change run ran out of its 240 s with no answer: by reasoning,
-  the clause can matter only for a member restored from an older copy, which is not modelled yet. The
-  two-round sweep on the mended checker (run 9, 2026-12-26): 23 assignments, 26498631 states, 0 broken, 1 given up
-  (xA+wB,xB, past 20000002 states). Its run of every mutation was lost when the build machine it ran on went down; it is to be
-  run again there or elsewhere (one core is waited for). Written, committed, not compiled: the restored
-  member of entry 110 (`--restored`, and the mutations `restored_seat_from_copy` and `seen_outlives_incarnation`); its
-  first runs are build/model-remote10.sh, its design the last section of build/model-4.7-design.md. Then: the other
-  owed cases (117, a carried store); three rounds in parts; restarts with more time;
-  `--explicit-close`; README (the restored member and its two mutations are missing); a step in hosted
+  the true skew (`read_key_not_accepted`) is still caught. The two-round sweep on the mended checker (run 9):
+  23 assignments, 26498631 states, 0 broken, 1 given up (xA+wB,xB, past 20000002 states).
+  **The restored member of entry 110 is in (`--restored`; run 10, 2026-12-26):** two rounds wA,xA 13490 states and three
+  rounds wA,xA,wA 5297981 states, 0 broken; its mutation `restored_seat_from_copy` is found broken in 1550 states.
+  Two changed versions are NOT found: `seen_outlives_incarnation` (5348079 states, wA,xA,wA) and
+  `rule_a_without_names` (its sweep of 112 assignments, 4928572 states; and with a restored member, wAB,wA,wA, 146561
+  states). Either such a clause is redundant for three members or the cases are too small; until one is shown the
+  clause stays in the rule. Every mutation is being run again (build/model-run10-mutations.log). Then: the other owed
+  cases (117, a carried store); three rounds in parts; restarts with more time; `--explicit-close`; a step in hosted
   CI; the wording of 4.7; and the result to Dagda, Epona and the coordinating session.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
-  COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI on the push
-  is to be followed to its end.
+  COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **Next, in order:** the model, as above; the contract-2 build (running, build/named-contract2.log); the admin routing and page base with the short spread
   (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
-  the seed is written once; the two design documents checked and committed; build step 1. Follow each develop CI run
-  to its end (0eaad8f6 runs, the plan's commits after it queue).
+  the seed is written once; the two design documents checked and committed; build step 1. Follow each
+  develop CI run to its end (0eaad8f6 passed; plan commits start none).
 - **Build step 1 (feature/deciding-half, off feature/contract-2), written at every site, not built:** `may_decide`
   (more than half, or exactly half with the first member) and `may_block` (every deciding part has one of these) in
   `dannan/cluster/deciding.h`, asked through `ReplicaSet`; `ReplicaSet::majority()` is gone; the prefix `merge` takes
   who answered and the set; the names paging and the recovery say how many of the other replicas answered. The tests
-  that counted a majority ask the rule. Owed: tests at the protocol, change, prefix, paging and recovery level for a
-  set of two and of four (the first member alone decides, the second alone does not, a refusal by the first ends the
-  attempt); a red run (the old count) and a green one of the named tests; the whole suite once; the comments that say
-  "majority" at those sites; `docs/upgrading.md` and the guides (membership, transactions, founding) where they say
-  what a pair needs. A deciding half's recovery after a wiped lone decider is step 5's (4.8), not this one's.
+  that counted a majority ask the rule, and new ones hold it for sets of two and of four at the attempt, the change,
+  the names paging and the recovery (`DecidingHalf.*`, `RegistersNames.APairsFirst...`, the prefix merge). Head
+  0eb551cf, not built. Owed: a red run (the old count) and a green one of the named tests; the whole suite once; the
+  comments that say "majority" at those sites; `docs/upgrading.md` and the guides (membership, transactions, founding)
+  where they say what a pair needs. Recovery after a wiped lone decider is step 5's (4.8), not this one's.
 - **The contract-2 headers (feature/contract-2), being built for the first time since e34cf0bb:** `lease_wait_left` on a change's
   and a strict read's answer and `Registers::slot_of` (Ath); a node's standing on every read answer, in its own header
   `standing.h`; the event `domain_identity`; `Cluster::keeps_no_leftovers`; a host's own acts on the operator's route
