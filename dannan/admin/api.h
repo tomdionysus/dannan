@@ -225,6 +225,12 @@ struct DANNAN_API CallBounds {
   std::chrono::milliseconds transfer{30000};  ///< the body's time past the deadline
 };
 
+/// How far a merged write has gone: the members that hold it, and those it was to reach.
+struct DANNAN_API Spread {
+  uint64_t held = 0;    ///< members that hold the write, this node counted
+  uint64_t sought = 0;  ///< members it was to be held by
+};
+
 /// One admin request, past CORS, the credential, the scope and step-up. Its members may be called from
 /// any thread. The answer is given once; the kit's headers (CORS, Vary, no-store) are added to it.
 class DANNAN_API Call : public std::enable_shared_from_this<Call> {
@@ -252,6 +258,11 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   bool respond(http::Status status, const json::value& body, http::Headers headers = {});
   /// Answers with no body (204, say). False when already answered.
   bool respond_empty(http::Status status, http::Headers headers = {});
+  /// Answers a merged write that was made, saying so when fewer members hold it than it sought: the answer then
+  /// carries `Tir-Spread: held=<n>, sought=<m>` and a `spread` field `{"held","sought"}` in its body, and a
+  /// 204 is sent as 200, since a 204 has no body to say it in. Held by all it sought, it is respond() with
+  /// `body`, or respond_empty() for a 204. False when already answered.
+  bool respond_spread(http::Status status, json::object body, const Spread& spread, http::Headers headers = {});
   /// Answers an error in the contract's shape, `evidence` beside the code when not empty (error_json). False
   /// when already answered.
   bool refuse(const Code& code, const std::string& message, http::Headers headers = {}, json::object evidence = {});
@@ -291,7 +302,8 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   /// For a change of a merged object, which a cut-off node accepts: true when the request carries no
   /// If-Held, or one that names `held`, the version this node holds (empty: it holds none); otherwise
   /// answers 412 `<service>.not_held` and returns false, and nothing is to be changed. The guard is one tag,
-  /// compared whole: it promises "this node held what you saw", never "nobody else changed it".
+  /// compared whole: it promises "this node held what you saw", never "nobody else changed it". A request whose
+  /// If-Match names a tag asks for a promise merged data cannot give: 400 `invalid`, naming If-Held.
   bool if_held(const std::string& held);
 
   /// Whether the caller holds `scope` by the route rule: by that scope, or, for a scope of this service, by
