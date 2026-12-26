@@ -37,11 +37,30 @@ than once. A run covers every assignment of the stage's intents to the rounds.
 | `ballot_goes_down` | a held ballot went down where nothing was put back |
 | `telling_never_ends` | tellings and drops alone can go round for ever |
 
+`no_one_order` is an exact search: it is told only where no order of the decided changes agrees with every value
+each of them built on or read. A read of nothing may stand before a key's first value or after a removal.
+
+## What the model has changed in the rule
+
+Each of these was found by a run that broke: the first four in the rule's wording, the fifth in how the model first
+carried a told removal. The rule below is the mended one, and what stood before it is kept as a mutation.
+
+| The rule now | The mutation |
+|---|---|
+| An accept at exactly the floor is taken only while that accept has not been taken before | `accept_at_floor_again` |
+| Being seen to hold a removal carries that member's highest promise there, its floor included, and a drop raises the floor to the highest of them | `seen_without_promise` |
+| A learning at exactly the open floor is taken as its accept would be, whole or not at all, and counts as brought only where it landed | `learning_refused_at_floor` |
+| A member told that an offer is decided takes a later copy of it as decided | `known_offer_taken_unmarked` |
+| A told removal brings its offer's other keys only as the giver holds them now | `tell_ignores_floor` |
+
 ## The mutations
 
 A rule that passes proves little unless the checks can fail. `--list` names the rule's changed versions, and
 `--all-mutations` runs each: every one must be found broken, and one that is not found is a failure of the
 model. `read_key_none_is_removed` became the rule itself and is listed, not run.
+
+`rule_a_without_names` has not been found broken yet, by a full sweep of three rounds: the clause it removes is
+expected to matter only for a member restored from an older copy, which is not modelled yet (below).
 
 ## What is not modelled
 
