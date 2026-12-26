@@ -66,7 +66,7 @@ everything below.
      and Ilmarinen told the cause. build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. The hosted CI run of 937efde0 ended in success.
-  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares 38d641d2.
+  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares c234364d.
      Seen: the five first reds (build/red-shares.log); the first build, 150 PASSED, 3 FAILED (build/shares-first.log), two of
      them the class tests' red, as meant. The third, `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`, is
      explained from the code: `DutyShare::finished()` counted every burst as at least 1 ms, so a 10 microsecond task at 95 to 5
@@ -76,12 +76,13 @@ everything below.
      `Node.TheGatesRunOnTheirOwnTime` restated for the tenth (90 ms, was 190). Next: build and run them; a red by a break for
      each test written with its code (`FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, `DutyShare.*`,
      `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`); then a test of the node's wiring and of
-     `budget().declare` with the floors. Written since too, not compiled: the settings
-     `cluster.shares.loader`, `.speculative` and `.bound`; the buffer pool's idle buffers reclaimable (Decisions), with three
-     `BufferPool.*` tests; docs/running.md, config.md, upgrading.md and the NOTICE. The first run's filter gains
-     `BufferPool.*:NodeSettings.*:Config*`. LEFT TO WRITE: the figures (shares, demands and the floors in force on the admin
-     and health pages; the coordinating session holds this to (g5)'s list; today only `budget().stats()` and
-     `shares().asked()` have them) and `Registers::read`'s class.
+     `budget().declare` with the floors. Written since too, not compiled: that test
+     (`Node.AUnitDeclaredFitsHoweverHighTheSharesAreRaised`); the settings `cluster.shares.loader`, `.speculative` and
+     `.bound`; the buffer pool's idle buffers reclaimable (Decisions), with three `BufferPool.*` tests; `GET
+     /api/v1/dannan/shares` on the admin kit (shares, demands and memory floors in force), so `DannanRoutes` takes the shares
+     and the budget's figures; `Registers::read`'s class; docs and the NOTICE. NOTHING LEFT TO WRITE. The first run's
+     filter gains `BufferPool.*:NodeSettings.*:Config*:AdminDannanRoutes.*:Registers.*`; then the reds by breaks, the whole
+     suite, develop as one squash. `/health` carries no figures: it is open to anyone, so they are behind `<service>:read`.
   4b. **Lone-genesis recovery, ahead of the rest since 2026-12-26 22:55Z (the coordinating session asked: Dagda's founding
      suite waits on it).** `feature/lone-genesis-recover` 5e7d93ae (develop merged in, not compiled; it was never gated, its
      run of 25 Dec lost its machine). Queued: `build/lone-run.sh`, the whole suite (`build/lone-green.log`), then three breaks
