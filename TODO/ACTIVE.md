@@ -91,8 +91,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `dannan/cluster/step.h` (a record's link and hash, the chain, a member's acceptor, one proposer's attempt; tests in
   `cluster_step_test.cpp`, with every order of two proposers over one to four members and three over a pair) is written
   and building for the first time. `dannan/cluster/chain_log.h` (the chain and the member's votes in one durable file)
-  is written; it is in no CMakeLists.txt yet and has no tests: to be tested over the simulated disk (a cut at every
-  operation, failed syncs, damage). Then, in order: the records' changes and reading a list from them; the member that
+  is written with its tests over the simulated disk (a cut at every operation, failed syncs, damage at every byte),
+  neither built yet. Both files' tests were written with the code, so each rule is still to be seen red by a broken
+  version. Then, in order: the records' changes and reading a list from them; the member that
   joins the log, the acceptor and the attempts, with pacing; the wire; the found act and its operator's route;
   joining; silent, returned and retired.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
