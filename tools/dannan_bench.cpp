@@ -287,7 +287,7 @@ void measure_names(asio::any_io_executor executor, const contract::TimeSource& t
   // Held so they can go before the store does, to see whose memory is whose.
   auto agreement = std::unique_ptr<agree::Agreement>(new agree::Agreement(
       executor, self, epoch, agree::Agreement::Table{agree::default_slots, agree::ReplicaSet::of({self}, 0)},
-      [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
+      [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress, sched::WorkClass,
          std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) { done(std::nullopt, {}); },
       [](const identity::NodeId&, const std::string&) { return true; }, &time, {},
       [&](const std::string& key, std::optional<net::Bytes> value) {

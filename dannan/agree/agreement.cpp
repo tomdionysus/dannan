@@ -1304,12 +1304,13 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
 
   // `silence`: how long the call may move nothing before the peer counts as silent; zero, only the deadline.
   // `moving`: noted as it moves, and by this node's own acceptor as by a peer's.
+  // `as`: the class it and its answer travel in.
   void send(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, Reply done,
-            std::chrono::milliseconds silence = {}, net::Progress moving = {}) {
+            std::chrono::milliseconds silence = {}, net::Progress moving = {}, sched::WorkClass as = sched::WorkClass::control) {
     contract::ReadLock lock(lifetime);
     if (closed) return done(std::nullopt, "the node is stopping");
     if (to == self) return serve_local(type, std::move(payload), std::move(done), std::move(moving));
-    call(to, type, std::move(payload), deadline, silence, std::move(moving), std::move(done));
+    call(to, type, std::move(payload), deadline, silence, std::move(moving), as, std::move(done));
   }
 
   // The inline bound for notices this node sends (agree.notice_inline), and the most it sends or
@@ -1760,6 +1761,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   }
   // Noted as the run's calls move: a forwarder's operation's, else it counts nothing.
   net::Progress moving;
+  // The class its prepares, fetches and accepts travel in, and their answers: a settle is always control's.
+  sched::WorkClass as = sched::WorkClass::control;
   // Whether a transfer found unfinished from the run's own set is finished too (a catch-up's).
   bool finish_moves = false;
   uint32_t finished_transfers = 0;
@@ -1920,7 +1923,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
             asio::post(self->strand,
                        [self, at, node, answer = std::move(answer), unanswered = std::move(unanswered)] { self->prepared(at, node, answer, unanswered); });
           },
-          round(), moving);
+          round(), moving, as);
   }
 
   void prepared(uint64_t at, const identity::NodeId& node, const std::optional<net::Bytes>& answer, const Unanswered& unanswered) {
@@ -2050,7 +2053,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
         [self = shared_from_this(), at = generation, fetching](std::optional<net::Bytes> answer, Unanswered) {
           asio::post(self->strand, [self, at, fetching, answer = std::move(answer)] { self->fetched_piece(at, fetching, answer); });
         },
-        round(), moving);
+        round(), moving, as);
   }
 
   void fetched_piece(uint64_t at, const std::shared_ptr<Fetching>& fetching, const std::optional<net::Bytes>& answer) {
@@ -2217,7 +2220,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
             self->accepted(at, to, replied);
           });
         },
-        round(), moving);
+        round(), moving, as);
   }
 
   // `node` will never take generation `at`'s accept: it is larger than the node will queue, or the node cannot read
@@ -2704,7 +2707,7 @@ void Agreement::change_stamped(std::string space, Slot slot, std::vector<Name> n
 void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                               uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                               std::function<void(Outcome)> done, bool finish_moves, net::Progress moving, std::optional<uint64_t> raise,
-                              std::shared_ptr<Attempt::Bases> bases) {
+                              std::shared_ptr<Attempt::Bases> bases, sched::WorkClass as) {
   check_slot(slot, core->table);
   const auto set = ReplicaSet::of(std::move(replicas), version);
   const auto key = Core::last_key(space, slot, set, names);
@@ -2726,6 +2729,7 @@ void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string spa
   auto run = std::make_shared<Run>(core, std::move(space), slot, std::move(make), core->time->now() + deadline, std::move(executor), std::move(done));
   run->finish_moves = finish_moves;
   run->moving = std::move(moving);
+  run->as = as;
   run->raise = raise;
   if (may_be_fast) {
     run->make_fast = [core, key, set, slot, names, change, bases, bases_told]() -> std::optional<Attempt> {
@@ -3318,11 +3322,11 @@ void Agreement::change_deltas(std::string space, Slot slot, std::vector<Name> na
 }
 
 void Agreement::read(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Reduce reduce,
-                     std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done, sched::WorkClass) {
+                     std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done, sched::WorkClass as) {
   // An identity change is repeatable: run again on any value, it changes nothing. Half taken, it
   // changes nothing either, so a read may name several registers.
   any_change_on(_core, std::move(space), slot, std::move(names), std::move(replicas), version, identity_change(), std::move(reduce), deadline,
-                std::move(executor), std::move(done));
+                std::move(executor), std::move(done), false, {}, std::nullopt, {}, as);
 }
 
 Change Agreement::identity_change() {
@@ -3508,12 +3512,13 @@ void Agreement::forget_on(const std::shared_ptr<Core>& core, std::string space, 
 }
 
 void Agreement::catch_up(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
-                         std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done, sched::WorkClass) {
-  catch_up_on(_core, std::move(space), slot, std::move(names), std::move(replicas), version, deadline, std::move(executor), std::move(done));
+                         std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done, sched::WorkClass as) {
+  catch_up_on(_core, std::move(space), slot, std::move(names), std::move(replicas), version, deadline, std::move(executor), std::move(done), as);
 }
 
 void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
-                            uint64_t version, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+                            uint64_t version, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done,
+                            sched::WorkClass as) {
   const auto set = ReplicaSet::of(replicas, version);
   // This node's store refuses to vote while catching up, so the read commits on a majority
   // of the others; what committed is installed here at its ballot, and the slot recorded as

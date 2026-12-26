@@ -813,7 +813,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   // the active roster is silent for the round.
   const agree::Agreement::Call agreement_call = [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload,
                                                        std::chrono::milliseconds deadline, std::chrono::milliseconds silence, net::Progress moving,
-                                                       std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
+                                                       sched::WorkClass as, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
     std::optional<NodeRecord> peer;
     for (auto& node : _members.active())
       if (node.id == to) peer = std::move(node);
@@ -824,7 +824,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     if (silence.count() > 0) watch.no_progress = silence;
     watch.moving = std::move(moving);
     (void)place_call(
-        *peer, {peer->host, peer->port}, type, std::move(payload), sched::FrameType::control, deadline, _io.get_executor(),
+        *peer, {peer->host, peer->port}, type, std::move(payload), sched::frame_for(as), deadline, _io.get_executor(),
         [done](net::CallOutcome outcome) {
           if (!outcome.reply) return done(std::nullopt, agree::Unanswered{outcome.failure, outcome.too_large});
           if (const auto refusal = net::refusal_of(*outcome.reply)) return done(std::nullopt, agree::refused_by(*refusal));

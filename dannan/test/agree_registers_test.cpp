@@ -86,7 +86,7 @@ TEST(OperationIds, AreUniqueAndCarryTheNodeAndEpoch) {
   Agreement::Table table;
   table.genesis = ReplicaSet::of({node(1)}, 0);
   const auto call = [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
-                       std::function<void(std::optional<net::Bytes>, std::string)>) {};
+                       sched::WorkClass, std::function<void(std::optional<net::Bytes>, std::string)>) {};
   const auto advertises = [](const identity::NodeId&, const std::string&) { return true; };
   test::SteppedTime time;
   Agreement first(io.get_executor(), node(1), node(7), table, call, advertises, &time);
@@ -1181,7 +1181,7 @@ struct Unserved {
                       node(7),
                       Agreement::Table{},
                       [this](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
-                             std::function<void(std::optional<net::Bytes>, std::string)>) { ++asked; },
+                             sched::WorkClass, std::function<void(std::optional<net::Bytes>, std::string)>) { ++asked; },
                       [](const identity::NodeId&, const std::string&) { return true; },
                       &time};
   Registers registers{agreement, "unfounded", &time};
@@ -2189,7 +2189,7 @@ struct Alone {
         agreement(
             io.get_executor(), node(1), node(9), Agreement::Table{1, std::move(genesis)},
             [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
-                   net::Progress, std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
+                   net::Progress, sched::WorkClass, std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
               asked.push_back({to, type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done)});
             },
             [](const identity::NodeId&, const std::string&) { return true; }, &time,
@@ -2982,7 +2982,7 @@ struct Holder {
     if (capacity > 0) memory.emplace(capacity, 1, 0, 0, 1, &time);
     agreement.emplace(
         io.get_executor(), node(2), node(9), Agreement::Table{1, set},
-        [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
+        [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress, sched::WorkClass,
            std::function<void(std::optional<net::Bytes>, Unanswered)>) {},
         [](const identity::NodeId&, const std::string&) { return true; }, &time,
         [this](std::chrono::milliseconds after, std::function<void()> task) {
@@ -3326,7 +3326,7 @@ struct Ending {
   std::unique_ptr<Agreement> agreement{new Agreement(
       io.get_executor(), node(1), node(9), Agreement::Table{1, ReplicaSet::of({node(2), node(3), node(4)}, 0)},
       [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds,
-             net::Progress,
+             net::Progress, sched::WorkClass,
              std::function<void(std::optional<net::Bytes>, Unanswered)> done) { asked.push_back({to, type, std::move(payload), deadline, std::move(done)}); },
       [](const identity::NodeId&, const std::string&) { return true; }, &time,
       [this](std::chrono::milliseconds after, std::function<void()> task) {
