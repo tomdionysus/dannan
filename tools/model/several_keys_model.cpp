@@ -191,6 +191,13 @@ struct State {
   std::uint8_t collected = 0;  // offers that have left the names
   std::uint8_t closed = 0;     // only with --explicit-close
   std::uint8_t lost = 0;       // only with --explicit-close
+  // Only with --restored: the highest ballot of the formation that a restored member ended (0: none was), and the
+  // value the opening after it stood at, at each key.
+  std::uint8_t sealed = 0;
+  std::array<std::uint8_t, kKeys> level{};
+  // Only with the mutation restored_seat_from_copy: the member a copy was made of, counted from 1, and the copy.
+  std::uint8_t copy_of = 0;
+  MemberState copy{};
   std::array<MemberState, kMembers> members{};
   std::array<RoundState, kMaxRounds> rounds{};
 
@@ -247,17 +254,21 @@ enum class Mutation {
   kReadKeyNothingHeldByValue,
   kReadKeyNoneIsRemoved,
   kOpeningIgnoresRecords,
+  // Stage B, with a restored member.
+  kRestoredSeatFromCopy,
+  kSeenOutlivesIncarnation,
 };
 
 struct MutationInfo {
   Mutation mutation;
   std::string_view name;
-  char stage;         // the intents it is run over: 'A' or 'B'
-  bool needs_cycles;  // found by the check that the telling ends, with restarts
-  bool is_the_rule;   // since the mend it changes nothing: listed, not run
+  char stage;                   // the intents it is run over: 'A' or 'B'
+  bool needs_cycles;            // found by the check that the telling ends, with restarts
+  bool is_the_rule;             // since the mend it changes nothing: listed, not run
+  bool needs_restored = false;  // it acts only where a member is restored
 };
 
-constexpr std::array<MutationInfo, 27> kMutations{{
+constexpr std::array<MutationInfo, 29> kMutations{{
     {Mutation::kNoPutBack, "no_put_back", 'A', false, false},
     {Mutation::kSettleByCount, "settle_by_count", 'A', false, false},
     {Mutation::kBeneathIsOldOffer, "beneath_is_old_offer", 'A', false, false},
@@ -285,6 +296,8 @@ constexpr std::array<MutationInfo, 27> kMutations{{
     {Mutation::kReadKeyNothingHeldByValue, "read_key_nothing_held_by_value", 'B', false, false},
     {Mutation::kReadKeyNoneIsRemoved, "read_key_none_is_removed", 'B', false, true},
     {Mutation::kOpeningIgnoresRecords, "opening_ignores_records", 'B', false, false},
+    {Mutation::kRestoredSeatFromCopy, "restored_seat_from_copy", 'B', false, false, true},
+    {Mutation::kSeenOutlivesIncarnation, "seen_outlives_incarnation", 'B', false, false, true},
 }};
 
 std::string_view mutation_name(Mutation mutation) {
@@ -301,7 +314,7 @@ const MutationInfo* mutation_named(std::string_view name) {
   return nullptr;
 }
 
-enum class ActionKind : std::uint8_t { kPromise, kDecide, kAccept, kLearn, kCollect, kClose, kLose, kTell, kDropRecord, kRestart };
+enum class ActionKind : std::uint8_t { kPromise, kDecide, kAccept, kLearn, kCollect, kClose, kLose, kTell, kDropRecord, kRestart, kBackup, kReseat };
 
 // What a Decide came to.
 enum Outcome : std::uint8_t { kOutcomeNone = 0, kOutcomeOwn = 1, kOutcomeReoffer = 2, kOutcomeDrop = 3, kOutcomeCarry = 4, kOutcomeReread = 5 };
@@ -379,6 +392,7 @@ struct Rule {
   Mutation mutation = Mutation::kNone;
   bool explicit_close = false;  // Close(m) and Lose(m) as actions; else the opening is checked for every set
   bool restarts = false;        // Restart(m), which clears what m has seen
+  bool restored = false;        // Reseat(m), once: m was put back from a copy, and an opening gives it a new seat
 };
 
 // The rule: the actions a state allows and the checks a state must pass. It holds no state of its own.
@@ -413,7 +427,8 @@ class Model {
     const Derived d = derive(s);
     const Mask live = kAllMembers & ~(Mask{s.closed} | Mask{s.lost});
     if (!exchange_only) {
-      for (int r = 1; r <= _rule.rounds; ++r) {
+      // What a formation that ended had under way reaches no member of the next.
+      for (int r = s.sealed + 1; r <= _rule.rounds; ++r) {
         const RoundState& rnd = s.rounds[r - 1];
         if (rnd.phase == kGathering) {
           for (int m = 0; m < kMembers; ++m) {
@@ -450,6 +465,10 @@ class Model {
       if (!has(live, m)) continue;
       if (_rule.restarts) restart(s, m, out);
       if (_rule.explicit_close) close_or_lose(s, m, out);
+      if (_rule.restored) {
+        backup(s, m, out);
+        reseat(s, d, m, out);
+      }
     }
   }
 
@@ -503,6 +522,15 @@ class Model {
         for (int k = 0; k < kKeys; ++k) {
           if (has(rnd.keys, k)) d.decided[k][x] = rnd.at_key[k];
         }
+      }
+    }
+    // What an opening stood at is decided by it, an offer it could not show undecided among it. Where it stood at
+    // nothing after a removal whose record was dropped, the removal stays the last thing decided.
+    if (s.sealed != 0) {
+      for (int k = 0; k < kKeys; ++k) {
+        const int v = s.level[k];
+        if (v != 0 || d.decided[k][s.sealed] < 0) d.decided[k][s.sealed] = v;
+        if (_offer[v]) d.decided_whole |= bit(v);
       }
     }
     return d;
@@ -1085,6 +1113,73 @@ class Model {
     push_if_changed(s, step, out);
   }
 
+  // Backup(m), once: a copy is made of what m holds. The rule never reads it, so only the mutation makes one.
+  void backup(const State& s, int m, std::vector<Step>& out) const {
+    if (!mutated(Mutation::kRestoredSeatFromCopy) || s.copy_of != 0 || s.sealed != 0) return;
+    Step step = step_from(s, ActionKind::kBackup, 0, m);
+    step.next.copy_of = u8(m + 1);
+    step.next.copy = s.members[m];
+    out.push_back(step);
+  }
+
+  // Reseat(m), once: m was put back from an older copy, so its seat ends and with it the formation. The opener
+  // reads the two other members and never m, and every seat of the next formation starts from what it stood at.
+  // A seat given late is one that is not scheduled for a while, so it needs no action of its own.
+  void reseat(const State& s, const Derived& d, int m, std::vector<Step>& out) const {
+    if (s.sealed != 0 || s.closed != 0 || s.lost != 0) return;
+    int started = 0;
+    for (int r = 1; r <= _rule.rounds; ++r) {
+      if (s.rounds[r - 1].phase != kGathering || s.rounds[r - 1].answered != 0) started = r;
+    }
+    if (started == 0 || started == _rule.rounds) return;
+    const bool from_copy = mutated(Mutation::kRestoredSeatFromCopy);
+    if (from_copy && s.copy_of != m + 1) return;
+    const Mask others = kAllMembers & ~bit(m);
+    const Settled settled = resolve(d, views_of_members(s, others), kAllKeys, true);
+    Step step = step_from(s, ActionKind::kReseat, 0, m);
+    State& next = step.next;
+    next.sealed = u8(started);
+    Mask known = 0;
+    for (int k = 0; k < kKeys; ++k) {
+      const int v = settled.top[k].val();
+      next.level[k] = u8(v);
+      known |= (bit(v) | d.anc[v]) & _offers;
+    }
+    for (int other = 0; other < kMembers; ++other) {
+      if (has(others, other)) known |= s.members[other].known;
+    }
+    for (int seat = 0; seat < kMembers; ++seat) {
+      MemberState& me = next.members[seat];
+      if (seat == m) me = MemberState{};
+      me.known = u8(known);
+      me.stale = 0;
+      me.floor_open = 0;
+      for (int k = 0; k < kKeys; ++k) {
+        MemberKey& slot = me.key[k];
+        const int v = next.level[k];
+        if (slot.cur.val() != v) slot.forget_seen();
+        // What a member was seen to hold is of one incarnation, and ends with it.
+        // MUTATION seen_outlives_incarnation: the restored member still counts as seen.
+        if (!mutated(Mutation::kSeenOutlivesIncarnation)) clear_bit(slot.seen, m);
+        slot.cur = v == 0 ? kNothing : Held::of(v, started, true);
+        slot.ben = Held{};
+      }
+    }
+    // MUTATION restored_seat_from_copy: the restored member answers with what its old store held.
+    if (from_copy) next.members[m] = s.copy;
+    next.copy_of = 0;
+    next.copy = MemberState{};
+    for (int r = 1; r <= started; ++r) {
+      RoundState& rnd = next.rounds[r - 1];
+      if (rnd.phase != kSent) {
+        rnd = RoundState{};
+      } else if (count_bits(rnd.accepted_by) < kDecidingHalf) {
+        rnd.accepted_by = 0;
+      }
+    }
+    out.push_back(step);
+  }
+
   // Close(m): m takes nothing more. Lose(m): m is gone with what it held.
   void close_or_lose(const State& s, int m, std::vector<Step>& out) const {
     Step closing = step_from(s, ActionKind::kClose, 0, m);
@@ -1111,7 +1206,7 @@ class Model {
 
   // What must hold of a step: a held ballot goes down only where an offer is put back or a record dropped.
   std::optional<Violation> check_step(const State& before, const Step& step) const {
-    if (step.action.kind == ActionKind::kDropRecord) return std::nullopt;
+    if (step.action.kind == ActionKind::kDropRecord || step.action.kind == ActionKind::kReseat) return std::nullopt;
     for (int m = 0; m < kMembers; ++m) {
       for (int k = 0; k < kKeys; ++k) {
         const int was = before.members[m].key[k].cur.ballot();
@@ -1180,6 +1275,12 @@ class Model {
       case ActionKind::kRestart:
         text = m + " restarts and forgets which members it saw hold a record";
         break;
+      case ActionKind::kBackup:
+        text = "a copy is made of " + m;
+        break;
+      case ActionKind::kReseat:
+        text = m + " was put back from a copy: an opening over the others gives every seat its start";
+        break;
     }
     if (a.put_back != 0) text += " (an offer is put back)";
     return text;
@@ -1187,6 +1288,7 @@ class Model {
 
   std::string state_text(const State& s) const {
     std::string text;
+    if (s.sealed != 0) text += "      opened again above ballot " + std::to_string(int{s.sealed}) + "\n";
     for (int m = 0; m < kMembers; ++m) {
       const MemberState& me = s.members[m];
       text += "      m" + std::to_string(m);
@@ -1472,6 +1574,10 @@ State canonical(const State& s) {
     State p = s;
     p.closed = u8(permuted(s.closed, to));
     p.lost = u8(permuted(s.lost, to));
+    if (s.copy_of != 0) {
+      p.copy_of = u8(to[s.copy_of - 1] + 1);
+      for (MemberKey& slot : p.copy.key) slot.seen = u8(permuted(slot.seen, to));
+    }
     for (int m = 0; m < kMembers; ++m) {
       p.members[to[m]] = s.members[m];
       for (MemberKey& slot : p.members[to[m]].key) slot.seen = u8(permuted(slot.seen, to));
@@ -1659,6 +1765,7 @@ struct Options {
   bool all_mutations = false;
   bool explicit_close = false;
   bool restarts = false;
+  bool restored = false;
   bool list = false;
   bool help = false;
   int part = 1;
@@ -1674,6 +1781,7 @@ constexpr std::string_view kUsage =
     "  --mutation NAME      the rule with one place changed\n"
     "  --all-mutations      every mutation, each over its own stage; each must be found broken\n"
     "  --restarts           members restart and forget which members hold a record\n"
+    "  --restored           one member is put back from an older copy, once, and given a new seat\n"
     "  --explicit-close     closing and losing a member are steps of their own\n"
     "  --part I/N           the I-th of N parts of the assignments, to run side by side\n"
     "  --max-states N       give an assignment up past this many states (20000000)\n"
@@ -1710,6 +1818,8 @@ bool read_options(const std::vector<std::string_view>& args, Options& options) {
       options.all_mutations = true;
     } else if (name == "--restarts") {
       options.restarts = true;
+    } else if (name == "--restored") {
+      options.restored = true;
     } else if (name == "--explicit-close") {
       options.explicit_close = true;
     } else if (name == "--list") {
@@ -1800,12 +1910,12 @@ struct Sweep {
 };
 
 // Runs the rule over the assignments; stops at the first broken one.
-Sweep sweep(const Options& options, char stage, Mutation mutation, bool restarts, std::ostream& out) {
+Sweep sweep(const Options& options, char stage, Mutation mutation, bool restarts, bool restored, std::ostream& out) {
   std::vector<Intents> all = options.intents ? std::vector<Intents>{*options.intents} : assignments(stage, options.rounds);
   Sweep total;
   for (std::size_t i = 0; i < all.size(); ++i) {
     if (static_cast<int>(i % static_cast<std::size_t>(options.parts)) != options.part - 1) continue;
-    const Rule rule{all[i], options.rounds, mutation, options.explicit_close, restarts};
+    const Rule rule{all[i], options.rounds, mutation, options.explicit_close, restarts, restored};
     const Result result = Explorer(rule, options.most).run();
     ++total.runs;
     total.states += result.states;
@@ -1824,7 +1934,7 @@ Sweep sweep(const Options& options, char stage, Mutation mutation, bool restarts
 
 int run(const Options& options) {
   if (!options.all_mutations) {
-    const Sweep total = sweep(options, options.stage, options.mutation, options.restarts, std::cout);
+    const Sweep total = sweep(options, options.stage, options.mutation, options.restarts, options.restored, std::cout);
     std::cout << "stage " << options.stage << ", rounds " << options.rounds << ", rule " << mutation_name(options.mutation) << ": " << total.runs
               << " assignments, " << total.states << " states, " << total.broken << " broken, " << total.given_up << " given up\n";
     if (total.broken != 0) return 1;
@@ -1840,7 +1950,8 @@ int run(const Options& options) {
     }
     Options whole = options;
     whole.part = whole.parts = 1;
-    const Sweep total = sweep(whole, info.stage == 'A' ? 'a' : 'b', info.mutation, options.restarts || info.needs_cycles, std::cout);
+    const Sweep total =
+        sweep(whole, info.stage == 'A' ? 'a' : 'b', info.mutation, options.restarts || info.needs_cycles, options.restored || info.needs_restored, std::cout);
     if (total.broken == 0) ++missed;
     std::cout << "mutation " << info.name << ": " << (total.broken != 0 ? "found broken" : "NOT FOUND") << ", " << total.runs << " assignments, "
               << total.states << " states, " << total.given_up << " given up\n"
