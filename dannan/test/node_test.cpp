@@ -1344,10 +1344,10 @@ TEST(Node, TheGatesRunOnTheirOwnTime) {
   gate.set_contended([] { return true; });
   gate.started();
   paced.advance(10ms);
-  // 95:5 by default: 10 ms earns 190 ms, in the gates' time alone.
-  EXPECT_EQ(gate.finished(), 190ms);
-  EXPECT_EQ(gate.rest(), 190ms);
-  paced.advance(190ms);
+  // The node's tenth by default, more than the gate's own 95:5: 10 ms earns 90 ms, in the gates' time alone.
+  EXPECT_EQ(gate.finished(), 90ms);
+  EXPECT_EQ(gate.rest(), 90ms);
+  paced.advance(90ms);
   EXPECT_EQ(gate.rest(), 0ms);
   gate.set_contended({});
 }

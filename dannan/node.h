@@ -258,6 +258,9 @@ struct DANNAN_API NodeConfig {
   sched::GateConfig loader_gate;
   /// The gate speculative work runs through.
   sched::GateConfig speculative_gate;
+  /// What loader and speculative work are kept while foreground never stops, and the most hosted systems may
+  /// raise the two to together (0.16.0). A gate gives its class the larger of this and its own weights.
+  sched::ShareConfig shares;
   /// The gates' own time, apart from the node's, so a hosted system's pacing tests step them while
   /// the node runs on real time (Macha's review). Null: the Ports' time.
   const contract::TimeSource* gate_time = nullptr;
@@ -513,6 +516,7 @@ class DANNAN_API Node final : public Context {
   const supervise::SupervisedThreads& threads() const override { return _threads; }
   /// As Context::gates().
   sched::ClassGates& gates() override { return _gates; }
+  sched::Shares& shares() override { return _shares; }
   /// As Context::workers().
   sched::WorkerPool& workers() override { return _workers; }
   /// As Context::buffers().
@@ -693,11 +697,13 @@ class DANNAN_API Node final : public Context {
   status::ActivityClocks _activity;
   status::Observations _observations;
   supervise::SupervisedThreads _threads;
-  // The gates before the pool that runs through them, both after the threads.
+  // The ledger and the gates before the shares that are told to them, and those before the pool and the sessions
+  // that read them; all after the threads.
+  sched::RetainedMemoryLedger _memory;
   sched::ClassGates _gates;
+  sched::Shares _shares;
   sched::WorkerPool _workers;
   sched::WaitGuard _wait_guard;
-  sched::RetainedMemoryLedger _memory;
   // After the ledger it charges; detached as the node goes, so a holder's late give frees.
   const std::shared_ptr<sched::BufferPool> _buffers =
       std::make_shared<sched::BufferPool>(_config.transfer_buffers_bound, _config.transfer_buffers_floor, &_memory, _config.transfer_buffers_reuse_factor);

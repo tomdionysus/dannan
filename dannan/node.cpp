@@ -495,7 +495,14 @@ class Node::BudgetNoun final : public Budget {
     uint64_t held_back = stats.reassembly_reserve_bytes;
     if (work != sched::WorkClass::control) held_back += stats.control_reserve_bytes;
     if (work != sched::WorkClass::foreground) held_back += stats.foreground_reserve_bytes;
-    if (work != sched::WorkClass::loader) held_back += stats.loader_reserve_bytes;
+    // The background floors as high as demands may raise them for the other classes, so that a unit that fits now fits
+    // whatever is asked for later.
+    const auto& shares = _node._config.shares;
+    const auto floors = _node._memory.floors(work == sched::WorkClass::loader ? sched::BackgroundShares{shares.loader, shares.bound - shares.loader}
+                                                                              : sched::BackgroundShares{shares.bound - shares.speculative, shares.speculative},
+                                             _node._config.session_limits.max_message_bytes);
+    if (work != sched::WorkClass::loader) held_back += std::max(stats.loader_reserve_bytes, work == sched::WorkClass::control ? 0 : floors.loader);
+    if (work == sched::WorkClass::foreground || work == sched::WorkClass::loader) held_back += floors.speculative;
     const uint64_t room = stats.capacity_bytes > held_back ? stats.capacity_bytes - held_back : 0;
     if (unit_bytes > room)
       throw std::invalid_argument("a unit of " + std::string(sched::work_class_name(work)) + " work (" + std::to_string(unit_bytes) +
@@ -713,14 +720,19 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _readiness(_wall, _config.planes),
       _activity(_steady),
       _threads(_wall, _steady, _log, _config.thread_restart_backoff, _config.thread_restart_backoff_max),
+      _memory(_config.memory_bytes, _config.control_reserve_bytes, _config.foreground_reserve_bytes, _config.loader_reserve_bytes,
+              _config.reassembly_reserve_bytes, _steady),
       _gates(_config.gate_time ? _config.gate_time : _steady, _config.loader_gate, _config.speculative_gate, _config.gate_process_cpu),
+      _shares(_config.shares,
+              [this](const sched::BackgroundShares& shares) {
+                _gates.set_shares(shares);
+                _memory.set_shares(shares, _config.session_limits.max_message_bytes);
+              }),
       _workers(workers_of(_config), _gates, _steady, &_threads,
                // On the schedule, no CPU is charged: a reading of real CPU would make a seed's run
                // its own each time.
-               _config.schedule ? sched::ThreadCpu([] { return 0.0; }) : sched::ThreadCpu{}),
+               _config.schedule ? sched::ThreadCpu([] { return 0.0; }) : sched::ThreadCpu{}, &_shares),
       _wait_guard(status::ScopedLogger(_log, "wait")),
-      _memory(_config.memory_bytes, _config.control_reserve_bytes, _config.foreground_reserve_bytes, _config.loader_reserve_bytes,
-              _config.reassembly_reserve_bytes, _steady),
       _nodes(std::make_unique<NodesNoun>(*this)),
       _routes_noun(std::make_unique<RoutesNoun>(*this)),
       _channels(std::make_unique<ChannelsNoun>(*this)),
@@ -1034,6 +1046,7 @@ void Node::start() {
     server_options.routes = _frozen;
     server_options.limits = _config.limits;
     server_options.memory = &_memory;
+    server_options.shares = &_shares;
     server_options.buffers = _buffers;
     server_options.traffic = _traffic;
     server_options.time = _steady;
@@ -1060,6 +1073,7 @@ void Node::start() {
     client_options.max_frame = _config.max_frame;
     client_options.routes = _frozen;
     client_options.memory = &_memory;
+    client_options.shares = &_shares;
     client_options.buffers = _buffers;
     client_options.traffic = _traffic;
     client_options.time = _steady;

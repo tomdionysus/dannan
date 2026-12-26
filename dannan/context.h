@@ -644,6 +644,10 @@ class DANNAN_API Context {
   /// its class's gate, and every pool runs its tasks through it, so the class never takes more than
   /// its share however its work runs.
   virtual sched::ClassGates& gates() = 0;
+  /// The node's shares for loader and speculative work (0.16.0): what each is kept of the workers' turns, each
+  /// link's bytes, the gates' time and memory while foreground never stops. A hosted system behind on such work
+  /// asks for more with shares().demand(), and for less as it catches up.
+  virtual sched::Shares& shares() = 0;
   /// The node's worker pool, on the gates, started with the node. A hosted system may build a pool
   /// of its own beside it, on gates() and threads().
   virtual sched::WorkerPool& workers() = 0;
