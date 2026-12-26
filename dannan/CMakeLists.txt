@@ -104,6 +104,7 @@ add_library(dannan SHARED
   http/static_site.cpp
   admin/administrators.cpp
   admin/api.cpp
+  admin/break_glass.cpp
   admin/cluster_administrators.cpp
   admin/common.cpp
   admin/dannan_routes.cpp
