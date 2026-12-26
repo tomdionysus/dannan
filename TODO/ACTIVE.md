@@ -75,8 +75,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   Two changed versions are NOT found: `seen_outlives_incarnation` (5348079 states, wA,xA,wA) and
   `rule_a_without_names` (its sweep of 112 assignments, 4928572 states; and with a restored member, wAB,wA,wA, 146561
   states). Either such a clause is redundant for three members or the cases are too small; until one is shown the
-  clause stays in the rule. Every other mutation up to `drop_at_deciding_half` is found broken again (run 10); the run
-  met its limit there, so the 16 after it run now (build/model-run12.log). **Entry 117 runs:**
+  clause stays in the rule. Every other mutation up to `drop_at_deciding_half` is found broken again (run 10). Of the 16
+  after it, each given seven minutes (run 12): nine found broken, one is the rule itself, and six ran out of time, which
+  is neither a pass nor a finding: `drop_counts_lower_ballot_copy`, `drop_counts_offer_not_whole`,
+  `accept_at_floor_again`, `learning_refused_at_floor`, `tell_ignores_floor`, and `seen_outlives_incarnation` again.
+  Owed: those six with more time, or a case picked for each. **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
   `drop_while_opening` is found broken in 2562214 states. Then: a carried
@@ -84,9 +87,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   4.7; and the result to Dagda and the coordinating session.
 - **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
   revision 4 waited); `transaction.h` is with Kvasir to judge.
-- **Step 1, the deciding half (feature/deciding-half):** building, its named tests after it
-  (build/named-deciding2.log; the first try stopped at test names that shadowed others, mended). It
-  waits on its branch for the founding that keeps older nodes out.
+- **Step 1, the deciding half (feature/deciding-half, pushed):** built. The whole suite: 3295 of 3300 PASSED; the five
+  that failed, and one named test before them, asked of a set of two that both nodes be needed. Mended in the tests
+  alone: the silent node is the set's first member, and a node test's A has the lower id (ids are random, so which
+  node was first changed from run to run). Running (build/named-deciding3.log, then red-deciding-anyhalf.log and
+  red-deciding-nohalf.log): the mended tests, then the named tests with the first member's say taken out, and with no
+  half deciding. Any test that founds a set of two or four with random ids must fix their order. It waits on its
+  branch for the founding that keeps older nodes out; COMPLETED.md takes it when it lands.
 - **Step 2, the list's chain (feature/list-chain, off step 1 with develop merged), begun 2026-12-26:**
   `dannan/cluster/step.h` (a record's link and hash, the chain, a member's acceptor, one proposer's attempt; tests in
   `cluster_step_test.cpp`, with every order of two proposers over one to four members and three over a pair) is written
@@ -97,7 +104,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   completes a step left half done; a vote its disk would not keep is not given) is written with its tests (ad5d4172).
   `dannan/cluster/chain_wire.h` (a step's ask, and the question each member asks every other at a heartbeat, with their
   answers; message numbers 39, 40, 125 and 126) is written with its tests, and the member asks, answers and hears that
-  question. None but the first file is built yet. The tests were written with the code, so each rule is still to be
+  question. None but the first file is building yet (build/named-chain.log, the tree of 45ba6185); then the branch's tip. The tests were written with the code, so each rule is still to be
   seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
   classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
   The driver
@@ -110,7 +117,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `Call::respond_spread(status, body, Spread{held, sought}, headers)`; `Tir-Spread` among the CORS exposed headers; a tag in
   `If-Match` on a merged object is `400 invalid`, naming `If-Held` (`*` names no version and goes on). Owed: a red and
   a green run of `AdminApi*:AdminSignOn*` (the changelog is written), then its own squash onto develop, before the page base.
-- **The page base, (5e) (feature/page-base, build/wt-page, written whole with its tests, docs and changelog, building, build/named-kit.log; the contract is
+- **The page base, (5e) (feature/page-base, build/wt-page, written whole with its tests, docs and changelog; the first build stopped at a test naming only some of `SitePage`'s members, which now have defaults; building again, build/named-kit.log; the contract is
   tir-admin docs/admin-base.md).** Done in code: `http::Router::add_last` (asked only for a path no other route has under
   any method, or has only for media types not named); `http::RouteOptions::accept` (named types only, a range does not
   fit; `Vary: Accept` on every answer at such a path; 404 where nothing else takes it); `StaticSiteOptions::page`, a
