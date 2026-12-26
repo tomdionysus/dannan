@@ -1721,6 +1721,23 @@ once they are on apt.
 
 ## Decisions
 
+- **How the model of the several-keys rule is made (this session, 2026-12-26; the maintainer ruled only that a
+  model must pass before the rule is built).** A hand-written exhaustive explorer in C++20, one tool under an
+  option that is off by default, run on the build cluster and as a hosted CI step. It stores whole states, not
+  hashes. Its universe is small on purpose: three members (a deciding half of two), two keys, three rounds (a few
+  runs with four), every assignment of six kinds of change to the rounds, with accepts and learnings delivered
+  late and repeatedly, closes and one lost seat. It checks, in every state, that decided values at a key rise by
+  ancestry, that no offer is decided at some of its keys only, that a member holds an offer at all its keys or
+  none, that the orders of decided offers agree across keys, that a whole copy is a decided one, and the opening
+  as a predicate over every set that may close. Each named case of the design's section 9 is shown covered by a
+  deliberate break of the rule that must give a counter-example. Reasons: no new dependency (a model checker
+  would be one, and its language a second statement of the rule to keep true); whole states so a pass is exact;
+  the breaks because a model that finds nothing proves nothing until it is seen to find. It leaves out the
+  opening's own protocol, the cap on names and changes over several sets, and its report says so.
+- **The admin kit's `If-Held` (this session, 2026-12-26, from web standard 1.5).** `Call::if_held(held)`: no
+  header goes on; a header naming exactly the version held goes on; anything else (a weak tag, `*`, a list, an
+  empty tag, or the node holding nothing) is 412 `<service>.not_held`. Additive; `If-Held` joins the preflight's
+  allowed headers. Open with the coordinating session: `no_majority` is 409 in the kit and 503 in the standard.
 - **Who founds, the split guard, and (u1)'s wait (the maintainer, 2026-12-25, by AskUserQuestion).** (1) "Hosts decide":
   Dannan never calls Founding::found() by itself and gets no admin route for it; a host founds by one explicit act.
   (2) "No, document it": no majority-of-members() guard on the act in 0.16.0; docs/guide/founding.md states plainly
