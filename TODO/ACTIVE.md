@@ -45,8 +45,9 @@ everything below.
   release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
 - **The order, accepted by the coordinating session:**
   1. Step 1: mended tests 137 of 138 (the red below). Break one, "any half decides": 13 tests red, the pair and half-set
-     ones among them, as meant (build/red-deciding-anyhalf.log). Break two, "no half decides", is running
-     (build/red-deciding-nohalf.log; claim "deciding", released by the job after it). Then the diagnostic for the red, queued behind it (build/diag-64m*.log):
+     ones among them, as meant (build/red-deciding-anyhalf.log). Break two, "no half decides":
+     9 red, every one about the deciding half, as meant (build/red-deciding-nohalf.log). Both breaks DONE. Running: the
+     diagnostic for the red (build/diag-64m*.log; it releases the claim "deciding"):
      build/wt-deciding holds an UNCOMMITTED print in `Run::accepted` (dannan/agree/agreement.cpp, marked DIAGNOSTIC) of
      each acceptor's answer. Run `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` with it, then take it out.
   2. (g6), the slow heal after a short split: its red on develop (feature/split-heal-time cc7e4116, develop merged in) and
@@ -152,9 +153,8 @@ everything below.
 - **Step 1, the deciding half (feature/deciding-half, pushed):** built. The whole suite: 3295 of 3300 PASSED; the five
   that failed, and one named test before them, asked of a set of two that both nodes be needed. Mended in the tests
   alone: the silent node is the set's first member, and a node test's A has the lower id (ids are random, so which
-  node was first changed from run to run). Running (build/named-deciding3.log, then red-deciding-anyhalf.log and
-  red-deciding-nohalf.log): the mended tests, then the named tests with the first member's say taken out, and with no
-  half deciding. Any test that founds a set of two or four with random ids must fix their order. It waits on its
+  node was first changed from run to run). The mended tests passed but one, and both
+  deliberate breaks were caught (item 1 of the order, above). Any test that founds a set of two or four with random ids must fix their order. It waits on its
   branch for the founding that keeps older nodes out; COMPLETED.md takes it when it lands.
 - **Step 2, the list's chain (feature/list-chain, off step 1 with develop merged), begun 2026-12-26:**
   `dannan/cluster/step.h` (a record's link and hash, the chain, a member's acceptor, one proposer's attempt; tests in
