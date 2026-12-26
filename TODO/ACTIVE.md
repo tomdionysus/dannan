@@ -54,17 +54,17 @@ everything below.
      consumer's report was on it too. 0.14.2's `fixtures/sim/nodes.h` never closes a silent route, so its pings revive
      everyone at the heal. Develop's closes it (f68838ce) but leaves the calls waiting on it to hang for the exchange budget,
      30 s. The real client closes a silent route (client.cpp:1874), which fails every waiting call at once
-     (session.cpp:545), and a dial ends at `connect_timeout`. Two runs decide it, each changing the fixture alone, both edits
-     UNCOMMITTED: flip B, develop with a closed route failing its calls and dials bounded (build/wt-g6, `SimNodes.*`,
-     green expected, build/g6-flip-b.log), then flip A, 0.14.2 closing silent routes (build/wt-g6-0142, red expected,
-     build/g6-flip-a.log). Flip A DONE, RED as expected: with its fixture alone changed to close silent routes, 0.14.2 heals
-     27.3 to 27.5 s after the split ends at every seed read (it was 65 to 96 ms), so the library's change is not the cause.
-     Flip B RUNNING after it, with `Health.*` (build/g6-flip-b.log), under the claim "g6a", which the job releases itself. The claim board keeps ONE wait per session: a second replaces the first. Then: both results to the coordinating session BEFORE a mend. If as expected, flip B is the
-     mend, with one test in net_client_test.cpp of the REAL client (the coordinating session's condition): b holds a call
-     and answers no ping, the route closes on the liveness budget, and the waiting call fails at once with "peer channel
-     closed: liveness failure". WRITTEN, neither compiled nor committed: `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt` in build/wt-g6; see it red by a
-     break in `Session::mark_closed`. No test joined the two before (`Health.APeerThatStopsAnsweringLosesItsRoute` has the first
-     half, `Session.ClosingFromAnotherThreadMidTransferIsSafe` the second). Then the whole suite.
+     (session.cpp:545), and a dial ends at `connect_timeout`. Two runs, each changing
+     the fixture alone, decided it. Flip A, 0.14.2 closing silent routes: RED, 27.3 to 27.5 s after the split ends at
+     every seed read (build/g6-flip-a.log), so the library's change is not the cause. Flip B, develop with a closed route
+     failing its calls and dials bounded: GREEN, all ten seeds heal in 567 to 594 ms, and `SimNodes.*` and `Health.*` pass
+     but for the new test below (build/g6-flip-b.log). So the cause is the simulated network, and flip B is the mend, with
+     one test of the REAL client (the coordinating session's condition):
+     `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt`. Its first run was red by the test's own fault: a call's
+     no-progress watchdog runs on `liveness_time` too, and its 1 h ended the call before the 3 h budget closed the route.
+     Next: the watchdog off in that test, seen green, then red by a break in `Session::mark_closed`; both results to the
+     coordinating session BEFORE the mend lands; then the whole suite. Both edits are UNCOMMITTED in build/wt-g6; flip A's
+     tree, build/wt-g6-0142, goes after the report.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. Follow their hosted CI: develop's own cluster headers and the kit were first built together there.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares
@@ -107,9 +107,10 @@ everything below.
   neither was sent again. The 64 MiB value then took the fast path from a base only A holds: B refused it with "the fast
   path's last ballot is not the last here", and as A decided alone nothing fell back to the full way. Size is no part of it.
   From the code, NOT tested: the third of three replicas can be left behind the same way today. Told to the coordinating
-  session. (b) is written, not run: `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` (feature/deciding-half
-  33e0f5ea). Next: (a) the test waits until B votes; (b) a red of its own, for two and for three replicas: one misses a commit,
-  answers again, and the next change to that name must reach it; (c) if red, and once the coordinating session has
+  session. Both tests are written, feature/deciding-half d3136a21, and running on the claim "deciding2"
+  (build/red-left-behind.log): (a) the 64 MiB test waits until both nodes vote (`diagnostics().held_spaces` empty), green
+  expected; (b) `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges`, for two and for three replicas, red
+  expected. Next: (c) if red, and once the coordinating session has
   answered: an acceptor's fast-path refusal makes the proposer's next change to those names go the full way.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
