@@ -3100,10 +3100,11 @@ TEST(Agreement, AKeepCompletedAfterItsAgreementHasGoneReachesNothingOfTheOwners)
 TEST(Agreement, ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts) {
   World world(1);
   Time time(world);
+  // The peer is first in the new set, so without it this node, half of the two, does not decide.
   identity::NodeId self;
-  self.bytes[15] = 1;
+  self.bytes[15] = 2;
   identity::NodeId peer;
-  peer.bytes[15] = 2;
+  peer.bytes[15] = 1;
   size_t read = 0;
   const auto deadline = 10'000ms;
   // The tries waiting to be made: all that is scheduled for sooner than the transfer's own deadline.
