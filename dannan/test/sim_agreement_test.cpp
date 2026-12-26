@@ -2583,6 +2583,45 @@ TEST(Simulation, TheFastPathIsTakenUncontendedAndLeftWhenContended) {
   EXPECT_EQ(decode(after.result), 5u);
 }
 
+// A replica that could not take one commit is not left behind by the fast path: the others decide without it and nothing
+// falls back, so once it answers again, refusing a base it never had, the change after that must reach it. Of two, the
+// first decides alone; of three, any two do.
+TEST(Simulation, AReplicaThatMissedACommitIsReachedAgainByLaterChanges) {
+  for (const size_t size : {size_t{2}, size_t{3}}) {
+    SCOPED_TRACE(size);
+    World world(5);
+    Cluster cluster(world, size, NetworkFaults{});
+    const size_t last = size - 1;
+    const auto increment_once = [&] {
+      std::optional<agree::Outcome> out;
+      cluster.agreement(0).change(Cluster::space, counter_slot, {agree::Name{'c'}}, cluster.ids(), Cluster::genesis_version, increment(), {}, 2000ms,
+                                  world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
+      world.run_until([&] { return out.has_value(); }, 2'000'000);
+      // Every answer still crossing is in before the next change.
+      world.run_until([] { return false; }, 1'000'000);
+      return out.value_or(agree::Outcome{});
+    };
+    const auto held = [&](size_t at) -> std::optional<uint64_t> {
+      const auto state = cluster.store(at).state(counter_slot, agree::Name{'c'});
+      return state && state->value ? std::optional(decode(*state->value)) : std::nullopt;
+    };
+    ASSERT_TRUE(increment_once().committed);
+    ASSERT_EQ(held(last), std::optional<uint64_t>(1));
+
+    cluster.store(last).set_ready(false);
+    ASSERT_TRUE(increment_once().committed);
+    ASSERT_EQ(held(0), std::optional<uint64_t>(2));
+    ASSERT_EQ(held(last), std::optional<uint64_t>(1)) << "it took a change while it could not vote";
+
+    cluster.store(last).set_ready(true);
+    // The first may be the one that finds it behind; the second reaches it.
+    ASSERT_TRUE(increment_once().committed);
+    ASSERT_TRUE(increment_once().committed);
+    EXPECT_EQ(held(0), std::optional<uint64_t>(4));
+    EXPECT_EQ(held(last), std::optional<uint64_t>(4)) << "left behind while it votes and answers";
+  }
+}
+
 // The fast path's memory is bounded by the tuning (0.13.0, the audit) and forgets its oldest entry
 // first: past the bound, one name list goes the full way, not every one (it was cleared whole).
 TEST(Simulation, TheFastPathForgetsItsOldestEntryFirst) {
