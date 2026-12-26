@@ -68,6 +68,68 @@ bool names(const std::vector<std::string>& values, std::string_view name) {
 
 namespace {
 
+// The pieces between each `on` outside a quoted string, trimmed.
+std::vector<std::string_view> split_unquoted(std::string_view text, char on) {
+  std::vector<std::string_view> out;
+  size_t from = 0;
+  bool quoted = false;
+  for (size_t i = 0; i < text.size(); ++i) {
+    if (quoted && text[i] == '\\')
+      ++i;
+    else if (text[i] == '"')
+      quoted = !quoted;
+    else if (!quoted && text[i] == on) {
+      out.push_back(trimmed(text.substr(from, i - from)));
+      from = i + 1;
+    }
+  }
+  out.push_back(trimmed(text.substr(from)));
+  return out;
+}
+
+struct MediaType {
+  std::string type;
+  std::vector<std::pair<std::string, std::string>> parameters;
+};
+
+// A media type as Accept writes it: the type and the parameters' names in lower case, the values unquoted.
+MediaType media_type(std::string_view text) {
+  MediaType out;
+  const auto parts = split_unquoted(text, ';');
+  out.type = lowered(parts.front());
+  for (size_t i = 1; i < parts.size(); ++i) {
+    const auto equals = parts[i].find('=');
+    if (equals == std::string_view::npos) continue;
+    const auto value = trimmed(parts[i].substr(equals + 1));
+    std::string plain;
+    if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
+      for (size_t j = 1; j + 1 < value.size(); ++j) {
+        if (value[j] == '\\' && j + 2 < value.size()) ++j;
+        plain += value[j];
+      }
+    } else {
+      plain = value;
+    }
+    out.parameters.emplace_back(lowered(trimmed(parts[i].substr(0, equals))), std::move(plain));
+  }
+  return out;
+}
+
+bool fits(const MediaType& offered, const MediaType& wanted) {
+  if (offered.type != wanted.type) return false;
+  for (const auto& [name, value] : offered.parameters)
+    // A weight with no digit above 0 is 0, or is no weight.
+    if (name == "q" && value.find_first_of("123456789") == std::string::npos) return false;
+  return std::all_of(wanted.parameters.begin(), wanted.parameters.end(), [&offered](const auto& needed) {
+    return std::any_of(offered.parameters.begin(), offered.parameters.end(), [&needed](const auto& given) {
+      if (given.first != needed.first) return false;
+      if (given.first != "profile") return boost::beast::iequals(given.second, needed.second);
+      const auto listed = split(given.second, ' ');
+      return std::find(listed.begin(), listed.end(), needed.second) != listed.end();
+    });
+  });
+}
+
 // An address as a forwarded field writes it: bare, "[v6]", "[v6]:port", "v4:port", or quoted.
 std::optional<asio::ip::address> address_of(std::string_view text) {
   text = trimmed(text);
@@ -186,6 +248,38 @@ Target parse_target(std::string_view target) {
     }
   }
   return out;
+}
+
+std::vector<std::string> base_segments(const std::string& base) {
+  const auto refuse = [&base] { throw std::invalid_argument("a base begins and ends with '/' and has plain segments, not " + base); };
+  if (base.empty() || base.front() != '/' || base.back() != '/') refuse();
+  std::vector<std::string> out;
+  if (base == "/") return out;
+  for (const auto part : split(std::string_view(base).substr(1, base.size() - 2), '/')) {
+    const bool plain = std::all_of(part.begin(), part.end(), [](char c) {
+      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '~' || c == '-';
+    });
+    if (part.empty() || part == "." || part == ".." || !plain) refuse();
+    out.emplace_back(part);
+  }
+  return out;
+}
+
+std::string undotted(std::string_view name) {
+  const auto rest = name.find_first_not_of('~');
+  const auto after = rest == std::string_view::npos ? std::string_view() : name.substr(rest);
+  const bool escaped = !name.empty() && name.front() == '~' && (after.empty() || after == "." || after == "..");
+  return std::string(escaped ? name.substr(1) : name);
+}
+
+bool accept_names(const Headers& head, const std::vector<std::string>& wanted) {
+  const auto lines = head.equal_range(bhttp::field::accept);
+  for (auto line = lines.first; line != lines.second; ++line)
+    for (const auto item : split_unquoted(line->value(), ',')) {
+      const auto offered = media_type(item);
+      if (std::any_of(wanted.begin(), wanted.end(), [&offered](const std::string& type) { return fits(offered, media_type(type)); })) return true;
+    }
+  return false;
 }
 
 asio::ip::address forwarded_client(const Request& head, const asio::ip::address& peer, const std::vector<listen::Prefix>& trusted) {

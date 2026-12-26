@@ -111,7 +111,8 @@ struct Register {
   Bytes engine;
 
   /// Only in what is given to keep(), never loaded: a delta the store applies, in place, to the
-  /// value it holds at exactly `base`.
+  /// value it holds at exactly `base`: the round that value was stored in (`accepted`, as load()
+  /// gives it), never the round of a mark the register carries by the "opened" rule.
   std::optional<Bytes> delta;
   Round base;
   /// Only in what is given to keep(), never loaded: the value held no longer counts (it is of an
@@ -321,13 +322,28 @@ class SetStore {
   /// - A state with `replaces` is put in place of what is held, never merged into it.
   /// - In a merged space that takes decided calls, merged data has no round and is the store's
   ///   own: nothing here replaces it.
+  ///
+  /// A store clears nothing on its own: a record whose `state_of` or `held_as` changed leaves every
+  /// register as it was. The engine finds what a new formation does not hold with branch() and
+  /// removals() and keeps an empty state for each of those names, `promised` left set where the
+  /// promise is of the new formation. A register may be dropped only when its whole state is
+  /// default; drop() alone clears a set.
+  ///
+  /// Bringing a set to a formation's level comes as several calls, each bounded in registers and in
+  /// bytes of values by the engine's settings (one register over the bound comes alone): first the
+  /// record with the mark decided, then the registers, then the record with `held_as` and
+  /// `state_of` changed. Between the first and the last the registers are of no one formation: the
+  /// member does not vote in the new one and does not count as holding its state, and after a crash
+  /// the engine begins the levelling again. A store needs to know nothing of this: each call is
+  /// whole in itself, and the summary it answers is of the registers as they then stand.
   virtual void keep(const SetKey& set, Keep keep, contract::Deadline deadline, contract::Executor executor, contract::Done<contract::Outcome<Kept>> done) = 0;
 
   /// One step of the walk: what lies beneath `path` in the set's summary (empty: beneath the root).
   virtual void branch(const SetKey& set, Bytes path, contract::Deadline deadline, contract::Executor executor,
                       contract::Done<contract::Outcome<Branch>> done) = 0;
 
-  /// A piece of the value of `name` held at exactly `round`; nothing if the name holds another
+  /// A piece of the value of `name` held at exactly `round`, the round it was stored in
+  /// (`Register::accepted`, as load() gives it), never a mark's; nothing if the name holds another
   /// round or no value. With `since` (a summary this store gave) it may answer only what it keeps
   /// past that summary, saying so with `past`; it may always answer of the whole. It may answer
   /// just the range asked for, or any part that holds it, or the whole.

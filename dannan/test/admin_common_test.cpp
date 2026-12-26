@@ -106,7 +106,8 @@ struct Served {
   listen::StreamListener listener{io, plain(), &time};
   std::unique_ptr<http::Server> server;
 
-  explicit Served(std::string module_prefix = "/admin/", json::object manifest = json::object{{"id", "lir"}, {"module", "/admin/plugin.js"}}) {
+  explicit Served(std::string module_prefix = "/admin/", json::object manifest = json::object{{"id", "lir"}, {"module", "/admin/plugin.js"}},
+                  std::string base = "/") {
     verifier.known["reader"] = resolved({"lir:read"});
     verifier.known["nameless"] = resolved({"lir:read", "lir:admin"}, std::nullopt);
     verifier.known["stranger"] = resolved({"mimir:read"});
@@ -121,6 +122,7 @@ struct Served {
     module.emplace(std::move(site), disk);
     ApiOptions options;
     options.service = "lir";
+    options.base = std::move(base);
     options.cors_origins = {"https://console.example"};
     api = std::make_unique<Api>(options, verifier, time, wall, io.get_executor(), status::ScopedLogger(std::make_shared<status::NullSink>(), "admin"));
     CommonOptions common_options;
@@ -219,6 +221,17 @@ TEST(AdminCommon, HealthAnswersOkWithNoCredential) {
   EXPECT_EQ(body_of(answer), parsed(R"({"status":"ok"})"));
   EXPECT_EQ(answer[bhttp::field::content_type], "application/json");
   EXPECT_EQ(answer[bhttp::field::cache_control], "no-store");
+}
+
+// (5e): the probes stay at the listener's root; the manifest, the kit's own routes and the module are under the base.
+TEST(AdminCommon, UnderABaseOnlyTheProbesStayAtTheRoot) {
+  Served served("/admin/", json::object{{"id", "lir"}, {"module", "admin/plugin.js"}}, "/lir/");
+  for (const auto* path :
+       {"/health", "/ready", "/lir/.well-known/tir-admin.json", "/lir/api/v1/whoami", "/lir/admin/plugin.js", "/lir/admin/assets/chunk.3f2a.js"})
+    EXPECT_EQ(served.get(path, "reader").result(), http::Status::ok) << path;
+  for (const auto* path : {"/lir/health", "/lir/ready", "/.well-known/tir-admin.json", "/api/v1/whoami", "/admin/plugin.js"})
+    EXPECT_EQ(served.get(path, "reader").result(), http::Status::not_found) << path;
+  EXPECT_EQ(served.get("/lir/api/v1/whoami", "reader")[bhttp::field::cache_control], "no-store");
 }
 
 TEST(AdminCommon, ReadyAsksTheHostEachTimeAnd503sWithItsWhy) {

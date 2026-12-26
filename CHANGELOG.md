@@ -5,11 +5,27 @@
   record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can
   write its ports and fakes against them. Nothing in Dannan answers with them yet, and a name or a shape may still
   be corrected until the second version works. An addition: nothing that built before changes.
+- An admin page and its routes under a base of the operator's choosing (tir-admin's admin-base.md). Additions, each off
+  unless asked for: `admin::ApiOptions::base` puts every route, the OpenAPI document's paths and `admin::Common`'s module
+  under `/name/`, while `/health`, `/ready` and any route with `admin::RouteOptions::at_root` stay at the listener's root;
+  `http::StaticSiteOptions::page` (`http::SitePage`: `base`, `placeholder`, `reserved`, `missing`) answers one page for every
+  path under the base that no route takes, a dotted deep link included, with a 307 from the base without its last slash;
+  `http::Router::add_last` is the place it takes; `http::RouteOptions::accept` limits a route to requests that name its
+  media type, with `Vary: Accept` on every answer there; `dot_names`, on both `RouteOptions`, reads the names `~`, `~.` and
+  `~..` as the empty name, `.` and `..`. A base that is not one throws at the start. A site with `spa_fallback` and no
+  `page` is as before. See docs/guide/admin.md.
 - The admin kit guards a change of a merged object: `admin::Call::if_held(held)`, beside `if_match`. A request
   without `If-Held` goes on; one whose `If-Held` names another version than the node holds is answered 412
-  `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. A preflight's
+  `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. An `If-Match`
+  that names a tag is refused there, 400 `invalid`, with a message that names `If-Held`: a merged object cannot keep
+  what it asks. A preflight's
   `Access-Control-Allow-Headers` is now `Authorization, Content-Type, If-Match, If-Held`. An addition: nothing
   that built before changes.
+- The admin kit answers a merged write that fewer members hold than it sought: `admin::Call::respond_spread(status,
+  body, spread)`, with `admin::Spread{held, sought}`. The write succeeded; the answer says how far it has gone in the
+  header `Tir-Spread: held=<n>, sought=<m>`, which CORS exposes, and in a body field `"spread": {"held", "sought"}`.
+  A route that answers 204 answers 200 when short, since a 204 has no body. Held by all it sought, a write is
+  answered as before, with neither. An addition: a route that does not call it is unchanged but for the exposed header.
 - NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
   A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
   `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and

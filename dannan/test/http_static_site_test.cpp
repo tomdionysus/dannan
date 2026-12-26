@@ -274,6 +274,136 @@ TEST(StaticSite, ImmutableAssetsAndASinglePageAppsFallback) {
   EXPECT_EQ(site.ask("/elsewhere").result(), Status::not_found);
 }
 
+// 0.16.0 (5e), the maintainer's routing ruling: a refresh or hard link on any screen path answers the page, a path whose last
+// name carries a dot (a table orders.v2, a host name, a zone's trailing dot) or an encoded slash included; only what is missing under a
+// reserved name is 404. Red on develop: the fallback took only a path with no extension.
+StaticSiteOptions paged(const std::string& base) {
+  StaticSiteOptions options;
+  options.immutable_prefix = "/assets/";
+  options.page = SitePage{base, "%BASE%", {"assets", "api"}};
+  return options;
+}
+
+TEST(StaticSite, ADottedDeepPathOnRefreshAnswersThePage) {
+  Site site(paged("/ui/"));
+  const std::string page = "<html>home</html>";
+  for (const auto* path : {"/ui/", "/ui/tables/orders.v2", "/ui/hosts/db1.example.org/status",
+                           // A trailing dot is a name, never a file's extension.
+                           "/ui/zones/example.com.",
+                           // An encoded slash (an RFC 2317 reverse zone) stays in one name, and is never read as a separator into a reserved one.
+                           "/ui/zones/0%2F25.2.0.192.in-addr.arpa.", "/ui/assets%2Fgone.3f2a.js", "/ui/assets%2Fapp.3f2a.js",
+                           // "..." (the DNS root zone) is an ordinary name.
+                           "/ui/zones/...",
+                           // A trailing slash opens the same screen, with no redirect.
+                           "/ui/zones/example.com./",
+                           // Only the first name is reserved, and no other file is served.
+                           "/ui/tables/assets/gone.js", "/ui/data.bin", "/ui/docs/", "/ui/index.html"}) {
+    const auto answer = site.ask(path);
+    EXPECT_EQ(answer.result(), Status::ok) << path;
+    EXPECT_EQ(answer.body(), page) << path;
+    EXPECT_EQ(answer[bhttp::field::content_type], "text/html; charset=utf-8") << path;
+    EXPECT_EQ(answer[bhttp::field::cache_control], "no-cache") << path;
+  }
+  // A method other than GET or HEAD on a screen's path is 405, never the page.
+  const auto posted = site.ask("/ui/zones/example.com.", "Content-Length: 0\r\n", "POST");
+  EXPECT_EQ(posted.result(), Status::method_not_allowed);
+  EXPECT_EQ(posted[bhttp::field::allow], "GET, HEAD");
+  const auto head = site.ask("/ui/tables/orders.v2", {}, "HEAD");
+  EXPECT_EQ(head.result(), Status::ok);
+  EXPECT_EQ(head[bhttp::field::content_length], std::to_string(page.size()));
+}
+
+TEST(StaticSite, AReservedNameUnderAPageAnswersItsFileOr404) {
+  Site site(paged("/ui/"), "/", [](const std::filesystem::path& root) { write_file(root / "assets" / "index.html", "listing"); });
+  const auto asset = site.ask("/ui/assets/app.3f2a.js");
+  EXPECT_EQ(asset.body(), "console.log(1)");
+  EXPECT_EQ(asset[bhttp::field::cache_control], "public, max-age=31536000, immutable");
+  for (const auto* path : {"/ui/assets/gone.3f2a.js", "/ui/assets", "/ui/assets/", "/ui/api/v1/nope", "/ui/assets/x%2Fapp.3f2a.js", "/outside", "/uix/", "/"})
+    EXPECT_EQ(site.ask(path).result(), Status::not_found) << path;
+  EXPECT_EQ(site.ask("/ui/api/v1/nope", "Content-Length: 0\r\n", "POST").result(), Status::not_found);
+}
+
+TEST(StaticSite, AHostAnswersWhatIsMissingUnderAReservedNameItself) {
+  auto options = paged("/ui/");
+  options.page->missing = [](std::shared_ptr<Exchange> exchange) { exchange->respond_json(Status::not_found, json::object{{"error", "own"}}); };
+  Site site(std::move(options));
+  for (const auto* path : {"/ui/api/v1/nope", "/ui/assets/gone.js", "/ui/assets/x%2Fy.js"}) EXPECT_EQ(site.ask(path).body(), R"({"error":"own"})") << path;
+  EXPECT_EQ(site.ask("/ui/assets/app.3f2a.js").body(), "console.log(1)");
+  EXPECT_EQ(site.ask("/ui/screen").body(), "<html>home</html>");
+}
+
+TEST(StaticSite, APagesBaseWithoutItsLastSlashRedirectsToIt) {
+  Site site(paged("/ops/ui/"));
+  const auto plain = site.ask("/ops/ui");
+  EXPECT_EQ(plain.result(), Status::temporary_redirect);
+  EXPECT_EQ(plain[bhttp::field::location], "/ops/ui/");
+  EXPECT_EQ(site.ask("/ops/ui?from=a%20b")[bhttp::field::location], "/ops/ui/?from=a%20b");
+  EXPECT_EQ(site.ask("/ops").result(), Status::not_found);
+}
+
+TEST(StaticSite, APagesBaseIsFilledInAndItsETagIsOfTheBytesSent) {
+  const auto write = [](const std::filesystem::path& root) { write_file(root / "index.html", "<base href=\"%BASE%\"><script src=\"%BASE%assets/a.js\">"); };
+  Site root(paged("/"), "/", write);
+  Site under(paged("/ui/"), "/", write);
+  const auto at_root = root.ask("/any");
+  const auto at_ui = under.ask("/ui/any");
+  EXPECT_EQ(at_root.body(), "<base href=\"/\"><script src=\"/assets/a.js\">");
+  EXPECT_EQ(at_ui.body(), "<base href=\"/ui/\"><script src=\"/ui/assets/a.js\">");
+  EXPECT_NE(at_root[bhttp::field::etag], at_ui[bhttp::field::etag]);
+  // Every screen is the same page, so one's ETag is good for another.
+  const std::string etag(at_ui[bhttp::field::etag]);
+  EXPECT_EQ(under.ask("/ui/other", "If-None-Match: " + etag + "\r\n").result(), Status::not_modified);
+  EXPECT_EQ(under.ask("/ui/other", {}, "HEAD")[bhttp::field::content_length], std::to_string(at_ui.body().size()));
+  // A page rewritten in place is served new at once.
+  write_file(under.dir.path() / "index.html", "new at %BASE%");
+  EXPECT_EQ(under.ask("/ui/any", "If-None-Match: " + etag + "\r\n").body(), "new at /ui/");
+}
+
+TEST(StaticSite, APageWhoseFileIsGoneOrCannotBeReadSaysSo) {
+  Site site(paged("/ui/"));
+  std::filesystem::remove(site.dir.path() / "index.html");
+  EXPECT_EQ(site.ask("/ui/any").result(), Status::not_found);
+  std::filesystem::create_directory(site.dir.path() / "index.html");
+  EXPECT_EQ(site.ask("/ui/any").result(), Status::internal_server_error);
+}
+
+TEST(StaticSite, ABaseThatIsNotOneStopsTheSiteAtItsStart) {
+  test::TempDir dir;
+  storage::PosixFileSystem disk;
+  write_file(dir.path() / "index.html", "page");
+  for (const auto* base : {"", "ui", "/ui", "ui/", "//", "/ui//", "/a//b/", "/./", "/a/../", "/a b/", "/a%20b/", "/a\"b/", "/a<b/", "/a?b/"}) {
+    auto options = paged(base);
+    options.root = dir.path();
+    EXPECT_THROW((StaticSite{options, disk}), std::invalid_argument) << base;
+  }
+  for (const auto* base : {"/", "/ui/", "/a.b/c_d/~e-F9/", "/.../"}) {
+    auto options = paged(base);
+    options.root = dir.path();
+    const StaticSite site(options, disk);
+    Router router;
+    EXPECT_THROW(site.add_routes(router, "/other"), std::invalid_argument) << base;
+    site.add_routes(router);
+  }
+}
+
+// The site added first, and a service's catch-all after it: the service's own 404, and the page for the rest.
+TEST(StaticSite, APageGivesWayToRoutesAddedAfterIt) {
+  test::TempDir dir;
+  storage::PosixFileSystem disk;
+  write_file(dir.path() / "index.html", "page");
+  auto options = paged("/");
+  options.root = dir.path();
+  Router router;
+  StaticSite(options, disk).add_routes(router);
+  router.add(Verb::get, "/v1/{path...}", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  const auto service = router.match(Verb::get, {"v1", "nope"}, {});
+  ASSERT_NE(service.route, nullptr);
+  EXPECT_EQ(service.route, &router.routes.front());
+  const auto screen = router.match(Verb::get, {"tables", "v1"}, {});
+  ASSERT_NE(screen.route, nullptr);
+  EXPECT_EQ(screen.route, &router.last.front());
+}
+
 TEST(StaticSite, ItsBoundsAreHeldAtLoad) {
   test::TempDir dir;
   storage::PosixFileSystem disk;
