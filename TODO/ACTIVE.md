@@ -54,10 +54,13 @@ everything below.
   3. The admin spread and page base ("Include them", the maintainer, relayed): 443 named tests passed
      (build/named-kit.log); the whole suite is running (build/gate-kit.log); then the breaks
      (build/kit-breaks-remote.sh, on the machine that holds the built tree), then two squashes onto develop.
-  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares off
-     develop: the scheduler's red is written (d6aabce6,
-     `Scheduler.BackgroundWorkHasItsTenthUnderASteadyForeground`), not yet run; no code. Reds first: the scheduler (dannan/net/scheduler.h, tests net_scheduler_test.cpp),
-     the worker pool, the retained-memory ledger, the link's send order (dannan/net/outbound.h), agreement reads by class.
+  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares
+     (66900aca). Reds written, NONE yet run:
+     `Scheduler.BackgroundWorkHasItsTenthUnderASteadyForeground` (queued, claim name "shares", build/shares-wait.log, then
+     build/red-shares-scheduler.log), `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`,
+     `Outbound.BackgroundWorkHasItsTenthOfTheLinkUnderASteadyForeground`, `Outbound.TheShareOfTheLinkIsCountedInBytes`,
+     `RetainedMemory.ForegroundLeavesTheBackgroundFloors`. `RetainedMemoryLedger::set_floors` stores the floors and
+     applies nothing yet. Still to write: agreement reads by class (two), then the code.
   5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
