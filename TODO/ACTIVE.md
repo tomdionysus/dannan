@@ -36,6 +36,20 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
+**THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
+exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
+everything below.
+- **Pushed:** develop and the six live feature branches match on both remotes, main and the tags too. The other local
+  branches (scratch, landed, or diverged from an old copy on the forge) are not pushed, nor checked one by one for unlanded work.
+- **What the forge needs from Dannan, as sent, waiting for the coordinating session's word:** (1) a released 0.16.0, since
+  Dagda's step 7, which shrinks the forge's control store, ships in Dagda 0.9.0, pinned to it; (2) before it, (g6), the slow
+  heal after a short split, whose red is written and not run: next; (3) what Dagda or Ilmarinen name as blocking, then
+  the release gate and the maintainer's fresh yes for the tag.
+- **Asked of Dagda, through the coordinating session:** does step 7 need the agreed list served (then steps 1 and 2, and
+  the founding that keeps older nodes out, are on the path) or today's roster; does 0.9.0 still need (g5).
+- **To pause, proposed:** the model of 4.7 (stopped), the admin kit and page base, `UserStore`, and steps 1 and 2 if
+  Dagda needs only today's roster. In hand and finishing: step 1's mended tests and two breaks, the kit's named tests.
+
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
   collection of kludges", "So, STOP all development") and ruled on the cluster model in thirty-one rounds until every
@@ -79,7 +93,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   after it, each given seven minutes (run 12): nine found broken, one is the rule itself, and six ran out of time, which
   is neither a pass nor a finding: `drop_counts_lower_ballot_copy`, `drop_counts_offer_not_whole`,
   `accept_at_floor_again`, `learning_refused_at_floor`, `tell_ignores_floor`, and `seen_outlives_incarnation` again.
-  Those six run again with thirty minutes each (build/model-run13.log); what is still unfinished then needs a case picked for it. **Entry 117 runs:**
+  A longer run of those six was begun and stopped for the forge (build/model-remote13.sh starts it again). **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
   `drop_while_opening` is found broken in 2562214 states. Then: a carried
@@ -104,7 +118,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   completes a step left half done; a vote its disk would not keep is not given) is written with its tests (ad5d4172).
   `dannan/cluster/chain_wire.h` (a step's ask, and the question each member asks every other at a heartbeat, with their
   answers; message numbers 39, 40, 125 and 126) is written with its tests, and the member asks, answers and hears that
-  question. None but the first file is building yet (build/named-chain.log, the tree of 45ba6185); then the branch's tip. The tests were written with the code, so each rule is still to be
+  question. The tree of 45ba6185 is built and its named tests passed, 23 of 23 (build/named-chain.log); what came after it, to the branch's tip e34aec07, is not compiled. The tests were written with the code, so each rule is still to be
   seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
   classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
   The driver
@@ -1839,6 +1853,9 @@ once they are on apt.
 
 ## Decisions
 
+- **A test's set of two has a known first member (2026-12-26).** Node ids are random, and by the deciding rule the lower
+  of two decides, so a test that does not fix the order passes or fails by luck. A set of two may also answer a change
+  as made while only its first member holds it; the second is still sent its copy, and a test waits for that copy.
 - **Who finishes a step left half done (2026-12-26).** Any member that sees a vote out of its newest version gives the
   proposer between one and two heartbeats, at random, then completes the step itself. Reason: 4.6 asks this of a member
   whose lease cannot be renewed; doing it always needs no lease, is safe by the step's own count, and leaves nothing
