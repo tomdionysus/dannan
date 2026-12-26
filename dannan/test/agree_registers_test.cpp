@@ -1852,7 +1852,7 @@ TEST(Recovery, OneReplicaOfThreeIsNotEnoughToKnowTheNames) {
   Recovered into;
   const auto out = recovered(world, cluster, 2, into, 30000ms);
   EXPECT_FALSE(out.committed);
-  EXPECT_NE(out.why.find("1 of the 2 replicas needed"), std::string::npos) << out.why;
+  EXPECT_NE(out.why.find("1 of the 2 other replicas answered"), std::string::npos) << out.why;
   EXPECT_FALSE(cluster.store(2).ready());
 }
 
@@ -3529,7 +3529,7 @@ TEST(Recovery, ASecondMoveLeftUnfinishedWithItsMoverLostWaitsAndSaysSo) {
   Recovered into;
   const auto out = recovered(world, cluster, lost, into, 20000ms);
   EXPECT_FALSE(out.committed);
-  EXPECT_NE(out.why.find("1 of the 2 replicas needed answered for its names"), std::string::npos) << out.why;
+  EXPECT_NE(out.why.find("1 of the 2 other replicas answered for its names"), std::string::npos) << out.why;
   EXPECT_FALSE(cluster.store(lost).ready());
   EXPECT_FALSE(cluster.store(lost).slot(0));
 }
@@ -3638,7 +3638,7 @@ TEST(Recovery, NoReplicaAnsweringEndsItSayingSo) {
   const auto out = recovered(world, cluster, 2, into, 30000ms);
   EXPECT_FALSE(out.committed);
   EXPECT_NE(out.why.find("slot 0"), std::string::npos) << out.why;
-  EXPECT_NE(out.why.find("0 of the 2 replicas needed"), std::string::npos) << out.why;
+  EXPECT_NE(out.why.find("0 of the 2 other replicas answered"), std::string::npos) << out.why;
   EXPECT_FALSE(cluster.store(2).ready());
 }
 

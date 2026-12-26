@@ -456,13 +456,15 @@ Run simulate(uint64_t seed, Mode mode) {
     prepare.names = {agree::Name{'c'}};
     const auto payload = agree::encode(agree::PrepareMessage{Cluster::space, prepare, table});
     auto promised = std::make_shared<std::vector<agree::NameState>>();
+    auto from = std::make_shared<std::vector<identity::NodeId>>();
     for (const size_t to : {2, 3, 4})
-      cluster.call(r, to, net::message::agree_prepare, payload, 500ms, [&, promised, set, prepare, r](std::optional<net::Bytes> reply, std::string) {
-        if (!reply || promised->size() >= set.majority()) return;
+      cluster.call(r, to, net::message::agree_prepare, payload, 500ms, [&, promised, from, set, prepare, r, to](std::optional<net::Bytes> reply, std::string) {
+        if (!reply || set.may_decide(*from)) return;
         const auto answer = agree::decode_prepare_answer(*reply);
         if (answer.refused || answer.states.size() != 1) return;
         promised->push_back(answer.states[0]);
-        if (promised->size() < set.majority()) return;
+        from->push_back(cluster.id(to));
+        if (!set.may_decide(*from)) return;
         // The highest of its own majority's answers, changed.
         const auto base = std::max_element(promised->begin(), promised->end(), [](const auto& a, const auto& b) { return a.accepted < b.accepted; });
         agree::Accept accept;
@@ -643,13 +645,13 @@ Run grow(uint64_t seed) {
   // Every slot is on the five at a majority of them.
   const auto five = agree::ReplicaSet::of(cluster.ids(), cluster.size() - 1);
   for (agree::Slot slot = 0; slot < Cluster::slots; ++slot) {
-    size_t holding = 0;
+    std::vector<identity::NodeId> holding;
     for (size_t i = 0; i < cluster.size(); ++i) {
       const auto record = cluster.store(i).slot(slot);
-      if (record && record->served == five) ++holding;
+      if (record && record->served == five) holding.push_back(cluster.id(i));
     }
-    if (holding < five.majority()) {
-      run.violation = "slot " + std::to_string(slot) + " is on the five at only " + std::to_string(holding) + " nodes";
+    if (!five.may_decide(holding)) {
+      run.violation = "slot " + std::to_string(slot) + " is on the five at only " + std::to_string(holding.size()) + " nodes";
       return finished(run, invariants);
     }
   }

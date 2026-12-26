@@ -1437,7 +1437,7 @@ TEST(RegistersTxnEvidence, ACommittedOneNamesAMajorityThatTookItAndEveryReplicaO
   auto registers = t.on(0);
   const auto out = t.ran([&](auto done) { registers.transact({a, b}, all_appended, 5000ms, t.executor(), done); });
   ASSERT_TRUE(out.committed) << out.why;
-  EXPECT_GE(out.accepted.size(), t.cluster.genesis().majority());
+  EXPECT_TRUE(t.cluster.genesis().may_decide(out.accepted));
   EXPECT_EQ(all_said(out), in_order(t.cluster.genesis().nodes));
 }
 

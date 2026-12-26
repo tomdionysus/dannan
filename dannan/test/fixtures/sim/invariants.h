@@ -184,8 +184,9 @@ class Invariants {
         if (other.chosen && ballot < state.accepted && !_options.advances(other.value, at.value))
           return fail(i, text(key) + " accepted at " + text(state.accepted) + " a value that does not advance the value chosen at " + text(ballot));
     if (at.chosen || !at.set) return;
-    const auto in_set = std::count_if(at.acceptors.begin(), at.acceptors.end(), [&](size_t a) { return at.set->contains(_cluster.id(a)); });
-    if (static_cast<size_t>(in_set) >= at.set->majority()) chose(i, key, state.accepted, at);
+    std::vector<identity::NodeId> holding;
+    for (const auto a : at.acceptors) holding.push_back(_cluster.id(a));
+    if (at.set->may_decide(holding)) chose(i, key, state.accepted, at);
   }
 
   // `ballot` of `key` is chosen: every value accepted above it must advance it, and every chosen

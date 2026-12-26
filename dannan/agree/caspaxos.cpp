@@ -28,6 +28,18 @@ ReplicaSet ReplicaSet::of(std::vector<identity::NodeId> nodes, uint64_t version)
 
 bool ReplicaSet::contains(const identity::NodeId& node) const noexcept { return std::binary_search(nodes.begin(), nodes.end(), node); }
 
+namespace {
+
+auto is_in(const std::vector<identity::NodeId>& nodes) {
+  return [&nodes](const identity::NodeId& node) { return std::find(nodes.begin(), nodes.end(), node) != nodes.end(); };
+}
+
+}  // namespace
+
+bool ReplicaSet::may_decide(const std::vector<identity::NodeId>& answered) const { return may_decide(is_in(answered)); }
+
+bool ReplicaSet::may_block(const std::vector<identity::NodeId>& with) const { return may_block(is_in(with)); }
+
 std::vector<Ballot> descend(const Ballot& ballot, const std::vector<Ballot>& of) {
   std::vector<Ballot> out{ballot};
   if (ballot.zero()) return out;
@@ -746,11 +758,7 @@ bool Attempt::counted(const identity::NodeId& from) {
 }
 
 bool Attempt::enough(const std::vector<identity::NodeId>& nodes) const {
-  const auto count = [&nodes](const ReplicaSet& set) {
-    return static_cast<size_t>(std::count_if(nodes.begin(), nodes.end(), [&set](const identity::NodeId& node) { return set.contains(node); }));
-  };
-  if (count(_prepare.set) < _prepare.set.majority()) return false;
-  return !_prepare.to || count(*_prepare.to) >= _prepare.to->majority();
+  return _prepare.set.may_decide(nodes) && (!_prepare.to || _prepare.to->may_decide(nodes));
 }
 
 void Attempt::refuse(const identity::NodeId& from, const Refusal& refusal) {
@@ -779,12 +787,8 @@ void Attempt::refuse(const identity::NodeId& from, const Refusal& refusal) {
       return;
     }
   }
-  // Too many refusals for a majority of either set.
-  const auto refusers = [this](const ReplicaSet& set) {
-    return static_cast<size_t>(std::count_if(_refusers.begin(), _refusers.end(), [&set](const identity::NodeId& node) { return set.contains(node); }));
-  };
-  const auto lost = [&refusers](const ReplicaSet& set) { return refusers(set) > set.nodes.size() - set.majority(); };
-  if (lost(_prepare.set) || (_prepare.to && lost(*_prepare.to))) {
+  // Too many refusals for either set to decide.
+  if (_prepare.set.may_block(_refusers) || (_prepare.to && _prepare.to->may_block(_refusers))) {
     if (_pending_elsewhere && _pending_count == _refusers.size()) _serving = _pending_elsewhere;
     _phase = Phase::refused;
   }
@@ -1063,10 +1067,10 @@ std::optional<Accept> Attempt::gather() {
     for (size_t i = 0; i < count; ++i) {
       const auto& at = _bases[i].changed_at;
       if (at.zero()) continue;
-      size_t holding = 0;
+      std::vector<identity::NodeId> holding;
       for (size_t a = 0; a < _per_name[i].size(); ++a)
-        if (_per_name[i][a].changed_at == at && _prepare.set.contains(_from[i][a])) ++holding;
-      _adopted[i] = holding < _prepare.set.majority() ? 1 : 0;
+        if (_per_name[i][a].changed_at == at) holding.push_back(_from[i][a]);
+      _adopted[i] = _prepare.set.may_decide(holding) ? 0 : 1;
     }
   // Value-less: a base that holds a value is fetched, by its ballot, from a promiser that
   // answered holding exactly that ballot. One that holds none (never written, or a
@@ -1334,10 +1338,9 @@ std::vector<identity::NodeId> Attempt::due() {
   std::vector<identity::NodeId> out;
   if (!_accept || (_phase != Phase::accepting && _phase != Phase::committed)) return out;
   const auto& old = _prepare.set;
-  const auto taken =
-      static_cast<size_t>(std::count_if(_accepted.begin(), _accepted.end(), [&old](const identity::NodeId& node) { return old.contains(node); }));
+  const bool taken = old.may_decide(_accepted);
   for (const auto& node : _recipients)
-    if ((old.contains(node) || taken >= old.majority()) && std::find(_sent.begin(), _sent.end(), node) == _sent.end()) out.push_back(node);
+    if ((old.contains(node) || taken) && std::find(_sent.begin(), _sent.end(), node) == _sent.end()) out.push_back(node);
   _sent.insert(_sent.end(), out.begin(), out.end());
   return out;
 }

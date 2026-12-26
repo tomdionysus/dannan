@@ -1064,7 +1064,7 @@ TEST(Stepwise, ACommittedOneNamesAMajorityThatTookItAndEveryReplicaOnce) {
   ASSERT_TRUE(txn);
   const auto out = t.commit(*txn, {0, 1, 3}, t.resolver(), 5'000'000).first;
   ASSERT_TRUE(out.committed) << out.why;
-  EXPECT_GE(out.accepted.size(), t.cluster.genesis().majority());
+  EXPECT_TRUE(t.cluster.genesis().may_decide(out.accepted));
   auto all = out.accepted;
   all.insert(all.end(), out.refused.begin(), out.refused.end());
   all.insert(all.end(), out.silent.begin(), out.silent.end());

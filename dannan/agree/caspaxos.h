@@ -15,8 +15,10 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "dannan/cluster/deciding.h"
 #include "dannan/export.h"
 #include "dannan/identity/node_id.h"
 
@@ -55,7 +57,19 @@ struct DANNAN_API ReplicaSet {
 
   // Sorted and deduplicated; throws std::invalid_argument for an empty set.
   static ReplicaSet of(std::vector<identity::NodeId> nodes, uint64_t version);
-  size_t majority() const noexcept { return nodes.size() / 2 + 1; }
+  /// Whether the members `answered` says yes to may decide for the set: more than half, or exactly half
+  /// with the set's first member (cluster/deciding.h). `nodes` has one order on every node.
+  template <typename Answered>
+  bool may_decide(Answered answered) const {
+    return cluster::may_decide(nodes, std::move(answered));
+  }
+  /// Whether every part of the set that may decide has a member `with` says yes to.
+  template <typename With>
+  bool may_block(With with) const {
+    return !may_decide([&with](const identity::NodeId& node) { return !with(node); });
+  }
+  bool may_decide(const std::vector<identity::NodeId>& answered) const;
+  bool may_block(const std::vector<identity::NodeId>& with) const;
   bool contains(const identity::NodeId& node) const noexcept;
 };
 

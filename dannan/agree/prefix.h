@@ -22,7 +22,7 @@ inline constexpr size_t max_revision = 65;
 struct DANNAN_API PrefixMerged {
   Ballot forget_floor;               ///< The highest told.
   std::vector<PrefixEntry> entries;  ///< Each name's highest accepted, in byte order, without what a revision leaves out.
-  std::vector<Name> uncertain;       ///< Names whose highest fewer than `majority` answers hold: perhaps never committed.
+  std::vector<Name> uncertain;       ///< Names whose highest is held by too few of those that answered to decide: perhaps never committed.
 };
 
 /// Whether `name` begins with `prefix`. An empty prefix is of every name.
@@ -34,8 +34,8 @@ DANNAN_API PrefixHeld held_under(const Held& loaded, uint64_t version);
 /// The highest ballot promised or accepted of any of them, whatever set it counts for (Held::under).
 DANNAN_API Ballot highest_under(const Held& loaded);
 
-/// Puts acceptors' answers together.
-DANNAN_API PrefixMerged merge(const std::vector<PrefixHeld>& answers, size_t majority);
+/// Puts acceptors' answers together: `answers[i]` is that of `from[i]`, a member of `set`.
+DANNAN_API PrefixMerged merge(const std::vector<identity::NodeId>& from, const std::vector<PrefixHeld>& answers, const ReplicaSet& set);
 
 /// The revision of a prefix in a slot: a version byte, then the hash of the prefix, the slot, its forget floor and
 /// each name's changed_at, in one encoding. Compared for equality only. Left out: Dannan's reserved names, a name

@@ -2014,7 +2014,7 @@ TEST(TransactEvidence, ACommittedOneNamesAMajorityThatTookItAndEveryReplicaOnce)
     return made;
   });
   ASSERT_TRUE(out.committed) << out.why;
-  EXPECT_GE(out.accepted.size(), t.cluster.genesis().majority());
+  EXPECT_TRUE(t.cluster.genesis().may_decide(out.accepted));
   EXPECT_EQ(all_said(out), in_order(t.cluster.genesis().nodes));
 }
 
