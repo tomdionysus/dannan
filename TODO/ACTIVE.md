@@ -68,7 +68,9 @@ everything below.
      in COMPLETED.md. Follow their hosted CI: develop's own cluster headers and the kit were first built together there.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares
      (27a2b5df). Its five reds ran red as meant, 109 others passed (build/red-shares.log). The code for the turns, the
-     link and the ledger's floors is written and in its first build (build/shares-first.log); expected red there: only the
+     link and the ledger's floors had its first build: 150 PASSED, 3 FAILED (build/shares-first.log, 23:05Z). One was NOT
+     expected, `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`: find why before going on. Since then `Shares`,
+     `Demand`, `ShareConfig`, the gates' and the ledger's `set_shares` are written (not compiled, no tests yet). Expected: only the
      two class tests, `Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` and
      `RouteTable.AgreementsRoundsTravelInAnyClassOnControlAlone`. Since that build began the class is carried (96ea4b71, not
      compiled): `Agreement::Call` and `Core::send` take it, a read's and a catch-up's `Run` sends its prepares, fetches and
@@ -663,7 +665,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     `acquire`'s own bound (read before the lock today) take the floors off, so an impossible ask is refused at once.
   - One test to loosen before it can be green: `Outbound.BackgroundWorkHasItsTenthOfTheLinkUnderASteadyForeground`
     wants exactly a tenth, and a first fragment carries 8 bytes less: allow one fragment, as its neighbour does.
-  - Then `Shares`, `Demand` and `ShareConfig`, the node's wiring, the buffer pool's lease, the figures.
+  - The node-wide API: `Shares(ShareConfig, changed)`, `now()` without a lock, `demand(WorkClass, name)`, `asked()` for the
+    figures; written in dannan/sched/shares.h and shares.cpp. Loader's share is settled first, speculative keeps at least its
+    configured one. The queues PULL (`const sched::Shares*`, null for the defaults): `OutboundQueue` through
+    `SessionOptions`, the client and the server; `RequestScheduler`; `WorkerPool`. The gates and the ledger are PUSHED from
+    `changed`. OPEN: foreground's `ceiling()` falls as the floors rise, so a rise to the bound could refuse a large message for
+    good. `fit_memory_limit` and `prepared` (node.cpp) must leave foreground room for `max_message_bytes` at the bound, or
+    refuse naming the setting, and `BudgetNoun::declare` must hold the floors back too.
+  - Then the node's wiring and config, `Context::shares()`, the buffer pool's lease, the figures, docs, the NOTICE.
   (g6) RED WRITTEN, feature/split-heal-time 856ab583 (build/wt-g6): SimNodes.ASplitShorterThanTheExchangeBudget
   HealsWithinDeadAfter, 3 nodes, {0} cut off 2.7 s, then everyone knows everyone within dead_after (2 s), seeds 1
   to 10, each seed's figure printed. The same test on 0.14.2 in build/wt-g6-0142 (uncommitted, the bar). To run
@@ -1954,6 +1963,10 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-26, how the shares reach what divides by them (this session's, writing (g5)).** Shares are thousandths; neither
+  may be 0, and the bound is under 1000, since at the whole foreground would stop. `changed` is called under the shares' own
+  lock, so two changes are never told out of order. A gate keeps its configured weights while they give a class more than its
+  share; the default 95 to 5 is under the tenth, so by default the gates' background time doubles: said in the NOTICE.
 - **2026-12-26, the three projects carry on until nothing is left (the maintainer, relayed by the coordinating session: "No
   need for CLEAR. Dannan, Dagda and Ilmarinen are to continue until there is no work to do.").** Each step is committed,
   merged and pushed as it lands, and the next begins without asking. A tag still needs his fresh yes.
