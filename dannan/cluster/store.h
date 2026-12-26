@@ -267,6 +267,9 @@ struct Start {
   Bytes stamp;
   /// The store's count of votes when that start began.
   uint64_t count = 0;
+  /// Whether the stamp was shown to any peer: kept, durably, before the start's first send. A start
+  /// never shown is remembered by no peer, so the engine need not keep it past the next start.
+  bool shown = false;
   bool operator==(const Start&) const = default;
 };
 
@@ -281,7 +284,9 @@ struct StoreMark {
   /// never voted from.
   uint64_t incarnation = 0;
   /// The starts remembered, oldest first, the present one last. The engine shortens the list; a
-  /// store keeps the list it was last given.
+  /// store keeps the list it was last given, whatever its length. It has no fixed bound: the engine
+  /// keeps every start from the lowest one it last heard a member of the list remember, so it grows
+  /// while a member is away and shrinks when that member is heard or leaves the list.
   std::vector<Start> starts;
   /// The votes and acknowledgements durably given. It is read for one thing: a peer that remembers
   /// a higher count than the store holds shows that the store was put back from a copy. So a count
