@@ -1168,6 +1168,57 @@ TEST(Registers, ANodeOutsideTheSetIsRefusedSayingSo) {
   EXPECT_NE(out.why.find("not in the replica set"), std::string::npos) << out.why;
 }
 
+// A space no node serves yet (a cluster not founded: the slot's set has no member). A change that would be
+// forwarded, and a page of names, are refused saying that, not as a refusal by a member that ends in nothing; and
+// no node is asked.
+struct Unserved {
+  boost::asio::io_context io;
+  test::SteppedTime time;
+  size_t asked = 0;
+  // A table as it is before any founding: its genesis set is empty.
+  Agreement agreement{io.get_executor(),
+                      node(1),
+                      node(7),
+                      Agreement::Table{},
+                      [this](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
+                             std::function<void(std::optional<net::Bytes>, std::string)>) { ++asked; },
+                      [](const identity::NodeId&, const std::string&) { return true; },
+                      &time};
+  Registers registers{agreement, "unfounded", &time};
+};
+
+TEST(Registers, AForwardedChangeWhereNoNodeServesTheSlotSaysSo) {
+  Unserved u;
+  std::optional<Outcome> out;
+  u.registers.apply(RegisterOp::set(Name{'k'}, reply("v")), 5000ms, u.io.get_executor(), [&](Outcome outcome) { out = std::move(outcome); });
+  u.io.poll();
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->declined);
+  EXPECT_FALSE(out->unknown);
+  EXPECT_EQ(u.asked, 0u);
+  EXPECT_NE(out->why.find("no node serves slot"), std::string::npos) << out->why;
+  EXPECT_EQ(out->why.find("no member made it"), std::string::npos) << out->why;
+  ASSERT_FALSE(out->why.empty());
+  EXPECT_NE(out->why.back(), ' ') << out->why;
+  ASSERT_TRUE(out->serving);
+  EXPECT_TRUE(out->serving->nodes.empty());
+}
+
+TEST(Registers, APageOfNamesWhereNoNodeServesTheSlotSaysSo) {
+  Unserved u;
+  std::optional<NamesPage> page;
+  u.registers.names(0, std::nullopt, 10, 5000ms, u.io.get_executor(), [&](NamesPage answer) { page = std::move(answer); });
+  u.io.poll();
+  ASSERT_TRUE(page);
+  EXPECT_FALSE(page->listed);
+  EXPECT_EQ(u.asked, 0u);
+  EXPECT_NE(page->why.find("no node serves slot"), std::string::npos) << page->why;
+  EXPECT_EQ(page->why.find("no member paged"), std::string::npos) << page->why;
+  ASSERT_FALSE(page->why.empty());
+  EXPECT_NE(page->why.back(), ' ') << page->why;
+}
+
 // Register forwarding (0.16.0): a node outside the slot's set has a member make its change, carried as
 // data. Five nodes, every slot founded onto 2, 3 and 4; node 0 is outside, as a node that joined after
 // founding is.

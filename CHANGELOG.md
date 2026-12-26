@@ -34,6 +34,13 @@
   have the plain forget bury a lock another node took between the two; the conditional forget leaves it. Made
   twice it deletes no value, so a forwarded one moves on from a silent member as a compare-and-set does. A
   transaction's lock declines it as it does `forget`. See docs/guide/transactions.md.
+- Fixed, Aonbharr's finding: a node that waits says why once. A node of a cluster not yet founded tries the roster's
+  steps and the read of its agreed sequence every retry for as long as it runs, and each try wrote a line: two a
+  second, about 32 MB a node in seventeen hours. Now `placement::RosterDriver` says a step's reason once and again
+  only when the reason changes, and `placement::ServedGate` does the same for the read; the tries go on as
+  before, and `standing()` and `refused()` keep the newest reason. Each of those lines also ended in nothing: a
+  change forwarded from outside a slot's set, or a page of its names, named the last member's refusal, and a set
+  with no member has none. `agree::Registers::apply()` and `names()` now answer that no node serves the slot yet.
 - Fixed, Dagda's finding: a gossiped node record carries no signature and the roster kept the copy with the
   highest stamp, so a member, or a node whose clock once ran ahead, could pin another node's record (its address,
   adverts and failure domain) with a far-future stamp until the owner's wall passed it, and the roster file kept
