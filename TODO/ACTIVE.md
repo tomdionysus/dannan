@@ -77,6 +77,13 @@ everything below.
      `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`. Next: build and run those; a red by a break for
      each `FairTurns.*`, each new `RetainedMemory.*` test and that one; then `Shares`, `Demand`, `ShareConfig`, the node's
      wiring, the buffer pool's lease, figures, docs and the changelog's NOTICE (`Agreement::Call` changes too).
+  4b. **Lone-genesis recovery, ahead of the rest since 2026-12-26 22:55Z (the coordinating session asked: Dagda's founding
+     suite waits on it).** `feature/lone-genesis-recover` 5e7d93ae (develop merged in, not compiled; it was never gated, its
+     run of 25 Dec lost its machine). Queued: `build/lone-run.sh`, the whole suite (`build/lone-green.log`), then three breaks
+     (`build/lone-break-{count,mark,advert}.log`). Green: squash onto develop with `build/p1-invariant.txt` in the message,
+     tell Dagda and the coordinating session the commit. OWED TO STEP 1, before it lands: `Attempt::needed()` for a node
+     catching up assumes a majority decides. Where half of an even set with its first member decides, the others asked must
+     meet that half too, and a wiped first member of two cannot learn from its peer what it decided alone. Red first there.
   5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
      Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
      kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. Written
@@ -1934,6 +1941,9 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-26, the three projects carry on until nothing is left (the maintainer, relayed by the coordinating session: "No
+  need for CLEAR. Dannan, Dagda and Ilmarinen are to continue until there is no work to do.").** Each step is committed,
+  merged and pushed as it lands, and the next begins without asking. A tag still needs his fresh yes.
 - **2026-12-26, agents may commit, merge and push (the maintainer, relayed by the coordinating session: "No. Agents may
   commit, merge and push.").** Work lands on develop and goes to both remotes as it is ready, after the review steps already
   agreed: the cause to the coordinating session before a mend, the gate before develop. A tag still needs his fresh yes.
