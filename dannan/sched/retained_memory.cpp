@@ -119,10 +119,11 @@ bool RetainedMemoryLedger::within_floor_locked(WorkClass work, uint64_t bytes) c
   return bytes <= floor && held <= floor - bytes;
 }
 
-uint64_t RetainedMemoryLedger::kept_from_locked(WorkClass work) const noexcept {
+uint64_t RetainedMemoryLedger::kept_from_locked(WorkClass work, bool reclaimable) const noexcept {
   const auto untaken = [](uint64_t floor, uint64_t held) { return floor - std::min(floor, held); };
-  return (work == WorkClass::loader ? 0 : untaken(_loader_floor, _lower_durable - _speculative_durable)) +
-         (work == WorkClass::speculative ? 0 : untaken(_speculative_floor, _speculative_durable));
+  // Reclaimable bytes leave even their own class's floor alone, as they are no part of it.
+  return (work == WorkClass::loader && !reclaimable ? 0 : untaken(_loader_floor, _lower_durable - _speculative_durable)) +
+         (work == WorkClass::speculative && !reclaimable ? 0 : untaken(_speculative_floor, _speculative_durable));
 }
 
 // What every class shares is the capacity and the room outside control's reserve; a data lane's share and the
@@ -140,7 +141,7 @@ ClassWaits::Fit RetainedMemoryLedger::available_locked(WorkClass work, MemoryOwn
   if (!reclaimable && within_floor_locked(work, bytes)) return Fit::reserved_in_turn;
   // The floors are waited on as shared, so that small work passing by cannot starve a large waiter; a floor's
   // own work passes it. A data lane short only of its own share holds back nothing.
-  const auto kept = kept_from_locked(work);
+  const auto kept = kept_from_locked(work, reclaimable);
   if (kept > non_control - bytes - _used) return Fit::wait_shared;
   if (kept > share - bytes - _used) return Fit::wait_own;
   if (work == WorkClass::foreground) return Fit::fits;
@@ -151,15 +152,17 @@ ClassWaits::Fit RetainedMemoryLedger::available_locked(WorkClass work, MemoryOwn
     if (held + bytes <= _reassembly_reserve) return Fit::reserved;
   }
   if (work == WorkClass::speculative && _classes.waiting(WorkClass::loader)) return Fit::wait_shared;
-  if (reclaimable) return Fit::fits;
+  // Idle transfer buffers are reclaimable, yet stay out of foreground's reserve as durable work does: a foreground
+  // caller that never waits never has them shed.
+  if (reclaimable && owner != MemoryOwner::transfer_buffers) return Fit::fits;
   // Reassembly's exemption from the durable-lower budget is bounded by the
   // transport's own reassembly limits; the class reserves above still apply.
   if (owner == MemoryOwner::rpc_frame || owner == MemoryOwner::bulk_frame) return Fit::fits;
   const auto durable_lower = non_control - _foreground_reserve;
-  if (bytes > durable_lower || _lower_durable > durable_lower - bytes) return Fit::wait_own;
+  if (bytes > durable_lower || _lower_durable + _idle_buffers > durable_lower - bytes) return Fit::wait_own;
   if (work == WorkClass::loader) return Fit::fits;
   const auto speculative = durable_lower - _loader_reserve;
-  return bytes <= speculative && _speculative_durable <= speculative - bytes ? Fit::fits : Fit::wait_own;
+  return bytes <= speculative && _speculative_durable + _idle_buffers <= speculative - bytes ? Fit::fits : Fit::wait_own;
 }
 
 bool RetainedMemoryLedger::admissible_locked(WorkClass work, MemoryOwner owner, uint64_t bytes, bool reclaimable) const {
@@ -169,7 +172,9 @@ bool RetainedMemoryLedger::admissible_locked(WorkClass work, MemoryOwner owner, 
 std::vector<std::function<void()>> RetainedMemoryLedger::request_shedding_locked(WorkClass incoming) {
   std::vector<std::function<void()>> callbacks;
   for (auto& [_, allocation] : _allocations) {
-    if (!allocation.reclaimable || allocation.shed_requested || priority(allocation.work) >= priority(incoming)) continue;
+    if (!allocation.reclaimable || allocation.shed_requested) continue;
+    // Idle buffers go for a waiter of any class, their own included.
+    if (allocation.owner != MemoryOwner::transfer_buffers && priority(allocation.work) >= priority(incoming)) continue;
     allocation.shed_requested = true;
     ++_shed_requests;
     callbacks.push_back(allocation.shed);
@@ -185,6 +190,7 @@ RetainedMemoryLedger::Lease RetainedMemoryLedger::admit_locked(WorkClass work, M
   _owner_bytes[owner] += bytes;
   if (reclaimable) {
     _reclaimable += bytes;
+    if (owner == MemoryOwner::transfer_buffers) _idle_buffers += bytes;
   } else if (lower(work)) {
     _lower_durable += bytes;
     if (work == WorkClass::speculative) _speculative_durable += bytes;
@@ -210,16 +216,10 @@ std::optional<RetainedMemoryLedger::Lease> RetainedMemoryLedger::acquire(WorkCla
       [&](contract::Lock& held) DANNAN_NO_THREAD_SAFETY_ANALYSIS {
         auto callbacks = request_shedding_locked(work);
         if (callbacks.empty()) return false;
-        // Shedding runs a holder's code: never under the ledger's lock.
+        // Shedding runs a holder's code: never under the ledger's lock. Best effort: a lease not let go stays charged,
+        // and the waiter stays bounded by its deadline.
         held.unlock();
-        for (auto& callback : callbacks) {
-          try {
-            callback();
-          } catch (...) {
-            // Best effort: the still-live lease stays charged and the waiter
-            // stays bounded by its deadline.
-          }
-        }
+        run(callbacks);
         held.lock();
         return true;
       });
@@ -246,6 +246,15 @@ RetainedMemoryLedger::Attempt RetainedMemoryLedger::try_acquire_or_notify(WorkCl
   const auto bytes = charge(requested);
   Attempt attempt;
   contract::Lock lock(_mutex);
+  if (!_stopping && bytes <= ceiling(work, owner) && !admissible_locked(work, owner, bytes, false)) {
+    // As a waiter does: what may be shed is, before the retry is left to a release.
+    auto callbacks = request_shedding_locked(work);
+    if (!callbacks.empty()) {
+      lock.unlock();
+      run(callbacks);
+      lock.lock();
+    }
+  }
   if (_stopping || bytes > ceiling(work, owner)) {
     attempt.refused = true;
   } else if (admissible_locked(work, owner, bytes, false)) {
@@ -264,7 +273,7 @@ void RetainedMemoryLedger::run(std::vector<std::function<void()>>& retries) noex
     try {
       if (retry) retry();
     } catch (...) {
-      // A holder's retry posts its work; one that throws loses only its own wake.
+      // A holder's retry posts its work; one that throws loses only its own wake, or keeps its own lease.
     }
   }
 }
@@ -297,6 +306,7 @@ bool RetainedMemoryLedger::release_locked(uint64_t id) {
   if ((_owner_bytes[allocation.owner] -= allocation.bytes) == 0) _owner_bytes.erase(allocation.owner);
   if (allocation.reclaimable) {
     _reclaimable -= allocation.bytes;
+    if (allocation.owner == MemoryOwner::transfer_buffers) _idle_buffers -= allocation.bytes;
   } else if (lower(allocation.work)) {
     _lower_durable -= allocation.bytes;
     if (allocation.work == WorkClass::speculative) _speculative_durable -= allocation.bytes;

@@ -122,7 +122,9 @@ struct DANNAN_API RetainedMemoryStats {
 /// reserve both, so bulk transfers can never leave the control lane without room to read its
 /// heads, leases and calls (law 1).
 /// Reclaimable memory may borrow idle headroom only with a shed callback, which a higher class that
-/// would otherwise wait calls before waiting. Thread-safe.
+/// would otherwise wait calls before waiting. The buffer pool's idle buffers (reclaimable, as
+/// MemoryOwner::transfer_buffers) are shed for a waiter of any class, and keep out of foreground's and
+/// loader's reserves as durable bytes do (0.16.0). Thread-safe.
 class DANNAN_API RetainedMemoryLedger {
   /// @cond internal
   struct Anchor;
@@ -207,7 +209,8 @@ class DANNAN_API RetainedMemoryLedger {
   /// Never waits and never blocks a thread (0.14.0): a lease if `bytes` may be held now and no
   /// waiter ahead holds it back; if not, `retry` is kept and called once, after the next release,
   /// when a waiter leaves, or when the ledger stops, on that thread and outside the ledger's lock. It must not block: post the
-  /// retry to the holder's own executor. Refused at once, keeping nothing, for what could never
+  /// retry to the holder's own executor. Before the retry is kept, what may be shed for this class is (0.16.0): those
+  /// callbacks run here, on the caller's thread, so call this under no lock that a shed callback takes. Refused at once, keeping nothing, for what could never
   /// be held.
   Attempt try_acquire_or_notify(WorkClass, MemoryOwner, uint64_t bytes, std::function<void()> retry);
   /// Sets the bytes kept for loader and for speculative work (0.16.0, law 2's reserved share): foreground
@@ -270,7 +273,7 @@ class DANNAN_API RetainedMemoryLedger {
   // Whether `bytes` more stay within `work`'s own floor.
   bool within_floor_locked(WorkClass, uint64_t bytes) const noexcept DANNAN_REQUIRES(_mutex);
   // What the lower classes other than `work` have not yet taken of their floors.
-  uint64_t kept_from_locked(WorkClass) const noexcept DANNAN_REQUIRES(_mutex);
+  uint64_t kept_from_locked(WorkClass, bool reclaimable) const noexcept DANNAN_REQUIRES(_mutex);
   // Takes the retries waiting on a release, to call outside the lock.
   std::vector<std::function<void()>> take_retries_locked() DANNAN_REQUIRES(_mutex);
   static void run(std::vector<std::function<void()>>& retries) noexcept;
@@ -293,6 +296,8 @@ class DANNAN_API RetainedMemoryLedger {
   uint64_t _next_id DANNAN_GUARDED_BY(_mutex) = 1;
   uint64_t _used DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _reclaimable DANNAN_GUARDED_BY(_mutex) = 0;
+  // Of the reclaimable, the buffer pool's idle buffers.
+  uint64_t _idle_buffers DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _lower_durable DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _speculative_durable DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _loader_floor DANNAN_GUARDED_BY(_mutex) = 0;

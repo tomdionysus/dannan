@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <thread>
 #include <vector>
 
@@ -122,7 +123,8 @@ TEST(BufferPool, ItCountsWhyEachFreedBufferWasFreed) {
   pool.detach();
   pool.give(filled(16 * mib));
   EXPECT_EQ(pool.stats().freed_detached, 1u);
-  EXPECT_EQ(pool.stats().freed, pool.stats().freed_small + pool.stats().freed_bound + pool.stats().freed_ledger + pool.stats().freed_detached);
+  EXPECT_EQ(pool.stats().freed,
+            pool.stats().freed_small + pool.stats().freed_bound + pool.stats().freed_ledger + pool.stats().freed_shed + pool.stats().freed_detached);
 }
 
 TEST(BufferPool, WhatItHoldsStaysWithinItsBound) {
@@ -184,6 +186,50 @@ TEST(BufferPool, ABufferTheLedgerRefusesIsFreed) {
   EXPECT_LE(pool.stats().held_bytes, 64 * mib);
   EXPECT_GE(pool.stats().freed, 1u);
   EXPECT_EQ(ledger.stats().owner_bytes[MemoryOwner::transfer_buffers], pool.stats().held_bytes);
+}
+
+// Idle buffers are no part of speculative work's floor: they leave it free, and its own work still has it.
+TEST(BufferPool, IdleBuffersLeaveSpeculativeWorkItsFloor) {
+  RetainedMemoryLedger ledger(64 * mib, 8 * mib, 8 * mib, 8 * mib, 8 * mib, &ledger_clock);
+  ledger.set_floors(0, 16 * mib);
+  const auto foreground = ledger.try_acquire(WorkClass::foreground, MemoryOwner::hosted, 16 * mib);
+  ASSERT_TRUE(foreground);
+  BufferPool pool(256 * mib, mib, &ledger);
+  pool.give(filled(16 * mib));
+  pool.give(filled(16 * mib));
+  EXPECT_EQ(pool.stats().held_buffers, 1u);
+  EXPECT_EQ(pool.stats().freed_ledger, 1u);
+  EXPECT_TRUE(ledger.try_acquire(WorkClass::speculative, MemoryOwner::hosted, 16 * mib));
+}
+
+// A waiter for memory has the idle buffers freed, whether it waits on its thread or asks to be told, and whatever its
+// class: they are only kept while nothing needs the room.
+TEST(BufferPool, IdleBuffersAreFreedForAWaiter) {
+  for (const auto work : {WorkClass::foreground, WorkClass::loader, WorkClass::speculative}) {
+    for (const bool told : {false, true}) {
+      RetainedMemoryLedger ledger(64 * mib, 8 * mib, 8 * mib, 8 * mib, 8 * mib, &ledger_clock);
+      BufferPool pool(256 * mib, mib, &ledger);
+      pool.give(filled(16 * mib));
+      pool.give(filled(16 * mib));
+      ASSERT_EQ(pool.stats().held_buffers, 2u);
+      const auto lease = told ? ledger.try_acquire_or_notify(work, MemoryOwner::hosted, 32 * mib, [] {}).lease
+                              : ledger.acquire(work, MemoryOwner::hosted, 32 * mib, contract::Clock::now() + std::chrono::seconds(10));
+      EXPECT_TRUE(lease) << static_cast<int>(work) << (told ? " told" : " waiting");
+      EXPECT_EQ(pool.stats().held_bytes, 0u);
+      EXPECT_EQ(pool.stats().freed_shed, 2u);
+    }
+  }
+}
+
+// A pool that goes without detach() leaves the ledger its room, and nothing to ask for it back.
+TEST(BufferPool, APoolThatHasGoneLeavesTheLedgerItsRoom) {
+  RetainedMemoryLedger ledger(64 * mib, 8 * mib, 8 * mib, 8 * mib, 8 * mib, &ledger_clock);
+  {
+    BufferPool pool(256 * mib, mib, &ledger);
+    pool.give(filled(16 * mib));
+  }
+  EXPECT_EQ(ledger.stats().reclaimable_bytes, 0u);
+  EXPECT_TRUE(ledger.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::hosted, 40 * mib, [] {}).lease);
 }
 
 // A holder may give a buffer back after its node has gone: the pool, detached from the ledger,

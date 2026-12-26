@@ -12,7 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
+#include <memory>
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
@@ -45,6 +45,8 @@ struct DANNAN_API BufferPoolStats {
   uint64_t freed_bound = 0;
   /// Freed because the retained-memory ledger refused them.
   uint64_t freed_ledger = 0;
+  /// Idle ones freed because something waited for memory (0.16.0).
+  uint64_t freed_shed = 0;
   /// Freed because the pool was detached (its node had gone).
   uint64_t freed_detached = 0;
 };
@@ -62,7 +64,8 @@ struct DANNAN_API BufferPoolStats {
 /// glibc would keep for good, the small ones it reuses (Dagda's repair gate: idle frame buffers
 /// filled the pool and each 16 MiB extent given back was freed). Otherwise the one given back is
 /// freed. What it holds is charged to the retained-memory ledger as
-/// MemoryOwner::transfer_buffers, and a buffer the ledger refuses is freed. Buffers under the floor
+/// MemoryOwner::transfer_buffers, and a buffer the ledger refuses is freed. Idle buffers count towards
+/// no class's floor and are all freed when any class waits for memory (0.16.0). Buffers under the floor
 /// are never kept. A hosted system that keeps windows of large buffers of its own sizes them under
 /// bound() (Dagda's repair window: the bound less four extents), so what it gives back is kept.
 ///
@@ -86,6 +89,8 @@ class DANNAN_API BufferPool {
   /// @param reuse_factor a held buffer answers a take of at least 1 / reuse_factor of its size
   ///   (0.13.0, the audit: it was half); 1: only a take of its whole size, 0 is taken as 1.
   BufferPool(size_t bound_bytes, size_t floor_bytes, RetainedMemoryLedger* ledger = nullptr, size_t reuse_factor = 2);
+  /// Lets go of what it holds.
+  ~BufferPool();
   /// Not copyable: one pool, one set of blocks.
   BufferPool(const BufferPool&) = delete;
   /// Not copyable.
@@ -108,23 +113,20 @@ class DANNAN_API BufferPool {
   size_t floor() const { return _floor; }
 
  private:
-  struct Held {
-    Bytes buffer;
-    RetainedMemoryLedger::Lease lease;
-  };
+  struct Held;
+  // Apart from the pool, so that a ledger asking for its idle buffers back may call after it has gone.
+  struct State;
   // Past the bound: frees idle buffers smaller than `capacity`, smallest first, into `displaced`,
-  // if together they make room for it; otherwise frees nothing and says no.
-  bool make_room_locked(size_t capacity, std::vector<Held>& displaced) DANNAN_REQUIRES(_mutex);
+  // if together they make room for it; otherwise frees nothing and says no. The state's lock is held;
+  // the state being incomplete here, the analysis cannot be told so.
+  static bool make_room_locked(State& state, size_t bound, size_t capacity, std::vector<Held>& displaced) DANNAN_NO_THREAD_SAFETY_ANALYSIS;
+  // Frees every idle buffer: the ledger's, when something waits for memory.
+  static void shed(State& state);
 
   const size_t _bound;
   const size_t _floor;
   const size_t _reuse_factor;
-  mutable contract::Mutex _mutex;
-  RetainedMemoryLedger* _ledger DANNAN_GUARDED_BY(_mutex);
-  bool _detached DANNAN_GUARDED_BY(_mutex) = false;
-  // By capacity.
-  std::multimap<size_t, Held> _held DANNAN_GUARDED_BY(_mutex);
-  BufferPoolStats _stats DANNAN_GUARDED_BY(_mutex);
+  const std::shared_ptr<State> _state;
 };
 
 }  // namespace dannan::sched
