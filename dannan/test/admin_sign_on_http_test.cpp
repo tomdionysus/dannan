@@ -693,7 +693,7 @@ TEST(AdminSignOnCors, ThePreflightOfTheRouteAllowsItsPostAndItsDelete) {
       ask(served, request("OPTIONS", "/session", console_origin + "Access-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: content-type\r\n"));
   ASSERT_EQ(answer.result(), http::Status::no_content);
   EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
-  EXPECT_EQ(answer[bhttp::field::access_control_allow_headers], "Authorization, Content-Type, If-Match");
+  EXPECT_EQ(answer[bhttp::field::access_control_allow_headers], "Authorization, Content-Type, If-Match, If-Held");
   const std::string methods(answer[bhttp::field::access_control_allow_methods]);
   EXPECT_NE(methods.find("POST"), npos) << methods;
   EXPECT_NE(methods.find("DELETE"), npos) << methods;

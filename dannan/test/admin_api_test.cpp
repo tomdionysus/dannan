@@ -404,7 +404,7 @@ TEST(AdminApi, ThePreflightIsAnsweredWithoutACredential) {
                           console_origin + "Access-Control-Request-Method: PUT\r\nAccess-Control-Request-Headers: authorization, if-match\r\n"));
   EXPECT_EQ(answer.result(), http::Status::no_content);
   EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
-  EXPECT_EQ(answer[bhttp::field::access_control_allow_headers], "Authorization, Content-Type, If-Match");
+  EXPECT_EQ(answer[bhttp::field::access_control_allow_headers], "Authorization, Content-Type, If-Match, If-Held");
   EXPECT_EQ(answer[bhttp::field::access_control_allow_methods], "GET, PUT");
   EXPECT_EQ(answer[bhttp::field::vary], "Origin");
   EXPECT_EQ(answer.count(bhttp::field::access_control_allow_credentials), 0u);
@@ -581,6 +581,62 @@ TEST(AdminApi, IfMatchAnyIsStaleWhenThereIsNothingToMatch) {
     });
   });
   EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + "If-Match: *\r\n")).result(), http::Status::precondition_failed);
+}
+
+// The stack's web standard, 1.5: a change of a merged object may carry If-Held, checked against what this node
+// holds. Without it the change goes on; one that names another version is 412 `<service>.not_held`.
+TEST(AdminApi, AChangeWithoutIfHeldGoesOnAndAStaleOneIs412NotHeldAndNothingChanges) {
+  std::atomic<int> changes{0};
+  Served served([&](Api& api) {
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [&](std::shared_ptr<Call> call) {
+      if (!call->if_held("\"v2\"")) return;
+      ++changes;
+      call->respond_empty(http::Status::no_content);
+    });
+  });
+  EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer"))).result(), http::Status::no_content);
+  EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + "If-Held: \"v2\"\r\n")).result(), http::Status::no_content);
+  EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + "if-held:   \"v2\"  \r\n")).result(), http::Status::no_content);
+  EXPECT_EQ(changes.load(), 3);
+  const auto stale = ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + console_origin + "If-Held: \"v1\"\r\n"));
+  EXPECT_EQ(stale.result(), http::Status::precondition_failed);
+  EXPECT_EQ(code_of(stale), "lir.not_held");
+  EXPECT_EQ(stale[bhttp::field::access_control_allow_origin], "https://console.example");
+  EXPECT_EQ(changes.load(), 3);
+}
+
+TEST(AdminApi, IfHeldNamesOneVersionExactly) {
+  std::atomic<int> changes{0};
+  Served served([&](Api& api) {
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [&](std::shared_ptr<Call> call) {
+      if (!call->if_held("\"v2\"")) return;
+      ++changes;
+      call->respond_empty(http::Status::no_content);
+    });
+  });
+  // A weak tag, any-version and a list are not the version held: the guard is one tag, compared whole.
+  for (const auto* named : {"W/\"v2\"", "*", "\"v1\", \"v2\"", "v2", ""}) {
+    const auto answer = ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + "If-Held: " + named + "\r\n"));
+    EXPECT_EQ(answer.result(), http::Status::precondition_failed) << named;
+    EXPECT_EQ(code_of(answer), "lir.not_held") << named;
+  }
+  EXPECT_EQ(changes.load(), 0);
+}
+
+TEST(AdminApi, IfHeldIsNotHeldWhenTheNodeHoldsNothing) {
+  std::atomic<int> changes{0};
+  Served served([&](Api& api) {
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [&](std::shared_ptr<Call> call) {
+      if (!call->if_held("")) return;
+      ++changes;
+      call->respond_empty(http::Status::no_content);
+    });
+  });
+  const auto answer = ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + "If-Held: \"v1\"\r\n"));
+  EXPECT_EQ(answer.result(), http::Status::precondition_failed);
+  EXPECT_EQ(code_of(answer), "lir.not_held");
+  EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer"))).result(), http::Status::no_content);
+  EXPECT_EQ(changes.load(), 1);
 }
 
 // --- Bodies -------------------------------------------------------------------

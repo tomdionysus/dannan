@@ -5,6 +5,16 @@
   of odd size are as they were. The rule is `cluster::may_decide()` (`dannan/cluster/deciding.h`), asked through
   `ReplicaSet::may_decide()` and `may_block()`; `ReplicaSet::majority()` is removed, and `agree::merge()` over prefix
   answers takes who gave each answer and the set. See docs/upgrading.md.
+- The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
+  values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
+  record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can
+  write its ports and fakes against them. Nothing in Dannan answers with them yet, and a name or a shape may still
+  be corrected until the second version works. An addition: nothing that built before changes.
+- The admin kit guards a change of a merged object: `admin::Call::if_held(held)`, beside `if_match`. A request
+  without `If-Held` goes on; one whose `If-Held` names another version than the node holds is answered 412
+  `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. A preflight's
+  `Access-Control-Allow-Headers` is now `Authorization, Content-Type, If-Match, If-Held`. An addition: nothing
+  that built before changes.
 - NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
   A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
   `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and
@@ -30,6 +40,22 @@
 - Changed: `Identity::derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`, announced as
   going in 0.16.0, stay through 0.16.x, so a hosted store can still open state sealed under them until it has
   re-sealed. They are for reading existing state only.
+- NOTICE, wire, beside the schedule's: the register forward gains kind 5, `forget_if_absent`. Forwarding is new in
+  0.16.0 and a 0.15 node takes no forward at all, so no released node is affected; a forward of kind 5 reaches only
+  0.16.0 members, which decode it.
+- Added, as Ath asked: `agree::Registers::forget_if_absent(name, ...)` and `agree::RegisterOp::forget_if_absent(name)`
+  (kind 5 on the forward's wire), a forget that deletes the name only when it holds no value, and otherwise
+  declines with the value that stands in `Outcome::values`. A lock released by a clear and then a forget could
+  have the plain forget bury a lock another node took between the two; the conditional forget leaves it. Made
+  twice it deletes no value, so a forwarded one moves on from a silent member as a compare-and-set does. A
+  transaction's lock declines it as it does `forget`. See docs/guide/transactions.md.
+- Fixed, Aonbharr's finding: a node that waits says why once. A node of a cluster not yet founded tries the roster's
+  steps and the read of its agreed sequence every retry for as long as it runs, and each try wrote a line: two a
+  second, about 32 MB a node in seventeen hours. Now `placement::RosterDriver` says a step's reason once and again
+  only when the reason changes, and `placement::ServedGate` does the same for the read; the tries go on as
+  before, and `standing()` and `refused()` keep the newest reason. Each of those lines also ended in nothing: a
+  change forwarded from outside a slot's set, or a page of its names, named the last member's refusal, and a set
+  with no member has none. `agree::Registers::apply()` and `names()` now answer that no node serves the slot yet.
 - Fixed, Dagda's finding: a gossiped node record carries no signature and the roster kept the copy with the
   highest stamp, so a member, or a node whose clock once ran ahead, could pin another node's record (its address,
   adverts and failure domain) with a far-future stamp until the owner's wall passed it, and the roster file kept

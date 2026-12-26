@@ -567,6 +567,16 @@ bool Call::if_match(const std::string& current) {
   return false;
 }
 
+bool Call::if_held(const std::string& held) {
+  const auto& head = _exchange->head();
+  const auto found = head.find("If-Held");
+  if (found == head.end()) return true;
+  // One tag, compared whole: a list, a weak tag or `*` names no version this node holds.
+  if (!held.empty() && trim(std::string_view(found->value())) == held) return true;
+  refuse(Code::own(_service + ".not_held", http::Status::precondition_failed), "this node holds another version than the one named");
+  return false;
+}
+
 // --- Api -----------------------------------------------------------------------
 
 Api::Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& time, const contract::WallClock& wall, boost::asio::any_io_executor executor,
@@ -795,7 +805,7 @@ void Api::refuse(const std::shared_ptr<http::Exchange>& exchange, const Code& co
 void Api::preflight(const std::shared_ptr<http::Exchange>& exchange) const {
   http::Response response{http::Status::no_content, kit_headers(*exchange), {}};
   if (response.headers.count(bhttp::field::access_control_allow_origin) > 0) {
-    response.headers.set(bhttp::field::access_control_allow_headers, "Authorization, Content-Type, If-Match");
+    response.headers.set(bhttp::field::access_control_allow_headers, "Authorization, Content-Type, If-Match, If-Held");
     response.headers.set(bhttp::field::access_control_allow_methods, methods());
   }
   exchange->respond(std::move(response));

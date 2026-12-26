@@ -33,6 +33,14 @@ with its fields checked, `if_match` against the current ETag (dannan::admin::eta
 `respond`, `refuse` with a Code from the table or the service's own (`Code::own`), or `begin`,
 `write` and `end` for an event stream.
 
+A change is guarded in one of two ways, by the kind of object it changes (the stack's web standard,
+"Changes and their safety"). An object in decided data, whose change needs a majority, takes `if_match`:
+428 `if_match_required` without If-Match, 412 `changed` when it names another version. An object in merged
+data, whose change a cut-off node accepts, takes `if_held` with the version this node holds: a request
+without If-Held goes on, and one whose If-Held names another version is answered 412 `<service>.not_held`.
+If-Held is one tag, compared whole; it promises that this node held what the caller saw, never that nobody
+else changed it. A preflight allows Authorization, Content-Type, If-Match and If-Held.
+
 The table is Tir Admin's whole: `internal` (500), `no_majority` (409: the change needs a majority this node does not
 reach, and was not made) and `short_of_majority` (503: it is kept by fewer members than it needs) beside the rest.
 A refusal may carry `evidence`, an object beside the code and message with the figures behind it (`reachable`,

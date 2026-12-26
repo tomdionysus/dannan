@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-15. 0.15.0 is released (COMPLETED.md); what follows is after it.
+Last updated: 2026-12-26. 0.15.0 is released (COMPLETED.md); what follows is after it.
 
 **Forced tests and named orders (the first work after 0.15.0; the maintainer, relayed 2026-12-11: "bullshit brute force 1000 run
 testing is poor engineering and will not be tolerated"; "No, do some actual engineering please").** A race is found by reading and shown
@@ -35,6 +35,228 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - The Claude Docs the projects started from are never read for direction.
 
 ## Resume here
+
+**NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
+- **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
+  collection of kludges", "So, STOP all development") and ruled on the cluster model in thirty-one rounds until every
+  host and Dagda had no objection. The design is `TODO/2026-12-26-cluster-design.md`, the master from here on; the
+  record of the rulings, `TODO/2026-12-25-cluster-model.md`, is in the develop worktree and not committed (one path
+  to take out, and one more reading against the public-repository rules).
+- **How work starts (the maintainer, 2026-12-26):** "Land them first" for the three fixes parked at the stop;
+  "Build stable parts, model 4.7": the parts of the design that stopped moving (the list as a chain, the fence and
+  its leases, the founding act, formations, founding again) are built, while the rule for one change over several
+  keys (the design's 4.7) is checked as a small exhaustive model, and is not built until that model passes;
+  "Hosts' agreement is enough" in place of his own review of the state table.
+- **Superseded by the design, to be planned again from it, not built as written below:** (p1), (c1), (u1), (s1),
+  (g6), (g5), the placement parts and the all_publish fix. Their branches stay as they are until the new plan
+  says what of each is kept. This file is brought current with the design after the three fixes land.
+- **The design stands at entries 1 to 135.** Every host that answered has no objection to 1 to 134. Entry 135 (a removal
+  also writes a record that the setting of that name or token hash is stopped, under a key made from the name alone)
+  closes the gap Mimir and Lir found in 133, and is sent. Owed: the mends of 4.7's floor, once the model passes.
+- **Who builds:** the maintainer stood every host down on 2026-12-26 but Dannan, Dagda and Ilmarinen.
+- **The model of 4.7 (feature/several-keys-model): 4.7 does NOT pass as worded, and nothing over several keys or
+  several sets is built.** Four breaks of the rule, each trace read by hand:
+  (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
+  only while that accept has not been taken; (2) a REMOVED VALUE COMES BACK: a member answers a round with the old
+  value, takes the removal, and another that saw it hold the removal drops the record and answers the same round
+  with nothing: being seen to hold a removal is to carry that member's highest promise, its floor included, and the
+  drop raises the floor to the highest of them; (3) a learning at exactly the open floor is refused where its accept
+  is taken: it is to be taken as the accept is, whole or not at all; (4) a member told an offer is decided is to take
+  a later copy of it as whole. A fifth break was the model's own: a told removal brought the offer's other keys
+  whatever the floor; it is to bring them only as the giver holds them now. Each case that broke now passes, but the
+  fifth ran out of its minute before its end; each old wording is a mutation. The two-round sweep then
+  stopped at `no_one_order` by xA+wB,rA+wB: read by hand, the checker's fault and not the rule's (a read of nothing
+  made after a removal's record was dropped was placed only before the removal). The checker now searches for a full
+  order before it calls a skew (c10229b3), and a run shows both sides: that case has 408257 states and 0 broken, and
+  the true skew (`read_key_not_accepted`) is still caught. The two-round sweep on the mended checker (run 9):
+  23 assignments, 26498631 states, 0 broken, 1 given up (xA+wB,xB, past 20000002 states).
+  **The restored member of entry 110 is in (`--restored`; run 10, 2026-12-26):** two rounds wA,xA 13490 states and three
+  rounds wA,xA,wA 5297981 states, 0 broken; its mutation `restored_seat_from_copy` is found broken in 1550 states.
+  Two changed versions are NOT found: `seen_outlives_incarnation` (5348079 states, wA,xA,wA) and
+  `rule_a_without_names` (its sweep of 112 assignments, 4928572 states; and with a restored member, wAB,wA,wA, 146561
+  states). Either such a clause is redundant for three members or the cases are too small; until one is shown the
+  clause stays in the rule. Every other mutation up to `drop_at_deciding_half` is found broken again (run 10); the run
+  met its limit there, so the 16 after it run now (build/model-run12.log). **Entry 117 runs:**
+  `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
+  of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
+  `drop_while_opening` is found broken in 2562214 states. Then: a carried
+  store; three rounds in parts; restarts with more time; `--explicit-close`; a step in hosted CI; the wording of
+  4.7; and the result to Dagda and the coordinating session.
+- **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
+  revision 4 waited); `transaction.h` is with Kvasir to judge.
+- **Step 1, the deciding half (feature/deciding-half):** building, its named tests after it
+  (build/named-deciding2.log; the first try stopped at test names that shadowed others, mended). It
+  waits on its branch for the founding that keeps older nodes out.
+- **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
+  COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
+- **The kit's answers (feature/admin-spread, merged into feature/page-base; one build and one suite serve both):**
+  `Call::respond_spread(status, body, Spread{held, sought}, headers)`; `Tir-Spread` among the CORS exposed headers; a tag in
+  `If-Match` on a merged object is `400 invalid`, naming `If-Held` (`*` names no version and goes on). Owed: a red and
+  a green run of `AdminApi*:AdminSignOn*`, the changelog, then its own squash onto develop, before the page base.
+- **The page base, (5e) (feature/page-base, build/wt-page, written whole with its tests, docs and changelog, building, build/named-kit.log; the contract is
+  tir-admin docs/admin-base.md).** Done in code: `http::Router::add_last` (asked only for a path no other route has under
+  any method, or has only for media types not named); `http::RouteOptions::accept` (named types only, a range does not
+  fit; `Vary: Accept` on every answer at such a path; 404 where nothing else takes it); `StaticSiteOptions::page`, a
+  `SitePage{base, placeholder, reserved}` (307 from the base without its last slash, the query kept). Other sites, the
+  `spa_fallback` ones included, look files up as before. Also written there:
+  (1) `SitePage::missing`, a handler for a reserved name with no file, so the kit answers its own JSON 404 (none: plain
+  text); (2) `admin::ApiOptions::base`, checked as the page's is (one shared check): every route is installed under it,
+  the OpenAPI paths and no-store follow it, `Common`'s module too, and `admin::RouteOptions::at_root` keeps a route at
+  the listener's root (health, ready; a host sets it for metrics); (3) `http::RouteOptions::dot_names`, forwarded by the
+  kit's: each captured name matching `^~+(|\.|\.\.)$` loses one leading "~", done where the captures are made so
+  `parameters()` has one meaning; (4) docs/guide/admin.md and the changelog. Still owed: a green run, a red (build/kit-breaks-remote.sh: three rounds of breaks), the whole suite once, one squash onto develop.
+- **Next, in order:** the model, contract 2 and step 1, as above; the admin routing and page base with the short spread
+  (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
+  removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
+  the seed is written once; the two design documents checked and committed; build step 1. Follow each
+  develop CI run to its end (0eaad8f6 passed; plan commits start none).
+- **Build step 1 (feature/deciding-half, off feature/contract-2), written at every site, not built:** `may_decide`
+  (more than half, or exactly half with the first member) and `may_block` (every deciding part has one of these) in
+  `dannan/cluster/deciding.h`, asked through `ReplicaSet`; `ReplicaSet::majority()` is gone; the prefix `merge` takes
+  who answered and the set; the names paging and the recovery say how many of the other replicas answered. The tests
+  that counted a majority ask the rule, and new ones hold it for sets of two and of four at the attempt, the change,
+  the names paging and the recovery (`DecidingHalf.*`, `RegistersNames.APairsFirst...`, the prefix merge). Head
+  8c861eb7, not built. The guides (transactions, founding), the upgrade page, the changelog and one definition of "a
+  majority" at the head of caspaxos.h are written; the membership guide's reading of a split is step 2's and stands.
+  Owed: a red run (the old count) and a green one
+  of the named tests; the whole suite once. Recovery after a wiped lone decider is step 5's (4.8), not this one's.
+- **The hand-over call (design section 5) is in the contract-2 headers since 2026-12-26:** `handover.h`, for a host
+  that keeps registers in the engine directly; items by name and revision, `compare_brought` gives entry 134's order.
+  Dagda keeps the opening's mark with the spaces a rebind sets aside, so that a ballot is handed over as read.
+- **What the hold on 4.7 covers:** only the engine's own decided change over several keys of one set or over several
+  sets, and what is built on it (a rename as one change; `transact()`). Not covered: a transaction record laid by a
+  host in one-register steps (Kvasir), merged commits of several keys (AthenaSIP), a conditional commit in one merged
+  space (Louhi). Told to the coordinating session.
+- **Open:** Ath's bound (a holder of the list's lease learns of a new formation within F) is reasoned from the design
+  and has no test yet. Kvasir is to judge
+  `TxnState::lost` (under Decisions). Manannan takes a new space for its administrators.
+- A code search of a develop worktree: `BASEMIND_DATA_HOME=<repo>/build/basemind-data basemind -q code grep '<pattern>'
+  --path-contains <part>` run inside the worktree (indexed once with `basemind -q scan` there; the session's own index
+  covers only the main checkout's branch).
+- **Relayed as the maintainer's on the web standard (the coordinating session, 2026-12-26; under Decisions):** the
+  contract's codes win and the kit stays as it is; a real tag in `If-Match` on a merged object is `400 invalid`
+  with a message that names `If-Held`; a merged write short of its spread succeeds and says held and sought both in
+  a response header the kit sets and in a field of the answer's body, the kit fixing both names once.
+- **The hosts' corrections to the second contract version (through the coordinating session, 2026-12-26), each to be
+  answered and the headers changed where right:** Kvasir, five on `registers.h` (a stamped change where the engine
+  picks the stamp afresh on each attempt and tells it; a result returned from the run that was decided; an
+  optional raise of the floor on an unstamped change, the floor told back; a strict read with the same raise in
+  place of a read at a stamp; what `not_known` promises afterwards), a hold's members already released, where a
+  failure goes and what a passed deadline is called in `cluster.h`, which part of a place is advice, and whether one
+  host-laid transaction may name slots of several spaces of one domain. Ath, three on a node's own numbers (never
+  given again across which events, a bound, what a cut-off node gets). Ath and AthenaSIP: how an operator's
+  command reaches a running node that waits (one route on the loopback listener, asked of this project).
+  Ilmarinen: how this node became a member, and a set state "behind no holder reached". Manannan: how a host ends
+  its own delay of a retirement, and delays shown in the list. Louhi: where a host says its own leftovers remain
+  or are gone, and which life of a remade space a set's state names. Lir: `member_gone` only for a member gone for
+  good. AthenaSIP: a missing include. Lugh: `no_entry` (already added). Aonbharr's finding: an unfounded cluster
+  logs two lines a second on every member for ever; say once and on change, and a test that a waiting node is
+  quiet. Also asked of this project: whether the engine at Macha's pin opens over a binding file (the found-over
+  revert).
+- **The release's number (this session to the coordinating session, 2026-12-26):** the one release is 0.16.0 (the
+  last tag is 0.15.0). The items listed below for 0.17.0 fold into it: kit and web items are built beside the
+  critical path, the admin routing and page base first since three hosts wait on it; items the design replaces
+  (the roster change at a time, the batched round, placement with transfer) are planned again from the design;
+  the part list over 256 comes after step 5. No tag or version step without the coordinating session's fresh yes.
+- **Answers decided for the hosts' corrections, not yet in the headers or the design** (the detail is in the scratch
+  handoff build/stop-state-2026-12-25.md, its last section): Kvasir's five on the stamp calls are taken (the engine
+  picks a stamped change's stamp; a result from the decided run; a floor raise on a change and on a strict read in
+  place of a read at a stamp and of a separate floor call; what `not_known` promises); a host-laid transaction may
+  name registers of any spaces of a domain; a hold shows whom it was ended for and whether it is a delay; one
+  rule for where a failure goes; a node's own numbers are a decided counter, dense, with a caller's bound and a
+  new reason `numbers_spent`; how this node became a member in the found answer; a set state "not behind"; a
+  call for a host's leftovers; the life of a space in a set's state; an operator's route on the loopback listener
+  for this project's acts in step 2 (hosts' own acts on it is new function, to be put to the maintainer). Not yet
+  answered: nothing (the binding question is under Decisions; the log flood has its own bullet above).
+- **Taken from Dagda for the draft's third pass (2026-12-26, 16:08Z):** a merged removal's marker is dropped at the
+  earlier of two, every member of the set merged past it or retired, and the space's window passed (Dagda's
+  sentence, its half; the reason is a rate limiter's short-lived keys holding a marker each for the whole window);
+  the refusal of a fixed domain declared while cut off is `no_entry`, naming the domain, so no new reason. In hand:
+  the header changes in the contract-2 worktree are all written and formatted, uncommitted and not yet built
+  (the register calls, the list, the cluster port, the reasons, and their test); a place in the build queue is held
+  for their red and green runs. One rule for where a failure goes is written beside `fault_of` in the reasons
+  header: the fault is the one word (a refusal is `refused`, a round whose end is not known is `timed_out`), the
+  value says the rest; this replaces "a refusal comes with no fault" in the bullet above. Next: the third pass
+  over the draft, the runs, the commit, one answer to the coordinating session.
+- **The model's design** is the scratch file build/model-4.7-design.md (universe, state, actions, what must hold,
+  the mutations that show it bites, what it leaves out). It is being coded on feature/several-keys-model
+  (`tools/model/several_keys_model.cpp` under the option `DANNAN_BUILD_MODEL`, off by default): ordinary rounds,
+  closes and a lost seat first; removals and floors after. Nothing of it is built, run or committed yet.
+- **The stop is lifted for every project (the maintainer through the coordinating session, 2026-12-26):** the focus
+  is building out the new structure and every host conforming to it; questions go to the coordinating session, which
+  batches them to him; the spec is finished by negotiation in parallel. The critical path is this project's headers.
+- **The build order** (the design's section 8): 0 the second contract version as headers only, on
+  feature/contract-2 in `dannan/cluster/` (hosts write ports and fakes against it now); 1 the deciding-half function
+  and the list's order; 2 the chain with its own acceptor, the found act, joining, silent and retired; 3 the fence;
+  4 placement over the list, capabilities; 5 the store port change (formations, the close, the held mark,
+  incarnations), after the model passes so the port changes once; 6 the directory, changes over several sets, ending
+  a space; 7 the second contract version working, where hosts move; 8 the clock; 9 founding again and the former
+  member's join. A change over several registers or sets waits on the model in steps 5 and 6; the rest does not.
+- **The model of the several-keys rule:** a hand-written exhaustive explorer in C++ in this repository, the cases of
+  the design's section 9, run on the build cluster and as a hosted CI step; hosts are told through the coordinating
+  session when it passes.
+
+- **The safety review of the design's newest text** (thirteen findings; build/review-safety-draft4e-2026-12-26.md,
+  a scratch file) touches only the several-keys rule, removal floors, the directory and the catalogue: steps 5 and 6,
+  none of the stable parts. Dagda has taken the nine that touch its joins. They are folded into the design as
+  changed sentences (a draft 4g), sent to Dagda first and then to the hosts through the coordinating session; the
+  model gains late and repeated learnings and late exchange copies as cases.
+- **Ruled by the maintainer (through the coordinating session, 2026-12-26):** a member cut off when a system's
+  fixed domain is first declared refuses a plain write to it by name until the decided identity record reaches it
+  ("Refuse by name"): a named exception to "a cut-off member keeps taking merged writes", to go into draft 4g.
+  And "4f line replaces them": there is no separate 0.16.0 of this project or 0.9.0 of Dagda; hosts ship once, on
+  the second contract version. Live fixes still land on develop.
+- **Who waits on what:** Dagda has confirmed the four readings of the store port and has been told the header as
+  changed for its four points and the node id type (it checks the bound on starts against its half); Dagda and
+  the hosts wait on draft 4g; this project on the two gates running for the first two fixes (the third,
+  conditional forget, runs when a machine frees), on Kvasir's correction of the three stamp calls in
+  `registers.h`, and on the coordinating session for what the web standard says of `If-Match` with a real tag on
+  a merged object and for `If-Held` in its CORS list.
+- **Next, in order:** land each fix as its gate ends (squash onto develop, the record with the gate counts, push,
+  follow CI); run the header tests red then green on a build machine and commit them on `feature/contract-2`;
+  draft 4g (the review's P1 to P13 with Dagda's words and the sentences owed from the decisions below), to Dagda
+  first and then the hosts; the model of section 4.7; `dannan/cluster/transaction.h`, the transaction record's
+  calls declared for contract version 2 from what the engine does today; the admin kit's `If-Held`
+  (`feature/admin-if-held`, test-first); then steps 1 to 4 and 8 of the build order.
+- **The admin kit's `If-Held`: landed on develop as d422d63c (the gate and the record are in COMPLETED.md).**
+  What follows is its history on `feature/admin-if-held` (d13f75d2): three tests and
+  the changed preflight expectation, seen to fail against a body that always passed, then the real body (one tag,
+  compared whole; none held means not held; 412 `<service>.not_held`), `If-Held` in the preflight's allowed
+  headers, and the guide and changelog entries. Next: the whole suite once, then one squash onto develop. To ask the coordinating session: the kit answers `no_majority` 409 by Tir Admin's
+  table, and the web standard's 1.5 says 503 for it; one of the two is to change.
+- **Decided while writing the headers:** the second contract lives in `dannan/cluster/`, namespace
+  `dannan::cluster`, so hosts switch on one type for a refusal; a read's "copies unreachable" and "named and gone"
+  are an `Absence` beside the answer, not a reason, because they are answers and not refusals; a condition is on a
+  whole place (generation, formation, count), because the review showed a count can come again after a formation
+  opened with a loss; the deciding-half function is not in the headers, because it is step 1 and written test-first.
+- **Decided since, with Dagda and the hosts' questions (2026-12-26 afternoon; in the headers, pushed on `feature/contract-2`):**
+  a node's id is one type, `dannan::identity::NodeId`, in the contract and in Dagda (Mimir asked for one; it is
+  sixteen bytes with one text form, so a store keys on it with no second parse rule); a set keeps one close, the
+  highest, because a close binds every formation below its target (nothing grows without a remover); a removal's
+  record is outside the summary and the store lists them (`removals`), so two members holding the same values
+  answer the same root whichever has dropped (Dagda's preference; the review's P13 carried one step on); a store
+  directory's vote count is read only to show a store put back from a copy, so a count too high is harmless and a
+  store may keep it a set and answer the sum; `Loaded` and `sets()` name the store directory a set counts toward;
+  keeps of two sets may finish in either order; a subscription to a whole space starts from the present, because a
+  space has no place of its own (Mimir); a ballot given with "not known" is evidence only and no call takes one:
+  a strict read settles the round, and the answer carries the place the change would have taken (Mimir; storing
+  each value's first ballot was weighed and left out, as it costs every register for a case a host's own id in
+  the value already answers; reopened if a host shows a case that cannot). Owed to draft 4g from these: the
+  summary's cover, and that a peer remembers only a member's highest start while a member keeps its own starts
+  from the lowest one it last heard a member of the list remember (Dagda's correction: a member knows what it
+  has heard a peer say, not what the peer remembers, so there is no fixed bound; a start never shown to a peer
+  need not be kept, and `Start` carries `shown`).
+- **Asked by hosts, answered through the coordinating session (2026-12-26):** Kvasir on whether the present
+  transaction record stays in the engine: it stays. It is a write-once verdict register, lays that are
+  one-register changes, a resolver and a sweep, so it rests on nothing the model must first pass; a host's own
+  intents inside its values are not the engine's, and the rule that a register carrying an intent takes no other
+  decided change speaks only of the engine's change over several sets. Its calls work as they are until step 7
+  and contract version 2 declares them in a header of their own. Epona on one large set or several: several (a
+  space is many sets, each register decides by its own rounds, and a trade across two sets is a change over
+  several sets); owed to draft 4g: what the design says of a name's set and whether a host can place two names
+  in one. A condition on a key read and not changed: a case for the model and for the several-keys call. The
+  admin kit's `If-Held` beside `if_match`, its `not_held` code and the CORS list: a real gap against section 1.5
+  of the stack's web standard, taken as a feature branch after the three fixes.
 
 **In progress, 2026-12-24 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
@@ -269,23 +491,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   direct record when the held stamp is ahead of the wall; stamps clamped to wall plus stamp_tolerance. Follow CI.
   (g3) the cancellable schedule: LANDED 92b859af (record 211b448b), gate 3240 of 3240, docs clean, TSan and
   ASan plus UBSan 50 of 50 (COMPLETED.md). Hosted CI for 92b859af followed (build/ci-92b859af.log).
-  (g4) Ath's conditional forget, 0.16.0, after (g3) (the maintainer, 2026-12-25; Decisions): Registers can forget
-  a name only when it holds no value, answering declined otherwise; RegisterOp carries it for apply(). Own branch,
-  red first (a clear, another node's change, then the conditional forget declines and the value stays), gate,
-  squash. Tell Ath the final shape before it lands. Worktree build/wt-g4, branch feature/conditional-forget off
-  develop 08d0ed3d. The coordinating session's conditions: the red is the clear-then-forget burying a lock another
-  node took in between, forced by step, not timing; the decline answers with evidence (the value held as
-  Outcome::values), never a bare false. Shape in hand: RegisterOp::Kind::forget_if_absent = 5 with its static,
-  Registers::forget_if_absent(), forget_on's only_absent passed; the forward codec (decode_forward) takes kind 5,
-  with no value and no expected. Branch (pushed): 2ac168d7 the reds (registers, forward, codec; the code a stub
-  made as plain forget), a4fbb64e the code and docs (CHANGELOG, guide/transactions.md, upgrading.md), 2281bebc the
-  coordinating session's extra case ARepeatedConditionalForgetDeclinesOverAValueWrittenAfterTheFirst (node 0's
-  first round tuned to 20 s, the repeat held while member 3 writes). Shape accepted, Ath told. Red snapshot
-  build/g4-red (stub plus all six tests). Reds SEEN 2026-12-25 (build/g4-red-full.log): five fail on the stub for
-  their reasons, the guard passes; ARepeated... failed in its setup there (no silent-member pass), so a second
-  snapshot build/g4-red3 (the pass, an unconditional forget) shows it at its point: the repeat commits over "w"
-  (agree_registers_test.cpp:1313). Green on wt-g4: Registers.*, RegistersTxn.*, Notices.* 63 of 63. Then at the develop merge add kind 5 to (g3)'s NOTICE beside Time::after;
-  gate, rec.py 'g4', land.
+  (g4) Ath's conditional forget: LANDED 2026-12-26 as one squash, gate 3246 of 3246, docs clean (COMPLETED.md).
   (g5) IN 0.16.0, after (g4), before part 6 (the maintainer, 2026-12-25: "Dannan 0.16.0"; Decisions). Dagda's ask, background work under user load (the maintainer's ruling
   to Dagda: a reserved share for background work, never zero; all of an idle node; rising with the backlog to
   about half). Read on develop, all three holes are real: RequestScheduler::data_loop (scheduler.cpp:450) serves
@@ -1609,6 +1815,166 @@ once they are on apt.
 
 ## Decisions
 
+- **A removal also stops the setting it came from (2026-12-26, entry 135; sent to the hosts).** Removing an administrator or a
+  token writes, in the same change, an ordinary record that the setting of that name or token hash is stopped, under
+  a key made from the kind and the name or hash alone. Reason: without it a cluster founded again, or a node that
+  never saw the removal, would seed the removed name from its own setting. The cost: a removed name never works from a
+  setting again, with a new password either.
+- **A set's first member is not recorded in the set (2026-12-26).** `ReplicaSet::nodes` has one order on every node
+  (by id, until the list gives it with formations at step 5), and its first breaks an even tie. A field of its own
+  would change the store port now and again at step 5, which the design rules out. A node of an earlier version counts
+  otherwise (its recovery and paging can miss an exact half), so build step 1 reaches `develop` only with the founding
+  that keeps such nodes out: a cluster on contract 2 is founded anew, and another founding is refused at the
+  handshake. No patch of 0.15 may carry it.
+
+- **2026-12-26, break-glass (the maintainer's ruling, relayed by the coordinating session):** "Removal stops it". A
+  node's own setting that names a removed administrator grants nothing there once the removal has reached the node; a
+  cut-off node honours it until then. Reason: a removal that a file on one node undoes is not final.
+
+- **2026-12-26, a hand-over's ballots (this session's, on Mimir's finding):** a value a former member brings carries the
+  ballot it was accepted under, and the hand-over orders the values of one key by formation, then ballot. Reason: two
+  members can bring one version, one proposed only and one decided, and without the ballot an acknowledged write can lose.
+
+- **2026-12-26, a transaction's lost verdict (this session's, to be put to Kvasir):** a transaction's reference names
+  the formation it was made in, and a record not found after its set opened again with a loss newer than that
+  answers `lost`, not `aborted`. Reason: the lost record may have said committed, and undoing one half of a committed
+  transaction is worse than leaving it; the engine resolves nothing there and the host decides.
+
+- **2026-12-26, the administrators' seed (entries 124 and 128, from the hosts' conditions; this session's wording, on
+  its way to the hosts):** only the node that ran the founding act seeds, and never of itself once restored or its
+  stores lost, since a second seeding's new stamps would beat later edits; an operator starts it then. A seeded id
+  comes from the founding's id and the sign-in name, since a place in an edited file would give one id to two people.
+  Administrators held before an upgrade in any form stop the seed and are carried over once, by that same node (Macha,
+  Manannan; entry 132).
+
+- **2026-12-26, administrators (the maintainer's ruling, relayed by the coordinating session).** Removing one is final:
+  a record under a random id, whose removal beats any later edit; adding the person again makes a new id. The kit's
+  administrators space holds nothing else that is removed, because the store's policy of keeping markers covers the
+  whole space (Dagda). The seed is written once, at founding (Mimir), under ids derived from the founding's id.
+  Reason: a seed read at every start brings a removed administrator back. Break-glass stays a node's own.
+- **2026-12-26, the eighth pass over the cluster draft.** A name's claim is also given up when the thing asks for no
+  name; versions compare with three answers and "cannot say" frees nothing; decided answers carry the lease wait
+  still running (Ath), a field owed in the contract's headers.
+- **2026-12-26, the found-over answer checked at 0.12.4 and 0.13.1, by reading.** Neither build sweeps the state
+  directory, so the new build's files beside theirs are left alone.
+- **2026-12-26, the seventh pass over the cluster draft.** Any node may give up a renamed thing's old claim, by a
+  one-key compare: the claim's value carries the version of the field that asked, and the node's copy must cover a
+  later version, ask for no such name, and have its new name decided (Aonbharr's proposal; the last two conditions
+  are this session's). Reason: only the node that made the change knew the claim could go, so its loss held a name
+  for ever; and "later" alone would free the old name before the new one is won. An absent thing frees nothing,
+  only its removal's marker does. No removal's record is dropped between the decision that ends a seat and the end
+  of the opening that replaces it, and a carried store counts as state only where the old formation could not
+  consent (Dagda). A node adopting a newer founding may have its state chosen only for a set no formation has opened
+  since that founding. Reason: it may hold the only copy; where a set has opened, a removal may have been dropped.
+- **2026-12-26, Lir's administrators (relayed by the coordinating session as the maintainer's ruling).** They live in
+  a merged space, the later write wins; a removal reaches a cut-off side when the sides meet, and that gap is
+  documented. The port they are read through stays Dannan's, extended after the admin routing and page base.
+
+- **2026-12-26, the sixth pass over the cluster draft (the hosts' conditions).** "Seen to hold a removal" is of one
+  incarnation of a member and ends with it (Mimir), and a new incarnation's seat starts from what its opening gives
+  it, its old store answering no ask and no promise. Reason: Mimir's condition alone leaves the case where the
+  others dropped the record first, since a member may take a value at or below its floor in the answer to an ask of
+  its own, and a restored member would give it the removed one. Any end of the wait after a change was sent is
+  `timed_out` with `not_known`; `cancelled` is only before anything was sent. Reason: a caller branches on one word
+  for "it may yet land" (Ath, Macha). What a returning node brings is late by its position against the dropped
+  frontier, never by its time away (Manannan, Dagda). Reason: position is what says a removal can be undone.
+
+- **2026-12-26, a host may register its own acts on the operator's loopback route (the maintainer's ruling, relayed
+  by the coordinating session, 16:52Z).** The host names them at start and the node routes them behind the check
+  of the node's key. Reason: a waiting node holds its state directory, so no second process can open it, and a
+  host's command (Ath's `volume create`, `keep` and `end`) needs the same way in as the node's own acts.
+
+- **2026-12-26, the fifth pass over the cluster draft (Dagda's read of the fourth; design 4.7, not built until the
+  model passes).** Four rules of a removal's record change, each on a schedule Dagda worked by hand. One: "holds
+  the removal" and "stands past it" are by ballot, never by count (the record at the decided ballot or above; a
+  value or a whole offer accepted above it); a lower-ballot copy and an offer not yet whole are not counted, and a
+  member drops only a record it knows decided. Reason: either copy can be replaced or put back, and the removed
+  value then comes back. Two: a record is offered together with the members its holder has seen hold it. Reason:
+  without it one restart sends the record round the members for ever. Three: the answer to a close carries the
+  records, and the opener counts a record as "nothing" at its ballot. Reason: else an opening decides a removed
+  value again. Four: a key read and not changed is named by its decided state, a value or "nothing held", and
+  "nothing held" is one kind, held by a member with nothing at the key or with a record there. Reason: a member
+  cannot tell a record it dropped from one it never held, and "dropped everywhere" cannot be known without every
+  member; this replaces the three kinds decided earlier the same day. It is reasoned by hand only (the offer's
+  read is its prepare, so a decided value is seen by the half that reads) and is the rule the model is told to
+  break first. A host that must tell "removed" from "never written" writes a value of its own.
+
+- **2026-12-26, the old build opens over what the new build writes (the found-over revert; answered to the
+  coordinating session).** Two rules for the build. One: the binding and every other record of the new founding
+  (the list's chain, the fence, formations) are files of their own under names no released build opens. Two: until
+  the separate layout move the new build does not rewrite, rename or remove a file the old build owns (the node's
+  key, the roster's state, the agreed sequence); it reads them at the act and writes beside them. Reason: the
+  maintainer's "Acceptable, keep newer aside" needs a node put back to the old build to find its state as at the
+  act; the released library opens its state files by name and never lists its state directory (read in the
+  present tree, not at the 0.14.1 tag; the proof on a copy is the check). The found act's tests (step 2) hold it:
+  the old readers open a directory the new build has written, as it stood at the act. The stores are Dagda's.
+
+- **2026-12-26, the web standard's codes and the short spread (relayed by the coordinating session as the
+  maintainer's words: "Contract wins, with explanations in standard form in the error body"; "Both").** The admin
+  kit's statuses stay as they are (`409 no_majority`, not made; `503 busy` and `unavailable`, not made;
+  `503 timed_out` and `short_of_majority`, may have been made), and every error body explains itself: a `message`
+  for a person and the facts beside `code`. A real tag in `If-Match` on a merged object is `400 invalid`, the
+  message naming `If-Held`. A merged write short of its spread still succeeds and reports held and sought twice, in
+  a response header set by the kit and exposed through CORS, and in a field of the body; the kit fixes both names
+  once for every service. The coordinating session's own reading, not the maintainer's word: such an answer is
+  never 204. Reason: one contract for every service, and a client that reads only headers or only bodies is told.
+- **2026-12-26, a key read and not changed (Dagda's third objection to draft 4g; the choice is this session's).** A
+  member whose count at that key is not the offer's does not accept the offer until it holds the value at that
+  count; and since two values offered for one count may both be held, the offer names the digest of the decided
+  state its proposer read (its kind: nothing, a value or a removal; the count; the bytes), and a value only
+  accepted is not held for this rule (Dagda agreed and added the kinds). The other mend, the offer carrying the value its proposer read, is not taken. Reason: it would put every
+  value read on the wire in every offer, and Dannan does not move data it need not; this one costs only progress
+  at a member that is behind, a decided value is held by a deciding half, and a member behind catches up by the
+  passing on it already does. Unproven until the model, which gets a deliberate break for it.
+- **2026-12-26, the removal record's drop does not read the floors (Dagda's first and second objections; Dagda
+  withdrew its own sentence).** A member drops the record only when every member of the formation holds the
+  removal or stands past it at that key; a member once seen to hold it counts from then on; a member that holds
+  nothing at the key is not counted and takes the record when offered. The telling compares the records held
+  beside the summaries, since a record is outside the summary. Reason: the floors are one for the set, so another
+  key's dropped record raises them and they say nothing of this key; Dagda's schedule brings a removed value back.
+  The model checks it over two keys of one set.
+
+- **One release line, on the second contract version (the maintainer through the coordinating session,
+  2026-12-26: "4f line replaces them").** No separate 0.16.0 of this project or 0.9.0 of Dagda is cut; hosts ship
+  once, on the second contract version. Fixes to what runs today still land on develop. Reason: his, so that
+  hosts move once.
+- **A fixed domain declared while a member is cut off (the maintainer through the coordinating session,
+  2026-12-26: "Refuse by name").** The cut-off member refuses a plain write to that domain by name until the
+  decided identity record reaches it; a named exception to "a cut-off member keeps taking merged writes". It was
+  the one point draft 4g left open (the design's 3.1, the safety review's P8) and goes into 4g.
+- **How a name finds its set (this session, 2026-12-26, in draft 4g; it restates what 0.16.0 does).** A register
+  table's slot count is fixed at birth; a name's slot is a fixed function of the name and the count, the engine's
+  own or the host's scheme, whose label stands in the birth entry beside the count (an open with another meets
+  `options_differ`); the set is the place of that slot; a host's transaction record is a register like any other
+  in the slot its own name falls in. Reason: the design said each set votes for itself and never said which set a
+  name is in; code cannot stand in an entry, so the label does.
+- **Four sentences of the several-keys rule added to draft 4g as this session's wording, unproven until the model
+  tests each by a deliberate break (2026-12-26).** A removal's record is dropped only at both floors; a key read
+  and not changed is a key of the offer, taken under its ballot; an offer is also known decided by a value that
+  names it; a learning raises the member's promise. Reason: the model's design could not state its invariants
+  without them.
+- **Two refusal names for Dagda's half (this session with Dagda, 2026-12-26).** `no_entry` (an operation names a
+  domain the node holds no catalogue entry for; names the domain) and `no_such_class` (a write or a reference
+  names a class its domain was not born with; names the class) join the contract's reasons, last, as Dagda's half
+  alone. Reason: each names a refusal the design already makes, and Dagda's header was answering one that was not
+  in the one list. They are in the working tree of feature/contract-2 with the header tests, not yet committed.
+- **How the model of the several-keys rule is made (this session, 2026-12-26; the maintainer ruled only that a
+  model must pass before the rule is built).** A hand-written exhaustive explorer in C++20, one tool under an
+  option that is off by default, run on the build cluster and as a hosted CI step. It stores whole states, not
+  hashes. Its universe is small on purpose: three members (a deciding half of two), two keys, three rounds (a few
+  runs with four), every assignment of six kinds of change to the rounds, with accepts and learnings delivered
+  late and repeatedly, closes and one lost seat. It checks, in every state, that decided values at a key rise by
+  ancestry, that no offer is decided at some of its keys only, that a member holds an offer at all its keys or
+  none, that the orders of decided offers agree across keys, that a whole copy is a decided one, and the opening
+  as a predicate over every set that may close. Each named case of the design's section 9 is shown covered by a
+  deliberate break of the rule that must give a counter-example. Reasons: no new dependency (a model checker
+  would be one, and its language a second statement of the rule to keep true); whole states so a pass is exact;
+  the breaks because a model that finds nothing proves nothing until it is seen to find. It leaves out the
+  opening's own protocol, the cap on names and changes over several sets, and its report says so.
+- **The admin kit's `If-Held` (this session, 2026-12-26, from web standard 1.5).** `Call::if_held(held)`: no
+  header goes on; a header naming exactly the version held goes on; anything else (a weak tag, `*`, a list, an
+  empty tag, or the node holding nothing) is 412 `<service>.not_held`. Additive; `If-Held` joins the preflight's
+  allowed headers. Open with the coordinating session: `no_majority` is 409 in the kit and 503 in the standard.
 - **Who founds, the split guard, and (u1)'s wait (the maintainer, 2026-12-25, by AskUserQuestion).** (1) "Hosts decide":
   Dannan never calls Founding::found() by itself and gets no admin route for it; a host founds by one explicit act.
   (2) "No, document it": no majority-of-members() guard on the act in 0.16.0; docs/guide/founding.md states plainly

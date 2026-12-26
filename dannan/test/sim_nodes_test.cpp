@@ -270,7 +270,7 @@ TEST(SimNodes, APushIsToldAtASilentPeersBoundInTheWorldsTime) {
   const auto began = world.now_ms();
   (void)nodes.node(0).context().channels().subscribe(
       "subs", "", world.io.get_executor(), [](net::ChannelMessage) {}, 5s, net::PeerBound{500ms, 0}, world.io.get_executor(),
-      [&](membership::Pushed reached) {
+      [&, began](membership::Pushed reached) {
         pushed = std::move(reached);
         told = world.now_ms() - began;
       });
@@ -357,7 +357,7 @@ Ended lost_call(net::Lanes lanes, std::optional<std::chrono::milliseconds> regis
     if (record.id == nodes.id(0)) peer = record;
   nodes.network().block(1, 0);
   const auto began = world.now_ms();
-  auto done = [&](net::CallOutcome outcome) { ended = Ended{std::move(outcome), world.now_ms() - began}; };
+  auto done = [&, began](net::CallOutcome outcome) { ended = Ended{std::move(outcome), world.now_ms() - began}; };
   auto& routes = nodes.node(1).context().routes();
   if (by_address)
     (void)routes.call(net::Endpoint{peer.host, peer.port}, notice, net::Bytes{7}, sched::FrameType::control, 5s, world.io.get_executor(), done, watch);
@@ -525,7 +525,7 @@ TEST(SimNodes, AValueStillMovingIsNotAbandonedByItsRound) {
   const agree::Bytes value(size, 'v');
   const auto begun = world.now_ms();
   nodes.node(0).context().agreement().change(
-      space, 0, {agree::Name{'m'}}, nodes.ids(), 0, [&](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{value}, {}}; }, {}, 10000ms,
+      space, 0, {agree::Name{'m'}}, nodes.ids(), 0, [value](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{value}, {}}; }, {}, 10000ms,
       world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
   ASSERT_TRUE(world.run_until([&] { return out.has_value(); }, 2'000'000));
   EXPECT_TRUE(out->committed) << out->why;

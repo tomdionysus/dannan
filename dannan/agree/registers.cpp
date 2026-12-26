@@ -147,6 +147,10 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   static std::string not_served(Slot slot) {
     return "this node is not in the replica set that serves slot " + std::to_string(slot) + ", which alone may change its names";
   }
+  // A set with no member has no node to ask: the space is not founded yet.
+  static std::string unserved(Slot slot) {
+    return "no node serves slot " + std::to_string(slot) + " yet: its replica set has no member, as before the space is founded";
+  }
 
   // Runs `attempt` on the slot's set, and again on a newer set a refusal names, within `until`.
   void run(Slot slot, Try attempt, contract::TimePoint until, uint32_t moves, std::function<void(Outcome)> done) {
@@ -256,15 +260,15 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
     return true;
   }
 
-  // forget()'s attempt; false as changing()'s.
-  bool forgetting() {
+  // forget()'s attempt, or forget_if_absent()'s when `only_absent`; false as changing()'s.
+  bool forgetting(bool only_absent) {
     if (is_reserved(name)) {
       refuse("the name is under the reserved prefix");
       return false;
     }
-    attempt = [core = core, space = shared->space, slot = slot, name = name, executor = executor, moving = moving](
+    attempt = [core = core, space = shared->space, slot = slot, name = name, executor = executor, moving = moving, only_absent](
                   const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
-      Agreement::forget_on(core, space, slot, {name}, set.nodes, set.version, remaining, executor, std::move(next), false, moving);
+      Agreement::forget_on(core, space, slot, {name}, set.nodes, set.version, remaining, executor, std::move(next), only_absent, moving);
     };
     return true;
   }
@@ -275,7 +279,8 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
     const auto call = of(shared, op.name, deadline, std::move(executor), std::move(done));
     if (!call) return;
     call->moving = std::move(moving);
-    if (!(op.kind == RegisterOp::Kind::forget ? call->forgetting() : call->changing(fn_of(op)))) return;
+    const bool forgets = op.kind == RegisterOp::Kind::forget || op.kind == RegisterOp::Kind::forget_if_absent;
+    if (!(forgets ? call->forgetting(op.kind == RegisterOp::Kind::forget_if_absent) : call->changing(fn_of(op)))) return;
     if (forwards) call->op = std::move(op);
     call->start();
   }
@@ -304,8 +309,8 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
     }
     const auto to = forwarding.nodes[member];
     ForwardMessage message{shared->space, Agreement::fingerprint_on(core), forwarding, slot, *op, remaining};
-    // Silence ends a compare-and-set's wait on one member, and only the deadline any other's.
-    const auto silence = op->kind == RegisterOp::Kind::compare_and_set ? shared->first_round : std::chrono::milliseconds(0);
+    // Silence ends the wait on one member of an operation safe to make twice, and only the deadline any other's.
+    const auto silence = twice_safe(op->kind) ? shared->first_round : std::chrono::milliseconds(0);
     Agreement::call_on(core, to, net::message::agree_forward, encode(message), remaining, silence,
                        [self = shared_from_this()](std::optional<net::Bytes> reply, Unanswered why) {
                          asio::post(self->executor,
@@ -323,8 +328,8 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
       }
     }
     if (!out) {
-      // Refused, it did nothing; silent, it may have made it, which only a compare-and-set can bear.
-      if (!why.refused && op->kind != RegisterOp::Kind::compare_and_set) return silent(why.why);
+      // Refused, it did nothing; silent, it may have made it, which only an operation safe to make twice can bear.
+      if (!why.refused && !twice_safe(op->kind)) return silent(why.why);
       maybe = maybe || !why.refused;
       refused = why.why;
       ++member;
@@ -343,6 +348,9 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
     done(std::move(*out));
   }
 
+  // A compare-and-set made twice declines; a conditional forget made twice deletes no value.
+  static bool twice_safe(RegisterOp::Kind kind) { return kind == RegisterOp::Kind::compare_and_set || kind == RegisterOp::Kind::forget_if_absent; }
+
   // The answer of a member that went silent on a set, a clear or a forget: it may have made it, and
   // another asked would make it again, over whatever was written between.
   void silent(const std::string& why) {
@@ -360,7 +368,7 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
       return done(std::move(out));
     }
     out.serving = forwarding;
-    out.why = Shared::not_served(slot) + ", and no member made it for this node: " + refused;
+    out.why = forwarding.nodes.empty() ? Shared::unserved(slot) : Shared::not_served(slot) + ", and no member made it for this node: " + refused;
     done(std::move(out));
   }
 
@@ -725,7 +733,7 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
 
   void unforwarded(const std::string& why) {
     if (!proven) out.serving = set;
-    late(Shared::not_served(slot) + ", and no member paged its names for this node: " + why);
+    late(set.nodes.empty() ? Shared::unserved(slot) : Shared::not_served(slot) + ", and no member paged its names for this node: " + why);
   }
 
   void heard(uint64_t at, const identity::NodeId& node, std::optional<net::Bytes> reply) {
@@ -1108,7 +1116,12 @@ void Registers::read(Name name, std::chrono::milliseconds deadline, asio::any_io
 
 void Registers::forget(Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
   const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
-  if (call && call->forgetting()) call->start();
+  if (call && call->forgetting(false)) call->start();
+}
+
+void Registers::forget_if_absent(Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+  const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
+  if (call && call->forgetting(true)) call->start();
 }
 
 void Registers::transact(std::vector<Name> names, Change fn, std::chrono::milliseconds deadline, asio::any_io_executor executor,
