@@ -117,7 +117,13 @@ everything below.
      remove and seed; its tests are `AdminCluster.*` and `AdminSeed.*`, each of which owes a red by a break.
      Written too: `dannan/admin/break_glass.h` (tests `AdminBreakGlass.*`), the break-glass told to the cluster. The first
      build of the branch at 50412958, before break-glass, is running (build/named-users2.log).
-     Next there: the routes, which show both; then the guide (`docs/guide/admin.md`), `docs/upgrading.md` and the
+     The routes' shape (the shared admin contract has none for administrators, read 23:36Z), all behind `<service>:admin`:
+     `GET /api/v1/administrators` (`items`, `next` null, `read`, `behind`, `unreadable`, this node's `settings` and their
+     standing, `break_glass` over the roster; no stored form or hash); `POST` there (a user with a password, hashed on the
+     workers' executor, or a token made here and shown once); `PATCH` and `DELETE /api/v1/administrators/{id}`, guarded by
+     `Call::if_held` with the entry's version, answered by `respond_spread` with `in_force_here`. Faults map to the
+     contract's codes. Starting a seed by name is the operator's loopback route, not here.
+     Next there: those routes; then the guide (`docs/guide/admin.md`), `docs/upgrading.md` and the
      changelog, once it has built.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
