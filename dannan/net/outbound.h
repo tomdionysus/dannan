@@ -23,6 +23,7 @@
 #include "dannan/net/message.h"
 #include "dannan/sched/buffer_pool.h"
 #include "dannan/sched/retained_memory.h"
+#include "dannan/sched/shares.h"
 
 namespace dannan::net {
 
@@ -80,7 +81,9 @@ class DANNAN_API OutboundRefused : public std::runtime_error {
 // One session's outbound messages, chosen frame by frame: the most urgent
 // class first (law 1: control never queues behind data), equal classes
 // taking turns by frame, so a long transfer never holds the lane and urgent
-// work overtakes it between its frames. A reply to an admitted request is
+// work overtakes it between its frames. Loader and speculative messages keep
+// their shares of the bytes written while more urgent data never stops coming
+// (0.16.0); control waits behind neither. A reply to an admitted request is
 // never dropped for capacity: a 503 transport_busy goes in its place.
 //
 // Not synchronised: owned by the session's strand. The writer takes a
@@ -178,6 +181,8 @@ class DANNAN_API OutboundQueue {
 
   void finish(Item& item, bool sent);
   bool says_nothing(const Item& item) const;
+  // The queued message whose fragment, of at most `max_frame` bytes, is written next; the queue is not empty.
+  std::deque<Item>::iterator choose(size_t max_frame);
 
   uint64_t _reports_dropped = 0;
   sched::RetainedMemoryLedger* _memory;
@@ -187,6 +192,8 @@ class DANNAN_API OutboundQueue {
   std::deque<Item> _queue;
   std::optional<Item> _in_flight;
   uint64_t _bytes = 0;
+  sched::FairTurns _turns;
+  sched::BackgroundShares _shares;
   std::map<uint64_t, sched::FrameType> _inbound;
   std::set<uint64_t> _cancelled_inbound;
   std::map<uint64_t, sched::FrameType> _outgoing;

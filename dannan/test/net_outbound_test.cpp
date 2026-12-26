@@ -299,8 +299,9 @@ TEST(Outbound, BackgroundWorkHasItsTenthOfTheLinkUnderASteadyForeground) {
     total += next->payload.size();
     queue.written();
   }
-  EXPECT_GE(sent[3], total / 10);
-  EXPECT_GE(sent[5], total / 10);
+  // A share is kept to within a fragment.
+  EXPECT_GE(sent[3] + frame, total / 10);
+  EXPECT_GE(sent[5] + frame, total / 10);
   EXPECT_GE(sent[1], total / 2);
   ASSERT_TRUE(queue.push(7, FrameType::control, msg(10), false));
   const auto next = queue.next(frame);

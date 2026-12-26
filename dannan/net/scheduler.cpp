@@ -447,6 +447,21 @@ void RequestScheduler::ordered_loop(std::stop_token) {
 
 bool RequestScheduler::data_ready_locked() const { return !_foreground.empty() || !_read_ahead.empty() || !_loader.empty() || !_speculative.empty(); }
 
+RequestScheduler::Queue RequestScheduler::choose_data(bool lower_may_run) {
+  const sched::FairTurns::Waiting waiting{0, _foreground.empty() && _read_ahead.empty() ? 0u : 1u, _loader.empty() ? 0u : 1u, _speculative.empty() ? 0u : 1u};
+  const auto due = lower_may_run ? _turns.next(waiting) : std::nullopt;
+  const auto which = due                    ? queue_for(sched::frame_for(*due))
+                     : !_foreground.empty() ? Queue::foreground
+                     : !_read_ahead.empty() ? Queue::read_ahead
+                     : !_loader.empty()     ? Queue::loader
+                                            : Queue::speculative;
+  const auto work = which == Queue::loader        ? sched::WorkClass::loader
+                    : which == Queue::speculative ? sched::WorkClass::speculative
+                                                  : sched::WorkClass::foreground;
+  _turns.spent(work, 1, waiting, _shares);
+  return which;
+}
+
 void RequestScheduler::data_loop(std::stop_token) {
   status::ThreadCpuReporter cpu("net-rpc-data-worker", _limits.cpu_report_every, _log, *_time, status::thread_cpu_ns, _limits.thread_cpu);
   const auto lower_limit = _limits.data_workers - _limits.foreground_data_reserve;
@@ -460,11 +475,8 @@ void RequestScheduler::data_loop(std::stop_token) {
         return _nonforeground_active < lower_limit && (!_read_ahead.empty() || !_loader.empty() || !_speculative.empty());
       });
       if (_stopping) return;
-      Queue which;
-      if (!_foreground.empty()) {
-        which = Queue::foreground;
-      } else {
-        which = !_read_ahead.empty() ? Queue::read_ahead : !_loader.empty() ? Queue::loader : Queue::speculative;
+      const auto which = choose_data(_nonforeground_active < lower_limit);
+      if (which != Queue::foreground) {
         ++_nonforeground_active;
         nonforeground = true;
       }

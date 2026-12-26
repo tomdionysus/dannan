@@ -52,6 +52,8 @@ class DANNAN_API ClassWaits {
     // May be admitted now from what is its own alone, such as a reserve kept for its owner: no
     // waiter holds it back.
     reserved,
+    // The same, from what is its class's alone (0.16.0): only a waiter of its own class ahead holds it back.
+    reserved_in_turn,
     // Waits on figures it shares with others: while it waits it holds back every waiter behind it.
     wait_shared,
     // Waits on its own owner's share or its class's ceiling: it holds back nothing.
@@ -110,7 +112,7 @@ class DANNAN_API ClassWaits {
         return Outcome::gave_up;
       }
       const Fit fit = available();
-      if (fit == Fit::reserved || (fit == Fit::fits && !held_back(queued ? &self : nullptr, work))) {
+      if (admits(fit, queued ? &self : nullptr, work)) {
         leave();
         return Outcome::admitted;
       }
@@ -154,11 +156,23 @@ class DANNAN_API ClassWaits {
   // arrives after it: a try-once refuses, or keeps its retry, rather than go ahead of it.
   bool blocked(WorkClass work) const noexcept { return held_back(nullptr, work); }
 
+  // Whether an arrival of `work`, answered `fit`, may be admitted at once.
+  bool admits(Fit fit, WorkClass work) const noexcept { return admits(fit, nullptr, work); }
+
   // Something was given back: restarts every no-progress window and wakes the head, which
-  // wakes the next when it leaves or holds nothing back.
+  // wakes the next when it leaves or holds nothing back. The first loader and the first speculative
+  // waiter are woken too (0.16.0): what is their class's alone may fit now, whoever waits ahead.
   void released() {
     ++_releases;
     if (_head) _head->wake.notify_one();
+    for (const auto work : {WorkClass::loader, WorkClass::speculative}) {
+      if (!_waiting[index(work)]) continue;
+      for (Waiter* waiter = _head; waiter; waiter = waiter->next) {
+        if (waiter->work != work) continue;
+        waiter->wake.notify_one();
+        break;
+      }
+    }
   }
 
   // Something other than a release changed what may be admitted (a stop, a cancel, a rule):
@@ -212,6 +226,23 @@ class DANNAN_API ClassWaits {
     for (const Waiter* ahead = _head; ahead && ahead != self; ahead = ahead->next) {
       if (!self && index(ahead->work) > index(work)) return false;
       if (ahead->holding) return true;
+    }
+    return false;
+  }
+
+  bool admits(Fit fit, const Waiter* self, WorkClass work) const noexcept {
+    switch (fit) {
+      case Fit::reserved:
+        return true;
+      case Fit::reserved_in_turn:
+        for (const Waiter* ahead = _head; ahead && ahead != self; ahead = ahead->next)
+          if (ahead->work == work && ahead->holding) return false;
+        return true;
+      case Fit::fits:
+        return !held_back(self, work);
+      case Fit::wait_shared:
+      case Fit::wait_own:
+        return false;
     }
     return false;
   }

@@ -207,7 +207,10 @@ class DANNAN_API RetainedMemoryLedger {
   Attempt try_acquire_or_notify(WorkClass, MemoryOwner, uint64_t bytes, std::function<void()> retry);
   /// Sets the bytes kept for loader and for speculative work (0.16.0, law 2's reserved share): foreground
   /// stops short of what either has not yet taken of its floor, and each may hold up to its floor while
-  /// foreground is full or waits. 0 and 0, as a ledger begins: none kept. Takes effect on the next admission.
+  /// foreground is full or waits. Reclaimable bytes do not count towards a floor, and one admission larger
+  /// than what is left of it waits as any other does. A data lane's reassembly (MemoryOwner::bulk_frame) still
+  /// leaves the reassembly reserve first (law 1). 0 and 0, as a ledger begins: none kept. Waiters look again.
+  /// @throws std::invalid_argument unless both fit beside the control, foreground and reassembly reserves.
   void set_floors(uint64_t loader_bytes, uint64_t speculative_bytes);
   /// Ownership of work already acknowledged, reconstructed at recovery. Never refused; an overcommit
   /// blocks new admissions until it drains.
@@ -240,8 +243,14 @@ class DANNAN_API RetainedMemoryLedger {
   };
 
   static constexpr size_t index(WorkClass work) noexcept { return static_cast<size_t>(work); }
-  // The most `owner` may ever hold in `work`.
-  uint64_t ceiling(WorkClass, MemoryOwner) const noexcept;
+  // What `owner`'s bytes outside control may fill, every class's together.
+  uint64_t room(MemoryOwner) const noexcept;
+  // The most `owner` may ever hold in `work`, at the floors as they are.
+  uint64_t ceiling(WorkClass, MemoryOwner) const noexcept DANNAN_REQUIRES(_mutex);
+  // Whether `bytes` more stay within `work`'s own floor.
+  bool within_floor_locked(WorkClass, uint64_t bytes) const noexcept DANNAN_REQUIRES(_mutex);
+  // What the lower classes other than `work` have not yet taken of their floors.
+  uint64_t kept_from_locked(WorkClass) const noexcept DANNAN_REQUIRES(_mutex);
   // Takes the retries waiting on a release, to call outside the lock.
   std::vector<std::function<void()>> take_retries_locked() DANNAN_REQUIRES(_mutex);
   static void run(std::vector<std::function<void()>>& retries) noexcept;

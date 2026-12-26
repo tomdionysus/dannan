@@ -25,6 +25,7 @@
 #include "dannan/contract/unique_function.h"
 #include "dannan/export.h"
 #include "dannan/sched/class_gate.h"
+#include "dannan/sched/shares.h"
 #include "dannan/sched/work.h"
 
 namespace dannan::supervise {
@@ -65,7 +66,8 @@ struct DANNAN_API WorkerPoolConfig {
 
 // Supervised threads running tasks by work class (P4): control, foreground,
 // loader, speculative (laws 1 to 4), first in first out within a class. Loader
-// and speculative tasks run through their class's gate, shared with every other
+// and speculative tasks keep their shares of the turns while foreground never stops
+// coming (0.16.0), and run through their class's gate, shared with every other
 // pool and loop of the node, and rest by the CPU they use. A hosted system may run
 // a pool of its own beside the node's, under the node's supervision and gates.
 //
@@ -164,8 +166,10 @@ class DANNAN_API WorkerPool {
   void book(std::chrono::milliseconds after) DANNAN_REQUIRES(_mutex);
   // Runs a picked task to its end, told and counted: the same for a thread and the schedule.
   void run(Pending& job, size_t index);
-  // The class to run next, or none; `wake` is when a rest ends, if one holds a class back.
+  // The class to run next, its turn counted, or none; `wake` is when a rest ends, if one holds a class back.
   Picked pick(contract::TimePoint now, contract::TimePoint& wake) DANNAN_REQUIRES(_mutex);
+  // Whether a class has a task that may start now; `wake` as for pick().
+  bool may_run(size_t index, contract::TimePoint now, contract::TimePoint& wake) DANNAN_REQUIRES(_mutex);
   // Takes the tasks whose deadline has passed or which were cancelled out of the queues.
   void sweep(contract::TimePoint now, std::vector<std::pair<Pending, End>>& ended) DANNAN_REQUIRES(_mutex);
   // A task that is no longer queued or running.
@@ -182,6 +186,8 @@ class DANNAN_API WorkerPool {
   std::condition_variable _wake;
   PerClass<std::deque<Pending>> _queues DANNAN_GUARDED_BY(_mutex);
   PerClass<ClassStats> _stats DANNAN_GUARDED_BY(_mutex);
+  FairTurns _turns DANNAN_GUARDED_BY(_mutex);
+  const BackgroundShares _shares;
   size_t _running DANNAN_GUARDED_BY(_mutex) = 0;
   bool _started DANNAN_GUARDED_BY(_mutex) = false;
   bool _stopping DANNAN_GUARDED_BY(_mutex) = false;

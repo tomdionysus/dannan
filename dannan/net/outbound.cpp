@@ -8,6 +8,7 @@
 #include "dannan/net/outbound.h"
 
 #include <algorithm>
+#include <array>
 #include <string>
 
 #include "dannan/net/assembler.h"
@@ -135,14 +136,33 @@ void OutboundQueue::cancel_outgoing(uint64_t request_id) {
   if (_in_flight && !_in_flight->reply && _in_flight->request_id == request_id) _cancelled_outgoing.insert(request_id);
 }
 
+std::deque<OutboundQueue::Item>::iterator OutboundQueue::choose(size_t max_frame) {
+  // The first of the most urgent: equal classes take turns, since a partly
+  // written message goes to the back.
+  auto best = _queue.begin();
+  std::array<std::deque<Item>::iterator, 4> first;
+  first.fill(_queue.end());
+  for (auto it = _queue.begin(); it != _queue.end(); ++it) {
+    if (sched::frame_priority(it->frame) < sched::frame_priority(best->frame)) best = it;
+    auto& of_class = first[static_cast<size_t>(sched::work_class(it->frame))];
+    if (of_class == _queue.end()) of_class = it;
+  }
+  if (sched::work_class(best->frame) == sched::WorkClass::control) return best;
+  // An empty message still takes a frame.
+  const auto cost = [&](const Item& item) -> uint64_t { return std::max<size_t>(1, std::min(item.message.payload.size() - item.offset, max_frame)); };
+  sched::FairTurns::Waiting waiting{};
+  for (size_t i = 0; i < first.size(); ++i)
+    if (first[i] != _queue.end()) waiting[i] = cost(*first[i]);
+  if (const auto due = _turns.next(waiting)) best = first[static_cast<size_t>(*due)];
+  _turns.spent(sched::work_class(best->frame), cost(*best), waiting, _shares);
+  return best;
+}
+
 std::optional<OutboundQueue::Fragment> OutboundQueue::next(size_t max_frame) {
   if (_in_flight) return std::nullopt;
   for (;;) {
     if (_queue.empty()) return std::nullopt;
-    // The first of the most urgent: equal classes take turns, since a
-    // partly written message goes to the back.
-    const auto best = std::min_element(_queue.begin(), _queue.end(),
-                                       [](const Item& a, const Item& b) { return sched::frame_priority(a.frame) < sched::frame_priority(b.frame); });
+    const auto best = choose(max_frame);
     _in_flight = std::move(*best);
     _queue.erase(best);
     if (!says_nothing(*_in_flight)) break;

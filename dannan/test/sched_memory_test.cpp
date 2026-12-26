@@ -128,6 +128,79 @@ TEST(RetainedMemory, ForegroundLeavesTheBackgroundFloors) {
   EXPECT_TRUE(memory.try_acquire(WorkClass::foreground, hosted, 700));
 }
 
+// A ledger whose floors would leave a class above them nothing is refused, and the floors stay as they were.
+TEST(RetainedMemory, RefusesFloorsThatDoNotFitBesideTheReserves) {
+  auto memory = ledger();
+  EXPECT_NO_THROW(memory.set_floors(325, 325));
+  EXPECT_THROW(memory.set_floors(326, 325), std::invalid_argument);
+  EXPECT_THROW(memory.set_floors(651, 0), std::invalid_argument);
+  EXPECT_THROW(memory.set_floors(1, UINT64_MAX), std::invalid_argument);
+  EXPECT_TRUE(memory.try_acquire(WorkClass::foreground, hosted, 250));
+  EXPECT_FALSE(memory.try_acquire(WorkClass::foreground, hosted, 251));
+}
+
+// What a class could never hold with the floors kept is refused at once, not waited for.
+TEST(RetainedMemory, MoreThanTheFloorsLeaveIsRefusedAtOnce) {
+  auto memory = ledger();
+  memory.set_floors(100, 150);
+  EXPECT_TRUE(memory.try_acquire_or_notify(WorkClass::foreground, hosted, 651, [] {}).refused);
+  EXPECT_FALSE(memory.try_acquire_or_notify(WorkClass::foreground, hosted, 650, [] {}).refused);
+  EXPECT_TRUE(memory.try_acquire_or_notify(WorkClass::loader, hosted, 751, [] {}).refused);
+  EXPECT_TRUE(memory.try_acquire_or_notify(WorkClass::speculative, hosted, 801, [] {}).refused);
+  EXPECT_TRUE(memory.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::bulk_frame, 601, [] {}).refused);
+  EXPECT_FALSE(memory.acquire(WorkClass::foreground, hosted, 651, {}));
+}
+
+// Reclaimable bytes, a pool's idle buffers say, do not use a floor up: they are given back when asked.
+TEST(RetainedMemory, ReclaimableBytesDoNotFillAFloor) {
+  auto memory = ledger();
+  memory.set_floors(100, 100);
+  auto idle = memory.try_acquire(WorkClass::speculative, hosted, 100, true, [] {});
+  ASSERT_TRUE(idle);
+  EXPECT_FALSE(memory.try_acquire(WorkClass::foreground, hosted, 601));
+  auto foreground = memory.try_acquire(WorkClass::foreground, hosted, 600);
+  ASSERT_TRUE(foreground);
+  EXPECT_TRUE(memory.try_acquire(WorkClass::speculative, hosted, 100));
+}
+
+// A floor lowered while someone waits on it is told: the waiter goes on, and a kept retry is called.
+TEST(RetainedMemory, ALoweredFloorIsToldToThoseWaiting) {
+  auto memory = ledger();
+  memory.set_floors(100, 100);
+  auto held = memory.try_acquire(WorkClass::foreground, hosted, 700);
+  ASSERT_TRUE(held);
+  int retried = 0;
+  EXPECT_FALSE(memory.try_acquire_or_notify(WorkClass::foreground, hosted, 100, [&] { ++retried; }).lease);
+  auto waiter = std::async(std::launch::async, [&] { return memory.acquire(WorkClass::foreground, hosted, 100, ledger_clock.now() + 30s).has_value(); });
+  while (memory.stats().waits[1] == 0) std::this_thread::yield();
+  memory.set_floors(0, 0);
+  EXPECT_TRUE(waiter.get());
+  EXPECT_GE(retried, 1);
+}
+
+// Background work waiting on its own floor is woken by a release though a foreground waiter is ahead and still does
+// not fit, and one floor's waiters are served in the order they came: the small one behind does not pass the large.
+TEST(RetainedMemory, AFloorsWaitersGoOnPastAWaitingForegroundInTheirOrder) {
+  auto memory = ledger();
+  memory.set_floors(100, 100);
+  auto foreground = memory.try_acquire(WorkClass::foreground, hosted, 700);
+  auto loader = memory.try_acquire(WorkClass::loader, hosted, 60);
+  auto rest = memory.try_acquire(WorkClass::loader, hosted, 40);
+  ASSERT_TRUE(foreground && loader && rest);
+  std::atomic_bool cancelled{false};
+  auto ahead = std::async(std::launch::async, [&] { return memory.acquire(WorkClass::foreground, hosted, 300, {}, &cancelled).has_value(); });
+  while (memory.stats().waits[1] == 0) std::this_thread::yield();
+  auto large = std::async(std::launch::async, [&] { return memory.acquire(WorkClass::loader, hosted, 80, ledger_clock.now() + 30s); });
+  while (memory.stats().waits[2] == 0) std::this_thread::yield();
+  rest.reset();
+  EXPECT_FALSE(memory.try_acquire(WorkClass::loader, hosted, 40)) << "the large waiter was passed";
+  loader.reset();
+  EXPECT_TRUE(large.get()) << "not woken while foreground waits";
+  cancelled = true;
+  memory.wake();
+  EXPECT_FALSE(ahead.get());
+}
+
 TEST(RetainedMemory, ALeaseReleasesItsBytesWhenItGoes) {
   auto memory = ledger();
   {
