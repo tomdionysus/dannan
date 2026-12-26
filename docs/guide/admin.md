@@ -39,7 +39,13 @@ A change is guarded in one of two ways, by the kind of object it changes (the st
 data, whose change a cut-off node accepts, takes `if_held` with the version this node holds: a request
 without If-Held goes on, and one whose If-Held names another version is answered 412 `<service>.not_held`.
 If-Held is one tag, compared whole; it promises that this node held what the caller saw, never that nobody
-else changed it. A preflight allows Authorization, Content-Type, If-Match and If-Held.
+else changed it. An If-Match that names a tag there is 400 `invalid`, with a message that names If-Held: merged
+data cannot keep what it asks. A preflight allows Authorization, Content-Type, If-Match and If-Held.
+
+A merged write is made as soon as this node holds it, and may be held by fewer members than it sought. It is
+answered with dannan::admin::Call::respond_spread, which says so twice when it is short: the header
+`Tir-Spread: held=1, sought=3`, exposed through CORS, and `"spread": {"held": 1, "sought": 3}` in the body. The
+write succeeded all the same. Such an answer is never 204. Held by all it sought, it carries neither.
 
 The table is Tir Admin's whole: `internal` (500), `no_majority` (409: the change needs a majority this node does not
 reach, and was not made) and `short_of_majority` (503: it is kept by fewer members than it needs) beside the rest.

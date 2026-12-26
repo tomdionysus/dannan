@@ -374,7 +374,7 @@ TEST(AdminApi, AnAnswerCarriesTheKitsHeadersAndWhatTheHandlerAdds) {
   EXPECT_EQ(answer[bhttp::field::cache_control], "no-store");
   EXPECT_EQ(answer[bhttp::field::vary], "Origin");
   EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
-  EXPECT_EQ(answer[bhttp::field::access_control_expose_headers], "ETag, WWW-Authenticate");
+  EXPECT_EQ(answer[bhttp::field::access_control_expose_headers], "ETag, WWW-Authenticate, Tir-Spread");
   EXPECT_EQ(answer.count(bhttp::field::access_control_allow_credentials), 0u);
 }
 
@@ -637,6 +637,69 @@ TEST(AdminApi, IfHeldIsNotHeldWhenTheNodeHoldsNothing) {
   EXPECT_EQ(code_of(answer), "lir.not_held");
   EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer"))).result(), http::Status::no_content);
   EXPECT_EQ(changes.load(), 1);
+}
+
+// A merged object cannot keep what If-Match asks, so a tag there is refused by name and nothing changes. `*` names
+// no version.
+TEST(AdminApi, ATagInIfMatchOnAMergedObjectIs400NamingIfHeldAndNothingChanges) {
+  std::atomic<int> changes{0};
+  Served served([&](Api& api) {
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [&](std::shared_ptr<Call> call) {
+      if (!call->if_held("\"v2\"")) return;
+      ++changes;
+      call->respond_empty(http::Status::no_content);
+    });
+  });
+  // The version held, another, a weak one, and the held one beside a good If-Held.
+  for (const auto* fields : {"If-Match: \"v2\"\r\n", "If-Match: \"v1\"\r\n", "If-Match: W/\"v2\"\r\n", "If-Match: \"v2\"\r\nIf-Held: \"v2\"\r\n"}) {
+    const auto answer = ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + fields));
+    EXPECT_EQ(answer.result(), http::Status::bad_request) << fields;
+    EXPECT_EQ(code_of(answer), "invalid") << fields;
+    EXPECT_NE(answer.body().find("If-Held"), std::string::npos) << fields;
+  }
+  EXPECT_EQ(changes.load(), 0);
+  EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + "If-Match: *\r\n")).result(), http::Status::no_content);
+  EXPECT_EQ(changes.load(), 1);
+}
+
+// A merged write short of its spread succeeded, and says so in a header and in the body, never as a 204.
+TEST(AdminApi, AMergedWriteShortOfItsSpreadSaysHeldAndSoughtInTheHeaderAndTheBody) {
+  Served served([&](Api& api) {
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [&](std::shared_ptr<Call> call) {
+      http::Headers headers;
+      headers.set(bhttp::field::etag, "\"v3\"");
+      call->respond_spread(http::Status::created, json::object{{"id", "a"}}, Spread{1, 3}, std::move(headers));
+    });
+    api.add(http::Verb::delete_, "/api/v1/things/{id}", "lir:things.write",
+            [&](std::shared_ptr<Call> call) { call->respond_spread(http::Status::no_content, {}, Spread{2, 3}); });
+  });
+  const auto put = ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + console_origin));
+  EXPECT_EQ(put.result(), http::Status::created);
+  EXPECT_EQ(put["Tir-Spread"], "held=1, sought=3");
+  EXPECT_EQ(put[bhttp::field::etag], "\"v3\"");
+  EXPECT_EQ(put[bhttp::field::access_control_expose_headers], "ETag, WWW-Authenticate, Tir-Spread");
+  EXPECT_EQ(put.body(), R"({"id":"a","spread":{"held":1,"sought":3}})");
+  const auto removed = ask(served, request("DELETE", "/api/v1/things/a", bearer("writer")));
+  EXPECT_EQ(removed.result(), http::Status::ok);
+  EXPECT_EQ(removed["Tir-Spread"], "held=2, sought=3");
+  EXPECT_EQ(removed.body(), R"({"spread":{"held":2,"sought":3}})");
+}
+
+TEST(AdminApi, AMergedWriteHeldByAllItSoughtCarriesNoSpread) {
+  Served served([&](Api& api) {
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write",
+            [&](std::shared_ptr<Call> call) { call->respond_spread(http::Status::ok, json::object{{"id", "a"}}, Spread{3, 3}); });
+    api.add(http::Verb::delete_, "/api/v1/things/{id}", "lir:things.write",
+            [&](std::shared_ptr<Call> call) { call->respond_spread(http::Status::no_content, {}, Spread{3, 3}); });
+  });
+  const auto put = ask(served, request("PUT", "/api/v1/things/a", bearer("writer")));
+  EXPECT_EQ(put.result(), http::Status::ok);
+  EXPECT_EQ(put.count("Tir-Spread"), 0u);
+  EXPECT_EQ(put.body(), R"({"id":"a"})");
+  const auto removed = ask(served, request("DELETE", "/api/v1/things/a", bearer("writer")));
+  EXPECT_EQ(removed.result(), http::Status::no_content);
+  EXPECT_EQ(removed.count("Tir-Spread"), 0u);
+  EXPECT_TRUE(removed.body().empty());
 }
 
 // --- Bodies -------------------------------------------------------------------

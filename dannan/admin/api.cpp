@@ -355,6 +355,16 @@ bool Call::respond_empty(http::Status status, http::Headers headers) {
   return true;
 }
 
+bool Call::respond_spread(http::Status status, json::object body, const Spread& spread, http::Headers headers) {
+  if (spread.held >= spread.sought) {
+    if (status == http::Status::no_content) return respond_empty(status, std::move(headers));
+    return respond(status, std::move(body), std::move(headers));
+  }
+  headers.set("Tir-Spread", "held=" + std::to_string(spread.held) + ", sought=" + std::to_string(spread.sought));
+  body["spread"] = json::object{{"held", whole(spread.held)}, {"sought", whole(spread.sought)}};
+  return respond(status == http::Status::no_content ? http::Status::ok : status, std::move(body), std::move(headers));
+}
+
 bool Call::refuse(const Code& code, const std::string& message, http::Headers headers, json::object evidence) {
   return respond(code.status, error_json(code, message, std::move(evidence)), std::move(headers));
 }
@@ -569,6 +579,11 @@ bool Call::if_match(const std::string& current) {
 
 bool Call::if_held(const std::string& held) {
   const auto& head = _exchange->head();
+  // `*` names no version; any tag is a guard this object cannot keep.
+  if (const auto match = head.find(bhttp::field::if_match); match != head.end() && trim(std::string_view(match->value())) != "*") {
+    refuse(Code::invalid(), "this object is merged, so If-Match cannot guard it: send If-Held with the version this node showed");
+    return false;
+  }
   const auto found = head.find("If-Held");
   if (found == head.end()) return true;
   // One tag, compared whole: a list, a weak tag or `*` names no version this node holds.
@@ -788,7 +803,7 @@ http::Headers Api::kit_headers(const http::Exchange& exchange) const {
   const auto origin = std::string_view(exchange.head()[bhttp::field::origin]);
   if (!origin.empty() && std::find(_options.cors_origins.begin(), _options.cors_origins.end(), origin) != _options.cors_origins.end()) {
     out.set(bhttp::field::access_control_allow_origin, origin);
-    out.set(bhttp::field::access_control_expose_headers, "ETag, WWW-Authenticate");
+    out.set(bhttp::field::access_control_expose_headers, "ETag, WWW-Authenticate, Tir-Spread");
   }
   if (no_store(exchange.path())) out.set(bhttp::field::cache_control, "no-store");
   return out;
