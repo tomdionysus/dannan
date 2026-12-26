@@ -54,10 +54,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   record is in COMPLETED.md); the sim outcome's lifetime has LANDED too (2026-12-26, gate 3240 of 3240, recorded);
   conditional forget (feature/conditional-forget, (g4)) has LANDED as well (2026-12-26, gate 3246 of 3246, docs
   clean, recorded). All three are on develop, each as one squash with its record in COMPLETED.md.
-- **The design (draft 4g, sha256 f3dba9e4) stands at entries 1 to 131** (scratch: build/cluster-design-draft4g-2026-12-26.md,
+- **The design (draft 4g, sha256 1b5075a2) stands at entries 1 to 132** (scratch: build/cluster-design-draft4g-2026-12-26.md,
   every changed sentence in build/draft4g-changes.md; `TODO/2026-12-26-cluster-design.md` is an older copy, not
-  committed). All 14 hosts answered entries 1 to 125 with no objection, and 13 of them 126 and 127. Entries 128 to
-  131 are on their way to them. Owed: the mends of 4.7's floor, once the model passes.
+  committed). All 14 hosts answered entries 1 to 125 with no objection, 13 of them 126 to 131 (Epona's answer on 126
+  and 127 and Ilmarinen's on 128 to 131 outstanding when last told). Entry 132 (pass 10's readings) is sent. Owed: the
+  mends of 4.7's floor, once the model passes.
 - **The model of 4.7 (feature/several-keys-model): 4.7 does NOT pass as worded, and nothing over several keys or
   several sets is built.** Four breaks of the rule, each trace read by hand:
   (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
@@ -69,10 +70,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   a later copy of it as whole. A fifth break was the model's own: a told removal brought the offer's other keys
   whatever the floor; it is to bring them only as the giver holds them now. Each case that broke now passes, but the
   fifth ran out of its minute before its end; each old wording is a mutation. The two-round sweep then
-  stopped at one more, `no_one_order` by xA+wB,rA+wB: read by hand it looks like the checker's fault and not the
-  rule's (a read of a removed and dropped key as absent was placed only before the removal); to be mended in the
-  checker, without letting a true skew by, and the sweep run again. Running: every mutation, the restarts
-  (build/model-run8.log). Then: three rounds in parts; the cases of entries 110
+  stopped at `no_one_order` by xA+wB,rA+wB: read by hand, the checker's fault and not the rule's (a read of nothing
+  made after a removal's record was dropped was placed only before the removal). The checker now searches for a full
+  order before it calls a skew (c10229b3); not yet proven by a run. `rule_a_without_names` was NOT FOUND by its
+  sweep (112 assignments, 4928572 states): by reasoning, the clause can matter only for a member restored from an older
+  copy, which is not modelled yet; a four-change run checks it. Running: build/model-run9.log. Then: three rounds in parts; the cases of entries 110
   and 117, a carried store, a member restored from an older copy; README; a step in hosted CI; the wording of 4.7;
   and the result to Dagda, Epona and the coordinating session.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
@@ -1796,6 +1798,8 @@ once they are on apt.
   its way to the hosts):** only the node that ran the founding act seeds, and never of itself once restored or its
   stores lost, since a second seeding's new stamps would beat later edits; an operator starts it then. A seeded id
   comes from the founding's id and the sign-in name, since a place in an edited file would give one id to two people.
+  Administrators held before an upgrade in any form stop the seed and are carried over once, by that same node (Macha,
+  Manannan; entry 132).
 
 - **2026-12-26, administrators (the maintainer's ruling, relayed by the coordinating session).** Removing one is final:
   a record under a random id, whose removal beats any later edit; adding the person again makes a new id. The kit's
