@@ -43,11 +43,11 @@ struct DANNAN_API SitePage {
   std::string base = "/";
   /// What the page's file has where the base belongs: every one is replaced by `base` as the page is served, and the ETag is
   /// of the bytes sent. A base has no character HTML escapes. Empty: the file as it is.
-  std::string placeholder;
+  std::string placeholder = {};
   /// The first segments under the base that are never a screen ("assets", "api").
-  std::vector<std::string> reserved;
+  std::vector<std::string> reserved = {};
   /// Answers a path under a reserved name that has no file (admin::Api::refuse, say). None: 404 as plain text.
-  std::function<void(std::shared_ptr<Exchange>)> missing;
+  std::function<void(std::shared_ptr<Exchange>)> missing = {};
 };
 
 /// What a StaticSite loads and how it answers.
