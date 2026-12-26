@@ -82,8 +82,15 @@ everything below.
      run of 25 Dec lost its machine). Queued: `build/lone-run.sh`, the whole suite (`build/lone-green.log`), then three breaks
      (`build/lone-break-{count,mark,advert}.log`). Green: squash onto develop with `build/p1-invariant.txt` in the message,
      tell Dagda and the coordinating session the commit. OWED TO STEP 1, before it lands: `Attempt::needed()` for a node
-     catching up assumes a majority decides. Where half of an even set with its first member decides, the others asked must
-     meet that half too, and a wiped first member of two cannot learn from its peer what it decided alone. Red first there.
+     catching up assumes a majority decides. Where half of an even set with its first member decides, a wiped
+     first member of two cannot learn from its peer what it decided alone. RULE PROPOSED (note sent to the coordinating session
+     2026-12-26; step 1 waits for its answer): a recovery finishes only when the members that have not answered, itself
+     included, could not be a deciding half: `!deciding_half(set, set less those that answered)`. So the first of two never
+     finishes by itself and says why, the second recovers from the first, the first of four needs all three, another of four
+     needs the first and one more, odd sets are unchanged. Red first on `feature/deciding-half`: the first of two decides
+     alone, loses its store, and must not return as if nothing were lost. Later the design's new incarnation, re-formed set
+     and loss mark (4.7, 4.8) take its place. FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided write may be on
+     one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
   5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
      Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
      kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. Written
