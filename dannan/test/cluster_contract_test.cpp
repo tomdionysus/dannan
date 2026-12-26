@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <compare>
 #include <set>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@
 
 #include "dannan/cluster/cluster.h"
 #include "dannan/cluster/founding.h"
+#include "dannan/cluster/handover.h"
 #include "dannan/cluster/list.h"
 #include "dannan/cluster/reason.h"
 #include "dannan/cluster/registers.h"
@@ -440,6 +442,46 @@ TEST(ClusterStore, ARecordStartsHoldingNothingAndOpenNowhere) {
   EXPECT_TRUE(reg.promised.zero());
   EXPECT_FALSE(reg.has_value);
   EXPECT_FALSE(reg.replaces);
+}
+
+// What two former members of one founding bring for one register (design 4.9).
+Brought brought_at(uint64_t generation, uint64_t formation, uint64_t count, uint64_t ballot) {
+  Brought value;
+  value.member_of = "f1";
+  value.at = At{generation, formation, count};
+  value.ballot.number = ballot;
+  return value;
+}
+
+TEST(ClusterHandOver, OfOneFormationTheHigherBallotComesFirstWhateverItsBringerKnew) {
+  const Brought proposed = brought_at(1, 5, 5, 7);
+  Brought decided = brought_at(1, 5, 5, 9);
+  EXPECT_TRUE(compare_brought(decided, proposed) > 0);
+  EXPECT_TRUE(compare_brought(proposed, decided) < 0);
+  EXPECT_FALSE(decided.known_decided);
+}
+
+TEST(ClusterHandOver, ALaterFormationComesBeforeAHigherBallotOfAnEarlierOne) {
+  const Brought leftover = brought_at(1, 5, 9, 90);
+  const Brought levelled = brought_at(1, 6, 8, 1);
+  EXPECT_TRUE(compare_brought(levelled, leftover) > 0);
+  EXPECT_TRUE(compare_brought(brought_at(2, 1, 1, 1), levelled) > 0);
+}
+
+TEST(ClusterHandOver, OneRoundBroughtTwiceIsOneValue) { EXPECT_TRUE(compare_brought(brought_at(1, 5, 5, 7), brought_at(1, 5, 5, 7)) == 0); }
+
+TEST(ClusterHandOver, TwoProposersOfOneNumberAreToldApart) {
+  Brought a = brought_at(1, 5, 5, 7);
+  Brought b = a;
+  b.ballot.proposer.bytes[0] = 1;
+  EXPECT_TRUE(compare_brought(b, a) > 0);
+}
+
+TEST(ClusterHandOver, MembersOfDifferentFoundingsAreNotOrdered) {
+  const Brought a = brought_at(2, 5, 5, 7);
+  Brought b = brought_at(2, 6, 5, 9);
+  b.member_of = "f2";
+  EXPECT_TRUE(compare_brought(a, b) == std::partial_ordering::unordered);
 }
 
 }  // namespace

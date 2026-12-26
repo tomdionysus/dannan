@@ -255,11 +255,11 @@ enum class Mark : uint32_t {
   not_known_decided = 1u << 6,
   /// A local read answered from a node that may be behind.
   behind = 1u << 7,
-  /// The hand-over's own: the value was held by a member of the founding before.
+  /// The hand-over's own, on an item that names objects: this founding holds what it names.
   held = 1u << 8,
-  /// The hand-over's own: the value was brought by a former member.
+  /// The hand-over's own: only the returning node's store holds what it names, and keeps it until the host has answered.
   brought = 1u << 9,
-  /// The hand-over's own: named, and collected.
+  /// The hand-over's own: nobody holds what it names; final.
   named_and_gone = 1u << 10,
 };
 
