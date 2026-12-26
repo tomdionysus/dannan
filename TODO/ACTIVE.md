@@ -91,11 +91,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `dannan/cluster/step.h` (a record's link and hash, the chain, a member's acceptor, one proposer's attempt; tests in
   `cluster_step_test.cpp`, with every order of two proposers over one to four members and three over a pair) is written
   and building for the first time. `dannan/cluster/chain_log.h` (the chain and the member's votes in one durable file)
-  is written with its tests over the simulated disk (a cut at every operation, failed syncs, damage at every byte),
-  neither built yet. Both files' tests were written with the code, so each rule is still to be seen red by a broken
-  version. Then, in order: the records' changes and reading a list from them; the member that
-  joins the log, the acceptor and the attempts, with pacing; the wire; the found act and its operator's route;
-  joining; silent, returned and retired.
+  is written with its tests over the simulated disk (a cut at every operation, failed syncs, damage at every byte).
+  `dannan/cluster/change.h` (what each kind of record says, and `ListReader`, the list read from the chain) is written
+  with its tests. None but the first is built yet. All three files' tests were written with the code, so each rule is
+  still to be seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
+  classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
+  Next, in order: the member that joins the log, the acceptor and the attempts, with pacing (it reads the chain, votes,
+  proposes, and learns records; a member that cannot keep gives no vote); the wire; the found act and its operator's
+  route; joining; silent, returned and retired.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **The kit's answers (feature/admin-spread, merged into feature/page-base; one build and one suite serve both):**
@@ -1824,6 +1827,14 @@ once they are on apt.
 
 ## Decisions
 
+- **Reading the chain is total (2026-12-26).** A record that does not fit the list before it (retired twice, joined
+  under an incarnation already retired, a hold ended that is not there) keeps its place in the chain and has no effect,
+  and does not move the placement version. Reason: a voter never refuses a record for what it says, so every node must
+  read any record alike. A record of a kind this build does not know stops the list at the version before it, and the
+  node says which (`ListReader::unread`): it must not place by a list it has only partly read.
+- **Placement reads every per-system field but the stored format (2026-12-26).** Reason: the design says a `system`
+  record moves placement "if it changes a field placement reads"; who can read a format is a matter of capabilities
+  (4.11), and an upgrade of a format should not restart repair. To be held against 4.11 when step 4 is built.
 - **A member whose chain differs is named, and does not end a step (2026-12-26).** It is not counted, the operator is
   told, and the rest go on where they are a deciding half. Reason: the step is safe by its own count, and otherwise one
   damaged member would stop every change of the list.
