@@ -205,6 +205,10 @@ class DANNAN_API RetainedMemoryLedger {
   /// retry to the holder's own executor. Refused at once, keeping nothing, for what could never
   /// be held.
   Attempt try_acquire_or_notify(WorkClass, MemoryOwner, uint64_t bytes, std::function<void()> retry);
+  /// Sets the bytes kept for loader and for speculative work (0.16.0, law 2's reserved share): foreground
+  /// stops short of what either has not yet taken of its floor, and each may hold up to its floor while
+  /// foreground is full or waits. 0 and 0, as a ledger begins: none kept. Takes effect on the next admission.
+  void set_floors(uint64_t loader_bytes, uint64_t speculative_bytes);
   /// Ownership of work already acknowledged, reconstructed at recovery. Never refused; an overcommit
   /// blocks new admissions until it drains.
   Lease restore(WorkClass, MemoryOwner, uint64_t bytes);
@@ -262,6 +266,8 @@ class DANNAN_API RetainedMemoryLedger {
   uint64_t _reclaimable DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _lower_durable DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _speculative_durable DANNAN_GUARDED_BY(_mutex) = 0;
+  uint64_t _loader_floor DANNAN_GUARDED_BY(_mutex) = 0;
+  uint64_t _speculative_floor DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _peak DANNAN_GUARDED_BY(_mutex) = 0;
   std::map<MemoryOwner, uint64_t> _owner_bytes DANNAN_GUARDED_BY(_mutex);
   contract::NameTable _owner_names DANNAN_GUARDED_BY(_mutex);

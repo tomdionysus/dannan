@@ -283,6 +283,12 @@ bool RetainedMemoryLedger::release_locked(uint64_t id) {
   return true;
 }
 
+void RetainedMemoryLedger::set_floors(uint64_t loader_bytes, uint64_t speculative_bytes) {
+  contract::Lock lock(_mutex);
+  _loader_floor = loader_bytes;
+  _speculative_floor = speculative_bytes;
+}
+
 void RetainedMemoryLedger::wake() {
   contract::Lock lock(_mutex);
   _classes.wake_all();

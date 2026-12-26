@@ -109,6 +109,25 @@ TEST(RetainedMemory, SpeculativeLeavesTheLoaderReserve) {
   EXPECT_TRUE(loader);
 }
 
+// Law 2's reserved share, in memory: foreground stops short of what loader and speculative are kept, each may hold its
+// own floor with foreground full and no more, and what they hold of it already is not kept from foreground twice.
+TEST(RetainedMemory, ForegroundLeavesTheBackgroundFloors) {
+  auto memory = ledger();
+  memory.set_floors(100, 100);
+  auto foreground = memory.try_acquire(WorkClass::foreground, hosted, 700);
+  ASSERT_TRUE(foreground);
+  EXPECT_FALSE(memory.try_acquire(WorkClass::foreground, hosted, 1));
+  auto loader = memory.try_acquire(WorkClass::loader, hosted, 100);
+  EXPECT_TRUE(loader);
+  EXPECT_FALSE(memory.try_acquire(WorkClass::loader, hosted, 1));
+  auto speculative = memory.try_acquire(WorkClass::speculative, hosted, 100);
+  EXPECT_TRUE(speculative);
+  EXPECT_FALSE(memory.try_acquire(WorkClass::speculative, hosted, 1));
+  EXPECT_TRUE(memory.try_acquire(WorkClass::control, hosted, 100));
+  foreground.reset();
+  EXPECT_TRUE(memory.try_acquire(WorkClass::foreground, hosted, 700));
+}
+
 TEST(RetainedMemory, ALeaseReleasesItsBytesWhenItGoes) {
   auto memory = ledger();
   {
