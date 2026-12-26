@@ -93,19 +93,18 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `Call::respond_spread(status, body, Spread{held, sought}, headers)`; `Tir-Spread` among the CORS exposed headers; a tag in
   `If-Match` on a merged object is `400 invalid`, naming `If-Held` (`*` names no version and goes on). Owed: a red and
   a green run of `AdminApi*:AdminSignOn*`, the changelog, then one squash onto develop.
-- **The page base, (5e) (feature/page-base, build/wt-page, d5aa49e3, written with its tests, not compiled; the contract is
+- **The page base, (5e) (feature/page-base, build/wt-page, written whole with its tests, docs and changelog, not compiled; the contract is
   tir-admin docs/admin-base.md).** Done in code: `http::Router::add_last` (asked only for a path no other route has under
   any method, or has only for media types not named); `http::RouteOptions::accept` (named types only, a range does not
   fit; `Vary: Accept` on every answer at such a path; 404 where nothing else takes it); `StaticSiteOptions::page`, a
   `SitePage{base, placeholder, reserved}` (307 from the base without its last slash, the query kept). Other sites, the
-  `spa_fallback` ones included, look files up as before. Still to write there:
+  `spa_fallback` ones included, look files up as before. Also written there:
   (1) `SitePage::missing`, a handler for a reserved name with no file, so the kit answers its own JSON 404 (none: plain
   text); (2) `admin::ApiOptions::base`, checked as the page's is (one shared check): every route is installed under it,
   the OpenAPI paths and no-store follow it, `Common`'s module too, and `admin::RouteOptions::at_root` keeps a route at
   the listener's root (health, ready; a host sets it for metrics); (3) `http::RouteOptions::dot_names`, forwarded by the
   kit's: each captured name matching `^~+(|\.|\.\.)$` loses one leading "~", done where the captures are made so
-  `parameters()` has one meaning; (4) docs/guide/admin.md (the manifest's `"password"` without its slash, the base, the
-  page), the changelog; then a red (each rule mutated) and a green run, the whole suite once, one squash onto develop.
+  `parameters()` has one meaning; (4) docs/guide/admin.md and the changelog. Still owed: a red (each rule mutated) and a green run, the whole suite once, one squash onto develop.
 - **Next, in order:** the model, as above; the contract-2 build (running, build/named-contract2.log); the admin routing and page base with the short spread
   (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
