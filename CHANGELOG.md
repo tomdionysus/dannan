@@ -7,9 +7,16 @@
   be corrected until the second version works. An addition: nothing that built before changes.
 - The admin kit guards a change of a merged object: `admin::Call::if_held(held)`, beside `if_match`. A request
   without `If-Held` goes on; one whose `If-Held` names another version than the node holds is answered 412
-  `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. A preflight's
+  `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. An `If-Match`
+  that names a tag is refused there, 400 `invalid`, with a message that names `If-Held`: a merged object cannot keep
+  what it asks. A preflight's
   `Access-Control-Allow-Headers` is now `Authorization, Content-Type, If-Match, If-Held`. An addition: nothing
   that built before changes.
+- The admin kit answers a merged write that fewer members hold than it sought: `admin::Call::respond_spread(status,
+  body, spread)`, with `admin::Spread{held, sought}`. The write succeeded; the answer says how far it has gone in the
+  header `Tir-Spread: held=<n>, sought=<m>`, which CORS exposes, and in a body field `"spread": {"held", "sought"}`.
+  A route that answers 204 answers 200 when short, since a 204 has no body. Held by all it sought, a write is
+  answered as before, with neither. An addition: a route that does not call it is unchanged but for the exposed header.
 - NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
   A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
   `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and
