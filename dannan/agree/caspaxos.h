@@ -26,6 +26,10 @@
 // (Rystsov, 2018), a linearizable register per name changed by a function of its current
 // value and committed by a majority of a replica set, with no leader and no log.
 //
+// "A majority" here and in the engine is any part of a set that may decide for it (0.16.0): more than
+// half, or exactly half with the set's first member (cluster/deciding.h). ReplicaSet::may_decide()
+// is the one place that says so; nothing counts for itself.
+//
 // This file is the protocol's pure core: the acceptor's rules over the state the hosted
 // system keeps, and one proposer's attempt over the answers it receives. Neither does
 // I/O nor reads a clock, so a test drives every interleaving of their messages. Where

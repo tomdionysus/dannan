@@ -17,7 +17,7 @@ by the genesis set, once, so the genesis constant is used once and every later c
 recorded set to start from. One node calls `found(space, deadline, ...)`:
 
 - it is committed when every slot is;
-- with the genesis set's majority out of reach, it is answered by its one deadline (0.12.0; it once
+- with too few of the genesis set in reach to decide ([what decides](transactions.md)), it is answered by its one deadline (0.12.0; it once
   took a deadline per window of sixteen slots);
 - it is repeatable: founding a founded space changes nothing.
 

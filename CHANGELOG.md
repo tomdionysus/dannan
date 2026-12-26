@@ -1,5 +1,10 @@
 # Unreleased
 
+- NOTICE, a change in what decides: a replica set of even size also decides with exactly half of it, where that half
+  has the set's first member. A set of two goes on with its first member alone, and never with its second alone. Sets
+  of odd size are as they were. The rule is `cluster::may_decide()` (`dannan/cluster/deciding.h`), asked through
+  `ReplicaSet::may_decide()` and `may_block()`; `ReplicaSet::majority()` is removed, and `agree::merge()` over prefix
+  answers takes who gave each answer and the set. See docs/upgrading.md.
 - NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
   A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
   `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and
