@@ -65,20 +65,19 @@ everything below.
      (build/g6-real-red.log). Next: commit both edits (UNCOMMITTED in build/wt-g6), the whole suite, develop as one squash,
      and Ilmarinen told the cause. build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
-     in COMPLETED.md. Follow their hosted CI: develop's own cluster headers and the kit were first built together there.
-  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares
-     (27a2b5df). Its five reds ran red as meant, 109 others passed (build/red-shares.log). The code for the turns, the
-     link and the ledger's floors had its first build: 150 PASSED, 3 FAILED (build/shares-first.log, 23:05Z). One was NOT
-     expected, `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`: find why before going on. Since then `Shares`,
-     `Demand`, `ShareConfig`, the gates' and the ledger's `set_shares` are written (not compiled, no tests yet). Expected: only the
-     two class tests, `Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` and
-     `RouteTable.AgreementsRoundsTravelInAnyClassOnControlAlone`. Since that build began the class is carried (96ea4b71, not
-     compiled): `Agreement::Call` and `Core::send` take it, a read's and a catch-up's `Run` sends its prepares, fetches and
-     accepts in it, settles stay control's, the node's hook uses `frame_for`, and the three rounds and their answers are
-     open to any class on the control lane. No older wire can meet it: this build speaks wire 4 alone. With it,
-     `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`. Next: build and run those; a red by a break for
-     each `FairTurns.*`, each new `RetainedMemory.*` test and that one; then `Shares`, `Demand`, `ShareConfig`, the node's
-     wiring, the buffer pool's lease, figures, docs and the changelog's NOTICE (`Agreement::Call` changes too).
+     in COMPLETED.md. The hosted CI run of 937efde0 ended in success.
+  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares 9b952385.
+     Seen: the five first reds (build/red-shares.log); the first build, 150 PASSED, 3 FAILED (build/shares-first.log), two of
+     them the class tests' red, as meant. The third, `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`, is
+     explained from the code: `DutyShare::finished()` counted every burst as at least 1 ms, so a 10 microsecond task at 95 to 5
+     rested 19 ms and the pool's turns never got a say. Mended (Decisions). WRITTEN SINCE, NOT COMPILED: `Shares`, `Demand`,
+     `ShareConfig`; the gates', the ledger's, the queues' and the pool's use of them; `NodeConfig::shares`;
+     `Context::shares()`; the class an agreement read travels in; tests `Shares.*` (12) and two `DutyShare.*`;
+     `Node.TheGatesRunOnTheirOwnTime` restated for the tenth (90 ms, was 190). Next: build and run them; a red by a break for
+     each test written with its code (`FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, `DutyShare.*`,
+     `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`); then a test of the node's wiring and of
+     `budget().declare` with the floors, the settings, the buffer pool's lease, the figures, `Registers::read`'s class, the docs,
+     docs/upgrading.md and the NOTICE.
   4b. **Lone-genesis recovery, ahead of the rest since 2026-12-26 22:55Z (the coordinating session asked: Dagda's founding
      suite waits on it).** `feature/lone-genesis-recover` 5e7d93ae (develop merged in, not compiled; it was never gated, its
      run of 25 Dec lost its machine). Queued: `build/lone-run.sh`, the whole suite (`build/lone-green.log`), then three breaks
@@ -669,9 +668,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     figures; written in dannan/sched/shares.h and shares.cpp. Loader's share is settled first, speculative keeps at least its
     configured one. The queues PULL (`const sched::Shares*`, null for the defaults): `OutboundQueue` through
     `SessionOptions`, the client and the server; `RequestScheduler`; `WorkerPool`. The gates and the ledger are PUSHED from
-    `changed`. OPEN: foreground's `ceiling()` falls as the floors rise, so a rise to the bound could refuse a large message for
-    good. `fit_memory_limit` and `prepared` (node.cpp) must leave foreground room for `max_message_bytes` at the bound, or
-    refuse naming the setting, and `BudgetNoun::declare` must hold the floors back too.
+    `changed`. The floors give way so that foreground can always hold `max_message_bytes`
+    (Decisions), and `BudgetNoun::declare` holds the floors back at the bound.
   - Then the node's wiring and config, `Context::shares()`, the buffer pool's lease, the figures, docs, the NOTICE.
   (g6) RED WRITTEN, feature/split-heal-time 856ab583 (build/wt-g6): SimNodes.ASplitShorterThanTheExchangeBudget
   HealsWithinDeadAfter, 3 nodes, {0} cut off 2.7 s, then everyone knows everyone within dead_after (2 s), seeds 1
@@ -1963,6 +1961,13 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-26, a gate charges the time a burst used, to the nanosecond (this session's, writing (g5)).** It charged at least
+  1 ms, so short background tasks had about 0.05% of the time under foreground, not their share. No test pinned the 1 ms.
+- **2026-12-26, the memory floors give way to foreground's largest message (this session's, writing (g5)).** Foreground may
+  never hold what the floors keep, so a rise to the bound could have a large message refused for good. Both floors are made
+  smaller in proportion until `session_limits.max_message_bytes` fits; a ledger too small for that message anyway gives it no
+  heed. Chosen over refusing the configuration, which would stop nodes that start today. `Budget::declare` judges a unit
+  against the floors at the bound, so a unit accepted at the start fits whatever is asked for later.
 - **2026-12-26, how the shares reach what divides by them (this session's, writing (g5)).** Shares are thousandths; neither
   may be 0, and the bound is under 1000, since at the whole foreground would stop. `changed` is called under the shares' own
   lock, so two changes are never told out of order. A gate keeps its configured weights while they give a class more than its
