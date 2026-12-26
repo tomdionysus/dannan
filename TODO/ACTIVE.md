@@ -54,10 +54,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   record is in COMPLETED.md); the sim outcome's lifetime has LANDED too (2026-12-26, gate 3240 of 3240, recorded);
   conditional forget (feature/conditional-forget, (g4)) has LANDED as well (2026-12-26, gate 3246 of 3246, docs
   clean, recorded). All three are on develop, each as one squash with its record in COMPLETED.md.
-- **The design (draft 4g, sha256 1b5075a2) stands at entries 1 to 132** (scratch: build/cluster-design-draft4g-2026-12-26.md,
+- **The design (draft 4g, sha256 2ac9f9f3) stands at entries 1 to 134** (scratch: build/cluster-design-draft4g-2026-12-26.md,
   every changed sentence in build/draft4g-changes.md; `TODO/2026-12-26-cluster-design.md` is an older copy, not
-  committed). All 14 hosts answered entries 1 to 125 with no objection, 13 of them 126 to 131 (Epona's answer on 126
-  and 127 and Ilmarinen's on 128 to 131 outstanding when last told). Entry 132 (pass 10's readings) is sent. Owed: the
+  committed). All 14 hosts answered entries 1 to 131 with no objection. Entry 132 (pass 10's readings) is sent; 133 (a
+  removal stops a node's own break-glass setting) and 134 (a value handed over carries its ballot) are to go to the
+  hosts and Dagda. Owed: the
   mends of 4.7's floor, once the model passes.
 - **The model of 4.7 (feature/several-keys-model): 4.7 does NOT pass as worded, and nothing over several keys or
   several sets is built.** Four breaks of the rule, each trace read by hand:
@@ -76,14 +77,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   the true skew (`read_key_not_accepted`) is still caught. `rule_a_without_names` was NOT FOUND by its
   sweep (112 assignments, 4928572 states), and a four-change run ran out of its 240 s with no answer: by reasoning,
   the clause can matter only for a member restored from an older copy, which is not modelled yet. Running:
-  build/model-run9.log (the two-round sweep, then every mutation). Then: the restored member in both orders (entry
-  110) and the other owed cases (117, a carried store); three rounds in parts; restarts with more time;
+  build/model-run9.log (the two-round sweep, then every mutation). Written, not compiled or committed: the restored
+  member of entry 110 (`--restored`, and the mutations `restored_seat_from_copy` and `seen_outlives_incarnation`); its
+  first runs are build/model-remote10.sh, its design the last section of build/model-4.7-design.md. Then: the other
+  owed cases (117, a carried store); three rounds in parts; restarts with more time;
   `--explicit-close`; README (its five newest mutations and the exact order search are missing); a step in hosted
   CI; the wording of 4.7; and the result to Dagda, Epona and the coordinating session.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI on the push
   is to be followed to its end.
-- **Next, in order:** the model, as above; the contract-2 build, now queued for two cores; the admin routing and page base with the short spread
+- **Next, in order:** the model, as above; the contract-2 build (running, build/named-contract2.log); the admin routing and page base with the short spread
   (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
   the seed is written once; the two design documents checked and committed; build step 1. Follow each develop CI run
@@ -93,7 +96,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `standing.h`; the event `domain_identity`; `Cluster::keeps_no_leftovers`; a host's own acts on the operator's route
   (`Cluster::operator_acts`, `Operator::run_host_act`); `LossMark::made_with_no_store` and `Evidence::loss`, the
   durable "opened with no store" of entry 130; and `transaction.h`, the host-laid transaction record: the verdict
-  written once, a snapshot's read pushing a pending record above it, the sweep. Next there: build, `Cluster*` tests,
+  written once, a snapshot's read pushing a pending record above it, the sweep. Next there: the hand-over's ballot (entry 134), build, `Cluster*` tests,
   then the shape of the loss mark to Dagda, which waits for it for its header's fourth revision, and `transaction.h`
   to Kvasir. The engine's own change over several sets stays out until the model passes.
 - **What the hold on 4.7 covers:** only the engine's own decided change over several keys of one set or over several
@@ -102,8 +105,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   space (Louhi). Told to the coordinating session.
 - **Open:** Ath's bound (a holder of the list's lease learns of a new formation within F) is reasoned from the design
   and has no test yet. Kvasir is to judge
-  `TxnState::lost` (under Decisions). Whether a removed administrator's own seeded setting stops working on that node
-  too (Aonbharr) is with the maintainer. Manannan takes a new space for its administrators.
+  `TxnState::lost` (under Decisions). Manannan takes a new space for its administrators.
 - A code search of a develop worktree: `BASEMIND_DATA_HOME=<repo>/build/basemind-data basemind -q code grep '<pattern>'
   --path-contains <part>` run inside the worktree (indexed once with `basemind -q scan` there; the session's own index
   covers only the main checkout's branch).
@@ -1798,6 +1800,14 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-26, break-glass (the maintainer's ruling, relayed by the coordinating session):** "Removal stops it". A
+  node's own setting that names a removed administrator grants nothing there once the removal has reached the node; a
+  cut-off node honours it until then. Reason: a removal that a file on one node undoes is not final.
+
+- **2026-12-26, a hand-over's ballots (this session's, on Mimir's finding):** a value a former member brings carries the
+  ballot it was accepted under, and the hand-over orders the values of one key by formation, then ballot. Reason: two
+  members can bring one version, one proposed only and one decided, and without the ballot an acknowledged write can lose.
 
 - **2026-12-26, a transaction's lost verdict (this session's, to be put to Kvasir):** a transaction's reference names
   the formation it was made in, and a record not found after its set opened again with a loss newer than that
