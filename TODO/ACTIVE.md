@@ -63,7 +63,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   named in the handoff note). A fourth pass mends them: the removal record's drop no longer reads the floors (a
   member counts once seen to hold the removal, or standing past it at that key); the telling compares the records
   held beside the summaries; a key read and not changed is accepted only by a member that holds the value at the
-  offer's count; and the seven. Then the changed sentences go to the coordinating session for the hosts.
+  offer's count; and the seven. The fourth pass is applied (entries 72 to 88) and the draft is with the
+  coordinating session for the hosts; Dagda reads the fourth pass's words and answers once more.
 - **Next, in order:** land conditional forget when its gate ends and tell the coordinating session and Ath;
   follow each develop CI run to its end; the fourth pass over the draft, with the model's writer told of the two
   objections that change the model (two keys of one set for the drop; the acceptance rule for a key read); run the
@@ -1793,7 +1794,9 @@ once they are on apt.
   never 204. Reason: one contract for every service, and a client that reads only headers or only bodies is told.
 - **2026-12-26, a key read and not changed (Dagda's third objection to draft 4g; the choice is this session's).** A
   member whose count at that key is not the offer's does not accept the offer until it holds the value at that
-  count. The other mend, the offer carrying the value its proposer read, is not taken. Reason: it would put every
+  count; and since two values offered for one count may both be held, the offer names the digest of the decided
+  state its proposer read (its kind: nothing, a value or a removal; the count; the bytes), and a value only
+  accepted is not held for this rule (Dagda agreed and added the kinds). The other mend, the offer carrying the value its proposer read, is not taken. Reason: it would put every
   value read on the wire in every offer, and Dannan does not move data it need not; this one costs only progress
   at a member that is behind, a decided value is held by a deciding half, and a member behind catches up by the
   passing on it already does. Unproven until the model, which gets a deliberate break for it.
