@@ -86,6 +86,22 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   logs two lines a second on every member for ever; say once and on change, and a test that a waiting node is
   quiet. Also asked of this project: whether the engine at Macha's pin opens over a binding file (the found-over
   revert).
+- **The release's number (this session to the coordinating session, 2026-12-26):** the one release is 0.16.0 (the
+  last tag is 0.15.0). The items listed below for 0.17.0 fold into it: kit and web items are built beside the
+  critical path, the admin routing and page base first since three hosts wait on it; items the design replaces
+  (the roster change at a time, the batched round, placement with transfer) are planned again from the design;
+  the part list over 256 comes after step 5. No tag or version step without the coordinating session's fresh yes.
+- **Answers decided for the hosts' corrections, not yet in the headers or the design** (the detail is in the scratch
+  handoff build/stop-state-2026-12-25.md, its last section): Kvasir's five on the stamp calls are taken (the engine
+  picks a stamped change's stamp; a result from the decided run; a floor raise on a change and on a strict read in
+  place of a read at a stamp and of a separate floor call; what `not_known` promises); a host-laid transaction may
+  name registers of any spaces of a domain; a hold shows whom it was ended for and whether it is a delay; one
+  rule for where a failure goes; a node's own numbers are a decided counter, dense, with a caller's bound and a
+  new reason `numbers_spent`; how this node became a member in the found answer; a set state "not behind"; a
+  call for a host's leftovers; the life of a space in a set's state; an operator's route on the loopback listener
+  for this project's acts in step 2 (hosts' own acts on it is new function, to be put to the maintainer). Not yet
+  answered: whether an earlier build opens over a binding file; the waiting node's two log lines a second (a live
+  defect, to be fixed test-first).
 - **The model's design** is the scratch file build/model-4.7-design.md (universe, state, actions, what must hold,
   the mutations that show it bites, what it leaves out). It is being coded on feature/several-keys-model
   (`tools/model/several_keys_model.cpp` under the option `DANNAN_BUILD_MODEL`, off by default): ordinary rounds,
