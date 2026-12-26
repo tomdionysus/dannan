@@ -102,6 +102,7 @@ add_library(dannan SHARED
   http/server.cpp
   http/signed_url.cpp
   http/static_site.cpp
+  admin/administrators.cpp
   admin/api.cpp
   admin/common.cpp
   admin/dannan_routes.cpp

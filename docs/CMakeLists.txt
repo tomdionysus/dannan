@@ -19,6 +19,7 @@ set(DANNAN_DOC_HEADERS
   agree/registers.h
   agree/transaction.h
   agree/txn_step.h
+  admin/administrators.h
   admin/api.h
   admin/common.h
   admin/dannan_routes.h
