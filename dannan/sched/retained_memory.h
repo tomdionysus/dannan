@@ -25,6 +25,7 @@
 #include "dannan/contract/thread_safety.h"
 #include "dannan/export.h"
 #include "dannan/sched/class_waits.h"
+#include "dannan/sched/shares.h"
 #include "dannan/sched/work.h"
 
 namespace dannan::sched {
@@ -212,6 +213,10 @@ class DANNAN_API RetainedMemoryLedger {
   /// leaves the reassembly reserve first (law 1). 0 and 0, as a ledger begins: none kept. Waiters look again.
   /// @throws std::invalid_argument unless both fit beside the control, foreground and reassembly reserves.
   void set_floors(uint64_t loader_bytes, uint64_t speculative_bytes);
+  /// As set_floors(), each class's floor its share of what the control, foreground and reassembly reserves leave
+  /// (0.16.0, a node's Shares).
+  /// @throws std::invalid_argument for shares of more than the whole.
+  void set_shares(const BackgroundShares& shares);
   /// Ownership of work already acknowledged, reconstructed at recovery. Never refused; an overcommit
   /// blocks new admissions until it drains.
   Lease restore(WorkClass, MemoryOwner, uint64_t bytes);

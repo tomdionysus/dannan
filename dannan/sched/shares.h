@@ -10,8 +10,13 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
+#include "dannan/export.h"
 #include "dannan/sched/work.h"
 
 namespace dannan::sched {
@@ -24,6 +29,96 @@ struct BackgroundShares {
   uint32_t speculative = 100;
   /// The share of `work`; 0 for control and foreground, which have no floor of this kind.
   constexpr uint32_t of(WorkClass work) const noexcept { return work == WorkClass::loader ? loader : work == WorkClass::speculative ? speculative : 0; }
+  /// Whether both are the same.
+  constexpr bool operator==(const BackgroundShares&) const noexcept = default;
+};
+
+/// What background work is kept while foreground never stops, in thousandths (0.16.0).
+struct ShareConfig {
+  /// Loader work's share while nobody asks for more: a tenth.
+  uint32_t loader = 100;
+  /// Speculative work's share while nobody asks for more: a tenth.
+  uint32_t speculative = 100;
+  /// The most the two may be raised to together, by Shares::demand(): a half.
+  uint32_t bound = 500;
+};
+
+/// A node's shares for background work, and who asks for more (0.16.0). One per node; every place that
+/// divides something between the classes (the worker pool, the request scheduler, each session's link, the
+/// gates and the memory ledger) goes by it.
+///
+/// A class has its configured share until a Demand asks for more, then the largest demand made for it: not
+/// the sum, so that two systems each behind do not take the node between them. The two together never pass
+/// the bound; where they would, loader is served first and speculative keeps at least its configured share.
+/// Thread-safe.
+class DANNAN_API Shares {
+  /// @cond internal
+  struct State;
+  /// @endcond
+
+ public:
+  /// One caller's wish for a class. Move-only; it asks for nothing until set(), and withdraws what it asked
+  /// when it goes. It may outlive its Shares, and then does nothing.
+  class DANNAN_API Demand {
+   public:
+    /// Asks for nothing, of nobody.
+    Demand() = default;
+    /// Not copyable: one demand, one wish.
+    Demand(const Demand&) = delete;
+    /// Not copyable.
+    Demand& operator=(const Demand&) = delete;
+    /// Takes the other's wish over.
+    Demand(Demand&& other) noexcept;
+    /// Withdraws its own wish, then takes the other's over.
+    Demand& operator=(Demand&& other) noexcept;
+    /// Withdraws the wish.
+    ~Demand();
+    /// Asks for `thousandths`, in place of what it asked before. Less than the configured share asks for
+    /// nothing more than that share, and more than the bound asks for the bound. 0 withdraws. Never waits but
+    /// on a change in hand; when it returns, the new shares are in force.
+    void set(uint32_t thousandths);
+
+   private:
+    friend class Shares;
+    Demand(std::shared_ptr<State> state, uint64_t id) : _state(std::move(state)), _id(id) {}
+    std::shared_ptr<State> _state;
+    uint64_t _id = 0;
+  };
+
+  /// One demand as it stands, for figures.
+  struct Asked {
+    /// The class it is for.
+    WorkClass work = WorkClass::loader;
+    /// Who asks, as given to demand().
+    std::string name;
+    /// What it asks for; 0 while it asks for nothing.
+    uint32_t thousandths = 0;
+  };
+
+  /// Told of each change, and once with the first shares, before the constructor returns; one call at a time,
+  /// in order. It must not block, throw, or touch these shares or a Demand.
+  using Changed = std::function<void(const BackgroundShares&)>;
+
+  /// @throws std::invalid_argument for a share of 0 (background work is never stopped), a bound of 1000 or
+  ///   more (nor is foreground), or shares that together pass the bound.
+  explicit Shares(const ShareConfig& config = {}, Changed changed = {});
+  /// Waits for a change in hand; `changed` is not called again.
+  ~Shares();
+  /// Not copyable.
+  Shares(const Shares&) = delete;
+  /// Not copyable.
+  Shares& operator=(const Shares&) = delete;
+
+  /// The shares in force. Never waits.
+  BackgroundShares now() const noexcept;
+  /// A wish for `work`, under a name its figures show ("dagda/repair"). It asks for nothing yet.
+  /// @throws std::invalid_argument for control or foreground, which have no share to raise, or an empty name.
+  [[nodiscard]] Demand demand(WorkClass work, std::string name);
+  /// Every demand held, in the order made.
+  std::vector<Asked> asked() const;
+
+ private:
+  const std::shared_ptr<State> _state;
 };
 
 /// Whose turn is owed: keeps loader and speculative work to no less than their shares of one resource (a

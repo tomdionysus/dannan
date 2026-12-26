@@ -18,9 +18,16 @@ constexpr auto longest_rest = std::chrono::milliseconds(std::chrono::hours(24));
 }  // namespace
 
 DutyShare::DutyShare(uint32_t foreground_weight, uint32_t background_weight, std::chrono::milliseconds slice)
-    : _foreground_weight(foreground_weight), _background_weight(background_weight), _slice(slice) {
-  if (!_foreground_weight || !_background_weight) throw std::invalid_argument("a duty share's weights are at least 1");
+    : _slice(slice), _foreground_weight(foreground_weight), _background_weight(background_weight) {
+  if (!foreground_weight || !background_weight) throw std::invalid_argument("a duty share's weights are at least 1");
   if (_slice.count() <= 0) throw std::invalid_argument("a duty share's slice is positive");
+}
+
+void DutyShare::set_weights(uint32_t foreground_weight, uint32_t background_weight) {
+  if (!foreground_weight || !background_weight) throw std::invalid_argument("a duty share's weights are at least 1");
+  contract::Lock lock(_mutex);
+  _foreground_weight = foreground_weight;
+  _background_weight = background_weight;
 }
 
 void DutyShare::clear() {

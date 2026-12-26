@@ -319,6 +319,12 @@ void RetainedMemoryLedger::set_floors(uint64_t loader_bytes, uint64_t speculativ
   run(retries);
 }
 
+void RetainedMemoryLedger::set_shares(const BackgroundShares& shares) {
+  const auto most = _capacity - _control_reserve - _foreground_reserve - _reassembly_reserve;
+  const auto part = [most](uint64_t share) { return most / 1000 * share + most % 1000 * share / 1000; };
+  set_floors(part(shares.loader), part(shares.speculative));
+}
+
 void RetainedMemoryLedger::wake() {
   contract::Lock lock(_mutex);
   _classes.wake_all();
