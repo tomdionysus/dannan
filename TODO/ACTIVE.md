@@ -87,6 +87,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **Step 1, the deciding half (feature/deciding-half):** building, its named tests after it
   (build/named-deciding2.log; the first try stopped at test names that shadowed others, mended). It
   waits on its branch for the founding that keeps older nodes out.
+- **Step 2, the list's chain (feature/list-chain, off step 1 with develop merged), begun 2026-12-26:**
+  `dannan/cluster/step.h` (a record's link and hash, the chain, a member's acceptor, one proposer's attempt; tests in
+  `cluster_step_test.cpp`, with every order of two proposers over one to four members and three over a pair) is written
+  and building for the first time. `dannan/cluster/chain_log.h` (the chain and the member's votes in one durable file)
+  is written; it is in no CMakeLists.txt yet and has no tests: to be tested over the simulated disk (a cut at every
+  operation, failed syncs, damage). Then, in order: the records' changes and reading a list from them; the member that
+  joins the log, the acceptor and the attempts, with pacing; the wire; the found act and its operator's route;
+  joining; silent, returned and retired.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **The kit's answers (feature/admin-spread, merged into feature/page-base; one build and one suite serve both):**
@@ -1815,6 +1823,12 @@ once they are on apt.
 
 ## Decisions
 
+- **A member whose chain differs is named, and does not end a step (2026-12-26).** It is not counted, the operator is
+  told, and the rest go on where they are a deciding half. Reason: the step is safe by its own count, and otherwise one
+  damaged member would stop every change of the list.
+- **A damaged chain file is refused whole; only an entry cut short at its end is dropped (2026-12-26).** Reason: an
+  entry cut short was never answered on, while any other damage may be a vote given, and a member that has forgotten a
+  vote must not vote. Opening writes the file afresh, because a sync that succeeds after one that failed proves nothing.
 - **A removal also stops the setting it came from (2026-12-26, entry 135; sent to the hosts).** Removing an administrator or a
   token writes, in the same change, an ordinary record that the setting of that name or token hash is stopped, under
   a key made from the kind and the name or hash alone. Reason: without it a cluster founded again, or a node that
