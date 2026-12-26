@@ -54,11 +54,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   record is in COMPLETED.md); the sim outcome's lifetime has LANDED too (2026-12-26, gate 3240 of 3240, recorded);
   conditional forget (feature/conditional-forget, (g4)) has LANDED as well (2026-12-26, gate 3246 of 3246, docs
   clean, recorded). All three are on develop, each as one squash with its record in COMPLETED.md.
-- **The design (draft 4g) stands at its eighth pass, entries 1 to 127** (scratch: build/cluster-design-draft4g-2026-12-26.md,
+- **The design (draft 4g, sha256 f3dba9e4) stands at entries 1 to 131** (scratch: build/cluster-design-draft4g-2026-12-26.md,
   every changed sentence in build/draft4g-changes.md; `TODO/2026-12-26-cluster-design.md` is an older copy, not
-  committed). All 14 hosts answered entries 1 to 119 with no objection. Their conditions are written in: Macha's
-  and Lir's on 110, Dagda's on 115 and 118, Aonbharr's on 115; with them final removal of administrators, the seed
-  written once, and the lease wait told on decided answers. Owed: the mends of 4.7's floor, once the model passes.
+  committed). All 14 hosts answered entries 1 to 125 with no objection, and 13 of them 126 and 127. Entries 128 to
+  131 are on their way to them. Owed: the mends of 4.7's floor, once the model passes.
 - **The model of 4.7 (feature/several-keys-model): 4.7 does NOT pass as worded, and nothing over several keys or
   several sets is built.** Four breaks of the rule, each trace read by hand:
   (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
@@ -69,16 +68,17 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   is taken: it is to be taken as the accept is, whole or not at all; (4) a member told an offer is decided is to take
   a later copy of it as whole. A fifth break was the model's own: a told removal brought the offer's other keys
   whatever the floor; it is to bring them only as the giver holds them now. Each case that broke now passes, but the
-  fifth ran out of its minute before its end; each old wording is a mutation. Being run: the whole sweep at two
-  rounds, every mutation, the restarts (build/model-run8.log). Then: three rounds in parts; the cases of entries 110
+  fifth ran out of its minute before its end; each old wording is a mutation. The two-round sweep then
+  stopped at one more, `no_one_order` by xA+wB,rA+wB: read by hand it looks like the checker's fault and not the
+  rule's (a read of a removed and dropped key as absent was placed only before the removal); to be mended in the
+  checker, without letting a true skew by, and the sweep run again. Running: every mutation, the restarts
+  (build/model-run8.log). Then: three rounds in parts; the cases of entries 110
   and 117, a carried store, a member restored from an older copy; README; a step in hosted CI; the wording of 4.7;
   and the result to Dagda, Epona and the coordinating session.
-- **The gate over the log flood's mend and `If-Held` ran (2026-12-26): 3252 PASSED, 1 FAILED,** docs clean. The one,
-  `AdminSignOnCors.ThePreflightOfTheRouteAllowsItsPostAndItsDelete`, pinned the preflight's list of headers without
-  `If-Held`; the kit answers one list for every route, so the expected list was corrected (526ebcc0 on
-  feature/admin-if-held, that line alone). The kit's named tests run once more when a core is free; then both land.
-- **Next, in order:** those two landings; the model,
-  as above; the contract's remaining items and `transaction.h`; the admin routing and page base with the short spread
+- **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
+  COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI on the push
+  is to be followed to its end.
+- **Next, in order:** the model, as above; the contract's remaining items and `transaction.h`; the admin routing and page base with the short spread
   (`Tir-Spread`, `spread`) and `400 invalid` naming `If-Held`; then `UserStore`'s extension, whose docs say that a
   removal is final, that the space holds nothing else that is removed, expires or has its key used again, and that
   the seed is written once; the two design documents checked and committed; build step 1. Follow each develop CI run
@@ -90,27 +90,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   What that one declares, from today's calls in `dannan/agree/agreement.h` and the design's section 5: the id, an intent
   that names its record by space and name, the record, reading a record's state at a snapshot (which pushes a pending
   one above it), finishing and revoking; the engine's own change over several sets stays out until the model passes.
-- **Open:** the coordinating session has not taken this session's last messages; the answer waits in
-  build/to-coordinating-2026-12-26-1815.md. Ath's bound (a holder of the list's lease learns of a new formation
-  within F) is reasoned from the design and has no test yet.
-- **The waiting node's log flood (Aonbharr's report; Dannan's defect, in hand, a live fix on develop):** a node of
-  a cluster not founded logged two INFO lines a second for 17 hours (about 32 MB a node). Both are this
-  project's: `placement/roster_driver.cpp` (`finished()`: "roster: <step> not done, tried again: <why>" at every
-  retry) and `placement/served_gate.cpp` (`on_read()`: "the sequence agreed for this node could not be read, and
-  no served space votes yet: <why>" at every retry). Each reason ends empty: `agree/registers.cpp`
-  `unforwarded()` appends the last member's refusal, and a set with no member (a cluster not founded) has none.
-  The mend, test-first on `feature/quiet-waiting` off develop: each says a reason once and again only when it
-  changes (the retry itself stays; the driver's found step goes at build step 2, by the ruling that a node never
-  founds by itself); a set with no member says so in place of the empty reason. Tests: the driver's fakes take a
-  log; the gate's likewise; a forwarded change on a set of no members. Where it stands (2026-12-26, 17:35Z):
-  the four tests were seen to fail (4 failed, 22 passed; the tries went on, the line counts failed), then the mend
-  was written and pushed (c6558397 on `feature/quiet-waiting`). The whole suite runs once over it merged, locally
-  only, with `feature/admin-if-held`; a first run was lost when the session ended and gave no result. After it,
-  each branch lands on develop as its own squash, and the commit goes to Aonbharr and the coordinating session. A code search of a develop worktree: `BASEMIND_DATA_HOME=<repo>/build/basemind-data
-  basemind -q code grep '<pattern>' --path-contains <part>` run inside the worktree (indexed once with
-  `basemind -q scan` there; the session's own index covers only the main checkout's branch). An earlier answer of mine to Aonbharr and
-  Dagda, that the lines were not this project's, was wrong (an index of an older branch) and is corrected with
-  both.
+- **What the hold on 4.7 covers:** only the engine's own decided change over several keys of one set or over several
+  sets, and what is built on it (a rename as one change; `transact()`). Not covered: a transaction record laid by a
+  host in one-register steps (Kvasir), merged commits of several keys (AthenaSIP), a conditional commit in one merged
+  space (Louhi). Told to the coordinating session.
+- **Open:** Ath's bound (a holder of the list's lease learns of a new formation within F) is reasoned from the design
+  and has no test yet. Dagda waits for the shape of the durable "opened with no store" mark in a set's formation
+  record (entry 130), for its own header's fourth revision; Manannan takes a new space for its administrators.
+- A code search of a develop worktree: `BASEMIND_DATA_HOME=<repo>/build/basemind-data basemind -q code grep '<pattern>'
+  --path-contains <part>` run inside the worktree (indexed once with `basemind -q scan` there; the session's own index
+  covers only the main checkout's branch).
 - **Relayed as the maintainer's on the web standard (the coordinating session, 2026-12-26; under Decisions):** the
   contract's codes win and the kit stays as it is; a real tag in `If-Match` on a merged object is `400 invalid`
   with a message that names `If-Held`; a merged write short of its spread succeeds and says held and sought both in
@@ -206,7 +195,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   first and then the hosts; the model of section 4.7; `dannan/cluster/transaction.h`, the transaction record's
   calls declared for contract version 2 from what the engine does today; the admin kit's `If-Held`
   (`feature/admin-if-held`, test-first); then steps 1 to 4 and 8 of the build order.
-- **The admin kit's `If-Held`, where it stands:** on `feature/admin-if-held` (d13f75d2, pushed): three tests and
+- **The admin kit's `If-Held`: landed on develop as d422d63c (the gate and the record are in COMPLETED.md).**
+  What follows is its history on `feature/admin-if-held` (d13f75d2): three tests and
   the changed preflight expectation, seen to fail against a body that always passed, then the real body (one tag,
   compared whole; none held means not held; 412 `<service>.not_held`), `If-Held` in the preflight's allowed
   headers, and the guide and changelog entries. Next: the whole suite once, then one squash onto develop. To ask the coordinating session: the kit answers `no_majority` 409 by Tir Admin's
@@ -1801,6 +1791,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-26, the administrators' seed (entries 124 and 128, from the hosts' conditions; this session's wording, on
+  its way to the hosts):** only the node that ran the founding act seeds, and never of itself once restored or its
+  stores lost, since a second seeding's new stamps would beat later edits; an operator starts it then. A seeded id
+  comes from the founding's id and the sign-in name, since a place in an edited file would give one id to two people.
 
 - **2026-12-26, administrators (the maintainer's ruling, relayed by the coordinating session).** Removing one is final:
   a record under a random id, whose removal beats any later edit; adding the person again makes a new id. The kit's

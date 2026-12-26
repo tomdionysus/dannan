@@ -4,6 +4,39 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A waiting node says why once (2026-12-26)
+
+One squash onto develop (7a90b3a6) from feature/quiet-waiting at c6558397: Aonbharr's report, Dannan's defect, a
+live fix.
+- What: a node of a cluster not yet founded wrote two lines a second for as long as it ran (about 32 MB a node in
+  seventeen hours), each ending in an empty reason. `placement::RosterDriver` now says a step's reason once and
+  again only when it changes (the reason last said is kept for the step under way and cleared when it is done);
+  `placement::ServedGate` does the same for the read of the agreed sequence; the tries go on as before and
+  `standing()` and `refused()` keep the newest reason. `agree::Registers::apply()` and `names()` answer "no node
+  serves slot N yet" for a set with no member, where they appended the last member's refusal and there was none.
+- Tests first, seen to fail on a build machine before the mend (4 FAILED, 22 PASSED of the named run; the tries
+  were counted and went on, the line counts failed): `RosterDriver.AStepNotDoneSaysWhyOnceAndAgainOnlyWhenTheReasonChanges`,
+  `ServedGate.AReadThatKeepsFailingSaysWhyOnceAndAgainOnlyWhenTheReasonChanges`,
+  `Registers.AForwardedChangeWhereNoNodeServesTheSlotSaysSo`, `Registers.APageOfNamesWhereNoNodeServesTheSlotSaysSo`.
+- Gate (release build, whole suite, one build machine, run once over this branch merged with
+  feature/admin-if-held at d13f75d2): build 0, docs 0, 3252 PASSED and 1 FAILED of 3253. The one,
+  `AdminSignOnCors.ThePreflightOfTheRouteAllowsItsPostAndItsDelete`, pinned the kit's list of allowed headers without
+  `If-Held`; the expected list was corrected (526ebcc0, that line alone) and the tests of the kit and of this mend
+  run again by name: 403 PASSED, 0 FAILED. The whole suite was not run again here; hosted CI runs it on the push.
+- Not done: the driver's found step itself goes at build step 2 (a node never founds by itself); sanitizers are
+  hosted CI's.
+
+## The admin kit's `If-Held` (2026-12-26)
+
+One squash onto develop (d422d63c) from feature/admin-if-held at 526ebcc0: the guard a cut-off node can check,
+for merged objects, beside `If-Match`.
+- Tests first: red against the stub 4 FAILED; green `AdminApi.*` 66 PASSED; docs/guide/admin.md and the changelog
+  say what it does.
+- Gate: the same runs as the entry above.
+- Not done: the kit's other folded items (admin routing and page base, `Tir-Spread` and `spread` for a short
+  spread, `400 invalid` naming `If-Held` for a real tag in `If-Match` on a merged object, every error body with
+  `message` and the facts).
+
 ## A forget that leaves a value alone: `forget_if_absent` (2026-12-26)
 
 One squash onto develop from feature/conditional-forget at 43f5d584: (g4), Ath's ask, the third of the three fixes
