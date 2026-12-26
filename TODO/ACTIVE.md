@@ -69,8 +69,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   only delay the drop, the record goes round for ever unless it is offered together with the members its holder
   has seen hold it; 75: the opening's close answer lists no removal records; 88: "dropped everywhere" cannot be
   known and is withdrawn, the mend is to be broken by the model before it is worded) and eight small corrections;
-  its report is in its own scratch file, named in the handoff note. A fifth pass mends them, and the model's
-  writer is told of 73, 74 and 88.
+  its report is in its own scratch file, named in the handoff note. The fifth pass is applied (entries 89 to
+  101, see Decisions), Dagda is answered and the model's writer has the four rules with the breaks each must show.
 - **Next, in order:** follow each develop CI run to its end; the fourth pass over the draft, with the model's writer told of the two
   objections that change the model (two keys of one set for the drop; the acceptance rule for a key read); run the
   contract-2 header tests and the admin kit's If-Held tests red then green on a build machine (done, both
@@ -1803,6 +1803,21 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-26, the fifth pass over the cluster draft (Dagda's read of the fourth; design 4.7, not built until the
+  model passes).** Four rules of a removal's record change, each on a schedule Dagda worked by hand. One: "holds
+  the removal" and "stands past it" are by ballot, never by count (the record at the decided ballot or above; a
+  value or a whole offer accepted above it); a lower-ballot copy and an offer not yet whole are not counted, and a
+  member drops only a record it knows decided. Reason: either copy can be replaced or put back, and the removed
+  value then comes back. Two: a record is offered together with the members its holder has seen hold it. Reason:
+  without it one restart sends the record round the members for ever. Three: the answer to a close carries the
+  records, and the opener counts a record as "nothing" at its ballot. Reason: else an opening decides a removed
+  value again. Four: a key read and not changed is named by its decided state, a value or "nothing held", and
+  "nothing held" is one kind, held by a member with nothing at the key or with a record there. Reason: a member
+  cannot tell a record it dropped from one it never held, and "dropped everywhere" cannot be known without every
+  member; this replaces the three kinds decided earlier the same day. It is reasoned by hand only (the offer's
+  read is its prepare, so a decided value is seen by the half that reads) and is the rule the model is told to
+  break first. A host that must tell "removed" from "never written" writes a value of its own.
 
 - **2026-12-26, the old build opens over what the new build writes (the found-over revert; answered to the
   coordinating session).** Two rules for the build. One: the binding and every other record of the new founding
