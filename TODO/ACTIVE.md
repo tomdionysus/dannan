@@ -61,9 +61,10 @@ everything below.
      but for the new test below (build/g6-flip-b.log). So the cause is the simulated network, and flip B is the mend, with
      one test of the REAL client (the coordinating session's condition):
      `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt`. The mend is ACCEPTED (Decisions) and that test is green with
-     the rest of `Health.*`, 24 of 24 (build/g6-real-green.log); its red by a break in `Session::mark_closed` is running
-     (build/g6-real-red.log). Next: commit both edits (UNCOMMITTED in build/wt-g6), the whole suite, develop as one squash,
-     and Ilmarinen told the cause. build/wt-g6-0142 may go.
+     the rest of `Health.*`, 24 of 24 (build/g6-real-green.log); its red by a break in `Session::mark_closed` is seen:
+     "the call outlived its route" (build/g6-real-red-tests.log; the broken client then waits at its teardown for the call it
+     lost, so that run was stopped by hand). Committed, 50fd1642, with develop merged in after it. Next: the whole suite,
+     develop as one squash, and Ilmarinen told the cause. build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. The hosted CI run of 937efde0 ended in success.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares c234364d.
