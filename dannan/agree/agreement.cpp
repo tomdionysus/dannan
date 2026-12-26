@@ -1673,6 +1673,11 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   // names is cached; and what its commit leaves in the cache.
   std::function<std::optional<Attempt>()> make_fast;
   std::function<void(const Attempt&, const Ballot& reserved)> on_commit;
+  // Forgets what a commit left there, so that the next change of the names goes the full way.
+  std::function<void()> forget_last;
+  // An acceptor refused this run's fast accept as behind it: the others may commit without it, and it would refuse every
+  // fast accept after, so the fast path is left until a full round has brought it up.
+  bool left_behind = false;
   // Every accept this run has sent for its own change, with that attempt's result, and what
   // its recipients have answered so far, late answers included. One that every recipient
   // refused was taken nowhere, so nothing can build on it; a silent recipient may have taken it.
@@ -2251,6 +2256,10 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       }
     // Counted for whichever attempt sent it, a late answer to an earlier one included.
     tally(at, node, decoded);
+    if (decoded && decoded->refused && decoded->refused->why == fast_path_behind && at == generation && attempt->is_fast()) {
+      left_behind = true;
+      if (finished && forget_last) forget_last();
+    }
     // A committed transfer still answers a joining node that lacks a value, whatever the run does now.
     if (auto* move = move_made(at)) {
       if (!decoded) return;
@@ -2297,7 +2306,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       return begin(0);
     }
     // A read committed with no accept reserved nothing.
-    if (on_commit && reserved && !attempt->read_only()) on_commit(*attempt, *reserved);
+    if (on_commit && reserved && !attempt->read_only() && !(attempt->is_fast() && left_behind)) on_commit(*attempt, *reserved);
     succeed();
   }
 
@@ -2689,6 +2698,7 @@ void Agreement::change_stamped(std::string space, Slot slot, std::vector<Name> n
     // No acceptor has told a floor yet: the accept finds it, and is refused at it.
     return Attempt::fast(set, slot, last->reserved, names, change, now(), last->ballot, last->values, last->changed_at, last->ancestry);
   };
+  run->forget_last = [core = _core, key] { core->take_last(key); };
   run->on_commit = [core = _core, key](const Attempt& committed, const Ballot& reserved) {
     core->keep_last(key, Core::Last{committed.prepare().ballot,
                                     reserved,
@@ -2736,6 +2746,7 @@ void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string spa
         for (const auto& each : last->changed_at) bases->push_back(each.zero() ? std::nullopt : std::optional(each));
       return Attempt::fast(set, slot, last->reserved, names, change, last->ballot, last->values, last->changed_at, last->ancestry);
     };
+    run->forget_last = [core, key] { core->take_last(key); };
     run->on_commit = [core, key](const Attempt& committed, const Ballot& reserved) {
       core->keep_last(key, Core::Last{committed.prepare().ballot,
                                       reserved,
@@ -3296,6 +3307,7 @@ void Agreement::change_deltas(std::string space, Slot slot, std::vector<Name> na
     return Attempt::fast_deltas(set, slot, last->reserved, names, change, last->ballot, last->summaries, last->changed_at, last->local, core->self,
                                 last->ancestry);
   };
+  run->forget_last = [core = _core, key] { core->take_last(key); };
   run->on_commit = [core = _core, key](const Attempt& committed, const Ballot& reserved) {
     // Only where every name's summary after the commit is known: a name without one takes no
     // fast path, so neither does the change.
