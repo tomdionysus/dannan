@@ -482,7 +482,7 @@ void ClusterAdministrators::seed(AdministratorsSeed from, contract::Deadline dea
   }
   if (!held) return answer(Seeded::failure(Fault::unavailable, "the administrators have not been read on this node yet"));
   const auto* mark = entry_at(*held, records::seed_judged_key);
-  auto judged = mark ? records::judged_of(mark->value) : std::nullopt;
+  const auto judged = records::judged_of(mark ? std::string_view(mark->value) : std::string_view());
   if (entry_at(*held, records::seeded_key)) return answer(Seeded::success({judged, 0, {0, 0}, true}));
   if (mark && !judged) return answer(Seeded::failure(Fault::refused, "this version cannot read how the seed was judged"));
   if (judged == SeedJudged::carrying && !from.old)
