@@ -13,7 +13,8 @@
 /// A FIRST HEADER (2026-12-26): declared so that hosts can write their ports and fakes against it.
 /// Nothing in Dannan implements `Registers` yet; names and shapes may still be corrected until the
 /// contract's second version works (the plan's step 7). Not here until its model passes: a change
-/// over several registers of one set, and a change over several sets.
+/// over several registers of one set, and a change over several sets. A transaction whose parts the
+/// host lays itself, each a change of one register, is in transaction.h.
 ///
 /// Every call takes its arguments, then a deadline, the caller's executor and `done`, which is posted
 /// to that executor exactly once and never called inline. A call names a space and a register; the
@@ -157,6 +158,8 @@ struct Evidence {
   uint32_t holders = 0;
   /// The level reached when the node answered.
   contract::AckLevel level = contract::AckLevel::decided;
+  /// The loss mark of the set that decided it: every decided answer tells it.
+  LossMark loss;
 };
 
 /// How a decided operation ended.

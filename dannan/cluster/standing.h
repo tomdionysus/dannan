@@ -27,6 +27,10 @@ struct LossMark {
   /// What was lost, in words for an operator, and the seats lost.
   std::string cause;
   std::vector<NodeId> seats_lost;
+  /// The formation was opened at a founding again for which no named node held a store of the set:
+  /// what was lost is not known, and may be everything. A node that starts later and finds a name
+  /// absent tells by this "never made" from "may have been lost".
+  bool made_with_no_store = false;
   bool any() const noexcept { return generation != 0 || formation != 0; }
 };
 

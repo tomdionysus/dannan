@@ -24,6 +24,7 @@
 #include "dannan/cluster/registers.h"
 #include "dannan/cluster/standing.h"
 #include "dannan/cluster/store.h"
+#include "dannan/cluster/transaction.h"
 
 namespace dannan::cluster {
 namespace {
@@ -233,6 +234,71 @@ TEST(ClusterLoss, AMarkIsOneOnlyWithAFormation) {
   LossMark across;
   across.generation = 2;
   EXPECT_TRUE(across.any());
+}
+
+// A set made with no store says so in its mark, and nothing else does; every decided answer has one.
+TEST(ClusterLoss, AMarkSaysItWasMadeWithNoStoreOnlyWhereItWas) {
+  EXPECT_FALSE(LossMark{}.made_with_no_store);
+  EXPECT_FALSE(Evidence{}.loss.any());
+  EXPECT_FALSE(Evidence{}.loss.made_with_no_store);
+  EXPECT_FALSE(SetRecord{}.loss.made_with_no_store);
+}
+
+TEST(ClusterTransaction, AnIdTellsTheStampItBeganAtAndOlderIsSmaller) {
+  TxnId id;
+  for (uint8_t at = 0; at < 8; ++at) id.bytes[at] = static_cast<uint8_t>(at + 1);
+  id.bytes[8] = 0xFF;
+  EXPECT_EQ(id.stamp().value, 0x0102030405060708u);
+  EXPECT_EQ(TxnId{}.stamp().value, 0u);
+  TxnId later = id;
+  later.bytes[7] = 9;
+  later.bytes[8] = 0;
+  EXPECT_LT(id, later);
+  EXPECT_LT(id.stamp(), later.stamp());
+}
+
+// A host keeps the numbers and hands the names to its operators.
+TEST(ClusterTransaction, EachStateKeepsItsNumberAndName) {
+  constexpr std::array<std::string_view, 5> states_in_order{"pending", "committed", "aborted", "gone", "lost"};
+  for (size_t at = 0; at < states_in_order.size(); ++at) EXPECT_EQ(txn_state_name(static_cast<TxnState>(at + 1)), states_in_order[at]) << at;
+  EXPECT_EQ(txn_state_name(static_cast<TxnState>(0)), "unknown");
+  EXPECT_EQ(txn_state_name(static_cast<TxnState>(6)), "unknown");
+}
+
+TEST(ClusterTransaction, OnlyCommittedAndAbortedAreVerdicts) {
+  EXPECT_TRUE(is_verdict(TxnState::committed));
+  EXPECT_TRUE(is_verdict(TxnState::aborted));
+  EXPECT_FALSE(is_verdict(TxnState::pending));
+  EXPECT_FALSE(is_verdict(TxnState::gone));
+  EXPECT_FALSE(is_verdict(TxnState::lost));
+}
+
+// A record that is not found was removed, unless its set has opened with a loss since it was made. One
+// made in the very formation that reports the loss was made after it.
+TEST(ClusterTransaction, ARecordNotFoundMayBeLostOnlyAfterANewerLoss) {
+  TxnRef ref;
+  ref.made = At{2, 7, 1};
+  const auto loss = [](uint64_t generation, uint64_t formation) {
+    LossMark mark;
+    mark.generation = generation;
+    mark.formation = formation;
+    return mark;
+  };
+  EXPECT_FALSE(ref.may_be_lost(LossMark{}));
+  EXPECT_FALSE(ref.may_be_lost(loss(2, 6)));
+  EXPECT_FALSE(ref.may_be_lost(loss(2, 7)));
+  EXPECT_FALSE(ref.may_be_lost(loss(1, 90)));
+  EXPECT_TRUE(ref.may_be_lost(loss(2, 8)));
+  EXPECT_TRUE(ref.may_be_lost(loss(3, 1)));
+}
+
+TEST(ClusterTransaction, AnAnswerClaimsNoVerdictUntilSaid) {
+  const TxnAnswer answer;
+  EXPECT_FALSE(is_verdict(answer.state));
+  EXPECT_TRUE(answer.places.empty());
+  EXPECT_FALSE(TxnResolved{}.whole);
+  EXPECT_FALSE(TxnSwept{}.whole);
+  EXPECT_EQ(max_txn_places, 256u);
 }
 
 // A node id whose last byte is `last`: ordered by it.

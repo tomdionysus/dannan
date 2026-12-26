@@ -181,7 +181,8 @@ struct SetRecord {
   contract::HlcStamp stamp_floor;
   At lease_floor;
   LeaseWait lease_wait;
-  /// The set's own loss mark: its newest formation that opened with a reported loss.
+  /// The set's own loss mark: its newest formation that opened with a reported loss, kept whole,
+  /// `made_with_no_store` included, until a newer one takes its place.
   LossMark loss;
 };
 
