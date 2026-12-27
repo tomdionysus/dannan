@@ -3429,7 +3429,9 @@ TEST(Node, AServedSpaceIsNamedAndAcknowledgedBeforeItVotes) {
 
 // A state directory restored from before a space was named (0.16.0, part 1): its record's sequence is lower than the
 // one agreed for the node, so the gate holds the space back until it has recovered, takes the agreed sequence back,
-// and only then names the space again under a higher sequence. Nothing it says before then is a vote.
+// and only then names the space again under a higher sequence. Nothing it says before then is a vote. The space is
+// served before the start, so the gate always finds it there to recover; and the node is a cluster of one, which
+// recovers only as its operator states (RecoverOptions::alone).
 TEST(Node, ARestoredStateDirectoryRecoversBeforeItsSpacesVote) {
   Io io;
   test::TempDir dir;
@@ -3450,14 +3452,15 @@ TEST(Node, ARestoredStateDirectoryRecoversBeforeItsSpacesVote) {
   }
   // The record as it was before the space was named: what a restore from an older copy brings back.
   identity::store_served_spaces(dir.path() / "n", *before, fs);
+  cfg.agreement_recover_alone = true;
   Node again(io.context, io.root.ports(), cfg);
-  again.start();
   again.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+  again.start();
   // Recovered, the agreed sequence (1) taken back, then the space named again: 2.
   EXPECT_TRUE(eventually([&] {
     const auto record = identity::load_served_spaces(dir.path() / "n", fs);
     return record && record->names("test") && record->sequence == 2 && again.context().diagnostics().held_spaces.empty();
-  }));
+  })) << (again.context().diagnostics().held_spaces.empty() ? std::string("not held") : again.context().diagnostics().held_spaces.front().why);
   again.stop();
 }
 
