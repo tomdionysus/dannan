@@ -296,14 +296,13 @@ uint64_t ProcessCommands::run(Invocation invocation, contract::Deadline deadline
   {
     contract::Lock lock(_registry->mutex);
     id = _registry->next++;
-    if (!_registry->stopped) {
-      run = std::make_shared<Run>(_io, id, _registry, executor, std::move(done));
-      _registry->runs.emplace(id, run);
+    if (_registry->stopped) {
+      lock.unlock();
+      contract::answer_now(executor, std::move(done), CommandOutcome::failure(contract::Fault::cancelled, "the command runner has stopped"));
+      return id;
     }
-  }
-  if (!run) {
-    contract::answer_now(executor, std::move(done), CommandOutcome::failure(contract::Fault::cancelled, "the command runner has stopped"));
-    return id;
+    run = std::make_shared<Run>(_io, id, _registry, executor, std::move(done));
+    _registry->runs.emplace(id, run);
   }
   // Begun on its strand: a spawn waits on nothing, and every completion is posted.
   run->start(std::move(invocation), deadline);

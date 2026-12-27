@@ -960,6 +960,11 @@ TEST(Session, AnUnregisteredUserNotificationReachesTheHandler) {
   EXPECT_TRUE(pair.acceptor->usable());
 }
 
+// Offers `payload` on the session: moved from when the call is admitted, the caller's still when it is refused.
+static Admission offer(Session& session, Bytes& payload, const boost::asio::any_io_executor& executor) {
+  return session.call(message::members, std::move(payload), FrameType::control, executor, [](CallOutcome) {});
+}
+
 // A call refused because the session retired or closed under it keeps its
 // payload, so the client can route it again without having copied it. Both sides retired, the
 // session closes (0.13.0), so by the call it may be retiring or already closed.
@@ -968,7 +973,7 @@ TEST(Session, ARefusedCallKeepsItsPayload) {
   Pair pair(io, echo(), echo());
   pair.dialler->retire();
   Bytes payload(1000, 7);
-  const auto admitted = pair.dialler->call(message::members, std::move(payload), FrameType::control, io.context.get_executor(), [](CallOutcome) {});
+  const auto admitted = offer(*pair.dialler, payload, io.context.get_executor());
   EXPECT_TRUE(admitted.refused == "peer channel is retiring" || admitted.refused == "peer channel is closed") << admitted.refused;
   EXPECT_EQ(payload, Bytes(1000, 7));
 }
@@ -983,7 +988,7 @@ TEST(Session, PendingRepliesAreBoundedByTheLimits) {
   const auto first = pair.dialler->call(message::members, Bytes{1}, FrameType::control, io.context.get_executor(), [](CallOutcome) {});
   EXPECT_TRUE(first.refused.empty()) << first.refused;
   Bytes payload(10, 7);
-  const auto second = pair.dialler->call(message::members, std::move(payload), FrameType::control, io.context.get_executor(), [](CallOutcome) {});
+  const auto second = offer(*pair.dialler, payload, io.context.get_executor());
   EXPECT_EQ(second.refused, "peer pending reply limit reached");
   EXPECT_EQ(payload, Bytes(10, 7));
   pair.acceptor->start();

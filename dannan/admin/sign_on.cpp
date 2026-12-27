@@ -346,13 +346,16 @@ void PasswordSignOn::sign_on(std::string username, crypto::Secret password, Sign
 void PasswordSignOn::attempt(std::string username, crypto::Secret password, std::string address, boost::asio::any_io_executor executor,
                              std::function<void(SignedOn)> done) {
   SignedOn refused;
+  // The job holds the address and the answer from the start, so a refusal is told from it too.
   auto job = std::make_shared<Attempt>();
+  job->address = std::move(address);
+  job->done = std::move(done);
   bool start = false;
   bool waits = false;
   if (username.empty() || username.size() > _options.username_bytes || password.size() > _options.password_bytes) {
     refused.kind = SignedOn::Kind::invalid;
   } else {
-    job->key = address_key(address);
+    job->key = address_key(job->address);
     const auto now = _time.now();
     contract::Lock lock(_mutex);
     auto until = now;
@@ -375,9 +378,7 @@ void PasswordSignOn::attempt(std::string username, crypto::Secret password, std:
       job->stored = known != nullptr ? known->user.stored : _decoy;
       job->username = std::move(username);
       job->password = std::move(password);
-      job->address = std::move(address);
       job->executor = executor;
-      job->done = std::move(done);
       if (_running < _options.hashing) {
         ++_running;
         start = true;
@@ -392,8 +393,8 @@ void PasswordSignOn::attempt(std::string username, crypto::Secret password, std:
     return;
   }
   if (waits) return;
-  if (refused.kind == SignedOn::Kind::rate_limited) _logger.debug("a sign-on from " + address + " was refused while a back-off runs");
-  boost::asio::post(executor, [done = std::move(done), refused = std::move(refused)]() mutable { done(std::move(refused)); });
+  if (refused.kind == SignedOn::Kind::rate_limited) _logger.debug("a sign-on from " + job->address + " was refused while a back-off runs");
+  boost::asio::post(executor, [done = std::move(job->done), refused = std::move(refused)]() mutable { done(std::move(refused)); });
 }
 
 void PasswordSignOn::hash(std::shared_ptr<Attempt> job) {

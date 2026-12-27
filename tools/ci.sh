@@ -12,6 +12,8 @@
 #   tools/ci.sh release    g++ release build, warnings as errors, the exported symbols
 #                          (tools/check-exports.sh), and the tests
 #   tools/ci.sh clang      the same with clang++ (and -Wthread-safety)
+#   tools/ci.sh tidy       clang-tidy's bugprone-use-after-move over every source, and no other check:
+#                          any hit fails it
 #   tools/ci.sh asan       AddressSanitizer and UndefinedBehaviorSanitizer
 #   tools/ci.sh tsan       ThreadSanitizer, with dannan/test/tsan-suppressions.txt
 #   tools/ci.sh package    install, then build and run a consumer (test/package), and check that
@@ -35,7 +37,7 @@
 # (DANNAN_CI_JOBS to set them, on a shared machine). Needs g++ cmake
 # ninja-build libssl-dev libyaml-cpp-dev zlib1g-dev libgtest-dev libgmock-dev and the stack's
 # Boost (the boost step: git, curl, dpkg-dev, root or sudo), and for its step clang, clang-format,
-# lcov, abigail-tools (abi; the tags fetched), or doxygen.
+# clang-tidy, lcov, abigail-tools (abi; the tags fetched), or doxygen.
 
 set -eu
 
@@ -127,6 +129,28 @@ case "$step" in
     CXX=clang++ configure clang -DCMAKE_BUILD_TYPE=Release
     exports "$out/clang"
     "$out/clang/dannan_tests"
+    ;;
+  tidy)
+    # What a call's arguments leave behind depends on the order the compiler makes them in, g++'s on
+    # x86-64 against arm64's, so a value moved in one argument and read in another can pass every test
+    # on one of them. This names it on either. A hit is mended by putting the move and the use on
+    # plainly separate paths, never by a suppression.
+    CXX=clang++ cmake -S "$top" -B "$out/tidy" -G Ninja -DCMAKE_BUILD_TYPE=Release -DDANNAN_BUILD_TESTING=ON
+    # The one generated source: a file that does not compile is not checked.
+    cmake --build "$out/tidy" -j "$jobs" --target generated/dannan/encoding/case_fold_table.inc
+    count=$(grep -c '"file":' "$out/tidy/compile_commands.json" || true)
+    if [ "$count" -eq 0 ]; then
+      echo "tidy: the compile database names no source, so nothing would be checked" >&2
+      exit 1
+    fi
+    if ! run-clang-tidy -p "$out/tidy" -j "$jobs" -quiet -checks='-*,bugprone-use-after-move' -warnings-as-errors='*' \
+      -header-filter="$top/dannan/.*" > "$out/tidy.log" 2>&1; then
+      grep -E 'warning:|error:' "$out/tidy.log" | sort -u >&2 || true
+      echo "tidy: failed; the last of $out/tidy.log:" >&2
+      tail -n 20 "$out/tidy.log" >&2
+      exit 1
+    fi
+    echo "tidy: $count sources, no value used after it was moved"
     ;;
   asan)
     # Through DANNAN_SANITIZE, the switch a consumer fetching Dannan uses, so the gate proves it.
@@ -276,7 +300,7 @@ case "$step" in
     dpkg-query -W -f='${Package} ${Version}\n' 'libdannan*'
     ;;
   *)
-    echo "usage: tools/ci.sh boost|check|release|clang|asan|tsan|package|coverage|abi|docs|install-debs <tag>" >&2
+    echo "usage: tools/ci.sh boost|check|release|clang|tidy|asan|tsan|package|coverage|abi|docs|install-debs <tag>" >&2
     exit 2
     ;;
 esac

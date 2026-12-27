@@ -187,7 +187,7 @@ bool FileStore::read_back() {
   if (const auto removed = _files.remove(directory / "snapshot.tmp"); !removed && removed.error().kind != storage::ErrorClass::absent) removed.or_throw();
 
   auto snapshot = storage::read_whole(_files, directory / "snapshot");
-  if (!snapshot && snapshot.error().kind != storage::ErrorClass::absent) (void)std::move(snapshot).or_throw();
+  if (!snapshot && snapshot.error().kind != storage::ErrorClass::absent) throw storage::StorageError(snapshot.error());
   if (snapshot) {
     empty = false;
     const auto& bytes = snapshot.value();

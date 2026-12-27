@@ -461,12 +461,10 @@ void Client::call(Target target, Call call) {
   }
   const auto lane = lane_for(call.type);
   const auto backoff_key = address_of(target.endpoint) + "/" + lane_name(lane);
-  std::shared_ptr<Session> route;
   std::shared_ptr<Session> ask_over;
   std::shared_ptr<Pending> timer;
   bool path = false;
   std::string key;
-  std::string refused;
   bool first = false;
   {
     contract::Lock lock(_mutex);
@@ -474,11 +472,13 @@ void Client::call(Target target, Call call) {
     if (!target.id) {
       if (const auto known = _endpoint_ids.find(target.endpoint); known != _endpoint_ids.end()) target.id = known->second;
     }
-    if (target.id) route = route_locked(*target.id, lane);
-    if (route) {
+    if (const auto route = target.id ? route_locked(*target.id, lane) : nullptr) {
       ++_stats.reused;
-    } else if (const auto backoff = _backoff.find(backoff_key);
-               _options.fail_in_backoff && backoff != _backoff.end() && _options.time->now() < backoff->second.retry_after) {
+      lock.unlock();
+      return place(route, std::move(call), target);
+    }
+    if (const auto backoff = _backoff.find(backoff_key);
+        _options.fail_in_backoff && backoff != _backoff.end() && _options.time->now() < backoff->second.retry_after) {
       // Asked for: backoff governs a call's new dial too, never a route the peer opened.
       return fail(call, "peer " + address_of(target.endpoint) + " in retry backoff");
     } else if (target.id && !capable_locked(*target.id)) {
@@ -488,21 +488,24 @@ void Client::call(Target target, Call call) {
       ask_over = route_locked(*target.id, Lane::control);
       path = _options.make_path && (!ask_over || !local_capable());
       if (!ask_over && !path) {
-        refused = "peer " + to_string(*target.id) + " accepts no inbound connections and is not connected";
-      } else {
-        auto [wait, fresh] = _reverse.try_emplace(wanted);
-        wait->second.calls.push_back(std::move(call));
-        if (fresh) {
-          timer = std::make_shared<Pending>(_options.time->now() + (path ? _options.path_timeout : _options.connect_timeout));
-          wait->second.timer = timer;
-          wait->second.backoff_key = backoff_key;
-          wait->second.path = path;
-          ++_operations;
-          if (path)
-            ++_stats.paths_requested;
-          else
-            ++_stats.dial_requests_sent;
-        }
+        lock.unlock();
+        // The backoff a refused dial earns, so a retrying caller does not ask
+        // over the wire on every attempt.
+        observe_dial(backoff_key, false);
+        return fail(call, "peer " + to_string(*target.id) + " accepts no inbound connections and is not connected");
+      }
+      auto [wait, fresh] = _reverse.try_emplace(wanted);
+      wait->second.calls.push_back(std::move(call));
+      if (fresh) {
+        timer = std::make_shared<Pending>(_options.time->now() + (path ? _options.path_timeout : _options.connect_timeout));
+        wait->second.timer = timer;
+        wait->second.backoff_key = backoff_key;
+        wait->second.path = path;
+        ++_operations;
+        if (path)
+          ++_stats.paths_requested;
+        else
+          ++_stats.dial_requests_sent;
       }
     } else {
       key = (target.id ? to_string(*target.id) : address_of(target.endpoint)) + "/" + lane_name(lane);
@@ -522,13 +525,6 @@ void Client::call(Target target, Call call) {
       }
     }
   }
-  if (route) return place(route, std::move(call), target);
-  if (!refused.empty()) {
-    // The backoff a refused dial earns, so a retrying caller does not ask
-    // over the wire on every attempt.
-    observe_dial(backoff_key, false);
-    return fail(call, refused);
-  }
   if (timer && path) return ask_for_path({*target.id, lane}, timer);
   if (timer) return ask_for_lane({*target.id, lane}, ask_over, timer);
   if (first)
@@ -538,24 +534,23 @@ void Client::call(Target target, Call call) {
 
 void Client::await_peers_session(Target target, Lane lane, Call call) {
   const RouteKey wanted{*target.id, lane};
-  std::shared_ptr<Session> route;
   std::shared_ptr<Pending> timer;
   {
     contract::Lock lock(_mutex);
     if (_stopped) return fail(call, "client stopped");
-    route = route_locked(*target.id, lane);
-    if (!route) {
-      auto [wait, fresh] = _reverse.try_emplace(wanted);
-      wait->second.calls.push_back(std::move(call));
-      if (fresh) {
-        timer = std::make_shared<Pending>(_options.time->now() + _options.connect_timeout);
-        wait->second.timer = timer;
-        wait->second.peers_session = true;
-        ++_operations;
-      }
+    if (const auto route = route_locked(*target.id, lane)) {
+      lock.unlock();
+      return place(route, std::move(call), target);
+    }
+    auto [wait, fresh] = _reverse.try_emplace(wanted);
+    wait->second.calls.push_back(std::move(call));
+    if (fresh) {
+      timer = std::make_shared<Pending>(_options.time->now() + _options.connect_timeout);
+      wait->second.timer = timer;
+      wait->second.peers_session = true;
+      ++_operations;
     }
   }
-  if (route) return place(route, std::move(call), target);
   if (timer) arm_wait(wanted, timer);
 }
 

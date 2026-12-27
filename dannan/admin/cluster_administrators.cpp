@@ -202,15 +202,16 @@ struct ClusterAdministrators::State : std::enable_shared_from_this<ClusterAdmini
 
   void take(UserEntries entries) {
     contract::Lock one(turn);
-    bool differs = false;
     {
       contract::Lock lock(mutex);
       if (stopped) return;
-      differs = !held || !same_entries(*held, entries);
-      // Nothing to judge, though it may be behind now, or hold a removal it did not.
-      if (!differs) *held = std::move(entries);
+      if (held && same_entries(*held, entries)) {
+        // Nothing to judge, though it may be behind now, or hold a removal it did not.
+        *held = std::move(entries);
+        return;
+      }
     }
-    if (differs) judge_and_tell(std::move(entries));
+    judge_and_tell(std::move(entries));
   }
 
   void judge_and_tell(UserEntries entries) DANNAN_REQUIRES(turn) {

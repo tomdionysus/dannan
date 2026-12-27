@@ -12,6 +12,9 @@
 - Mended: on x86-64 the roster keeper's failures lost their reason and ended at the colon ("the roster could not be
   read: "), in five messages, `Diagnostics::roster_why` among them: the outcome was moved away before its reason was
   read, in an order the compiler chooses. arm64 was not touched. Tested by Node.AnUnfoundedNodeSaysWhyItsRosterWaits.
+- `tools/ci.sh tidy`, a hosted job: clang-tidy's bugprone-use-after-move over every source, starting at no hit and
+  without suppressions. It names the fault above on either architecture. Ten places that were right but not plainly
+  so were rewritten, with no change of behaviour.
 - NOTICE, a change of behaviour, the reserved share: loader and speculative work each keep a tenth of the node while
   foreground never stops, in the worker pool, the request scheduler, each session's link, the class gates and the
   memory ledger. Before, a steady foreground could hold them off for good. Set by `NodeConfig::shares` or
