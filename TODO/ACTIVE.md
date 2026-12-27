@@ -36,22 +36,21 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-- **This Mac's disk is full (2026-12-27, 18:58Z: 260 MB of 932 GB free; mostly not this repository's).** Seven old build trees of this
-  project's scratch (build/linux, ci-out, red-snapshot) were removed for room. Look at `df` before a long run that logs here: a round
-  whose log cannot be written does not run.
-- **Develop was red at 357414ac on x86-64 alone; the mend is 7075ae8b, its hosted run 52153804385 IN PROGRESS** (build/ci-7075ae8b.log).
-  Cause and gates in COMPLETED.md. NOTHING ELSE LANDS BEFORE IT IS GREEN; its end is reported to the coordinating session.
+- **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
+  Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
+- **Develop is GREEN at 7075ae8b** (hosted run 52153804385, 15 of 15; told to the coordinating session). Landing is open, the gate below first.
 - **The use-after-move gate (build/wt-tidy, feature/use-after-move, ebb66d9f, pushed; plan accepted by the coordinating session,
-  2026-12-27):** one change of its own, after develop is green. WRITTEN: the places clang-tidy names, rewritten so a move and its use are plainly
+  2026-12-27):** one change of its own, the next to land. WRITTEN: the places clang-tidy names, rewritten so a move and its use are plainly
   on separate paths; the `tidy` step in tools/ci.sh (any hit fails it) and its job in ci.yml; docs/building.md; CHANGELOG.
   - The tree as it was, all 328 sources read (75 minutes on one Pi core): fourteen hits beyond the roster keeper, all rewritten. The last
     four: admin/api.cpp (a refused piece's callback goes with the dropped ones), contract/completion.h (the cancel is swapped in, since a
     moved-from std::function's state is not specified; both libraries leave it empty, so nothing went wrong), net/client.cpp (two: a call that
-    has a route is placed at once, with the lock let go). To be told to the coordinating session.
+    has a route is placed at once, with the lock let go). Told to the coordinating session.
   - The first ten's parts: 965 of 965 on one Pi core. With all fourteen, the WHOLE suite runs now (claim tidy-suite; build/tidy-suite-run.log).
-  - LEFT: that suite; the new tree at zero, `encoding/case_fold.cpp` included (its table is generated first, as the step does); the step seen
-    red with the roster keeper's old signature; clang compile; docs; land; read the hosted job's time (the job's limit is 60 on four hosted
-    cores; split it if it does not fit, the whole tree at least on main).
+  - RUNNING: that suite (claim tidy-suite, one core), and the clang compile (claim clang-develop, from 19:27Z; build/clang-tidy-tree.log).
+  - LEFT: those two; the new tree at zero, `encoding/case_fold.cpp` included (its table is generated first, as the step does; build/tidy-run.sh);
+    the step seen red with the roster keeper's old signature; docs target; land as one squash commit; read the hosted job's time (the job's
+    limit is 60 on four hosted cores; split it if it does not fit, the whole tree at least on main).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
 - **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
@@ -105,20 +104,16 @@ everything below.
   `build/chain-breaks-owed.sh <ip> <tree>` under a claim of two cores: si4, ja1, le3, ba4 (did not compile), si6 (the late second), si7 (the
   watch's rule and the chain's both broken), jo7 (`ended()` and `wanted()` both), de8 and de6 (the break, and the test, proved nothing).
   A test that still stays green is mended or its break is, never explained away (the coordinating session, 2026-12-27).
-- **Step 3, the fence (build/wt-fence, feature/fence, off feature/list-chain).** The design is under Decisions. WRITTEN, NOT YET COMPILED
-  (2026-12-27): `cluster/fence.h` (the lease as a value) with its tests; `ChainMember::leased_until()` and `now()`, `heard` given the
-  sending time, with eight tests of the member's lease; the driver's question deadline (`patience()`); `contract::BootTimeSource`, a new last
-  member `boot_time` of `dannan::Ports` (each host's root names it), made in node_program.cpp and the tests' RootPorts. Its first build and
-  named tests wait for two cores (claim fence; build/fence-run.log). The disk was full when it was written: `contract/time_source.cpp`
-  had not been kept and is written again; the other files are whole.
-  The driver's three lease tests are written too (a lost answer, a cut-off member, how long a question waits), not compiled.
-  Also written, not compiled: the settings' rule and the founding's figures (Decisions); the lease told when gained and lost
-  (`ChainDriver::Ports::leased`; the node logs it; the `cut_off` state of contract 2's `Cluster` is step 7's); README, CHANGELOG,
-  upgrading.md and the guide's clocks; 4.6's wording of a node's own acknowledgement.
-  RUNNING (from 19:12Z): its first build and named tests on one core (claim fence-first; build/fence-first-run.log). The gate branch's clang
-  compile waits for two cores (claim clang-develop; build/clang-tidy-tree.log).
-  LEFT, in order: the first build and what it shows; a break round for every rule (build/fence-breaks.sh <ip> <remote tree>, under a two-core
-  claim; every pattern checked by build/fence-breaks-check.py; red names go to build/fence-red.txt); merge step 2's later changes; clang; docs target; whole suite.
+- **Step 3, the fence (build/wt-fence, feature/fence, off feature/list-chain, local only).** The design is under Decisions. WRITTEN: the lease as a
+  value (`cluster/fence.h`), the member's lease, the driver's question deadline, `Ports::boot_time`, the settings' rule and the founding's figures, the
+  lease told when gained and lost, the founding's refusal `settings_unfit`, tests for each; README, CHANGELOG, upgrading.md, the guide's clocks and
+  founding pages (the list's times, the shortened heartbeat, the refusal). The `cut_off` state of contract 2 is step 7's.
+  RUNNING (from 19:12Z): its first build and named tests on one core (claim fence-first; build/fence-first-run.log). It holds the tree as of
+  "the fence's docs": the refusal (9ca32020) and all after it are NOT in it and have never been compiled.
+  LEFT, in order: that build and what it shows; a second build of the tree as it stands, with `ClusterFoundAct.*` and `ClusterReason.*`; the break rounds
+  (build/fence-breaks.sh <ip> <remote tree>, under a two-core claim; patterns checked by build/fence-breaks-check.py; red names go to
+  build/fence-red.txt); merge step 2's later changes; clang; docs target; whole suite. Both builds and the rounds are reported to the
+  coordinating session. For the hosts' relay (it has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
 - **Step 2's NEXT:**
   the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
@@ -1772,7 +1767,7 @@ once they are on apt.
   F/4, whichever is shorter: with the default D of six heartbeats F is two of them, and one lost answer would cost the lease.
   The node logs it where it is the shorter. A founding whose settings cannot carry the fence (no fence time, one that does not hold, or fewer than
   four heartbeats in it; with these defaults a D under 12 ms) is refused as `settings_unfit`, a new last `cluster::Reason`, naming the setting; the
-  act changes nothing itself. Reason: the coordinating session's condition, refuse by name and never change silently. A configured heartbeat longer
+  act changes nothing itself. Reason: the coordinating session's condition, refuse by name and never change silently (it accepted this form, 2026-12-27). A configured heartbeat longer
   than F/4 is not itself refused, as the default configuration is one; the list's heartbeat is a setting of its own.
 
 - **How the fence is built (Dannan, 2026-12-27; design 4.6):**

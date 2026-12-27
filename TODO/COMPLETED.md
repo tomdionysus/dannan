@@ -11,7 +11,7 @@ left green. `ACTIVE.md` is the plan and this is the record.
 `outcome.why` in the same call that moved `outcome`; gcc makes the last argument first on x86-64. Five messages ended at the colon;
 only words were lost. Mend: `failed` takes the outcome by rvalue reference. Red on arm64 too: clang-tidy names exactly the five calls
 in the old file and none in the mended. Gate: 195 of 195 (`Node.*:Roster*:Served*`), clang compile 0, docs green. The hosted run of the
-mend, 52153804385, was in progress when this was written.
+mend, 52153804385: 15 of 15 jobs green.
 
 ## The acceptor's clock and the unfounded node's words, (c1) and (u1) (2026-12-27)
 
