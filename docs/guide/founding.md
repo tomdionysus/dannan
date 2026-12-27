@@ -57,7 +57,8 @@ Context::founding() (dannan::agree::Founding):
   `diagnostics().roster_why` and `held_spaces` say the same. Nothing founds on its own: the hosted program, or an
   operator through it, calls `found()` on any one node.
 - The act does not ask whether a majority of the nodes you meant is there. Two sides of a cut network, each of which has
-  dropped the other as dead (`NodeConfig::dead_after`), can each be founded, and are then two clusters that never merge.
+  dropped the other as dead (`NodeConfig::dead_after`), can each be founded, and are then two clusters that refuse
+  each other (below).
   Found once, on one node, when every node you mean to have is up and in its roster.
 
 A node with `agreement_genesis` set takes no part: it founds as before, and a founded node never admits
