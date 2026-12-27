@@ -252,7 +252,7 @@ TEST_F(ClusterChainMember, RecordsAreLearntOnlyWhereTheyFollow) {
   Node joiner(5, time);
   Chain chain;
   chain.append(founding_record({1}));
-  for (const uint8_t each : {5, 6, 7}) {
+  for (const auto each : std::initializer_list<uint8_t>{5, 6, 7}) {
     const JoinedChange joined{.node = id_of(each), .incarnation = 1, .systems = {}, .former_of = {}};
     chain.append(link_record({.version = chain.version() + 1, .previous = *chain.hash_at(chain.version())}, encode_change({.stamp = {}, .change = joined})));
   }

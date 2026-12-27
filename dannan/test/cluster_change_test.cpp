@@ -143,13 +143,13 @@ TEST(ClusterChange, AValueOfNoKnownMeaningIsRefused) {
     return bytes;
   };
   Bytes unknown = encode_change({.stamp = at_ms(5), .change = LeavingChange{node(1)}});
-  for (const uint8_t kind : {0, 14, 255}) {
+  for (const auto kind : std::initializer_list<uint8_t>{0, 14, 255}) {
     unknown[0] = kind;
     EXPECT_THROW(decode_change(unknown), net::DecodeError);
   }
   EXPECT_THROW(decode_change(with_byte(RetiredChange{.node = node(1)}, 1, 2)), net::DecodeError);  // the cause
   EXPECT_THROW(decode_change(with_byte(HoldChange{}, 1, 2)), net::DecodeError);                    // the delay, a flag
-  for (const uint8_t setting : {0, 11}) EXPECT_THROW(decode_change(with_byte(SettingChange{}, 9, setting)), net::DecodeError);
+  for (const auto setting : std::initializer_list<uint8_t>{0, 11}) EXPECT_THROW(decode_change(with_byte(SettingChange{}, 9, setting)), net::DecodeError);
 }
 
 TEST(ClusterChange, TheFoundingIsTheHashOfRecordOneAndGivesTheFirstList) {

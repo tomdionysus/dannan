@@ -495,7 +495,7 @@ class ClusterOperatorRoute : public testing::Test {
     names.time = &real_time;
     names.entropy = &real_entropy;
     names.files = &real_files;
-    names.resolv_conf = "/nonexistent";
+    names.servers = {{boost::asio::ip::address_v4::loopback(), 53}};  // never asked: the address is a number
     resolver = std::make_unique<dns::Resolver>(io.get_executor(), names);
     client = std::make_unique<http::Client>(io.get_executor(), *resolver, &real_time, http::ClientOptions{});
     thread = std::thread([this] { io.run(); });

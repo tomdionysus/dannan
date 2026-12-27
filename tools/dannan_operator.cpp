@@ -22,6 +22,7 @@
 // and 3 when the act was sent and how it ended is not known: ask again, or look at the node.
 
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/address_v4.hpp>
 #include <boost/json.hpp>
 #include <charconv>
 #include <chrono>
@@ -173,6 +174,7 @@ int main(int argc, char** argv) {
     return unreadable;
   }
 
+  bool sent = false;
   try {
     const crypto::openssl::StandardSuite crypto;
     const contract::SteadyTimeSource time;
@@ -182,8 +184,10 @@ int main(int argc, char** argv) {
     cluster::OperatorKey key = cluster::read_operator_key(files, state, source, crypto.suite());
 
     boost::asio::io_context io;
-    // The address is a number, so nothing is looked up.
+    // The address is a number, so nothing is looked up: no server is read for, and the one named is never asked.
     dns::ResolverOptions names;
+    names.servers = {{boost::asio::ip::address_v4::loopback(), 53}};
+    names.resolv_conf.clear();
     names.time = &time;
     names.entropy = &entropy;
     names.files = &files;
@@ -200,6 +204,7 @@ int main(int argc, char** argv) {
       status = say(came);
       io.stop();
     };
+    sent = true;
     if (command == "found-here") caller.found_here(wait, io.get_executor(), answered);
     if (command == "acts") caller.list(wait, io.get_executor(), answered);
     if (command == "run") caller.run_host_act(system, act, std::move(asked), wait, io.get_executor(), answered);
@@ -208,6 +213,6 @@ int main(int argc, char** argv) {
     return status.value_or(not_known);
   } catch (const std::exception& error) {
     std::cerr << "dannan-operator: " << error.what() << "\n";
-    return nothing_done;
+    return sent ? not_known : nothing_done;
   }
 }

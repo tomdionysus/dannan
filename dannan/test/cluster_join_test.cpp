@@ -220,7 +220,12 @@ class ClusterJoin : public testing::Test {
 
 TEST_F(ClusterJoin, AnAskAndEachAnswerAreReadAsWritten) {
   JoinAsk ask = ask_of(9, hash_record(founded_by({1})), 5);
-  ask.joined.systems = {{.system = "dagda", .holds_heads = true, .stores_objects = true, .capacity = 7}};
+  SystemFields dagda;
+  dagda.system = "dagda";
+  dagda.holds_heads = true;
+  dagda.stores_objects = true;
+  dagda.capacity = 7;
+  ask.joined.systems = {dagda};
   EXPECT_EQ(decode_join_ask(encode_join_ask(ask)), ask);
   const std::vector<JoinAnswer> answers{{.said = Said::member, .version = 8, .refusal = {}},
                                         {.said = Said::refused, .version = 0, .refusal = {.reason = Reason::no_majority, .names = "list", .time_left = {}}},

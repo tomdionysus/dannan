@@ -109,7 +109,9 @@ class ClusterChainDriver : public testing::Test {
     founding = hash_record(first[0]);
     for (uint8_t each = 1; each <= count + more; ++each) {
       nodes.push_back(std::make_unique<Node>(each, world));
-      if (each <= count) EXPECT_EQ(nodes.back()->member->learn(first, founding), Learnt::learnt);
+      if (each <= count) {
+        EXPECT_EQ(nodes.back()->member->learn(first, founding), Learnt::learnt);
+      }
       drive(nodes.size() - 1);
     }
   }
@@ -494,7 +496,7 @@ TEST_F(ClusterChainDriver, WhatItCannotReadIsNotAnswered) {
   };
   nodes[0]->driver->serve(id_of(2), net::message::chain_question, {1, 2, 3}, none);
   nodes[0]->driver->serve(id_of(2), net::message::chain_step, {}, none);
-  nodes[0]->driver->serve(id_of(2), net::MessageType::error, {}, none);
+  nodes[0]->driver->serve(id_of(2), net::message::error, {}, none);
   world.settle();
   EXPECT_EQ(told, 3);
 }
@@ -522,9 +524,9 @@ TEST_F(ClusterChainDriver, StoppedItEndsWhatIsInHandAndAnswersNothingMore) {
     ++ended;
     EXPECT_FALSE(learnt.has_value());
   });
-  nodes[0]->driver->foundings({id_of(2)}, world.io.get_executor(), [&ended](const std::map<NodeId, RecordHash>& held) {
+  nodes[0]->driver->foundings({id_of(2)}, world.io.get_executor(), [&ended](const std::map<NodeId, RecordHash>& heard) {
     ++ended;
-    EXPECT_TRUE(held.empty());
+    EXPECT_TRUE(heard.empty());
   });
   world.settle();
   EXPECT_EQ(ended, 2);

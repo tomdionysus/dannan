@@ -107,7 +107,7 @@ TEST(ClusterChainWire, WhatIsNotKnownIsRefused) {
   StepAnswer answer;
   answer.said = StepSaid::accepted;
   Bytes bytes = encode_step_answer(answer);
-  for (const uint8_t said : {0, 10, 255}) {
+  for (const auto said : std::initializer_list<uint8_t>{0, 10, 255}) {
     bytes[0] = said;
     EXPECT_THROW(decode_step_answer(bytes), net::DecodeError) << int{said};
   }

@@ -43,7 +43,12 @@ class StillTime final : public contract::TimeSource {
 };
 
 FoundedChange::First first_of(uint8_t node) {
-  return {.node = id_of(node), .incarnation = 4, .systems = {{.system = "dagda", .holds_heads = true, .stores_objects = true, .capacity = 7}}};
+  SystemFields dagda;
+  dagda.system = "dagda";
+  dagda.holds_heads = true;
+  dagda.stores_objects = true;
+  dagda.capacity = 7;
+  return {.node = id_of(node), .incarnation = 4, .systems = {dagda}};
 }
 
 Bytes founded_by(uint8_t node) {
@@ -174,7 +179,8 @@ TEST_F(ClusterFoundAct, ANewNodeBecomesAClusterOfOne) {
   EXPECT_EQ(list.members[0].incarnation, 4u);
   EXPECT_EQ(list.members[0].systems, first_of(1).systems);
   EXPECT_EQ(list.members[0].came, Came::founded);
-  EXPECT_EQ(decode_change(read_link(answer.value.record).change).stamp, contract::HlcStamp{77});
+  const auto before_change = link_record(read_link(answer.value.record), {}).size();
+  EXPECT_EQ(decode_change(std::span(answer.value.record).subspan(before_change)).stamp, contract::HlcStamp{77});
   EXPECT_TRUE(asked.empty()) << "nobody else is asked for anything";
 }
 
