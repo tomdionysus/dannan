@@ -543,7 +543,7 @@ TEST_F(AdminAdministratorsRoutes, AChangeOnFewerNodesThanSoughtSaysSo) {
   const auto short_of = [](const Answer& answer) {
     const auto body = object_of(answer);
     const auto* spread = body.if_contains("spread");
-    return answer["Tir-Spread"] == "held=1, sought=3" && spread && json::serialize(*spread) == R"({"held":1,"sought":3})";
+    return answer["Tir-Spread"] == "held=1, sought=3" && spread && boost::json::serialize(*spread) == R"({"held":1,"sought":3})";
   };
   const auto added = ask("POST", all_of_them, added_user("alice"));
   EXPECT_EQ(added.result(), bhttp::status::created);
