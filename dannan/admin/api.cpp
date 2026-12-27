@@ -14,9 +14,13 @@
 #include <charconv>
 #include <cstdint>
 #include <exception>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+
+#include "dannan/http/head.h"
+#include "dannan/identity/crypto.h"
 
 namespace dannan::admin {
 
@@ -177,7 +181,7 @@ bool kind_fits(json::kind wanted, const json::value& value) {
   }
 }
 
-bool no_store(std::string_view path) { return path.starts_with("/api/v1/") || path == "/health" || path == "/ready"; }
+bool no_store(std::string_view path, const std::string& base) { return path.starts_with(base + "api/v1/") || path == "/health" || path == "/ready"; }
 
 // The route rule (admin-api.md, "Scopes"): a scope is held by that scope, and a scope of this service by its
 // admin scope too; no other scope includes another.
@@ -355,6 +359,16 @@ bool Call::respond_empty(http::Status status, http::Headers headers) {
   return true;
 }
 
+bool Call::respond_spread(http::Status status, json::object body, const Spread& spread, http::Headers headers) {
+  if (spread.held >= spread.sought) {
+    if (status == http::Status::no_content) return respond_empty(status, std::move(headers));
+    return respond(status, std::move(body), std::move(headers));
+  }
+  headers.set("Tir-Spread", "held=" + std::to_string(spread.held) + ", sought=" + std::to_string(spread.sought));
+  body["spread"] = json::object{{"held", whole(spread.held)}, {"sought", whole(spread.sought)}};
+  return respond(status == http::Status::no_content ? http::Status::ok : status, std::move(body), std::move(headers));
+}
+
 bool Call::refuse(const Code& code, const std::string& message, http::Headers headers, json::object evidence) {
   return respond(code.status, error_json(code, message, std::move(evidence)), std::move(headers));
 }
@@ -462,6 +476,29 @@ void Call::pump() {
   });
 }
 
+namespace {
+
+// A body may hold a password: no copy of one is left in memory the allocator hands on.
+void wipe(std::string& text) {
+  identity::cleanse(std::span(reinterpret_cast<uint8_t*>(text.data()), text.size()));
+  text.clear();
+}
+
+// Appends `piece` and wipes it. A string growing by itself frees its old buffer as it was, so it is grown by hand.
+void append_wiped(std::string& body, std::string& piece) {
+  if (body.capacity() - body.size() < piece.size()) {
+    std::string larger;
+    larger.reserve(std::max(body.capacity() * 2, body.size() + piece.size()));
+    larger.append(body);
+    wipe(body);
+    body = std::move(larger);
+  }
+  body.append(piece);
+  wipe(piece);
+}
+
+}  // namespace
+
 void Call::read_json(std::vector<Field> fields, std::function<void(std::optional<json::object>)> done) {
   auto refused = [this, &done](const Code& code, const std::string& message) {
     refuse(code, message);
@@ -487,6 +524,7 @@ void Call::read_more(std::shared_ptr<std::string> body, std::vector<Field> field
       room, [self = shared_from_this(), body, fields = std::move(fields), done = std::move(done)](std::optional<std::string> piece, std::string) mutable {
         if (!piece) {
           // The connection failed; nobody is left to answer.
+          wipe(*body);
           self->claim();
           done(std::nullopt);
           return;
@@ -495,8 +533,9 @@ void Call::read_more(std::shared_ptr<std::string> body, std::vector<Field> field
           self->resume_deadline();
           return self->finish_json(*body, fields, std::move(done));
         }
-        *body += *piece;
+        append_wiped(*body, *piece);
         if (body->size() > self->_bounds.body_bytes) {
+          wipe(*body);
           self->refuse(Code::too_large(), "the body is larger than this route takes (" + std::to_string(self->_bounds.body_bytes) + " bytes)");
           done(std::nullopt);
           return;
@@ -505,13 +544,14 @@ void Call::read_more(std::shared_ptr<std::string> body, std::vector<Field> field
       });
 }
 
-void Call::finish_json(const std::string& body, const std::vector<Field>& fields, std::function<void(std::optional<json::object>)> done) {
+void Call::finish_json(std::string& body, const std::vector<Field>& fields, std::function<void(std::optional<json::object>)> done) {
   auto refused = [&](const std::string& message) {
     refuse(Code::invalid(), message);
     done(std::nullopt);
   };
   std::string why;
   auto value = json::parse(std::string_view(body), &why);
+  wipe(body);
   if (!value) return refused("the body is not JSON: " + why);
   if (!value->is_object()) return refused("the body must be a JSON object");
   auto& object = value->as_object();
@@ -567,6 +607,21 @@ bool Call::if_match(const std::string& current) {
   return false;
 }
 
+bool Call::if_held(const std::string& held) {
+  const auto& head = _exchange->head();
+  // `*` names no version; any tag is a guard this object cannot keep.
+  if (const auto match = head.find(bhttp::field::if_match); match != head.end() && trim(std::string_view(match->value())) != "*") {
+    refuse(Code::invalid(), "this object is merged, so If-Match cannot guard it: send If-Held with the version this node showed");
+    return false;
+  }
+  const auto found = head.find("If-Held");
+  if (found == head.end()) return true;
+  // One tag, compared whole: a list, a weak tag or `*` names no version this node holds.
+  if (!held.empty() && trim(std::string_view(found->value())) == held) return true;
+  refuse(Code::own(_service + ".not_held", http::Status::precondition_failed), "this node holds another version than the one named");
+  return false;
+}
+
 // --- Api -----------------------------------------------------------------------
 
 Api::Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& time, const contract::WallClock& wall, boost::asio::any_io_executor executor,
@@ -575,6 +630,7 @@ Api::Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& tim
   if (_options.page_default == 0 || _options.page_default > _options.page_ceiling)
     throw std::invalid_argument("admin.page_default must be from 1 to admin.page_ceiling (" + std::to_string(_options.page_ceiling) + "), not " +
                                 std::to_string(_options.page_default));
+  http::detail::base_segments(_options.base);
   RouteOptions document;
   document.summary = "this document: the service's API, OpenAPI 3.1";
   document.head = true;
@@ -593,6 +649,7 @@ http::RouteOptions Api::core_options(const RouteOptions& options, std::shared_pt
   http::RouteOptions http_options;
   // read_json counts the body itself, so its 413 carries the kit's headers.
   http_options.body_limit = UINT64_MAX;
+  http_options.dot_names = options.dot_names;
   const auto margin = std::chrono::seconds(1);
   if (options.stream) {
     http_options.idle = _options.stream_idle;
@@ -648,7 +705,7 @@ json::object Api::openapi() const {
   json::object paths;
   for (const auto& added : _added) {
     const auto& options = added.options;
-    auto [path, captures] = openapi_path(added.pattern);
+    auto [path, captures] = openapi_path(placed(added.pattern, options));
     json::object operation;
     if (!options.summary.empty()) operation["summary"] = options.summary;
     json::array security;
@@ -731,17 +788,20 @@ std::string Api::methods() const {
   return out;
 }
 
+std::string Api::placed(const std::string& pattern, const RouteOptions& options) const {
+  // A pattern that does not begin with '/' is left for the router to refuse.
+  return options.at_root || !pattern.starts_with('/') ? pattern : _options.base + pattern.substr(1);
+}
+
 void Api::install(http::Router& router) const {
   std::vector<std::string> patterns;
   for (size_t i = 0; i < _routes.size(); ++i) {
-    router.add(
-        _routes[i].method, _routes[i].pattern, [this, i](std::shared_ptr<http::Exchange> exchange) { serve(i, std::move(exchange)); }, _routes[i].http_options);
+    const auto pattern = placed(_routes[i].pattern, _routes[i].options);
+    router.add(_routes[i].method, pattern, [this, i](std::shared_ptr<http::Exchange> exchange) { serve(i, std::move(exchange)); }, _routes[i].http_options);
     // HEAD is GET's handler and checks; the core sends the head of the answer and no body (RFC 9110 9.3.2).
     if (_routes[i].method == http::Verb::get && _routes[i].options.head)
-      router.add(
-          http::Verb::head, _routes[i].pattern, [this, i](std::shared_ptr<http::Exchange> exchange) { serve(i, std::move(exchange)); },
-          _routes[i].http_options);
-    if (std::find(patterns.begin(), patterns.end(), _routes[i].pattern) == patterns.end()) patterns.push_back(_routes[i].pattern);
+      router.add(http::Verb::head, pattern, [this, i](std::shared_ptr<http::Exchange> exchange) { serve(i, std::move(exchange)); }, _routes[i].http_options);
+    if (std::find(patterns.begin(), patterns.end(), pattern) == patterns.end()) patterns.push_back(pattern);
   }
   for (const auto& pattern : patterns) router.add(http::Verb::options, pattern, [this](std::shared_ptr<http::Exchange> exchange) { preflight(exchange); });
   router.fallback([this](std::shared_ptr<http::Exchange> exchange, bool, std::vector<http::Verb>) { refuse(exchange, Code::not_found(), "no such route"); });
@@ -778,9 +838,9 @@ http::Headers Api::kit_headers(const http::Exchange& exchange) const {
   const auto origin = std::string_view(exchange.head()[bhttp::field::origin]);
   if (!origin.empty() && std::find(_options.cors_origins.begin(), _options.cors_origins.end(), origin) != _options.cors_origins.end()) {
     out.set(bhttp::field::access_control_allow_origin, origin);
-    out.set(bhttp::field::access_control_expose_headers, "ETag, WWW-Authenticate");
+    out.set(bhttp::field::access_control_expose_headers, "ETag, WWW-Authenticate, Tir-Spread");
   }
-  if (no_store(exchange.path())) out.set(bhttp::field::cache_control, "no-store");
+  if (no_store(exchange.path(), _options.base)) out.set(bhttp::field::cache_control, "no-store");
   return out;
 }
 
@@ -795,7 +855,7 @@ void Api::refuse(const std::shared_ptr<http::Exchange>& exchange, const Code& co
 void Api::preflight(const std::shared_ptr<http::Exchange>& exchange) const {
   http::Response response{http::Status::no_content, kit_headers(*exchange), {}};
   if (response.headers.count(bhttp::field::access_control_allow_origin) > 0) {
-    response.headers.set(bhttp::field::access_control_allow_headers, "Authorization, Content-Type, If-Match");
+    response.headers.set(bhttp::field::access_control_allow_headers, "Authorization, Content-Type, If-Match, If-Held");
     response.headers.set(bhttp::field::access_control_allow_methods, methods());
   }
   exchange->respond(std::move(response));

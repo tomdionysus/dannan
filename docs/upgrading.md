@@ -40,9 +40,14 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   outlive the `Agreement`. Declare it before the node or fixture that owns the agreement.
 
 - The admin kit gains a password sign-on ([guide/admin.md](guide/admin.md)): `dannan/admin/sign_on.h`, with
-  `admin::PasswordSignOn`, `admin::FirstOf`, `admin::UserStore`, `admin::users_from` and `admin::make_user`, and
+  `admin::PasswordSignOn`, `admin::FirstOf`, `admin::ConfiguredUsers`, `admin::users_from` and `admin::make_user`, and
   `dannan-admin user`. Nothing changes for a service that does not use it: no route is added and no configuration
   is read until its root builds one. `admin::Verifier`, `Verdict`, `Principal`, `Api` and `Call` are as they were.
+- The admin kit can keep administrators in the service's own store, for every node ([guide/admin.md](guide/admin.md), "The
+  cluster's administrators"). To take it up, give an `admin::UserStore` over a space kept for it alone, and hand the
+  sign-on and the token verifier an `admin::ClusterAdministrators` in place of the configured users and tokens. Two things
+  then differ for an operator: nobody signs in until the store has been read once after a start, and a name removed
+  through the routes no longer signs in by any node's configuration. A service that builds none is unchanged.
 - `net::ClientOptions` gains `resolve`, the name resolver a dial asks, and the alias `Resolved` for its completion;
   unset, a dial asks Asio's resolver as before, so nothing need change. A dial, or an adoption, that
   `net::Client::stop()` ends now says "client stopped" and not the error of what the stop closed, and `stop()` and
@@ -162,8 +167,8 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   `net::SessionOptions` gain `answer_progress`. A transport of a program's own that holds a deferred answer may tell
   its caller the same way, or leave it at 0 and behave as 0.15 did.
 - Register forwarding ([guide/transactions.md](guide/transactions.md)): `agree::Registers::apply(op, ...)` makes
-  an `agree::RegisterOp` (set, clear, compare-and-set, forget) here, or from a node outside the slot's set
-  forwards it to a member. A compare-and-set moves on to the next member when one goes silent; a set, a clear
+  an `agree::RegisterOp` (set, clear, compare-and-set, forget, and the conditional forget `forget_if_absent`) here, or from a node outside the slot's set
+  forwards it to a member. A compare-and-set or a conditional forget moves on to the next member when one goes silent; a set, a clear
   or a forget is answered `unknown` instead, so a caller that must retry safely uses compare-and-set. `change`,
   `read` and `forget` are still refused outside the set, with `Outcome::serving`. `agree::Unanswered` gains
   `refused`, set when the peer answered with a refusal rather than going silent; a peer-call port of a

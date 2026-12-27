@@ -19,13 +19,18 @@ set(DANNAN_DOC_HEADERS
   agree/registers.h
   agree/transaction.h
   agree/txn_step.h
+  admin/administrators.h
+  admin/administrators_routes.h
   admin/api.h
+  admin/break_glass.h
+  admin/cluster_administrators.h
   admin/common.h
   admin/dannan_routes.h
   admin/list_schema.h
   admin/lists.h
   admin/sign_on.h
   admin/tokens.h
+  admin/user_store.h
   config/config.h
   config/environment.h
   config/node_settings.h

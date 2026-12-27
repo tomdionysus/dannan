@@ -45,6 +45,17 @@ DANNAN_API std::optional<NodeId> load_node_id(const std::filesystem::path& state
 /// one; an id already there gets none made.
 DANNAN_API NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileSystem& fs, crypto::Entropy& entropy);
 
+/// Whether this node's id has answered in the roster space (0.16.0): `state`/roster-kept, beside node-id and outside
+/// the agreement directory. Absent, the id never served the roster (a new id, a custody id before its first start, a
+/// node of 0.15.0), so an empty roster store answered nothing and votes at once; present with the roster store empty,
+/// the store was lost under a kept id, and it recovers before it votes. Kept apart from node-id because a 0.15.0 node
+/// reads that file as the id alone and refuses anything more, so a node rolled back would not start. Throws
+/// std::runtime_error when it cannot be told.
+DANNAN_API bool roster_kept(const std::filesystem::path& state, storage::FileSystem& fs);
+/// Writes `state`/roster-kept durably (write, sync, rename, sync the directory) where it is absent: before the roster
+/// store's first keep, so no answer is ever given without it. Throws std::runtime_error on failure.
+DANNAN_API void mark_roster_kept(const std::filesystem::path& state, storage::FileSystem& fs);
+
 // Who this node is: the cluster key, its durable id, and this process's
 // durability epoch, fresh on every start, so peers can tell a restart from
 // a reconnect. Built while the state lock is held; read-only afterwards.

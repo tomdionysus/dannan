@@ -57,6 +57,17 @@ NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileS
   return id;
 }
 
+bool roster_kept(const std::filesystem::path& state, storage::FileSystem& fs) {
+  const auto held = fs.stat(state / "roster-kept");
+  if (held) return true;
+  if (held.error().kind != storage::ErrorClass::absent) throw std::runtime_error("cannot read the roster mark: " + storage::describe(held.error()));
+  return false;
+}
+
+void mark_roster_kept(const std::filesystem::path& state, storage::FileSystem& fs) {
+  if (!roster_kept(state, fs)) durable_replace_file(state / "roster-kept", "", fs);
+}
+
 NodeIdentity::NodeIdentity(const std::filesystem::path& state, storage::FileSystem& fs, crypto::Entropy& entropy, std::optional<ClusterKey> cluster_key,
                            std::optional<NodeId> epoch)
     : key(std::move(cluster_key)), id(load_or_create_node_id(state, fs, entropy)), durability_epoch(epoch ? *epoch : NodeId::random(entropy)) {}

@@ -614,6 +614,11 @@ Diagnostics Node::diagnostics() const {
     out.roster_step = std::move(standing.step);
     out.roster_why = std::move(standing.why);
   }
+  {
+    contract::Lock lock(_roster_store_mutex);
+    if (!_roster_store_why.empty()) out.held_spaces.insert(out.held_spaces.begin(), Diagnostics::HeldSpace{placement::roster_space, _roster_store_why});
+    out.recovered_alone = _recovered_alone;
+  }
   return out;
 }
 
@@ -900,15 +905,18 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   _founding = std::make_unique<agree::Founding>(std::move(founding));
   // The agreed roster (0.16.0, the placement paper, section 1): its space is served on every node, on
   // disk, and advertised so the others take this node's votes and writes in it. Every keep is synced
-  // before it is answered, so a store that holds nothing has answered nothing and votes at once; one
-  // that holds state votes once it reads back whole.
+  // before it is answered, and the id's roster mark before the first (identity::roster_kept): so an
+  // empty store under an id never marked has answered nothing and votes at once, and one under a
+  // marked id was lost and recovers first (recover_roster). One that holds state votes once it reads
+  // back whole.
   {
     agree::FileStoreOptions roster;
     roster.directory = _config.state_path / "agreement" / "roster";
-    roster.ready_if_empty = true;
-    _agreement->serve(
-        placement::roster_space, placement::roster_space,
-        std::make_shared<agree::FileStore>(_io.get_executor(), _files, std::move(roster), status::ScopedLogger(_log, "roster"), placement::roster_space));
+    roster.ready_if_empty = !identity::roster_kept(_config.state_path, _files);
+    roster.before_first_keep = [this] { identity::mark_roster_kept(_config.state_path, _files); };
+    _roster_store =
+        std::make_shared<agree::FileStore>(_io.get_executor(), _files, std::move(roster), status::ScopedLogger(_log, "roster"), placement::roster_space);
+    _agreement->serve(placement::roster_space, placement::roster_space, _roster_store);
   }
   // What this node proposes for itself, published so whoever founds the roster writes it (section 4). The weight is
   // the fallback until placement.weight and the measured capacity come (part 4).
@@ -921,7 +929,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     _roster_keeper = std::make_unique<placement::RosterKeeper>(*_agreement, *_roster_registers, placement::roster_space, _identity.id, own, [this] {
       std::vector<placement::RosterKeeper::Candidate> out;
       for (const auto& record : _members.active()) {
-        placement::RosterKeeper::Candidate candidate{record.id, std::nullopt};
+        placement::RosterKeeper::Candidate candidate{record.id, std::nullopt, record.adverts.contains(placement::roster_recovering_advert)};
         if (const auto value = record.advert(placement::roster_space)) {
           try {
             candidate.proposal = placement::decode_proposal(*value);
@@ -932,7 +940,16 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       }
       return out;
     });
-    _members.set_advert(placement::roster_space, placement::encode(own));
+    // Always advertised: a peer serves the space only to a node advertising it (the capability check), and a node
+    // recovering the store fetches it from them. While it recovers its record also carries the recovering mark, so a
+    // founding passes it over ((p1), M2).
+    _roster_proposal = placement::encode(own);
+    _members.set_advert(placement::roster_space, _roster_proposal);
+    if (!_roster_store->ready()) {
+      _members.set_advert(placement::roster_recovering_advert, net::Bytes{1});
+      contract::Lock lock(_roster_store_mutex);
+      _roster_store_why = "the roster space's store was lost under this node's kept id: it recovers from its peers before it votes";
+    }
   }
   // The served-spaces gate (part 1): a space votes once it is named in this node's record and the record's sequence is
   // agreed in the roster space; a record older than the agreed sequence is a restore, and every space recovers first.
@@ -951,7 +968,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     gate.recover = [this](const std::string& space, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                           std::function<void(agree::Outcome)> done) {
       try {
-        _agreement->recover(space, deadline, executor, {}, std::move(done));
+        _agreement->recover(space, deadline, executor, {}, std::move(done), agree::RecoverOptions{.alone = _config.agreement_recover_alone});
       } catch (const std::invalid_argument& error) {
         agree::Outcome out;
         out.why = error.what();
@@ -1207,6 +1224,8 @@ void Node::start() {
   _loops.emplace_back([this](std::stop_token stop) { _threads.loop("cluster-roster", stop, [this, stop] { roster_loop(stop); }); });
   // The record kept, published and adopted; or one adopted from a holder already advertising it.
   _founding->start();
+  // A roster store lost under a kept id recovers before anything here counts on it.
+  if (!_roster_store->ready()) recover_roster();
   // The agreed sequence is read once the roster space answers: before the founding, each read fails and is tried again.
   _gate->start();
   // Founded, joined and placed in turn, each tried again until it holds; on a restart each is found done.
@@ -1913,6 +1932,45 @@ void Node::schedule_loops() {
   state->next = _steady->now();
   state->next_class = state->next;
   scheduled_connectivity(std::move(state));
+}
+
+// As scheduled_membership: inside the gate, and so is the completion that books the next try.
+void Node::recover_roster() {
+  const auto gate = _scheduled;
+  if (!gate->load()) return;
+  const auto alone = _config.agreement_recover_alone;
+  _agreement->recover(
+      placement::roster_space, agree::recovery_deadline(placement::ServedGatePorts{}.deadline), _io.get_executor(), {},
+      [this, gate, alone](agree::Outcome out) {
+        gate_of(gate).run([&] {
+          if (!out.committed) {
+            {
+              contract::Lock lock(_roster_store_mutex);
+              _roster_store_why = "the roster space's store was lost under this node's kept id and has not recovered: " + out.why;
+            }
+            after(placement::ServedGatePorts{}.retry, [this] { recover_roster(); });
+            return;
+          }
+          {
+            contract::Lock lock(_roster_store_mutex);
+            _roster_store_why.clear();
+            if (alone)
+              _recovered_alone = "node " + identity::to_string(_identity.id) +
+                                 " recovered the roster space alone on the operator's statement (cluster.agree.recover_alone) that no other node can "
+                                 "have counted its promises";
+          }
+          if (alone) {
+            std::string said;
+            {
+              contract::Lock lock(_roster_store_mutex);
+              said = _recovered_alone;
+            }
+            status::ScopedLogger(_log, "roster").warn(said);
+          }
+          _members.clear_advert(placement::roster_recovering_advert);
+        });
+      },
+      agree::RecoverOptions{.alone = alone});
 }
 
 // Each step runs inside the gate (after() puts it there), and so does each completion that books
