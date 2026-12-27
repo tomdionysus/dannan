@@ -28,12 +28,15 @@
 #include "dannan/cluster/chain_member.h"
 #include "dannan/cluster/found_act.h"
 #include "dannan/cluster/join.h"
+#include "dannan/cluster/operator_desk.h"
 #include "dannan/cluster/silence.h"
 #include "dannan/context.h"
 #include "dannan/crypto/suite.h"
 #include "dannan/export.h"
+#include "dannan/http/server.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/identity/sealed_counters.h"
+#include "dannan/listen/listener.h"
 #include "dannan/membership/agreed_roster.h"
 #include "dannan/membership/clock_offsets.h"
 #include "dannan/membership/membership.h"
@@ -620,10 +623,14 @@ class DANNAN_API Node final : public Context {
   void wake_loops();
   // stop()'s first act: dannan.leaving set and pushed, waited for at most leave_notice.
   void say_leaving();
-  /// Opens the list's chain and builds what moves it (the constructor's, once).
   /// NodeConfig::found_at_each_start.
   void found_at_start();
+  /// Opens the list's chain and builds what moves it (the constructor's, once).
   void open_chain(const agree::Agreement::Call& call);
+  /// The operator's desk with the node's own acts, its key read or made under `directory` (open_chain's, once).
+  void open_operator_desk(const storage::Path& directory);
+  /// Serves the desk on the loopback address and writes the port to the state directory; never in a simulated node.
+  void serve_operator();
   void advertise(const reach::PublicConnectivityStatus& status);
   void refresh_public_connectivity(bool probe, bool force_probe, boost::asio::any_io_executor executor,
                                    std::function<void(std::optional<reach::PublicConnectivityStatus>)> done);
@@ -762,6 +769,12 @@ class DANNAN_API Node final : public Context {
   std::unique_ptr<cluster::JoinDesk> _join_desk;
   std::unique_ptr<cluster::Joiner> _joiner;
   std::unique_ptr<cluster::SilenceWatch> _silence;
+  // The operator's route (the cluster design, 3.12), after the acts it runs, so it goes first: the desk, what withdraws
+  // Dannan's own acts from it, and the server on the loopback address, none in a simulated node.
+  std::unique_ptr<cluster::OperatorDesk> _operator_desk;
+  contract::Cancel _operator_acts;
+  std::unique_ptr<listen::StreamListener> _operator_listener;
+  std::unique_ptr<http::Server> _operator_server;
   // The roster space's facade and keeper (0.16.0, the placement paper, part 1), after the agreement they write through.
   std::unique_ptr<agree::Registers> _roster_registers;
   std::unique_ptr<placement::RosterKeeper> _roster_keeper;

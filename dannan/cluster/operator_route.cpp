@@ -32,9 +32,9 @@ http::Response unreadable(const std::string& why) {
 
 }  // namespace
 
-void add_operator_route(http::Router& router, OperatorDesk& desk, contract::Executor executor, OperatorRouteOptions options) {
+void add_operator_route(http::Router& router, OperatorDesk desk, contract::Executor executor, OperatorRouteOptions options) {
   router.add(http::Verb::get, operator_path,
-             [&desk](const std::shared_ptr<http::Exchange>& exchange) { exchange->respond(bytes_answer(encode_operator_greeting(desk.greet()))); });
+             [desk](const std::shared_ptr<http::Exchange>& exchange) mutable { exchange->respond(bytes_answer(encode_operator_greeting(desk.greet()))); });
 
   http::RouteOptions route;
   route.body_limit = options.body_limit;
@@ -42,8 +42,8 @@ void add_operator_route(http::Router& router, OperatorDesk& desk, contract::Exec
   route.handler_idle = std::chrono::milliseconds(0);
   router.add(
       http::Verb::post, operator_path,
-      [&desk, executor = std::move(executor), limit = options.body_limit](const std::shared_ptr<http::Exchange>& exchange) {
-        exchange->read_whole(limit, [&desk, executor, exchange](const std::optional<std::string>& body, const std::string&) {
+      [desk, executor = std::move(executor), limit = options.body_limit](const std::shared_ptr<http::Exchange>& exchange) mutable {
+        exchange->read_whole(limit, [desk, executor, exchange](const std::optional<std::string>& body, const std::string&) mutable {
           // The core has answered already, or the caller has gone.
           if (!body) return;
           OperatorAsk ask;

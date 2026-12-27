@@ -29,8 +29,8 @@ struct OperatorRouteOptions {
   uint64_t body_limit = 1024 * 1024;
 };
 
-/// Adds the route's two halves. `desk` outlives every server given `router`; the desk's completions are
-/// posted to `executor`.
-DANNAN_API void add_operator_route(http::Router& router, OperatorDesk& desk, contract::Executor executor, OperatorRouteOptions options = {});
+/// Adds the route's two halves. The desk is one with the caller's: what is
+/// registered with either is run through both. Its completions are posted to `executor`.
+DANNAN_API void add_operator_route(http::Router& router, OperatorDesk desk, contract::Executor executor, OperatorRouteOptions options = {});
 
 }  // namespace dannan::cluster

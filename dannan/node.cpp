@@ -24,8 +24,11 @@
 
 #include "dannan/agree/file_store.h"
 #include "dannan/agree/wire.h"
+#include "dannan/cluster/operator_acts.h"
+#include "dannan/cluster/operator_route.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/identity/clock_ceiling.h"
+#include "dannan/identity/durable_file.h"
 #include "dannan/identity/signing.h"
 #include "dannan/placement/roster.h"
 #include "dannan/reach/external_ip.h"
@@ -1214,6 +1217,7 @@ void Node::start() {
   _chain_driver->start();
   _joiner->start();
   _silence->start();
+  serve_operator();
   // The agreed sequence is read once the roster space answers: before the founding, each read fails and is tried again.
   _gate->start();
   // Founded, joined and placed in turn, each tried again until it holds; on a restart each is found done.
@@ -1342,6 +1346,59 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   silence.every = _config.heartbeat;
   silence.round = _config.agreement_tuning.first_round;
   _silence = std::make_unique<cluster::SilenceWatch>(std::move(silence));
+  open_operator_desk(directory);
+}
+
+void Node::open_operator_desk(const storage::Path& directory) {
+  // The operator is whoever can read the node's key: the custody's, or without custody one made here for this alone.
+  cluster::OperatorDesk::Ports desk;
+  if (_custody) {
+    desk.public_key = _custody->public_key();
+    desk.sign = [&custody = *_custody](std::span<const uint8_t> message) { return custody.sign(message); };
+  } else {
+    const storage::Path file = directory / "operator-key";
+    if (const auto held = _files.stat(file); !held.ok()) {
+      if (held.error().kind != storage::ErrorClass::absent) throw storage::StorageError(held.error());
+      const identity::Secret made = _suite.identity.generate();
+      const auto bytes = made.reveal();
+      identity::durable_create_file(file, {reinterpret_cast<const char*>(bytes.data()), bytes.size()}, _files);
+    }
+    auto key = std::make_shared<const identity::Secret>(identity::Secret(storage::read_whole(_files, file).or_throw()));
+    desk.public_key = _suite.identity.public_key(*key);
+    desk.sign = [key = std::move(key), &signer = _suite.identity](std::span<const uint8_t> message) { return signer.sign(*key, message); };
+  }
+  desk.schedule = contract::Schedule{_config.schedule};
+  desk.time = _steady;
+  desk.entropy = &_suite.entropy;
+  desk.mac = &_suite.mac;
+  desk.verifier = &_suite.verifier;
+  desk.node = _identity.id;
+  _operator_desk = std::make_unique<cluster::OperatorDesk>(std::move(desk));
+
+  cluster::OperatorAct found_here;
+  found_here.name = cluster::acts::found_here;
+  found_here.about = "Makes this node a cluster of one.";
+  found_here.run = [this](const cluster::Bytes&, contract::Deadline deadline, contract::Done<contract::Outcome<cluster::Bytes>> done) {
+    // A little less than was given, so that the act says how it ended before the desk says that the time is up.
+    _found_act->run(deadline - deadline / 10, _io.get_executor(), [done = std::move(done)](const contract::Outcome<cluster::Found>& came) {
+      done({.fault = came.fault, .message = came.message, .value = cluster::encode_found(came.value)});
+    });
+  };
+  _operator_acts = _operator_desk->add({}, {std::move(found_here)}, _io.get_executor());
+}
+
+void Node::serve_operator() {
+  listen::ListenerConfig config;
+  config.name = "operator";
+  config.host = "127.0.0.1";
+  _operator_listener = std::make_unique<listen::StreamListener>(_io, std::move(config), _steady);
+  http::Router router;
+  cluster::add_operator_route(router, *_operator_desk, _io.get_executor());
+  http::ServerOptions options;
+  options.time = _steady;
+  _operator_server = std::make_unique<http::Server>(_io.get_executor(), std::move(options), std::move(router), nullptr, status::ScopedLogger(_log, "operator"));
+  _operator_server->serve(*_operator_listener);
+  identity::durable_replace_file(_config.state_path / "cluster" / "operator-port", std::to_string(_operator_listener->port()) + "\n", _files);
 }
 
 void Node::cancel_outbound_calls() {
@@ -1371,6 +1428,10 @@ void Node::stop() {
   // First, while everything still runs: the vote given up and said (partition step 5).
   say_leaving();
   _stopping = true;
+  // No operator's act starts from here.
+  if (_operator_acts) _operator_acts();
+  if (_operator_server) _operator_server->stop();
+  if (_operator_listener) _operator_listener->stop();
   // A founding act in flight ends, unfounded; nothing more is answered.
   _founding->stop();
   _silence->stop();

@@ -91,7 +91,7 @@ DANNAN_API OperatorReply decode_operator_reply(std::span<const uint8_t> bytes);
 DANNAN_API Bytes encode_listed_acts(const std::vector<ListedAct>& acts);
 DANNAN_API std::vector<ListedAct> decode_listed_acts(std::span<const uint8_t> bytes);
 
-/// Thread-safe. What the ports point at outlives the desk and every act begun.
+/// Thread-safe. A copy is the same desk. What the ports point at outlives the desk and every act begun.
 class DANNAN_API OperatorDesk {
  public:
   struct Ports {
