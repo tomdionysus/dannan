@@ -64,9 +64,9 @@ FoundedChange founding_of(std::vector<uint8_t> nodes) {
 // A chain being written, and the list read from it.
 class Told {
  public:
-  explicit Told(Change first) { tell(std::move(first)); }
+  explicit Told(ListChange first) { tell(std::move(first)); }
 
-  Record tell(Change change) {
+  Record tell(ListChange change) {
     const Bytes said = encode_change({.stamp = at_ms(1000 + _chain.version()), .change = std::move(change)});
     const Bytes record = following(said);
     EXPECT_TRUE(_chain.append(record));
@@ -88,7 +88,7 @@ class Told {
   ListReader _reader;
 };
 
-std::vector<Change> one_of_each() {
+std::vector<ListChange> one_of_each() {
   FoundedChange founded = founding_of({3, 1, 2});
   founded.generation = 4;
   founded.made_over = Ancestor{.id = "ab", .generation = 3, .made_out_of = 70};
@@ -116,8 +116,8 @@ std::vector<Change> one_of_each() {
 }
 
 TEST(ClusterChange, EveryKindReadsBackAsItWasWritten) {
-  const std::vector<Change> changes = one_of_each();
-  ASSERT_EQ(changes.size(), std::variant_size_v<Change>);
+  const std::vector<ListChange> changes = one_of_each();
+  ASSERT_EQ(changes.size(), std::variant_size_v<ListChange>);
   for (size_t kind = 0; kind < changes.size(); ++kind) {
     const StampedChange said{.stamp = at_ms(5), .change = changes[kind]};
     EXPECT_EQ(static_cast<size_t>(kind_of(said.change)), kind + 1);
@@ -126,7 +126,7 @@ TEST(ClusterChange, EveryKindReadsBackAsItWasWritten) {
 }
 
 TEST(ClusterChange, BytesCutShortOrRunningOnAreRefused) {
-  for (const Change& change : one_of_each()) {
+  for (const ListChange& change : one_of_each()) {
     Bytes bytes = encode_change({.stamp = at_ms(5), .change = change});
     for (size_t size = 0; size < bytes.size(); ++size) {
       EXPECT_THROW(decode_change(std::span(bytes).first(size)), net::DecodeError) << static_cast<int>(kind_of(change)) << " at " << size;
@@ -137,7 +137,7 @@ TEST(ClusterChange, BytesCutShortOrRunningOnAreRefused) {
 }
 
 TEST(ClusterChange, AValueOfNoKnownMeaningIsRefused) {
-  const auto with_byte = [](const Change& change, size_t from_end, uint8_t value) {
+  const auto with_byte = [](const ListChange& change, size_t from_end, uint8_t value) {
     Bytes bytes = encode_change({.stamp = at_ms(5), .change = change});
     bytes[bytes.size() - from_end] = value;
     return bytes;

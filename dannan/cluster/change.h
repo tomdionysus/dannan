@@ -151,16 +151,16 @@ struct SettingChange {
 };
 
 /// What a record says, in the order of RecordKind.
-using Change = std::variant<FoundedChange, JoinedChange, SystemChange, IncarnationChange, SilentChange, ReturnedChange, LeavingChange, RetiredChange,
-                            HoldChange, HoldEndedChange, GoneChange, SpaceSettingsChange, SettingChange>;
+using ListChange = std::variant<FoundedChange, JoinedChange, SystemChange, IncarnationChange, SilentChange, ReturnedChange, LeavingChange, RetiredChange,
+                                HoldChange, HoldEndedChange, GoneChange, SpaceSettingsChange, SettingChange>;
 
 /// The kind of record that carries this change.
-DANNAN_API RecordKind kind_of(const Change& change) noexcept;
+DANNAN_API RecordKind kind_of(const ListChange& change) noexcept;
 
 /// A change and the cluster time it was proposed at: what follows the link in a record.
 struct StampedChange {
   contract::HlcStamp stamp;
-  Change change;
+  ListChange change;
   bool operator==(const StampedChange&) const = default;
 };
 /// @throws std::invalid_argument for a change that would not read back as it is (a text over 65536

@@ -152,7 +152,7 @@ class ClusterChainDriver : public testing::Test {
     });
   }
   // Asks `place` for a change the list calls for whatever it says.
-  std::shared_ptr<std::optional<ChangeCame>> change(size_t place, Change wanted, milliseconds deadline = plenty) {
+  std::shared_ptr<std::optional<ChangeCame>> change(size_t place, ListChange wanted, milliseconds deadline = plenty) {
     return change_if(place, [wanted](const ChainView&) { return std::optional<StampedChange>({.stamp = {}, .change = wanted}); }, deadline);
   }
   std::shared_ptr<std::optional<ChangeCame>> change_if(size_t place, ChainDriver::Wanted wanted, milliseconds deadline = plenty) {

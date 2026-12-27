@@ -23,7 +23,7 @@ using net::Reader;
 using net::Writer;
 
 // The variant's order is RecordKind's: a kind is its place, from 1.
-static_assert(std::variant_size_v<Change> == static_cast<size_t>(RecordKind::setting));
+static_assert(std::variant_size_v<ListChange> == static_cast<size_t>(RecordKind::setting));
 
 bool flag(Reader& in) {
   const uint8_t value = in.u8();
@@ -313,7 +313,7 @@ SettingChange take_setting(Reader& in) {
   return change;
 }
 
-Change take_change(RecordKind kind, Reader& in) {
+ListChange take_change(RecordKind kind, Reader& in) {
   switch (kind) {
     case RecordKind::founded:
       return take_founded(in);
@@ -346,7 +346,7 @@ Change take_change(RecordKind kind, Reader& in) {
 }
 
 // Whom and which system a change is about, where it is about one.
-NodeId node_of(const Change& change) {
+NodeId node_of(const ListChange& change) {
   return std::visit(
       [](const auto& of) -> NodeId {
         if constexpr (requires { NodeId{of.node}; })
@@ -358,7 +358,7 @@ NodeId node_of(const Change& change) {
       },
       change);
 }
-System system_of(const Change& change) {
+System system_of(const ListChange& change) {
   return std::visit(
       [](const auto& of) -> System {
         if constexpr (requires { System{of.system}; })
@@ -393,7 +393,7 @@ bool set_number(T& field, int64_t value) {
 
 }  // namespace
 
-RecordKind kind_of(const Change& change) noexcept { return static_cast<RecordKind>(change.index() + 1); }
+RecordKind kind_of(const ListChange& change) noexcept { return static_cast<RecordKind>(change.index() + 1); }
 
 Bytes encode_change(const StampedChange& change) {
   Writer out;
