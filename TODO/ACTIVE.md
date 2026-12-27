@@ -44,12 +44,9 @@ everything below.
 - **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
   release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
 - **The order, accepted by the coordinating session:**
-  1. Step 1: mended tests 137 of 138 (the red below). Break one, "any half decides": 13 tests red, the pair and half-set
-     ones among them, as meant (build/red-deciding-anyhalf.log). Break two, "no half decides":
-     9 red, every one about the deciding half, as meant (build/red-deciding-nohalf.log). Both breaks DONE. The red
-     is explained (below, "Step 1's mended tests"); next its two tests.
-     The recovery rule under the deciding half (feature/deciding-half): named run green, 32 of 32; with it broken
-     exactly `DecidingHalf.TheFirstOfTwoNeverRecoversByItself` red, 31 passed. Next its whole suite.
+  1. Step 1, the deciding half (feature/deciding-half): its two breaks and the recovery rule's break were red where meant
+     (4b has the rule); named run 32 of 32. RUNNING: its whole suite (build/decidingall-suite.log). It does not land before the
+     founding that keeps older nodes out (item 6).
   2. (g6), the slow heal after a short split: the cause is the simulated network, not the library (two runs changing the
      fixture alone decided it: build/g6-flip-a.log red, g6-flip-b.log green, heals in 567 to 594 ms at ten seeds). A silent
      route was closed and the calls waiting on it left to hang for the 30 s exchange budget; the real client fails them at
@@ -59,30 +56,24 @@ everything below.
      squash, Ilmarinen told the cause; build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. The hosted CI run of 937efde0 ended in success.
-  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares c234364d.
-     Seen: the five first reds (build/red-shares.log); the first build, 150 PASSED, 3 FAILED (build/shares-first.log), two of
-     them the class tests' red, as meant. The third, `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`, is
-     explained from the code: `DutyShare::finished()` counted every burst as at least 1 ms, so a 10 microsecond task at 95 to 5
-     rested 19 ms and the pool's turns never got a say. Mended (Decisions). WRITTEN SINCE, NOT COMPILED: `Shares`, `Demand`,
-     `ShareConfig`; the gates', the ledger's, the queues' and the pool's use of them; `NodeConfig::shares`;
-     `Context::shares()`; the class an agreement read travels in; tests `Shares.*` (12), four `DutyShare.*`, two `Node.Floors*`;
-     `Node.TheGatesRunOnTheirOwnTime` restated for the tenth (90 ms, was 190). Next: build and run them; a red by a break for
-     each test written with its code (`FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, `DutyShare.*`,
-     `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`); then a test of the node's wiring and of
-     `budget().declare` with the floors. Written since too, not compiled: that test
-     (`Node.AUnitDeclaredFitsHoweverHighTheSharesAreRaised`); the settings `cluster.shares.loader`, `.speculative` and
-     `.bound`; the buffer pool's idle buffers reclaimable (Decisions), with three `BufferPool.*` tests; `GET
-     /api/v1/dannan/shares` on the admin kit (shares, demands and memory floors in force), so `DannanRoutes` takes the shares
-     and the budget's figures; `Registers::read`'s class; docs and the NOTICE. NOTHING LEFT TO WRITE. The first run's
-     filter gains `BufferPool.*:NodeSettings.*:Config*:AdminDannanRoutes.*:Registers.*`; then the reds by breaks, the whole
-     suite, develop as one squash. `/health` carries no figures: it is open to anyone, so they are behind `<service>:read`.
+  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares, pushed.
+     NOTHING LEFT TO WRITE but the breaks. The full build failed once, on a real omission: a catch-up ignored the class its
+     caller named. Mended at the branch's tip; `Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` covers it.
+     RUNNING: build/shares3-run.sh, build and named tests (build/shares-second.log). Seen red so far: the five first tests
+     (build/red-shares.log) and the two class tests (build/shares-first.log). Next: a red by a break, in rounds like
+     build/users-breaks.sh, for `FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, the four `DutyShare.*` (the flood:
+     `least_charge_ns` to 0; the short task: 1 ms again), the floors tests and `AUnitDeclaredFitsHoweverHighTheSharesAreRaised`
+     in `Node.*`, the first two new `BufferPool.*` (the third is a guard that passes either way),
+     `NodeSettings.BackgroundWorksShares*`, `AdminDannanRoutes.SharesSay*`, `Registers.AReadTravels*`, that node test, and
+     `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`; then the whole suite, develop as one squash, and
+     the coordinating session told that its two conditions' tests ran, the flood's red included.
   4b. **Lone-genesis recovery, ahead of the rest since 2026-12-26 22:55Z (the coordinating session asked: Dagda's founding
-     suite waits on it).** `feature/lone-genesis-recover`, develop merged in. The first build since
-     (2026-12-27) failed on four strict warnings in agree_caspaxos_test.cpp alone, mended on the branch. RUNNING:
-     `build/lone-run3.sh` (lone3-red.log, lone3-green.log). The suite before it: 3334 PASSED, 1 FAILED, and all three
+     suite waits on it).** `feature/lone-genesis-recover`, develop merged in. RUNNING:
+     `build/lone-run3.sh`, now in its whole suite (lone3-green.log). The suite before it: 3334 PASSED, 1 FAILED, and all three
      breaks red where meant. The one was `Node.ARestoredStateDirectoryRecoversBeforeItsSpacesVote`, a race in the test: it served its
      space after the start, and where that beat the gate's read the space had to recover, which a cluster of one now does
-     only on its operator's statement. The test serves before the start and states it; its red is the same without the statement. Green: squash onto develop with `build/p1-invariant.txt` in the message,
+     only on its operator's statement. The test serves before the start and states it; its red without the statement is SEEN, that test alone (build/lone3-red.log).
+     Green: merge develop, the suite on the merged result, squash onto develop with `build/p1-invariant.txt` in the message,
      tell Dagda and the coordinating session the commit. OWED TO STEP 1, before it lands: `Attempt::needed()` for a node
      catching up assumes a majority decides. Where half of an even set with its first member decides, a wiped
      first member of two cannot learn from its peer what it decided alone. RULE ACCEPTED (the coordinating session, as
@@ -104,13 +95,12 @@ everything below.
      cluster's administrators"; docs/upgrading.md; the changelog), and GREEN, 462 of 462 named (build/named-users5.log). The branch
      lands whole, as Dagda's adapter comes after its step 7. Seen red: 86 of 91 tests. RUNNING on one core:
      build/users7-run.sh, rounds a6 and c5 of build/users-breaks.sh for four or five of the rest, then the whole suite with
-     develop merged in (build/users-suite.log; the tests seen red, build/users-red.txt). Two notes on those tests:
-     `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a deadlock for its red; and
-     `AnEditOfOneChangedMeanwhileElsewhereIsAConflictAndIsReadAgain` is red for the conflict alone, since the fake store
-     tells its watch of the arrival too: that a failed change is followed by a read of its own (`State::change`) has no test
-     of its own yet. It needs a fake that takes a write without telling. No test can see
+     develop merged in (build/users-suite.log; the tests seen red, build/users-red.txt). One note:
+     `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a deadlock for its red. The fake store can now take a write
+     untold (`quiet`), so `AnEditOfOneChangedMeanwhileElsewhereIsAConflictAndIsReadAgain` proves the read after a failed change
+     too: its red for that, `self->read()` taken out, is still to be run, alone. No test can see
      the kit wiping a request's body (api.cpp, `append_wiped`, `wipe`), nor covers the IPv4-mapped loopback in `plain()`: a
-     reading is their check. Next: that test, the `docs` target, develop as one squash, then Dagda and the
+     reading is their check. Next: that red, the `docs` target, develop as one squash, then Dagda and the
      coordinating session told the commit. Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
@@ -131,13 +121,17 @@ everything below.
   feature/deciding-half, whose own version of `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` has a case for
   two replicas: keep both cases. Not before its whole suite ends (build/decidingall-suite.log). The rest of step 1's
   mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
-- **FAULT FOUND BY READING 2026-12-27, no test yet, unreleased (the served-spaces gate is 0.16.0's), on develop too:** a restored
+- **FAULT FOUND BY READING 2026-12-27, unreleased (the served-spaces gate is 0.16.0's), on develop too:** a restored
   node's space served after the gate has adopted the agreed sequence votes without recovering.
-  `ServedGate::Shared::adopt_if_recovered()` (dannan/placement/served_gate.cpp) waits for the spaces registered by then; with
-  none, or with one served later, `_restoring` is already false and `wrap()` goes straight to `advance()`. The header says
-  every space is refused until each has recovered. What was adopted is on disk, so a restart forgets it as well. Next, with
-  (s1): a red unit test beside `ServedGate.ARestoreRefusesEverySpaceUntilEachHasRecovered`, then a mend for the coordinating
-  session to judge, since the record must then keep which spaces have recovered since the restore.
+  `ServedGate::Shared::adopt_if_recovered()` (dannan/placement/served_gate.cpp) waits only for the spaces registered by then;
+  after it `wrap()` goes straight to `advance()`, and a space the record lacks is taken for new. A restart keeps the fault.
+  Three red tests WRITTEN, not built, on feature/served-recover-deadline (0486b06e), beside (s1):
+  `ServedGate.ASpaceServedAfterTheRestoreWasTakenBackRecoversBeforeItVotes`, `.ARestartDoesNotForgetWhichSpacesTheRestoreLeftBehind`,
+  `.ASpaceTheRestoredRecordLacksIsNotTakenForANewOne`. MEND PROPOSED to the coordinating session, no answer yet: one field
+  `restored` in `identity::ServedSpaces`, set for good on adoption, when the record keeps only the names that have recovered;
+  while it is set, a space not named recovers before it votes and is never `fresh()`. The names then mean exactly "may vote".
+  Cost: such a node recovers each space on its first serving, for the identity's life (a cluster of one needs the
+  operator's statement). Written after (p1) lands, unless the reviewer objects.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
