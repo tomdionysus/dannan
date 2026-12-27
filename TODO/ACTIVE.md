@@ -117,11 +117,10 @@ everything below.
   after it `wrap()` goes straight to `advance()`, and a space the record lacks is taken for new. A restart keeps the fault.
   Three red tests WRITTEN, not built, on feature/served-recover-deadline (0486b06e), beside (s1):
   `ServedGate.ASpaceServedAfterTheRestoreWasTakenBackRecoversBeforeItVotes`, `.ARestartDoesNotForgetWhichSpacesTheRestoreLeftBehind`,
-  `.ASpaceTheRestoredRecordLacksIsNotTakenForANewOne`. MEND PROPOSED to the coordinating session, no answer yet: one field
-  `restored` in `identity::ServedSpaces`, set for good on adoption, when the record keeps only the names that have recovered;
-  while it is set, a space not named recovers before it votes and is never `fresh()`. The names then mean exactly "may vote".
-  Cost: such a node recovers each space on its first serving, for the identity's life (a cluster of one needs the
-  operator's statement). NEXT, now that (p1) has landed, unless the reviewer objects.
+  `.ASpaceTheRestoredRecordLacksIsNotTakenForANewOne`. MEND BEING WRITTEN there (put to the coordinating session, no
+  objection; decision under Decisions); develop is merged in. NEXT: build it red then green, whole suite, one squash.
+- **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
+  peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
@@ -1770,6 +1769,12 @@ once they are on apt.
 
 ## Decisions
 
+- **A restored node's record says so for good (2026-12-27, mine, put to the coordinating session, no objection):** `restored` in
+  `identity::ServedSpaces`, set when the node takes back the agreed sequence, when the record keeps only the names that
+  have recovered. While it is set, a space the record does not name recovers before it is named and votes, and is never
+  `fresh()`. Reason: what was served between the copy and the restore cannot be known, so no unnamed space may be taken
+  for new; the names then mean exactly "may vote". Cost: such a node recovers each space on its first serving for the
+  identity's life, and a cluster of one needs the operator's statement.
 - **The operator's loopback route (2026-12-27, this session's; its serving half written).** The design's 3.12 as built: a desk
   that knows no transport, and a thin HTTP adapter over it on the node's own listener on the loopback address, any port, the
   port written in the state directory (`cluster/operator-port`).
