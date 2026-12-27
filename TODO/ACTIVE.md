@@ -1770,6 +1770,10 @@ once they are on apt.
   a setting at a time. A voter never judges a record (safety B11). A fence time of nought holds: nobody has a lease by another's word.
   A founding takes the design's figures from the configured `dead_after` D: F = D/3, G = 2F, five per cent. The LIST's heartbeat is the configured one or
   F/4, whichever is shorter: with the default D of six heartbeats F is two of them, and one lost answer would cost the lease.
+  The node logs it where it is the shorter. A founding whose settings cannot carry the fence (no fence time, one that does not hold, or fewer than
+  four heartbeats in it; with these defaults a D under 12 ms) is refused as `settings_unfit`, a new last `cluster::Reason`, naming the setting; the
+  act changes nothing itself. Reason: the coordinating session's condition, refuse by name and never change silently. A configured heartbeat longer
+  than F/4 is not itself refused, as the default configuration is one; the list's heartbeat is a setting of its own.
 
 - **How the fence is built (Dannan, 2026-12-27; design 4.6):**
   - The lease is kept in `ChainMember`, where every vote and record passes, under its view's lock, so reading it never waits for the disk.
