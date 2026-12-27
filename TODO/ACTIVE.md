@@ -88,8 +88,9 @@ everything below.
 - **Idle transfer buffers and the forge's 300 s reads (2026-12-27):** in 0.14.2 the pool's idle buffers are ordinary speculative bytes, bound 256 MiB,
   so on a node whose speculative share is 64 MiB they keep a 16 MiB read out until its deadline. By the code and Dagda's sizes; not reproduced, and
   the holder not read on the node. ALREADY MENDED on develop (d1c79a57): shed for a waiter of any class. Left, with the ledger's mend: a case with
-  those figures; and `Budget::reserve()`, which never waits, sheds nothing and so is refused for as long as the pool is full (proposed for loader and
-  speculative, red first). Advised against, the coordinating session to answer: refusing at start a pool bound above its class.
+  those figures; and `Budget::reserve()`, which never waits, sheds nothing and so is refused for as long as the pool is full (accepted by the
+  coordinating session: mended for loader and speculative, red first, with a test whose holder gives back on another executor than the caller's).
+  Refusing at start a pool bound above its class: withdrawn, as the default bound would refuse every small node and does no harm once shed.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), now in the text of
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop as said at the top.
@@ -136,8 +137,9 @@ everything below.
   to remove the rest; the proof lost too, told to remove nothing, and no vote under its old seat, which the coordinating session asked for), more
   asserted in two others and in sim_cluster_list_test.cpp; guide and CHANGELOG. RUNNING, claim lost-list: `ClusterChainLog.*:ClusterJoin.*:SimClusterList.*`
   (build/lost-out.log, build/lost-run.log), in remote tree `wt-chain3` on another machine than step 2's own: a built tree works only at its own
-  path, and a copy under another name built the old source. Then the break rounds ll1 to ll8 (`build/lost-breaks.sh <ip> wt-chain3`). ONE THING TO READ in the run: members push a new record to
-  every listed node, so such a node may be handed the list and rejoin by itself; if it does, the message and the guide say so. Then squash it into
+  path, and a copy under another name built the old source. Then the break rounds ll1 to ll8 (`build/lost-breaks.sh <ip> wt-chain3`). READ, by the code: such a node does not
+  come back by itself. Members only ask it what it holds; it answers that it holds nothing and asks nobody, and records come only in answer to a
+  question that names the founding, which it no longer has. So the message and the guide stand; the run is to agree. Then squash it into
   feature/list-chain once no round uses wt-chain, and tell the coordinating session. (2) The control circuit's bytes a
   heartbeat explained by figures, and capped if the list's own asking is the cause:
   `build/measure-bytes.sh` waits for the lost-list run (build/measure-bytes-out.log).
