@@ -4,6 +4,12 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## `no_space_named`, a new refusal reason (2026-12-27)
+
+Asked by Dagda, 13fc7162 on develop: an object put that names neither its heads space nor grace only is refused by this name, the
+last of `cluster::Reason`. Gate: the contract tests red without it (2 as meant), 56 of 56 with it (build/nospace-red.log,
+build/nospace-green.log); no whole suite here, hosted CI run 52042602034 is its first.
+
 ## A restored node recovers by those that answer, a lone one on its operator's word (2026-12-27)
 
 One squash onto develop, bd474f1c, from feature/lone-genesis-recover (ca07fe60). Its message holds the invariant.

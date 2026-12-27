@@ -44,11 +44,10 @@ everything below.
 - **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
   release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
 - **The order, accepted by the coordinating session:**
-  1. Step 1, the deciding half (feature/deciding-half): its two breaks and the recovery rule's break were red where meant
-     (4b has the rule); named run 32 of 32. Its whole suite: 3302 passed, 1 failed (build/decidingall-suite.log), the fast path's
-     red test, whose mend (c) that branch lacked. Develop is merged in since (d007122c, pushed), and the whole suite is RUNNING on it
-     (build/deciding-run.sh, claim deciding3, build/deciding3-suite.log). It does not land before the
-     founding that keeps older nodes out (item 6).
+  1. Step 1, the deciding half (feature/deciding-half): its breaks were red where meant, and its whole suite was GREEN with
+     (g6) and mend (c), 3334 of 3334 at d007122c (build/deciding3-suite.log). Develop with (p1) is merged in since (6622fa87,
+     pushed; 4b), its whole suite and then the read's rule broken RUNNING
+     since 02:35Z (build/deciding4-run.sh, build/deciding4-suite.log and -break.log). It does not land before the founding that keeps older nodes out (item 6).
   2. (g6), the slow heal after a short split: LANDED, 5c3ff092 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. Hosted CI is green to b4975e3c, mend (c) included.
@@ -65,30 +64,16 @@ everything below.
      `NodeSettings.BackgroundWorksShares*`, `AdminDannanRoutes.SharesSay*`, `Registers.AReadTravels*`, that node test, and
      `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`; then the whole suite, develop as one squash, and
      the coordinating session told that its two conditions' tests ran, the flood's red included.
-  4b. Lone-genesis recovery, (p1): LANDED, bd474f1c (COMPLETED.md); Dagda told. OWED TO STEP 1, before it lands: `Attempt::needed()` for a node
-     catching up assumes a majority decides. Where half of an even set with its first member decides, a wiped
-     first member of two cannot learn from its peer what it decided alone. RULE ACCEPTED (the coordinating session, as
-     reviewer, 2026-12-26; it tells the maintainer as information, and says before step 1 lands if he wants it otherwise): a recovery finishes only when the members that have not answered, itself
-     included, could not be a deciding half: `!deciding_half(set, set less those that answered)`. So the first of two never
-     finishes by itself and says why, the second recovers from the first, the first of four needs all three, another of four
-     needs the first and one more, odd sets are unchanged. WRITTEN on `feature/deciding-half` (565bb0fd the two tests
-     `DecidingHalf.TheFirstOfTwoNeverRecoversByItself` and `DecidingHalf.TheSecondOfTwoRecoversFromTheFirst`, then the
-     rule in `SlotPager::enough()`, the header, the changelog's NOTICE and docs/upgrading.md); its first run: 32 of 32 named
-     PASSED, and the break failed exactly `TheFirstOfTwoNeverRecoversByItself` (31 of 32), as meant. Its whole suite is item 1's. DEVELOP NOW HOLDS (p1): when it is merged in,
-     the loss would turn silent unless: the catching-up read (`Attempt::needed()`, `catching_up()`, which count by majority)
-     commits on `may_block(the others that answered)`; `SlotPager::enough()` keeps this branch's rule; `CatchUp.*`
-     are restated by that rule; and (p1)'s tests of a wiped node of two wipe the SECOND member. Look also at
-     `RecoverOptions{.alone}` in a set whose only member is this node. Later the design's new incarnation, re-formed set
-     and loss mark (4.7, 4.8) take its place. FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided write may be on
-     one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
+  4b. Lone-genesis recovery, (p1): LANDED, bd474f1c (COMPLETED.md); Dagda told. Joined with step 1's rule in 6622fa87
+     (Decisions, "A catching-up read under the deciding half"). FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided
+     write may be on one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
   5. The administrators kept by the cluster: `UserStore`, records and `judge()`, `ClusterAdministrators`, the seed, break-glass
      and the routes. Worktree build/wt-users, feature/user-store. ALL WRITTEN, documented (73e41ddd: docs/guide/admin.md, "The
      cluster's administrators"; docs/upgrading.md; the changelog). WHOLE SUITE GREEN with develop merged in, 3416 of 3416
      (build/users-suite.log, before the test-only c364d4b0). The branch lands whole, as Dagda's adapter comes after its step 7.
-     Seen red: 89 of 91. The two left: `ATokensSeededKeyIsOfItsHash` (its round gave no result, to be run again), and
-     `AChangeWaitingForItsReadIsAnsweredByAStop`, which did not test what it names; mended in c364d4b0, with a second case for
-     a change waiting behind a read in flight. NOT YET RUN: build/users8-run.sh (rounds a6, c6, c7, c8, the group green, the
-     `docs` target), when a core is free where that tree is. `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a
+     Seen red: every one of its tests (the last three on 2026-12-27; the group green, 446).
+     RUNNING since 02:16Z on build_b: develop merged in again (c8c1f30c), the whole suite (build/users-merged.log). The `docs` target is
+     not in that tree: run build/docs-on.sh for it. `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a
      deadlock for its red. No test can see the kit wiping a request's body (api.cpp, `append_wiped`, `wipe`), nor covers the
      IPv4-mapped loopback in `plain()`: a reading is their check. Next: develop as one squash, then Dagda and the
      coordinating session told the commit. Starting a seed by name is the operator's loopback route, with step 2.
@@ -117,11 +102,12 @@ everything below.
   after it `wrap()` goes straight to `advance()`, and a space the record lacks is taken for new. A restart keeps the fault.
   Three red tests WRITTEN, not built, on feature/served-recover-deadline (0486b06e), beside (s1):
   `ServedGate.ASpaceServedAfterTheRestoreWasTakenBackRecoversBeforeItVotes`, `.ARestartDoesNotForgetWhichSpacesTheRestoreLeftBehind`,
-  `.ASpaceTheRestoredRecordLacksIsNotTakenForANewOne`. MEND PROPOSED to the coordinating session, no answer yet: one field
-  `restored` in `identity::ServedSpaces`, set for good on adoption, when the record keeps only the names that have recovered;
-  while it is set, a space not named recovers before it votes and is never `fresh()`. The names then mean exactly "may vote".
-  Cost: such a node recovers each space on its first serving, for the identity's life (a cluster of one needs the
-  operator's statement). NEXT, now that (p1) has landed, unless the reviewer objects.
+  `.ASpaceTheRestoredRecordLacksIsNotTakenForANewOne`. MEND WRITTEN there (ACCEPTED by the coordinating session, red first;
+  decision under Decisions). RUNNING since 02:07Z: build/served-run.sh, seven breaks then green (build/served-break-*.log, served-green.log).
+  NEXT: whole suite, one squash. Hosted CI on 5c3ff092 was red in its docs job alone (a link in founding.md), mended in 922f97b7;
+  tell the coordinating session how that run ends. The docs target (build/docs-on.sh) runs before any landing that touches docs.
+- **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
+  peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
@@ -206,13 +192,20 @@ everything below.
   (`SimClusterList.*`, in the queued run); the act's operator's route;
   see the joining build and its tests red by breaks (the act's `joining` port is the joiner's now, so a route may call the act);
   silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27): WRITTEN, 49ad89fe, three tests, not yet compiled.
-  IN HAND: the operator's loopback route (Decisions). WRITTEN, not compiled: its serving half with no transport,
-  `cluster/operator_desk.{h,cpp}`, class `OperatorDesk`, with its tests. Still to write: the wire forms of `Found` and `Acted`;
-  the HTTP adapter on the node's loopback listener and the port file; the node's own key for a node without custody; the
-  asking half (`cluster::Operator` over `http::Requester`); the wiring in node.cpp (`found_here`, `operator_acts`); the
-  operator's `join`; the tool's command. QUEUED: the build of all of this
-  (build/chain-run.sh, build/named-chain2.log); the build before it stopped at one const slip in join.cpp, mended, 25 of 146
-  steps in, so most of it is still uncompiled.
+  WRITTEN too, BUILDING since 02:45Z (feature/list-chain 65efdb40, pushed; build/chain-run.sh, build/named-chain3.log): the
+  operator's route and its opening by the node, the reading of its key and port from a state directory (`operator_files`),
+  the tool `dannan-operator` (found-here, acts, run) with its man page and tests, and the mends of nine compile faults that
+  stopped the build before it, all in the test files. NEXT, in order: read that build; break rounds for the route's files,
+  `operator_files` and the tool added to build/chain-breaks.sh, then all its rounds; the guide (the operator is whoever can
+  read the key); CHANGELOG; the operator's `join`.
+  The found act, joining, silence and operator route decisions are ALL ACCEPTED (the coordinating session, 2026-12-27),
+  with these conditions, OWED before step 2 lands:
+  - the two tests asked for are written, each to be seen red: `ClusterFoundAct.WhereTheTimePassesWhilePeersAreAskedNothingIsFounded`
+    and `ClusterJoin.BetweenTwoFoundingsItChoosesNeitherAndNamesBothOnce`. The break rounds for all of step 2 are written, not
+    run: `build/chain-breaks.sh <ip> <tree>`, each round with the tests it is meant to redden; run it once the build is green;
+  - the notice time equal to `dead_after` stays the default only if THE GATE measures it on the build machines under load (a paused
+    node, a loaded node) with no false retire; the figure is recorded;
+  - the operator docs say that the operator is whoever can read the 0600 key in the state directory, where there is no custody.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **Next, in order:** the model, contract 2 and step 1, as above; `UserStore`'s extension, whose docs say that a
@@ -1770,7 +1763,24 @@ once they are on apt.
 
 ## Decisions
 
-- **The operator's loopback route (2026-12-27, this session's; its serving half written).** The design's 3.12 as built: a desk
+- **A catching-up read under the deciding half (2026-12-27, the maintainer's rule R1 to R6 applied; the recovery rule itself
+  accepted by the coordinating session 2026-12-26).** The read commits once the OTHERS that answered may decide without the
+  node that is catching up. Reason: any two parts that may decide share a member, so those others meet every part that
+  decided, whether or not the node was in it. So the second of two recovers from the first, the first of four needs all three
+  others, another of four the first and one more, and odd sets are unchanged. A node that may decide by itself, the first of
+  two or one alone, is refused at once, as no other can tell what it decided; `Attempt::needed()` is gone.
+- **The operator's command is a program of its own, `dannan-operator` (2026-12-27).** `dannan-admin` writes configuration and
+  `dannan-custody` works on a stopped node; this one alone speaks to a running one. An act once sent whose answer is
+  missing, unreadable or unproven is `timed_out`, never a refusal: a program that took the port must not be able to say that
+  nothing happened. Exits: 0 done, 1 refused or could not be asked, 2 usage, 3 the end not known.
+
+- **A restored node's record says so for good (2026-12-27, mine, accepted by the coordinating session):** `restored` in
+  `identity::ServedSpaces`, set when the node takes back the agreed sequence, when the record keeps only the names that
+  have recovered. While it is set, a space the record does not name recovers before it is named and votes, and is never
+  `fresh()`. Reason: what was served between the copy and the restore cannot be known, so no unnamed space may be taken
+  for new; the names then mean exactly "may vote". Cost: such a node recovers each space on its first serving for the
+  identity's life, and a cluster of one needs the operator's statement.
+- **The operator's loopback route (2026-12-27, this session's, accepted by the coordinating session; its serving half written).** The design's 3.12 as built: a desk
   that knows no transport, and a thin HTTP adapter over it on the node's own listener on the loopback address, any port, the
   port written in the state directory (`cluster/operator-port`).
   - The caller signs, under a label of its own, the node's id, the challenge, the act's system and name, the request's bytes
@@ -1783,6 +1793,22 @@ once they are on apt.
     directory, mode 0600. Both are of the Suite's identity algorithm (ML-DSA-65 as shipped), not Ed25519 as the design's 3.12
     says: one path, and post-quantum is not weakened for brevity. The design's words are corrected with this. Either way the
     operator is whoever can read the node's key.
+  - Written with its tests, all uncompiled (2026-12-27, `cluster_operator_route_test.cpp`): `cluster/operator_acts` (the acts' names and wire forms), `cluster/operator_route` (a
+    GET gives the challenge, a POST runs an act; the bodies are the desk's wire forms, and every answer the desk gives goes out as
+    200, since its fault is inside what is signed), `cluster/operator_caller` (`cluster::Operator` over `http::Requester`). The
+    caller believes no answer whose signature does not verify: once an act was sent, that is `timed_out` (its end is not known),
+    never a refusal. Reason: a process that took the port must not be able to say "nothing happened".
+  - Next: in `node.cpp` the loopback server, `cluster/operator-port`, the fallback key
+    file (0600), `found-here` registered (its act given a little less than the deadline, so its own word comes before the desk's),
+    then `join`, the tool, docs and CHANGELOG.
+  - The node's part (2026-12-27, written in `node.cpp`: `open_operator_desk`, `serve_operator`; not compiled): the desk is made in every node, but the
+    server, its listener (127.0.0.1, port 0) and the port file only where `NodeConfig::schedule` is unset, since a simulated node
+    opens no socket; the server starts at the end of `start()`, after the joiner and the silence watch, and stops first in
+    `stop()`, before what its acts use. The key is the custody's where there is one, else `cluster/operator-key` (PKCS#8, 0600),
+    made once with `durable_create_file` and kept. Reason: a node without custody has no key on disk that an operator could
+    prove itself with, and the same check then serves both.
+  - The tool is a command of its own, `dannan-operator`, in dannan-tools. Reason: `dannan-admin` makes lines for a node's
+    configuration and `dannan-custody` works on a stopped node; this one alone speaks to a running node.
   - Dannan's own acts and the hosts' are registered alike; `acts` lists them, to the operator only. Those acts of
     `cluster::Operator` that later steps build answer `not_found` by name until then; no release falls between.
 - **The founding at each start, for a kind that keeps nothing on disk (2026-12-27, this session's; written).** R27's
@@ -1809,10 +1835,10 @@ once they are on apt.
     that has heard X since does not propose it". Reason: taken to the letter, the first of two that heard X once more, X then
     dying before it returned, could never retire it. A restart begins the notice time again.
   - `returned` is proposed by the member itself, whenever its own list shows it silent, and by no other.
-  - A cluster is founded with automatic retire on (R1-6) and a notice time equal to `dead_after`, until the settings are
-    measured; both are settings of the list, changed there.
+  - A cluster is founded with automatic retire on (R1-6) and a notice time equal to `dead_after`, kept only if the gate
+    measures no false retire under load; both are settings of the list, changed there.
   - Not in it: `leaving` and standing down (with the operator's route), a retired node's joining again, holds.
-- **Joining, a new node's half (2026-12-27, this session's, for the coordinating session's review; WRITTEN,
+- **Joining, a new node's half (2026-12-27, this session's, accepted by the coordinating session; WRITTEN,
   8b866da3 on feature/list-chain, not yet built).** Files
   `dannan/cluster/join.{h,cpp}`, tests `dannan/test/cluster_join_test.cpp`. One message, `chain_join` 41, reply
   `chain_join_reply` 128 (100 to 127 are taken; core types run on below the hosted ones). The ask: the contract version,
@@ -1829,8 +1855,8 @@ once they are on apt.
     nodes and the simulator's send nothing new.
   - `FoundAct`'s `joining` port is the joiner's `asked()`. The operator's `join` by address comes with the route; a founding
     made over the one asked, and former members, come with step 9; a retired node's joining again with retiring.
-- **What a node itself names as stores of an earlier version (2026-12-27, this session's, for the coordinating session's
-  review; written on feature/list-chain, not built).** `Node::open_chain`'s `stores` port names: the old founding record where one is held
+- **What a node itself names as stores of an earlier version (2026-12-27, this session's, accepted by the coordinating
+  session; written on feature/list-chain, not built).** `Node::open_chain`'s `stores` port names: the old founding record where one is held
   (`agree::Founding::record()`, kept under state/agreement/genesis); every space in the served-spaces record
   (`identity::load_served_spaces`), since a space is named there, durably, before this node's id first votes in it, hosts'
   spaces included; and an id with no served-spaces record at all, which comes from an older build and has an unknown past.
@@ -1839,7 +1865,7 @@ once they are on apt.
   and 7). Reason: the design refuses `holds_stores` for a store from an older version, bound or not, and these records
   are the only ones that outlive the store itself.
   The simulator writes an id and no record, so its nodes read as older ones: `SimClusterList.*` write the empty record first.
-- **How the found act answers (2026-12-27, this session's, writing it; for the coordinating session's review):**
+- **How the found act answers (2026-12-27, this session's, accepted by the coordinating session):**
   - A silent configured peer counts as not in reach and does not stop the act; a peer that holds any founding does, and is
     named. Reason: a first node is founded before its peers are up.
   - A deadline that passes while peers are asked answers `unavailable` and the act then never writes; once the record is
@@ -1849,10 +1875,9 @@ once they are on apt.
     and two acts at once are put in order there.
   - A node its list does not show is told `joined`, not `founded`: a setup step goes on only where this node founded.
 
-- **`no_space_named`, a new refusal reason, Dagda's half alone (2026-12-27, asked by Dagda):** last in `dannan/cluster/reason.h`. Reason:
-  the coordinating session ruled that an object put which neither names the heads space it is for nor says that it is kept for the
-  grace time only is refused by name. Written, its test first, on feature/no-space-named (bef1620a), pushed, not built; it lands as its
-  own commit and Dagda is told the commit. RUNNING: build/nospace-run.sh, red then green (build/nospace-red.log, nospace-green.log).
+- **`no_space_named`, a new refusal reason, Dagda's half alone (2026-12-27, asked by Dagda):** last in `dannan/cluster/reason.h`; landed,
+  13fc7162. Reason: the coordinating session ruled that an object put which neither names the heads space it is for nor says that
+  it is kept for the grace time only is refused by name.
 
 - **2026-12-26, the administrators' routes (this session's, writing them).** All at `<service>:admin`: list, one, add, edit,
   remove. The version is the store's own bytes, so its tag is their hex; `If-Held` guards a change (412

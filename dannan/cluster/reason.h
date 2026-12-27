@@ -98,6 +98,9 @@ enum class Reason : uint8_t {
   no_such_class,
   /// A block of a node's own numbers would pass the last number the caller allows. Names the name.
   numbers_spent,
+  /// Dagda's half alone: an object put that neither names the heads space it is for nor says that it
+  /// is kept for the grace time only.
+  no_space_named,
 };
 
 /// The reason's name as the design writes it: "not_founded", "no_majority", and so on.
@@ -165,12 +168,14 @@ constexpr std::string_view reason_name(Reason reason) noexcept {
       return "no_such_class";
     case Reason::numbers_spent:
       return "numbers_spent";
+    case Reason::no_space_named:
+      return "no_space_named";
   }
   return "unknown";
 }
 
 /// The last reason, for a loop over them all.
-inline constexpr Reason last_reason = Reason::numbers_spent;
+inline constexpr Reason last_reason = Reason::no_space_named;
 
 /// Exactly one of the names above; anything else is not a reason.
 constexpr std::optional<Reason> parse_reason(std::string_view name) noexcept {
