@@ -203,7 +203,9 @@ everything below.
   completes a step left half done; a vote its disk would not keep is not given) is written with its tests (ad5d4172).
   `dannan/cluster/chain_wire.h` (a step's ask, and the question each member asks every other at a heartbeat, with their
   answers; message numbers 39, 40, 125 and 126) is written with its tests, and the member asks, answers and hears that
-  question. The tree of 45ba6185 is built and its named tests passed, 23 of 23 (build/named-chain.log); what came after it, to the branch's tip dd9c8542, is not compiled (QUEUED: build/chain-run.sh, build/named-chain2.log). The tests were written with the code, so each rule is still to be
+  question. The tree of 45ba6185 is built and its named tests passed, 23 of 23 (build/named-chain.log); what came after it, to the branch's tip ed1d90c1, has not built yet: its first
+  build stopped at a clash of two types named `cluster::Change` (contract 2's keeps the name; the list's is now `ListChange`).
+  QUEUED again: build/chain-run.sh, which builds only under its claim (build/named-chain2.log; whole log build/chain2-build.log). The tests were written with the code, so each rule is still to be
   seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
   classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
   The driver
@@ -213,9 +215,9 @@ everything below.
   reading), and the found act (`dannan/cluster/found_act.h`, tests in `cluster_found_act_test.cpp`). Next, in order:
   build and red proofs, the idle driver's first; a node test for the wiring (`Node::open_chain`: log under
   `state/cluster/chain`, driver, both messages served, the act), which is written with two whole-node tests
-  (`SimClusterList.*`, not in the queued run's filter: run them after it in the same tree); the act's operator's route;
+  (`SimClusterList.*`, in the queued run); the act's operator's route;
   the act's `stores` and `joining` ports, which the node still answers with none and no, so nothing may call the act from
-  outside until they are real; joining; silent, returned and retired; the memory-only founding at each start (R27).
+  outside until they are real (`stores`: what is found under Decisions, 2026-12-27); joining; silent, returned and retired; the memory-only founding at each start (R27).
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **Next, in order:** the model, contract 2 and step 1, as above; `UserStore`'s extension, whose docs say that a
@@ -1964,6 +1966,15 @@ once they are on apt.
 
 ## Decisions
 
+- **What a node itself names as stores of an earlier version (2026-12-27, this session's, for the coordinating session's
+  review; NOT WRITTEN).** `Node::open_chain`'s `stores` port is to name: the old founding record where one is held
+  (`agree::Founding::record()`, kept under state/agreement/genesis); every space in the served-spaces record
+  (`identity::load_served_spaces`), since a space is named there, durably, before this node's id first votes in it, hosts'
+  spaces included; and an id with no served-spaces record at all, which comes from an older build and has an unknown past.
+  The roster's own store (state/agreement/roster) needs a look: its journal file is made at each open, so the file's being
+  there says nothing. Hosts' other stores (Dagda's) name themselves once they are bound through the contract (steps 5
+  and 7). Reason: the design refuses `holds_stores` for a store from an older version, bound or not, and these records
+  are the only ones that outlive the store itself. Check first that a simulated new node has an empty record, not none.
 - **How the found act answers (2026-12-27, this session's, writing it; for the coordinating session's review):**
   - A silent configured peer counts as not in reach and does not stop the act; a peer that holds any founding does, and is
     named. Reason: a first node is founded before its peers are up.
