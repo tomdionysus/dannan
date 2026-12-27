@@ -117,7 +117,13 @@ everything below.
   Its two conditions before step 2 lands: (1) a node taken for one of an earlier version (it lost `state/cluster/` alone, or was just upgraded)
   says so itself: today `Joiner` asks nobody and logs nothing (`ports.older()`, two places in cluster/join.cpp). It is to give
   the one remedy that applies (Decisions, the mark that a list was held), with tests seen red, and the guide's "A disk that was lost" the same.
-  Being written in build/wt-lost, feature/lost-list, off feature/list-chain, to join it when no round uses wt-chain. (2) The control circuit's bytes a
+  WRITTEN, NOT BUILT: feature/lost-list (build/wt-lost, off 45a5cbd5): `ChainLog`'s third path (`list-held` in the state path) and `lost()`,
+  `Joiner::Ports::older` naming the stores, `lost`, the two messages; new tests in cluster_chain_log_test.cpp (3) and cluster_join_test.cpp (2: told
+  to remove the rest; the proof lost too, told to remove nothing, and no vote under its old seat, which the coordinating session asked for), more
+  asserted in two others and in sim_cluster_list_test.cpp; guide and CHANGELOG. NEXT: build and run `ClusterChainLog.*:ClusterJoin.*:SimClusterList.*`
+  (tree `wt-lost`, copied from the built `wt-chain3`); a break round for each new test; ONE THING TO READ in the run: members push a new record to
+  every listed node, so such a node may be handed the list and rejoin by itself; if it does, the message and the guide say so. Then squash it into
+  feature/list-chain once no round uses wt-chain, and tell the coordinating session. (2) The control circuit's bytes a
   heartbeat explained by figures, and capped if the list's own asking is the cause.
 - **Step 2's NEXT:**
   the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
@@ -1763,8 +1769,9 @@ once they are on apt.
 
 ## Decisions
 
-- **A node keeps a mark, outside `cluster/`, that it has held a list (2026-12-27; asked for by the coordinating session).** Written durably before
-  the first record of a list is kept, with the founding. A node with old stores and no list then says one thing: with the mark, that it lost its
+- **A node keeps a mark, outside `cluster/`, that it has held a list (2026-12-27; asked for by the coordinating session).** Written once
+  the first record of a list is durable, with the founding, and never before it: a crash between the two on a node being upgraded would else leave
+  proof of a list it never held. A disk that refuses it is asked again at the next record and start; the record is kept all the same. A node with old stores and no list then says one thing: with the mark, that it lost its
   list and is to have its whole state removed to join as a new node; without it, that it is of an earlier version, that nothing is to be removed,
   and to follow upgrading.md. Reason: the only trace of a list was in what is lost, and the served-spaces record is written by 0.15 too; advice to
   delete beside advice to delete nothing is one wrong reading from a lost node. Where the mark is lost as well the node gives the harmless one.
