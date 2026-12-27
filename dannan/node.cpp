@@ -25,10 +25,10 @@
 #include "dannan/agree/file_store.h"
 #include "dannan/agree/wire.h"
 #include "dannan/cluster/operator_acts.h"
+#include "dannan/cluster/operator_files.h"
 #include "dannan/cluster/operator_route.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/identity/clock_ceiling.h"
-#include "dannan/identity/durable_file.h"
 #include "dannan/identity/signing.h"
 #include "dannan/placement/roster.h"
 #include "dannan/reach/external_ip.h"
@@ -1346,26 +1346,19 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   silence.every = _config.heartbeat;
   silence.round = _config.agreement_tuning.first_round;
   _silence = std::make_unique<cluster::SilenceWatch>(std::move(silence));
-  open_operator_desk(directory);
+  open_operator_desk();
 }
 
-void Node::open_operator_desk(const storage::Path& directory) {
+void Node::open_operator_desk() {
   // The operator is whoever can read the node's key: the custody's, or without custody one made here for this alone.
   cluster::OperatorDesk::Ports desk;
   if (_custody) {
     desk.public_key = _custody->public_key();
     desk.sign = [&custody = *_custody](std::span<const uint8_t> message) { return custody.sign(message); };
   } else {
-    const storage::Path file = directory / "operator-key";
-    if (const auto held = _files.stat(file); !held.ok()) {
-      if (held.error().kind != storage::ErrorClass::absent) throw storage::StorageError(held.error());
-      const identity::Secret made = _suite.identity.generate();
-      const auto bytes = made.reveal();
-      identity::durable_create_file(file, {reinterpret_cast<const char*>(bytes.data()), bytes.size()}, _files);
-    }
-    auto key = std::make_shared<const identity::Secret>(identity::Secret(storage::read_whole(_files, file).or_throw()));
-    desk.public_key = _suite.identity.public_key(*key);
-    desk.sign = [key = std::move(key), &signer = _suite.identity](std::span<const uint8_t> message) { return signer.sign(*key, message); };
+    cluster::OperatorKey key = cluster::operator_key(_files, _config.state_path, _suite, true);
+    desk.public_key = std::move(key.public_key);
+    desk.sign = std::move(key.sign);
   }
   desk.schedule = contract::Schedule{_config.schedule};
   desk.time = _steady;
@@ -1398,7 +1391,7 @@ void Node::serve_operator() {
   options.time = _steady;
   _operator_server = std::make_unique<http::Server>(_io.get_executor(), std::move(options), std::move(router), nullptr, status::ScopedLogger(_log, "operator"));
   _operator_server->serve(*_operator_listener);
-  identity::durable_replace_file(_config.state_path / "cluster" / "operator-port", std::to_string(_operator_listener->port()) + "\n", _files);
+  cluster::write_operator_port(_files, _config.state_path, _operator_listener->port());
 }
 
 void Node::cancel_outbound_calls() {

@@ -12,7 +12,6 @@
 
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
-#include <fstream>
 #include <future>
 #include <memory>
 #include <optional>
@@ -20,6 +19,7 @@
 #include <vector>
 
 #include "dannan/cluster/operator_caller.h"
+#include "dannan/cluster/operator_files.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/crypto/openssl/standard.h"
@@ -61,7 +61,6 @@ class NodeOperator : public testing::Test {
     io.stop();
     for (auto& thread : threads) thread.join();
   }
-  // Drawn by this build: with its served-spaces record, made before the id.
   void start() {
     NodeConfig config;
     config.state_path = state();
@@ -82,19 +81,13 @@ class NodeOperator : public testing::Test {
   }
   std::filesystem::path state() const { return dir.path() / "state"; }
   crypto::Secret kept_key() { return crypto::Secret(storage::read_whole(real_files, state() / "cluster" / "operator-key").or_throw()); }
-  std::string url() const {
-    std::ifstream file(state() / "cluster" / "operator-port");
-    uint32_t port = 0;
-    file >> port;
-    return "http://127.0.0.1:" + std::to_string(port);
-  }
   // Asks this node, proved by its own key, with `key` signing the ask.
   Outcome<cluster::Found> found_here(const crypto::Secret& key) {
     const crypto::Suite& suite = standard.suite();
     cluster::OperatorCaller caller({.http = client.get(),
                                     .time = &real_time,
                                     .verifier = &suite.verifier,
-                                    .url = url(),
+                                    .url = cluster::read_operator_url(real_files, state()),
                                     .public_key = suite.identity.public_key(kept_key()),
                                     .sign = [&](std::span<const uint8_t> message) { return suite.identity.sign(key, message); }});
     std::promise<Outcome<cluster::Found>> came;

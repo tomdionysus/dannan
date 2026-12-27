@@ -30,6 +30,10 @@ target_link_libraries(dannan-custody PRIVATE dannan dannan_warnings)
 add_executable(dannan-admin dannan_admin.cpp)
 target_link_libraries(dannan-admin PRIVATE dannan dannan_warnings)
 
+# dannan-operator: the acts an operator runs on a running node.
+add_executable(dannan-operator dannan_operator.cpp)
+target_link_libraries(dannan-operator PRIVATE dannan dannan_warnings)
+
 # dannan-import-macha: Macha's state files into Dannan's formats, once, at the
 # first cutover.
 add_executable(dannan-import-macha dannan_import_macha.cpp macha_import.cpp)
@@ -42,9 +46,9 @@ target_link_libraries(dannan-bench PRIVATE dannan dannan_warnings)
 target_include_directories(dannan-bench PRIVATE "${PROJECT_SOURCE_DIR}")
 
 # Installed, as the dannan-tools package ships them: the operator's CA, a
-# node's custody, admin tokens, the one-time import and the version. dannan-node and
+# node's custody, admin tokens, an operator's acts, the one-time import and the version. dannan-node and
 # dannan-bench are the test bed's and stay in the build tree.
-install(TARGETS dannan-admin dannan-ca dannan-custody dannan-import-macha dannan-version RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS dannan-admin dannan-ca dannan-custody dannan-import-macha dannan-operator dannan-version RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES "${PROJECT_SOURCE_DIR}/docs/man/dannan-admin.1" "${PROJECT_SOURCE_DIR}/docs/man/dannan-ca.1" "${PROJECT_SOURCE_DIR}/docs/man/dannan-custody.1"
-              "${PROJECT_SOURCE_DIR}/docs/man/dannan-import-macha.1" "${PROJECT_SOURCE_DIR}/docs/man/dannan-version.1"
+              "${PROJECT_SOURCE_DIR}/docs/man/dannan-import-macha.1" "${PROJECT_SOURCE_DIR}/docs/man/dannan-operator.1" "${PROJECT_SOURCE_DIR}/docs/man/dannan-version.1"
         DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)

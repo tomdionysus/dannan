@@ -627,8 +627,8 @@ class DANNAN_API Node final : public Context {
   void found_at_start();
   /// Opens the list's chain and builds what moves it (the constructor's, once).
   void open_chain(const agree::Agreement::Call& call);
-  /// The operator's desk with the node's own acts, its key read or made under `directory` (open_chain's, once).
-  void open_operator_desk(const storage::Path& directory);
+  /// The operator's desk with the node's own acts, its key the custody's or its own (open_chain's, once).
+  void open_operator_desk();
   /// Serves the desk on the loopback address and writes the port to the state directory; never in a simulated node.
   void serve_operator();
   void advertise(const reach::PublicConnectivityStatus& status);

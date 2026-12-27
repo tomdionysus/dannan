@@ -76,6 +76,7 @@ add_library(dannan SHARED
   cluster/join.cpp
   cluster/operator_acts.cpp
   cluster/operator_caller.cpp
+  cluster/operator_files.cpp
   cluster/operator_desk.cpp
   cluster/operator_route.cpp
   cluster/silence.cpp
