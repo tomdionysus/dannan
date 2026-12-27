@@ -201,7 +201,7 @@ everything below.
   completes a step left half done; a vote its disk would not keep is not given) is written with its tests (ad5d4172).
   `dannan/cluster/chain_wire.h` (a step's ask, and the question each member asks every other at a heartbeat, with their
   answers; message numbers 39, 40, 125 and 126) is written with its tests, and the member asks, answers and hears that
-  question. The tree of 45ba6185 is built and its named tests passed, 23 of 23 (build/named-chain.log); what came after it, to the branch's tip 19408ff1, is not compiled (QUEUED: build/chain-run.sh, build/named-chain2.log). The tests were written with the code, so each rule is still to be
+  question. The tree of 45ba6185 is built and its named tests passed, 23 of 23 (build/named-chain.log); what came after it, to the branch's tip dd9c8542, is not compiled (QUEUED: build/chain-run.sh, build/named-chain2.log). The tests were written with the code, so each rule is still to be
   seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
   classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
   The driver
@@ -210,7 +210,8 @@ everything below.
   driver's `found` and `foundings`, no heartbeat before the first record is held (it ticked every millisecond, found by
   reading), and the found act (`dannan/cluster/found_act.h`, tests in `cluster_found_act_test.cpp`). Next, in order:
   build and red proofs, the idle driver's first; a node test for the wiring (`Node::open_chain`: log under
-  `state/cluster/chain`, driver, both messages served, the act), which is written and has none; the act's operator's route;
+  `state/cluster/chain`, driver, both messages served, the act), which is written with two whole-node tests
+  (`SimClusterList.*`, not in the queued run's filter: run them after it in the same tree); the act's operator's route;
   the act's `stores` and `joining` ports, which the node still answers with none and no, so nothing may call the act from
   outside until they are real; joining; silent, returned and retired; the memory-only founding at each start (R27).
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
