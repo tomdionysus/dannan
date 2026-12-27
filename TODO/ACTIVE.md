@@ -1771,7 +1771,7 @@ once they are on apt.
 
 ## Decisions
 
-- **A retired node's coming back (2026-12-27, designed, NOT written; to be told to the coordinating session with step 2).** A node the list
+- **A retired node's coming back (2026-12-27, written in build/wt-chain, not yet built; to be told to the coordinating session with step 2).** A node the list
   retired as SILENT joins again by itself, at once and without a restart, under the incarnation after the one it was retired with. Reason:
   nodes come and go, and the one that was cut off did not choose to go. A node that STOOD DOWN does not: only an operator's `join` brings
   it back (asked of its own founding; not kept over a restart, so it is run again then). Reason: it was told it may stop for good. The
@@ -1791,6 +1791,9 @@ once they are on apt.
     back by `join`; a founder retired as silent (it never asked anyone); retired twice; the seats' driver gets `.moved`. Changed by this:
     `AJoinRunAgainChangesNothingAndARetiredNodeIsRefused`, whose second half must now expect the rejoin. `ClusterLeaving.*`: leaves,
     rejoins, leaves again. Guide (Silence, Leaving, Joining), man page `join`, CHANGELOG.
+  - Added in the writing: a node that lost its disk asks under incarnation 1 and is refused `retired`; it then fetches the chain from the
+    member that refused it, which shows it the number to ask under. Reason: it could otherwise never come back under its id.
+  - Its break rounds are ba1 to ba8 in build/chain-breaks.sh; jo3, jo5, ja2, le1 and le4 there were renewed for the changed code.
 - **The operator's `join` (2026-12-27, to be told to the coordinating session with step 2).** It names a peer in reach by its address and
   makes the joiner ask that peer's founding, in place of any asked before, with a warning that names the one asked before. Reason: the
   joiner waits "until told which", and a second asker beside it could ask two foundings at once. A join that ends well answers
