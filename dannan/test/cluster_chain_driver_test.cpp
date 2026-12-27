@@ -434,6 +434,55 @@ TEST_F(ClusterChainDriver, AMemberWhoseChainDiffersIsNamed) {
   EXPECT_EQ((*came)->how, How::chosen) << "one damaged member does not stop the rest";
 }
 
+TEST_F(ClusterChainDriver, ANodeThatHoldsNothingRestsBetweenItsTurns) {
+  found(0, 1);
+  start();
+  world.settle();
+  size_t turns = 0;
+  for (const contract::TimePoint end = world.time.now() + plenty; world.events.begin()->first < end; ++turns)
+    world.run(world.events.begin()->first - world.time.now());
+  EXPECT_LE(turns, static_cast<size_t>(plenty / milliseconds(50))) << "no list sets its heartbeat: once a round, not without pause";
+}
+
+TEST_F(ClusterChainDriver, ANodeThatHoldsNothingHoldsTheRecordItFoundsWith) {
+  found(0, 1);
+  start();
+  const auto record = [](int64_t notice) {
+    FoundedChange change = founding_of(1);
+    change.settings.notice = milliseconds(notice);
+    return link_record({.version = 1, .previous = {}}, encode_change({.stamp = {}, .change = change}));
+  };
+  std::vector<std::optional<Learnt>> came;
+  for (const int64_t notice : {1, 2}) {
+    nodes[0]->driver->found(record(notice), world.io.get_executor(), [&came](std::optional<Learnt> each) { came.push_back(each); });
+  }
+  world.run(milliseconds(1));
+  EXPECT_EQ(came, (std::vector<std::optional<Learnt>>{Learnt::learnt, Learnt::other_founding})) << "it founds once";
+  EXPECT_EQ(view(0).founding, hash_record(record(1)));
+  EXPECT_EQ(nodes[0]->moved, std::vector<uint64_t>{1});
+  const auto changed = change(0, notice_of(5));
+  world.run(heartbeat * 3);
+  ASSERT_TRUE(changed->has_value());
+  EXPECT_EQ((*changed)->how, How::chosen) << "and decides alone";
+}
+
+TEST_F(ClusterChainDriver, ItTellsWhichNodesHoldAFounding) {
+  found(2, 2);
+  down = {1};
+  std::optional<std::map<NodeId, RecordHash>> came;
+  const auto note = [&came](std::map<NodeId, RecordHash> each) { came = std::move(each); };
+  nodes[2]->driver->foundings({id_of(1), id_of(2), id_of(4)}, world.io.get_executor(), note);
+  world.run(milliseconds(49));
+  EXPECT_FALSE(came.has_value()) << "one has not answered, and has a round to";
+  world.run(milliseconds(2));
+  EXPECT_EQ(came, (std::map<NodeId, RecordHash>{{id_of(1), founding}}));
+  EXPECT_EQ(view(2).version, 0u) << "asking learns nothing";
+  came.reset();
+  nodes[2]->driver->foundings({}, world.io.get_executor(), note);
+  world.settle();
+  EXPECT_EQ(came, (std::map<NodeId, RecordHash>{}));
+}
+
 TEST_F(ClusterChainDriver, WhatItCannotReadIsNotAnswered) {
   found(1);
   int told = 0;
@@ -466,7 +515,17 @@ TEST_F(ClusterChainDriver, StoppedItEndsWhatIsInHandAndAnswersNothingMore) {
     fetched = true;
     EXPECT_FALSE(learnt.has_value());
   });
+  int ended = 0;
+  nodes[0]->driver->found({}, world.io.get_executor(), [&ended](std::optional<Learnt> learnt) {
+    ++ended;
+    EXPECT_FALSE(learnt.has_value());
+  });
+  nodes[0]->driver->foundings({id_of(2)}, world.io.get_executor(), [&ended](const std::map<NodeId, RecordHash>& held) {
+    ++ended;
+    EXPECT_TRUE(held.empty());
+  });
   world.settle();
+  EXPECT_EQ(ended, 2);
   ASSERT_TRUE(came->has_value() && after->has_value());
   EXPECT_EQ((*came)->how, How::stopped);
   EXPECT_EQ((*after)->how, How::stopped);
