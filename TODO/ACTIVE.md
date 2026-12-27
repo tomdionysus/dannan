@@ -44,11 +44,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The use-after-move gate (build/wt-tidy, feature/use-after-move, ebb66d9f, pushed; plan accepted by the coordinating session,
   2026-12-27):** one change of its own, after develop is green. WRITTEN: the places clang-tidy names, rewritten so a move and its use are plainly
   on separate paths; the `tidy` step in tools/ci.sh (any hit fails it) and its job in ci.yml; docs/building.md; CHANGELOG.
-  - The tree as it was, all 328 sources read (75 minutes on one Pi core): fourteen hits beyond the roster keeper. Ten are rewritten. FOUR
-    ARE LEFT TO READ AND REWRITE: admin/api.cpp:427 (`ready`), contract/completion.h:176 (`cancel`), net/client.cpp:525 and :558 (`call`).
-    Then the parts' tests again, and all four told to the coordinating session.
-  - The touched parts' tests: 965 of 965 on one Pi core.
-  - LEFT: those four; the new tree at zero, `encoding/case_fold.cpp` included (its table is generated first, as the step does); the step seen
+  - The tree as it was, all 328 sources read (75 minutes on one Pi core): fourteen hits beyond the roster keeper, all rewritten. The last
+    four: admin/api.cpp (a refused piece's callback goes with the dropped ones), contract/completion.h (the cancel is swapped in, since a
+    moved-from std::function's state is not specified; both libraries leave it empty, so nothing went wrong), net/client.cpp (two: a call that
+    has a route is placed at once, with the lock let go). To be told to the coordinating session.
+  - The first ten's parts: 965 of 965 on one Pi core. With all fourteen, the WHOLE suite runs now (claim tidy-suite; build/tidy-suite-run.log).
+  - LEFT: that suite; the new tree at zero, `encoding/case_fold.cpp` included (its table is generated first, as the step does); the step seen
     red with the roster keeper's old signature; clang compile; docs; land; read the hosted job's time (the job's limit is 60 on four hosted
     cores; split it if it does not fit, the whole tree at least on main).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
@@ -106,10 +107,13 @@ everything below.
   A test that still stays green is mended or its break is, never explained away (the coordinating session, 2026-12-27).
 - **Step 3, the fence (build/wt-fence, feature/fence, off feature/list-chain).** The design is under Decisions. WRITTEN, NOT YET COMPILED
   (2026-12-27): `cluster/fence.h` (the lease as a value) with its tests; `ChainMember::leased_until()` and `now()`, `heard` given the
-  sending time; the driver's question deadline; `contract::BootTimeSource`, a new last member `boot_time` of `dannan::Ports` (each host's
-  root names it), made in node_program.cpp and the tests' RootPorts. LEFT: compile and run; tests of the lease in the member's and the
-  driver's (a cut-off node's lease ends within F, before the others can retire it); its loss told and shown; the proposer's rule for F, G
-  and the rates in change.cpp; 4.6's wording; CHANGELOG, upgrading.md and the guide for `boot_time`; break rounds.
+  sending time, with eight tests of the member's lease; the driver's question deadline (`patience()`); `contract::BootTimeSource`, a new last
+  member `boot_time` of `dannan::Ports` (each host's root names it), made in node_program.cpp and the tests' RootPorts. Its first build and
+  named tests wait for two cores (claim fence; build/fence-run.log). The disk was full when it was written: `contract/time_source.cpp`
+  had not been kept and is written again; the other files are whole.
+  LEFT, in order: the driver's tests (one lost answer does not cost the lease; a cut-off member's ends within F of the last question
+  answered, before the others can retire it; `patience()`); its loss told and shown; the proposer's rule for F, G and the rates in
+  change.cpp; 4.6's wording; CHANGELOG, upgrading.md and the guide for `boot_time`; break rounds for every rule.
 - **Step 2's NEXT:**
   the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
