@@ -79,6 +79,8 @@ class DANNAN_API ChainDriver {
     std::function<void(std::shared_ptr<const ChainView>)> moved;
     /// Told on the strand of a member whose chain differs from this node's: for an operator.
     std::function<void(const NodeId&)> differs;
+    /// Told on the strand of a node that itself asked or answered.
+    std::function<void(const NodeId&)> heard{};
     /// How long one call may take.
     std::chrono::milliseconds round{1000};
   };
@@ -94,7 +96,7 @@ class DANNAN_API ChainDriver {
   void start();
   /// Ends every change in hand as `stopped`, and answers and asks nothing more. It waits for what runs
   /// on the strand; the member is not used after it returns. Not to be called on the strand: not
-  /// from `moved`, `differs`, a Wanted or an answer to serve().
+  /// from `moved`, `differs`, `heard`, a Wanted or an answer to serve().
   void stop();
 
   /// Answers `chain_step` or `chain_question` from `from`: the answer's payload, or none for a

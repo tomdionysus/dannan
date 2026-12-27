@@ -111,6 +111,22 @@ TEST(SimClusterList, ANodeBesideAFoundedOneJoinsItAndStaysOverARestart) {
   EXPECT_EQ(again.value.cause, cluster::MemberCause::joined);
 }
 
+// 4.5: whole nodes hear each other by the list's own questions, and one that is gone is marked, then retired.
+TEST(SimClusterList, AMemberThatIsGoneIsMarkedSilentThenRetired) {
+  World world(2706);
+  SimNodes nodes(world, 3, {}, 0, 0, false);
+  drawn_by_this_build(nodes);
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(0), nodes.id(2)); }, steps));
+  ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
+  ASSERT_TRUE(world.run_until([&] { return nodes.node(0).chain_view()->list.members.size() == 3 && nodes.node(1).chain_view()->version == 3; }, steps));
+  nodes.stop(2);
+  const auto seat = [&] { return nodes.node(0).chain_view()->list.find(nodes.id(2)); };
+  ASSERT_TRUE(world.run_until([&] { return seat() != nullptr && seat()->silent_since; }, steps));
+  EXPECT_TRUE(world.run_until([&] { return seat() == nullptr; }, steps));
+  EXPECT_EQ(nodes.node(0).chain_view()->list.members.size(), 2u);
+}
+
 // 4.4: a node with stores from an older version is founded over, by another act that says so.
 TEST(SimClusterList, ANodeOfAnEarlierVersionIsNotFoundedByThisAct) {
   World world(2703);

@@ -107,6 +107,7 @@ inline constexpr MessageType agree_prefix{38};
 inline constexpr MessageType chain_step{39};
 inline constexpr MessageType chain_question{40};
 inline constexpr MessageType chain_join{41};
+inline constexpr MessageType chain_silence{42};
 inline constexpr MessageType ok{100};
 inline constexpr MessageType members_reply{101};
 inline constexpr MessageType telemetry_reply{102};
@@ -136,6 +137,7 @@ inline constexpr MessageType chain_step_reply{125};
 inline constexpr MessageType chain_question_reply{126};
 inline constexpr MessageType error{127};
 inline constexpr MessageType chain_join_reply{128};
+inline constexpr MessageType chain_silence_reply{129};
 /// @endcond
 }  // namespace message
 

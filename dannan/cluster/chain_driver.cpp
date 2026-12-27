@@ -108,6 +108,10 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     if (ports.differs) ports.differs(node);
   }
 
+  void tell_heard(const NodeId& node) const {
+    if (ports.heard) ports.heard(node);
+  }
+
   // The questions.
 
   void tick() DANNAN_REQUIRES(_gate) {
@@ -155,6 +159,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     _reached[node] = standing.has_value();
     bool more = false;
     if (standing) {
+      tell_heard(node);
       const Learnt came = ports.member->heard(node, question, *standing);
       if (came == Learnt::chains_differ) tell_differs(node);
       more = came == Learnt::learnt && standing->holds > ports.member->view()->version;
@@ -345,6 +350,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
       }
     }
     _reached[node] = answer.has_value();
+    if (answer) tell_heard(node);
     if (!_active || _active->phase != phase) return;
     if (!answer) return send_again(node);
     took(node, *answer);
@@ -393,6 +399,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
   // What others ask.
 
   std::optional<Bytes> serve(const NodeId& from, net::MessageType type, const Bytes& payload) DANNAN_REQUIRES(_gate) {
+    tell_heard(from);
     try {
       if (type == net::message::chain_question) {
         const ChainQuestion question = decode_question(payload);

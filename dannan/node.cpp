@@ -1211,6 +1211,7 @@ void Node::start() {
   _founding->start();
   _chain_driver->start();
   _joiner->start();
+  _silence->start();
   // The agreed sequence is read once the roster space answers: before the founding, each read fails and is tried again.
   _gate->start();
   // Founded, joined and placed in turn, each tried again until it holds; on a restart each is found done.
@@ -1251,6 +1252,7 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   driver.differs = [log = status::ScopedLogger(_log, "list")](const identity::NodeId& node) {
     log.warn("the list's chain of node " + identity::to_string(node) + " differs from this node's: one of them was put back from a copy, or damaged");
   };
+  driver.heard = [this](const identity::NodeId& node) { _silence->heard(node); };
   driver.round = _config.agreement_tuning.first_round;
   _chain_driver = std::make_unique<cluster::ChainDriver>(std::move(driver));
 
@@ -1267,6 +1269,9 @@ void Node::open_chain(const agree::Agreement::Call& call) {
     cluster::Settings settings;
     settings.heartbeat = _config.heartbeat;
     settings.dead_after = _config.dead_after;
+    // Long enough for a host to place its hold first.
+    settings.notice = _config.dead_after;
+    settings.automatic_retire = true;
     return settings;
   };
   act.joining = [this] { return _joiner->asked().has_value(); };
@@ -1315,6 +1320,19 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   joiner.held_up = [log = status::ScopedLogger(_log, "list")](const std::string& why) { log.warn(why); };
   joiner.every = _config.heartbeat;
   _joiner = std::make_unique<cluster::Joiner>(std::move(joiner));
+
+  cluster::SilenceWatch::Ports silence;
+  silence.executor = _io.get_executor();
+  silence.self = _identity.id;
+  silence.time = _steady;
+  silence.member = _chain_member.get();
+  silence.driver = _chain_driver.get();
+  silence.schedule = schedule;
+  silence.call = ask;
+  silence.stamp = [this] { return _hlc->now(); };
+  silence.every = _config.heartbeat;
+  silence.round = _config.agreement_tuning.first_round;
+  _silence = std::make_unique<cluster::SilenceWatch>(std::move(silence));
 }
 
 void Node::cancel_outbound_calls() {
@@ -1346,6 +1364,7 @@ void Node::stop() {
   _stopping = true;
   // A founding act in flight ends, unfounded; nothing more is answered.
   _founding->stop();
+  _silence->stop();
   _joiner->stop();
   _chain_driver->stop();
   // No scheduled step starts from here.
@@ -1572,6 +1591,16 @@ net::Handled Node::handle(const NodeRecord& peer, sched::FrameType frame, net::M
   if (type == m::found_prepare || type == m::found_accept || type == m::found_fetch) {
     auto later = std::make_shared<net::Answer>(std::move(answer));
     _founding->serve(peer.id, request, [later](net::Message reply) { (*later)(std::move(reply)); });
+    return net::Handled::deferred();
+  }
+  if (type == m::chain_silence) {
+    auto payload = _silence->serve(request.payload);
+    if (!payload)
+      return answer(net::error_reply(400, "bad_request", "a question of the list's that this node does not read, or it is stopping")), net::Handled::deferred();
+    net::Message out;
+    out.type = m::chain_silence_reply;
+    out.payload = std::move(*payload);
+    answer(std::move(out));
     return net::Handled::deferred();
   }
   if (type == m::chain_step || type == m::chain_question || type == m::chain_join) {

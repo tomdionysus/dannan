@@ -58,7 +58,9 @@ TEST(RouteTable, DannansOwnTypesAreRegisteredWithTheirNumbers) {
                                                               {message::relay_offer_reply, 107},
                                                               {message::error, 127},
                                                               {message::chain_join, 41},
-                                                              {message::chain_join_reply, 128}};
+                                                              {message::chain_join_reply, 128},
+                                                              {message::chain_silence, 42},
+                                                              {message::chain_silence_reply, 129}};
   for (const auto& [type, number] : numbers) {
     EXPECT_EQ(static_cast<uint64_t>(type), number);
     EXPECT_NE(routes.find(type), nullptr) << number;

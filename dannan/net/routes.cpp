@@ -89,6 +89,7 @@ RouteTable RouteTable::with_dannan_types(contract::NameTable::Number number) {
   table.add_core(message::chain_step, {"chain_step", control, control_only, false});
   table.add_core(message::chain_question, {"chain_question", control, control_only, false});
   table.add_core(message::chain_join, {"chain_join", control, control_only, false});
+  table.add_core(message::chain_silence, {"chain_silence", control, control_only, false});
   // A clock probe is timed: answered by the fast pool, never behind other control work.
   table.add_core(message::clock_probe, {"clock_probe", control, control_only, false, true});
   // Replies inherit their request's class.
@@ -120,6 +121,7 @@ RouteTable RouteTable::with_dannan_types(contract::NameTable::Number number) {
   table.add_core(message::chain_step_reply, {"chain_step_reply", control, control_only, false});
   table.add_core(message::chain_question_reply, {"chain_question_reply", control, control_only, false});
   table.add_core(message::chain_join_reply, {"chain_join_reply", control, control_only, false});
+  table.add_core(message::chain_silence_reply, {"chain_silence_reply", control, control_only, false});
   table.add_core(message::error, {"error", both, any, false});
   return table;
 }
