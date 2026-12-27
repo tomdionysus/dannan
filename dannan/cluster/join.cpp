@@ -228,7 +228,7 @@ struct Joiner::Core : std::enable_shared_from_this<Joiner::Core> {
         held_up("this node's peers are of more than one founding (" + names + "): it joins none until told which");
         return again();
       }
-      _idle = ports.older();
+      _idle = kept_out();
       if (_idle) return;
       wanted = *foundings.begin();
       if (!keep(*wanted)) return again();
@@ -241,6 +241,22 @@ struct Joiner::Core : std::enable_shared_from_this<Joiner::Core> {
       return again();
     }
     ask(members[_turn++ % members.size()], *wanted);
+  }
+
+  // Whether stores of an earlier version keep this node out. Says so, with what an operator is to do.
+  bool kept_out() DANNAN_REQUIRES(_gate) {
+    const std::vector<std::string> stores = ports.older();
+    if (stores.empty()) return false;
+    std::string names;
+    for (const std::string& store : stores) names += (names.empty() ? "" : ", ") + store;
+    if (ports.lost)
+      held_up("this node was in the list of founding " + identity::hex(*ports.lost) + " and has lost its copy, but still holds " + names +
+              ": it takes no part. Where other members of that founding run, stop this node, remove its whole state path and start it: it joins them as a new "
+              "node");
+    else
+      held_up("this node holds what an earlier version kept (" + names +
+              "), so it joins no list by itself. Remove nothing: docs/upgrading.md says how an earlier version's node is brought over");
+    return true;
   }
 
   bool keep(const RecordHash& founding) DANNAN_REQUIRES(_gate) {
@@ -353,7 +369,7 @@ void Joiner::start() {
       return;
     }
     // An earlier version's node has nobody to ask, and is not to trouble its peers.
-    if (!core.wanted() && core.ports.older()) return;
+    if (!core.wanted() && core.kept_out()) return;
     core.round();
   });
 }

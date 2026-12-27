@@ -111,7 +111,7 @@ class ClusterFoundAct : public testing::Test {
   }
   contract::Cancel book(milliseconds after, std::function<void()> task) {
     const auto place = booked.emplace(after, std::move(task));
-    return [this, place, live = std::make_shared<bool>(true)] {
+    return [place, live = std::make_shared<bool>(true)] {
       if (*live) place->second = nullptr;
       *live = false;
     };

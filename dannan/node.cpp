@@ -1294,7 +1294,7 @@ void Node::found_at_start() {
 void Node::open_chain(const agree::Agreement::Call& call) {
   const storage::Path directory = _config.state_path / "cluster";
   _files.make_directories(directory).or_throw();
-  _chain_log = std::make_unique<cluster::ChainLog>(_files, directory / "chain");
+  _chain_log = std::make_unique<cluster::ChainLog>(_files, directory / "chain", _config.state_path / "list-held");
   identity::NodeId fresh;
   _suite.entropy.fill(fresh.bytes);
   _chain_log->open(fresh).or_throw();
@@ -1403,7 +1403,8 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   joiner.call = ask;
   joiner.self = self;
   joiner.peers = peers;
-  joiner.older = [stores] { return !stores().empty(); };
+  joiner.older = stores;
+  joiner.lost = _chain_log->lost();
   joiner.held_up = [log = status::ScopedLogger(_log, "list")](const std::string& why) { log.warn(why); };
   joiner.every = _config.heartbeat;
   _joiner = std::make_unique<cluster::Joiner>(std::move(joiner));

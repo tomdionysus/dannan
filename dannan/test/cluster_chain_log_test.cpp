@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "dannan/cluster/chain_log.h"
+#include "dannan/identity/durable_file.h"
 #include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/sim/disk.h"
 
@@ -130,6 +131,73 @@ TEST(ClusterChainLog, KeepsTheMarkItWasMadeWithForAsLongAsTheFileLasts) {
   ASSERT_TRUE(anew.open(drawn(5)).ok());
   EXPECT_EQ(anew.mark(), drawn(5));
   EXPECT_EQ(anew.chain().version(), 0u);
+}
+
+const storage::Path held_path = "/state/held";
+
+// What tells a list that was lost from one that never was.
+TEST(ClusterChainLog, AChainThatWasHeldAndIsGoneIsKnownByItsFounding) {
+  Random random{1};
+  Disk disk{random};
+  make_state_directory(disk);
+  RecordHash founding;
+  {
+    ChainLog log(disk, log_path, held_path);
+    ASSERT_TRUE(log.open(drawn(1)).ok());
+    EXPECT_FALSE(log.lost()) << "none was held yet";
+    EXPECT_FALSE(storage::read_whole(disk, held_path).ok());
+    keep_some(log);
+    founding = *log.chain().hash_at(1);
+    EXPECT_FALSE(log.lost());
+  }
+  disk.crash();
+  {
+    ChainLog back(disk, log_path, held_path);
+    ASSERT_TRUE(back.open(drawn(2)).ok());
+    EXPECT_FALSE(back.lost()) << "it is there";
+  }
+  ASSERT_TRUE(disk.remove(log_path).ok());
+  ChainLog anew(disk, log_path, held_path);
+  ASSERT_TRUE(anew.open(drawn(3)).ok());
+  EXPECT_EQ(anew.lost(), founding);
+  keep_some(anew);
+  EXPECT_FALSE(anew.lost()) << "it holds one again";
+}
+
+TEST(ClusterChainLog, ADamagedWordOfWhatWasHeldProvesNothing) {
+  Random random{1};
+  Disk disk{random};
+  make_state_directory(disk);
+  for (const std::string& text : {std::string("not a founding\n"), std::string("abcd\n"), std::string(64, 'a'), std::string()}) {
+    identity::durable_replace_file(held_path, text, disk);
+    ChainLog log(disk, log_path, held_path);
+    ASSERT_TRUE(log.open(drawn(1)).ok());
+    EXPECT_FALSE(log.lost()) << text;
+  }
+}
+
+// The power is cut at each operation in turn. What proves that a list was held is never there without the list,
+// and is there after the next start wherever the list is.
+TEST(ClusterChainLog, AListIsNeverSaidToHaveBeenHeldBeforeItWas) {
+  uint64_t cut = 0;
+  for (bool finished = false; !finished; ++cut) {
+    ASSERT_LT(cut, 200u);
+    for (uint64_t seed = 1; seed <= 8; ++seed) {
+      Random random{seed};
+      Disk disk{random};
+      make_state_directory(disk);
+      disk.cut_after(cut);
+      {
+        ChainLog log(disk, log_path, held_path);
+        finished = log.open({}).ok() && log.keep(following(log.chain(), "founded")).ok() && storage::read_whole(disk, held_path).ok();
+      }
+      disk.crash(seed % 2 == 0);
+      ChainLog back(disk, log_path, held_path);
+      ASSERT_TRUE(back.open({}).ok()) << "cut at " << cut << ", seed " << seed;
+      EXPECT_FALSE(back.lost()) << "cut at " << cut << ", seed " << seed;
+      EXPECT_EQ(storage::read_whole(disk, held_path).ok(), back.chain().version() != 0) << "cut at " << cut << ", seed " << seed;
+    }
+  }
 }
 
 TEST(ClusterChainLog, AFileOfTwoMarksIsRefused) {
