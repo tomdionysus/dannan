@@ -1,0 +1,136 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "dannan/cluster/found_act.h"
+
+#include <atomic>
+#include <boost/asio/post.hpp>
+#include <map>
+#include <memory>
+#include <optional>
+#include <utility>
+
+#include "dannan/identity/crypto.h"
+#include "dannan/identity/node_id.h"
+
+namespace dannan::cluster {
+
+using Answer = contract::Outcome<Found>;
+
+namespace {
+
+MemberCause cause_of(Came came) {
+  switch (came) {
+    case Came::founded:
+      return MemberCause::founded;
+    case Came::joined:
+      return MemberCause::joined;
+    case Came::former:
+      return MemberCause::joined_as_former;
+  }
+  return MemberCause::joined;
+}
+
+Answer refused(Reason reason, std::string names, std::string message) {
+  Found found;
+  found.result = FoundResult::refused;
+  found.refusal = {.reason = reason, .names = std::move(names), .time_left = {}};
+  return Answer::failure(fault_of(reason), std::move(message), std::move(found));
+}
+
+Answer not_known(std::string message) {
+  Found found;
+  found.result = FoundResult::not_known;
+  return Answer::failure(contract::Fault::timed_out, std::move(message), std::move(found));
+}
+
+}  // namespace
+
+struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
+  // Which of the two came first: the record handed over to be kept, or the caller answered without it.
+  enum class Stage : uint8_t { asking, founding, given_up };
+
+  Run(Ports given, std::shared_ptr<std::atomic<Stage>> shared, std::shared_ptr<contract::Completion<Answer>> owed)
+      : ports(std::move(given)), stage(std::move(shared)), completion(std::move(owed)) {}
+
+  // The answer of a node that has a founding, or has asked for one; none where it has neither.
+  std::optional<Answer> already() const {
+    const std::shared_ptr<const ChainView> view = ports.member->view();
+    if (view->version == 0 && !ports.joining()) return std::nullopt;
+    Found found;
+    found.result = FoundResult::already_founded;
+    found.founding = view->list.founding;
+    // A node its list no longer shows founded nothing that it still has.
+    const Member* self = view->list.find(ports.self().node);
+    found.cause = self == nullptr ? MemberCause::joined : cause_of(self->came);
+    return Answer::success(std::move(found));
+  }
+
+  void begin() {
+    if (auto answer = already()) return completion->finish(std::move(*answer));
+    const std::vector<std::string> stores = ports.stores();
+    if (!stores.empty()) {
+      std::string names;
+      for (const std::string& store : stores) names += (names.empty() ? "" : ", ") + store;
+      std::string message = "this node holds stores of an earlier founding or version (" + names + "): found again over them instead";
+      return completion->finish(refused(Reason::holds_stores, std::move(names), std::move(message)));
+    }
+    ports.driver->foundings(ports.peers(), ports.executor, [self = shared_from_this()](const std::map<NodeId, RecordHash>& held) { self->asked(held); });
+  }
+
+  void asked(const std::map<NodeId, RecordHash>& held) {
+    if (!held.empty()) {
+      const std::string peer = identity::to_string(held.begin()->first);
+      return completion->finish(refused(Reason::already_founded, peer,
+                                        "the configured peer " + peer + " is of founding " + identity::hex(held.begin()->second) + ": join it instead"));
+    }
+    // It may have begun to join while the peers were asked.
+    if (auto answer = already()) return completion->finish(std::move(*answer));
+    FoundedChange change;
+    ports.entropy->fill(change.random);
+    change.members.push_back(ports.self());
+    change.settings = ports.settings();
+    Bytes record = link_record({.version = 1, .previous = {}}, encode_change({.stamp = ports.stamp(), .change = std::move(change)}));
+    Stage expected = Stage::asking;
+    if (!stage->compare_exchange_strong(expected, Stage::founding)) return;
+    ports.driver->found(record, ports.executor, [self = shared_from_this(), record](std::optional<Learnt> came) { self->ended(came, record); });
+  }
+
+  void ended(std::optional<Learnt> came, const Bytes& record) {
+    if (!came) return completion->finish(Answer::failure(contract::Fault::unavailable, "this node is stopping"));
+    if (came == Learnt::learnt) {
+      Found found;
+      found.founding = ports.member->view()->list.founding;
+      found.record = record;
+      return completion->finish(Answer::success(std::move(found)));
+    }
+    if (auto answer = already()) return completion->finish(std::move(*answer));
+    completion->finish(not_known("this node's disk did not keep the founding: its state says at the next start whether it is founded"));
+  }
+
+  const Ports ports;
+  const std::shared_ptr<std::atomic<Stage>> stage;
+  const std::shared_ptr<contract::Completion<Answer>> completion;
+};
+
+FoundAct::FoundAct(Ports ports) : _ports(std::move(ports)) {}
+
+void FoundAct::run(contract::Deadline deadline, contract::Executor executor, contract::Done<Answer> done) const {
+  const auto stage = std::make_shared<std::atomic<Run::Stage>>(Run::Stage::asking);
+  auto late = [stage] {
+    Run::Stage expected = Run::Stage::asking;
+    if (stage->compare_exchange_strong(expected, Run::Stage::given_up)) {
+      return Answer::failure(contract::Fault::unavailable, "the time given passed before this node could found: nothing was begun");
+    }
+    return not_known("the time given passed while this node was founding: its state says whether it is founded");
+  };
+  const auto run = std::make_shared<Run>(_ports, stage,
+                                         contract::Completion<Answer>::start(deadline, std::move(executor), std::move(done), std::move(late), _ports.schedule));
+  boost::asio::post(_ports.executor, [run] { run->begin(); });
+}
+
+}  // namespace dannan::cluster
