@@ -55,7 +55,7 @@ everything below.
      route was closed and the calls waiting on it left to hang for the 30 s exchange budget; the real client fails them at
      once. The mend is ACCEPTED (Decisions) and committed, 50fd1642 on feature/split-heal-time, with
      `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt` for the real client, seen green (24 of 24) and red by a break in
-     `Session::mark_closed`. Its whole suite waits for two cores (build/g6-suite.sh, g6-suite.log). Then develop as one
+     `Session::mark_closed`. Its whole suite is RUNNING (build/g6-suite.sh, g6-suite.log). Then develop as one
      squash, Ilmarinen told the cause; build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. The hosted CI run of 937efde0 ended in success.
