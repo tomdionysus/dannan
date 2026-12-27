@@ -37,6 +37,9 @@ class DANNAN_API DutyShare {
   // Throws std::invalid_argument for a zero weight or slice.
   DutyShare(uint32_t foreground_weight, uint32_t background_weight, std::chrono::milliseconds slice = std::chrono::milliseconds(25));
 
+  // The weights from the next rest on. Throws as the constructor does.
+  void set_weights(uint32_t foreground_weight, uint32_t background_weight);
+
   bool may_start(contract::TimePoint now, bool contended);
   // `serving` false: the worker is setting up, counted as active but not
   // charged until serving().
@@ -53,10 +56,10 @@ class DANNAN_API DutyShare {
   void clear() DANNAN_REQUIRES(_mutex);
   void begin(contract::TimePoint now) DANNAN_REQUIRES(_mutex);
 
-  const uint32_t _foreground_weight;
-  const uint32_t _background_weight;
   const std::chrono::milliseconds _slice;
   contract::Mutex _mutex;
+  uint32_t _foreground_weight DANNAN_GUARDED_BY(_mutex);
+  uint32_t _background_weight DANNAN_GUARDED_BY(_mutex);
   std::optional<contract::TimePoint> _burst DANNAN_GUARDED_BY(_mutex);
   contract::TimePoint _slice_ends DANNAN_GUARDED_BY(_mutex){};
   contract::TimePoint _rest_until DANNAN_GUARDED_BY(_mutex){};

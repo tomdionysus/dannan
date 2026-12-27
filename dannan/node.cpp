@@ -499,7 +499,14 @@ class Node::BudgetNoun final : public Budget {
     uint64_t held_back = stats.reassembly_reserve_bytes;
     if (work != sched::WorkClass::control) held_back += stats.control_reserve_bytes;
     if (work != sched::WorkClass::foreground) held_back += stats.foreground_reserve_bytes;
-    if (work != sched::WorkClass::loader) held_back += stats.loader_reserve_bytes;
+    // The background floors as high as demands may raise them for the other classes, so that a unit that fits now fits
+    // whatever is asked for later.
+    const auto& shares = _node._config.shares;
+    const auto floors = _node._memory.floors(work == sched::WorkClass::loader ? sched::BackgroundShares{shares.loader, shares.bound - shares.loader}
+                                                                              : sched::BackgroundShares{shares.bound - shares.speculative, shares.speculative},
+                                             _node._config.session_limits.max_message_bytes);
+    if (work != sched::WorkClass::loader) held_back += std::max(stats.loader_reserve_bytes, work == sched::WorkClass::control ? 0 : floors.loader);
+    if (work == sched::WorkClass::foreground || work == sched::WorkClass::loader) held_back += floors.speculative;
     const uint64_t room = stats.capacity_bytes > held_back ? stats.capacity_bytes - held_back : 0;
     if (unit_bytes > room)
       throw std::invalid_argument("a unit of " + std::string(sched::work_class_name(work)) + " work (" + std::to_string(unit_bytes) +
@@ -685,6 +692,25 @@ NodeConfig prepared(NodeConfig config) {
 
 }  // namespace
 
+// A configured share never gives way in silence: said once, at the start, for the shares as configured and as high as
+// demands may raise them.
+void Node::warn_of_lowered_floors() const {
+  const auto& shares = _config.shares;
+  const auto largest = _config.session_limits.max_message_bytes;
+  const auto say = [&](std::string_view when, const sched::BackgroundShares& asked) {
+    const auto configured = _memory.floors(asked);
+    const auto effective = _memory.floors(asked, largest);
+    if (configured.loader == effective.loader && configured.speculative == effective.speculative) return;
+    status::ScopedLogger(_log, "node")
+        .warn("MEMORY FLOORS LOWERED " + std::string(when) + ": loader " + std::to_string(configured.loader) + " to " + std::to_string(effective.loader) +
+              " bytes, speculative " + std::to_string(configured.speculative) + " to " + std::to_string(effective.speculative) +
+              " bytes, so that foreground can hold a message of session_limits.max_message_bytes " + std::to_string(largest) +
+              "; raise memory_bytes or lower the shares or that limit");
+  };
+  say("at the configured shares", {shares.loader, shares.speculative});
+  say("at the shares' bound", {shares.bound - shares.speculative, shares.speculative});
+}
+
 void Node::IoCpu::tick() {
   std::lock_guard lock(mutex);
   auto [found, fresh] =
@@ -724,14 +750,19 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _readiness(_wall, _config.planes),
       _activity(_steady),
       _threads(_wall, _steady, _log, _config.thread_restart_backoff, _config.thread_restart_backoff_max),
+      _memory(_config.memory_bytes, _config.control_reserve_bytes, _config.foreground_reserve_bytes, _config.loader_reserve_bytes,
+              _config.reassembly_reserve_bytes, _steady),
       _gates(_config.gate_time ? _config.gate_time : _steady, _config.loader_gate, _config.speculative_gate, _config.gate_process_cpu),
+      _shares(_config.shares,
+              [this](const sched::BackgroundShares& shares) {
+                _gates.set_shares(shares);
+                _memory.set_shares(shares, _config.session_limits.max_message_bytes);
+              }),
       _workers(workers_of(_config), _gates, _steady, &_threads,
                // On the schedule, no CPU is charged: a reading of real CPU would make a seed's run
                // its own each time.
-               _config.schedule ? sched::ThreadCpu([] { return 0.0; }) : sched::ThreadCpu{}),
+               _config.schedule ? sched::ThreadCpu([] { return 0.0; }) : sched::ThreadCpu{}, &_shares),
       _wait_guard(status::ScopedLogger(_log, "wait")),
-      _memory(_config.memory_bytes, _config.control_reserve_bytes, _config.foreground_reserve_bytes, _config.loader_reserve_bytes,
-              _config.reassembly_reserve_bytes, _steady),
       _nodes(std::make_unique<NodesNoun>(*this)),
       _routes_noun(std::make_unique<RoutesNoun>(*this)),
       _channels(std::make_unique<ChannelsNoun>(*this)),
@@ -742,6 +773,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _telemetry_noun(std::make_unique<TelemetryNoun>(*this)) {
   _scheduled = make_schedule_gate();
   if (_config.memory_warning) status::ScopedLogger(_log, "node").warn(*_config.memory_warning);
+  warn_of_lowered_floors();
   if (!_inbound.load_error().empty()) status::ScopedLogger(_log, "node").warn("inbound resolution ignored: " + _inbound.load_error());
   if (!_telemetry.load_error().empty()) status::ScopedLogger(_log, "node").warn("persisted telemetry ignored: " + _telemetry.load_error());
   // A node that has never held an agreed roster starts it from the nodes it
@@ -824,7 +856,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   // the active roster is silent for the round.
   const agree::Agreement::Call agreement_call = [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload,
                                                        std::chrono::milliseconds deadline, std::chrono::milliseconds silence, net::Progress moving,
-                                                       std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
+                                                       sched::WorkClass as, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
     std::optional<NodeRecord> peer;
     for (auto& node : _members.active())
       if (node.id == to) peer = std::move(node);
@@ -835,7 +867,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     if (silence.count() > 0) watch.no_progress = silence;
     watch.moving = std::move(moving);
     (void)place_call(
-        *peer, {peer->host, peer->port}, type, std::move(payload), sched::FrameType::control, deadline, _io.get_executor(),
+        *peer, {peer->host, peer->port}, type, std::move(payload), sched::frame_for(as), deadline, _io.get_executor(),
         [done](net::CallOutcome outcome) {
           if (!outcome.reply) return done(std::nullopt, agree::Unanswered{outcome.failure, outcome.too_large});
           if (const auto refusal = net::refusal_of(*outcome.reply)) return done(std::nullopt, agree::refused_by(*refusal));
@@ -1058,6 +1090,7 @@ void Node::start() {
     server_options.routes = _frozen;
     server_options.limits = _config.limits;
     server_options.memory = &_memory;
+    server_options.shares = &_shares;
     server_options.buffers = _buffers;
     server_options.traffic = _traffic;
     server_options.time = _steady;
@@ -1084,6 +1117,7 @@ void Node::start() {
     client_options.max_frame = _config.max_frame;
     client_options.routes = _frozen;
     client_options.memory = &_memory;
+    client_options.shares = &_shares;
     client_options.buffers = _buffers;
     client_options.traffic = _traffic;
     client_options.time = _steady;

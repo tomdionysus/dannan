@@ -35,6 +35,7 @@
 #include "dannan/net/message.h"
 #include "dannan/net/progress.h"
 #include "dannan/sched/retained_memory.h"
+#include "dannan/sched/work.h"
 
 /// Leaderless per-key agreement (TODO/2026-11-15-agreement-design.md, and docs/guide/founding.md):
 /// a hosted system serves its space's acceptors with a store of its own, and changes registers from
@@ -611,9 +612,11 @@ class DANNAN_API Agreement {
   /// call may take; `silence`, when not zero, how long it may go with nothing moving either way (no byte of the
   /// request or the answer) before the peer counts as silent: a round bounds an acceptor's silence, not the time
   /// a large value takes to cross. `moving` is noted each time the call does move, from any thread, so a member
-  /// making a forwarded operation tells its forwarder of it; an empty one counts nothing.
+  /// making a forwarded operation tells its forwarder of it; an empty one counts nothing. `as` is the class the
+  /// request and its answer travel in, always on the control lane.
   using Call = std::function<void(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
-                                  std::chrono::milliseconds silence, net::Progress moving, std::function<void(std::optional<net::Bytes>, Unanswered)> done)>;
+                                  std::chrono::milliseconds silence, net::Progress moving, sched::WorkClass as,
+                                  std::function<void(std::optional<net::Bytes>, Unanswered)> done)>;
   /// Whether a node advertises `capability` (a space's owner's).
   using Advertises = std::function<bool(const identity::NodeId& node, const std::string& capability)>;
   /// Runs `task` once `after` has passed on the injected time: retries' backoff and the deadline.
@@ -878,8 +881,10 @@ class DANNAN_API Agreement {
                      std::optional<uint64_t> raise_stamp = std::nullopt);
   /// A strict read: an identity change, so it returns only what a majority holds; a minority side is
   /// refused. Values in Outcome::values, one per name.
+  /// @param as the class its rounds travel and are answered in (0.16.0): control unless the reader says it is background work.
   void read(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Reduce reduce,
-            std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+            std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+            sched::WorkClass as = sched::WorkClass::control);
 
   /// Moves `slot` from `from` (version `from_version`) to `to` (a higher version): taken by
   /// a majority of the old set, then of the new, carrying every name the old set holds, then settled at both, after
@@ -937,8 +942,10 @@ class DANNAN_API Agreement {
   /// recover() does besides: recovery_wait between the restart and its first call; the names any of
   /// enough replicas holds, those holding a promise and no value included; and one call for a slot
   /// with no names.
+  /// @param as as read()'s.
   void catch_up(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
-                std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+                std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+                sched::WorkClass as = sched::WorkClass::control);
 
   /// The set that serves a slot, as the caller knows it.
   using Serving = std::function<ReplicaSet(Slot)>;
@@ -1245,7 +1252,8 @@ class DANNAN_API Agreement {
   static void any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                             uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                             std::function<void(Outcome)> done, bool finish_moves = false, net::Progress moving = {},
-                            std::optional<uint64_t> raise = std::nullopt, std::shared_ptr<Attempt::Bases> bases = {});
+                            std::optional<uint64_t> raise = std::nullopt, std::shared_ptr<Attempt::Bases> bases = {},
+                            sched::WorkClass as = sched::WorkClass::control);
   // change() with guards or a prefix guard, holding only the core: the facade's. `judge`: the stamp a guard
   // holder's expiry is judged at; none judges no holder expired.
   static void guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
@@ -1274,7 +1282,8 @@ class DANNAN_API Agreement {
   static void pause_on(const std::shared_ptr<Core>& core, uint32_t look, std::chrono::milliseconds within, boost::asio::any_io_executor executor,
                        std::function<void()> task);
   static void catch_up_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
-                          uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+                          uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+                          sched::WorkClass as = sched::WorkClass::control);
   // A change, on `set` and again on each newer set a refusal names, up to tuning.registers_moves; told the
   // outcome and the set it ended on. `again`: it bears repeating, so it is made on the newer set even when it
   // may have been taken where it was; else it then ends there, its outcome unknown. `moving` as any_change_on()'s.

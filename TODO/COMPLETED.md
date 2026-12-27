@@ -4,6 +4,20 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The rewritten history on the forge (2026-12-27)
+
+The maintainer's own yes, asked for the forge by itself, as the first covered GitHub only. One atomic push, every ref leased against the
+forge's own value, exit 0 in 7 seconds: 135 refs forced (131 branches, 4 tags), one new, 61 already equal. Read back: 197 of 197
+branches and tags equal GitHub. Nine older branches that only the forge has were left alone.
+
+## Reserved shares for background work, (g5) (2026-12-27)
+
+One squash onto develop, d1c79a57, from feature/fair-shares (88fd3762, the same code). The reasons are under Decisions, 2026-12-26;
+docs/running.md and docs/upgrading.md say what a host sees. Gate: all 18 rounds of breaks red, 42 names, all owed among them; whole
+suite 3497 of 3497, joined with the served gate and the administrators, so the two together have now run here; docs target green. The
+coordinating session's conditions are pinned by `DutyShare.ShortBurstsHaveTheirShareOfTheTime`,
+`DutyShare.AFloodOfBurstsTooShortToMeasureKeepsToItsShare` and `Node.FloorsLoweredForTheLargestMessageAreSaidAndShown`.
+
 ## Administrators kept by the cluster, `UserStore` and the kit's routes (2026-12-27)
 
 One squash onto develop, 0b4bde6e, from feature/user-store (c47931c1). Decisions of 2026-12-26 hold the reasons; docs/guide/admin.md says how a
@@ -16,8 +30,8 @@ the wiping of a request's body (`append_wiped`, `wipe` in api.cpp) and the IPv4-
 The maintainer's order: machine names, private addresses and user paths taken out of `TODO/ACTIVE.md` in every commit and
 out of one commit message; the commit addresses were right already. 131 branches and 4 tags moved (0.14.0, 0.14.1, 0.14.2, 0.15.0), 26 branches and 35 tags did not; 3192
 commits before and after; nothing deleted. GitHub matches the rewritten copy ref for ref. Gate, from the rewritten tree before the push:
-whole suite 3338 of 3338, docs target green. NOT reached: GitHub's own refs of two closed pull requests. The forge waits for the
-coordinating session's word.
+whole suite 3338 of 3338, docs target green. NOT reached: GitHub's own refs of two closed pull requests. The forge followed the same
+day, above.
 
 ## A space served after the gate adopted the agreed sequence recovers (2026-12-27)
 

@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -279,6 +280,53 @@ TEST(Outbound, TheMostUrgentClassLeavesFirst) {
   queue.push(7, FrameType::foreground, msg(10), false);
   queue.push(9, FrameType::control, msg(10, message::members), false);
   EXPECT_EQ(drain(queue, 4096), (std::vector<uint64_t>{9, 7, 5, 3, 1}));
+}
+
+// Law 2's reserved share, on the link: while foreground fragments never stop queueing, loader and speculative
+// each have a tenth of the bytes written, foreground keeps at least half, and control waits behind none of them.
+TEST(Outbound, BackgroundWorkHasItsTenthOfTheLinkUnderASteadyForeground) {
+  constexpr size_t frame = 4096;
+  OutboundQueue queue;
+  ASSERT_TRUE(queue.push(1, FrameType::foreground, msg(200 * frame), false));
+  ASSERT_TRUE(queue.push(3, FrameType::loader, msg(200 * frame), false));
+  ASSERT_TRUE(queue.push(5, FrameType::speculative, msg(200 * frame), false));
+  std::map<uint64_t, size_t> sent;
+  size_t total = 0;
+  for (int i = 0; i < 100; ++i) {
+    const auto next = queue.next(frame);
+    ASSERT_TRUE(next);
+    sent[next->request_id] += next->payload.size();
+    total += next->payload.size();
+    queue.written();
+  }
+  // A share is kept to within a fragment.
+  EXPECT_GE(sent[3] + frame, total / 10);
+  EXPECT_GE(sent[5] + frame, total / 10);
+  EXPECT_GE(sent[1], total / 2);
+  ASSERT_TRUE(queue.push(7, FrameType::control, msg(10), false));
+  const auto next = queue.next(frame);
+  ASSERT_TRUE(next);
+  EXPECT_EQ(next->request_id, 7u);
+}
+
+// The share is of bytes, not of turns: loader messages an eighth the size of foreground's fragments still have
+// their tenth of what is written.
+TEST(Outbound, TheShareOfTheLinkIsCountedInBytes) {
+  constexpr size_t frame = 4096;
+  OutboundQueue queue(nullptr, {}, OutboundLimits{.max_messages = 1000});
+  ASSERT_TRUE(queue.push(1, FrameType::foreground, msg(200 * frame), false));
+  for (uint64_t id = 3; id < 3 + 2 * 200; id += 2) ASSERT_TRUE(queue.push(id, FrameType::loader, msg(frame / 8), false));
+  size_t loader = 0;
+  size_t total = 0;
+  while (total < 100 * frame) {
+    const auto next = queue.next(frame);
+    ASSERT_TRUE(next);
+    total += next->payload.size();
+    if (next->request_id != 1) loader += next->payload.size();
+    queue.written();
+  }
+  EXPECT_GE(loader, total / 10 - frame);
+  EXPECT_LE(loader, total / 2);
 }
 
 TEST(Outbound, AMessageLargerThanAFrameLeavesInFragments) {

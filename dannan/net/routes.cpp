@@ -60,13 +60,14 @@ RouteTable RouteTable::with_dannan_types(contract::NameTable::Number number) {
   table.add_core(message::channel_bulk, {"channel_bulk", data, not_control, false});
   // The CA's revocations, gossiped as identity resets are.
   table.add_core(message::revocations, {"revocations", control, control_only, false});
-  // Agreement: a client waits on each round, so it is answered ahead of hosted work.
-  table.add_core(message::agree_prepare, {"agree_prepare", control, control_only, false});
-  table.add_core(message::agree_accept, {"agree_accept", control, control_only, false});
+  // Agreement: a client waits on each round, so it is control, answered ahead of hosted work, unless its reader named a read or a
+  // catch-up as background work (0.16.0).
+  table.add_core(message::agree_prepare, {"agree_prepare", control, any, false});
+  table.add_core(message::agree_accept, {"agree_accept", control, any, false});
   table.add_core(message::agree_purge, {"agree_purge", control, control_only, false});
   table.add_core(message::agree_settle, {"agree_settle", control, control_only, false});
   // A change waits on it, and its pieces are bounded (agree::max_piece).
-  table.add_core(message::agree_fetch, {"agree_fetch", control, control_only, false});
+  table.add_core(message::agree_fetch, {"agree_fetch", control, any, false});
   // The register layer: a commit notice, answered at once and never waited on; and a page of a
   // slot's names for recovery and repair, bounded by its limit.
   table.add_core(message::agree_notice, {"agree_notice", control, control_only, false});
@@ -103,11 +104,11 @@ RouteTable RouteTable::with_dannan_types(contract::NameTable::Number number) {
   table.add_core(message::relay_offer_reply, {"relay_offer_reply", control, control_only, false});
   table.add_core(message::channel_replay_reply, {"channel_replay_reply", control, control_only, false});
   table.add_core(message::revocations_reply, {"revocations_reply", control, control_only, false});
-  table.add_core(message::agree_prepare_reply, {"agree_prepare_reply", control, control_only, false});
-  table.add_core(message::agree_accept_reply, {"agree_accept_reply", control, control_only, false});
+  table.add_core(message::agree_prepare_reply, {"agree_prepare_reply", control, any, false});
+  table.add_core(message::agree_accept_reply, {"agree_accept_reply", control, any, false});
   table.add_core(message::agree_purge_reply, {"agree_purge_reply", control, control_only, false});
   table.add_core(message::agree_settle_reply, {"agree_settle_reply", control, control_only, false});
-  table.add_core(message::agree_fetch_reply, {"agree_fetch_reply", control, control_only, false});
+  table.add_core(message::agree_fetch_reply, {"agree_fetch_reply", control, any, false});
   table.add_core(message::clock_probe_reply, {"clock_probe_reply", control, control_only, false});
   table.add_core(message::agree_names_reply, {"agree_names_reply", control, control_only, false});
   table.add_core(message::agree_seed_reply, {"agree_seed_reply", control, control_only, false});

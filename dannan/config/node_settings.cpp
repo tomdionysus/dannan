@@ -129,6 +129,9 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.max_frame", Kind::value, "bytes in one frame on the wire, 4096 to 4194304 (262144)");
   add("cluster.memory_bytes", Kind::value, "the retained-memory budget (805306368)");
   add("cluster.memory_limit_bytes", Kind::value, "a ceiling on all the node's memory, 0: none (0)");
+  add("cluster.shares.loader", Kind::value, "thousandths kept for loader work while foreground never stops, 1 to 999 (100)");
+  add("cluster.shares.speculative", Kind::value, "thousandths kept for speculative work, 1 to 999 (100)");
+  add("cluster.shares.bound", Kind::value, "thousandths the two may be raised to together, 1 to 999 (500)");
   add("cluster.telemetry.floor_ms", Kind::value, "milliseconds, the shortest sampling interval (250)");
   add("cluster.telemetry.gossip_ms", Kind::value, "milliseconds, the most often telemetry is gossiped (1000)");
   add("cluster.telemetry.gossip_records", Kind::value, "records one gossip carries (64)");
@@ -252,6 +255,11 @@ NodeConfig node_config(const Settings& settings, const Environment& environment,
   if (const auto value = settings.number("cluster.max_frame", net::min_frame_size, net::max_frame_size)) out.max_frame = static_cast<size_t>(*value);
   if (const auto value = settings.number("cluster.memory_bytes", 1, std::numeric_limits<uint64_t>::max())) out.memory_bytes = *value;
   if (const auto value = settings.number("cluster.memory_limit_bytes", 0, std::numeric_limits<uint64_t>::max())) out.memory_limit_bytes = *value;
+  if (const auto value = settings.number("cluster.shares.loader", 1, 999)) out.shares.loader = static_cast<uint32_t>(*value);
+  if (const auto value = settings.number("cluster.shares.speculative", 1, 999)) out.shares.speculative = static_cast<uint32_t>(*value);
+  if (const auto value = settings.number("cluster.shares.bound", 1, 999)) out.shares.bound = static_cast<uint32_t>(*value);
+  if (out.shares.loader + out.shares.speculative > out.shares.bound)
+    throw settings.refuse("cluster.shares.bound", "at least cluster.shares.loader and cluster.shares.speculative together");
   if (const auto name = settings.choice("cluster.path_class", {"public", "punchable", "relay_only"}))
     out.path_class = *name == "public"      ? membership::PathClass::public_path
                      : *name == "punchable" ? membership::PathClass::punchable

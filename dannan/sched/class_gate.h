@@ -16,6 +16,7 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/export.h"
 #include "dannan/sched/duty_share.h"
+#include "dannan/sched/shares.h"
 #include "dannan/sched/work.h"
 
 namespace dannan::sched {
@@ -76,6 +77,11 @@ class DANNAN_API ClassGate {
   // A pool's word that work above this class was queued (+1) or has ended (-1).
   void note_higher(int delta) noexcept;
 
+  /// Keeps this class at least `thousandths` of the time while it contends (0.16.0, a node's Shares): its
+  /// configured weights stand while they give it more. From the next rest on.
+  /// @throws std::invalid_argument for 0, or 1000 and more.
+  void set_share(uint32_t thousandths);
+
   // The loop's form, DutyShare's, read against contended() now.
   bool may_start();
   void started(bool serving = true);
@@ -127,6 +133,8 @@ class DANNAN_API ClassGates {
   explicit ClassGates(const contract::TimeSource* time, GateConfig loader = {}, GateConfig speculative = {}, ProcessCpu process_cpu = process_cpu_seconds);
   // Throws std::invalid_argument for control or foreground.
   ClassGate& gate(WorkClass work);
+  /// Each gate's set_share(), from `shares`.
+  void set_shares(const BackgroundShares& shares);
   // Work of `work` queued (+1) or ended (-1): told to every gate it contends with.
   void note(WorkClass work, int delta) noexcept;
 

@@ -149,13 +149,15 @@ json::object bounds_of(const Api& api) {
 }  // namespace
 
 DannanRoutes::DannanRoutes(Api& api, const Nodes& nodes, const contract::HlcClock& hlc, const contract::TimeSource& time, const contract::WallClock& wall,
-                           Votes votes, std::chrono::milliseconds clock_offset_bound)
+                           Votes votes, std::chrono::milliseconds clock_offset_bound, const sched::Shares& shares, Memory memory)
     : _nodes(nodes),
       _hlc(hlc),
       _time(time),
       _wall(wall),
       _votes(std::move(votes)),
       _clock_offset_bound(clock_offset_bound),
+      _shares(shares),
+      _memory(std::move(memory)),
       _members_spec(members_spec()),
       _peers_spec(peers_spec()),
       _members_source(_members_spec, [this] { return members(); }),
@@ -191,6 +193,10 @@ DannanRoutes::DannanRoutes(Api& api, const Nodes& nodes, const contract::HlcCloc
       std::move(peers));
   api.add(http::Verb::get, "/api/v1/dannan/partition", read, [this](std::shared_ptr<Call> call) { call->respond(http::Status::ok, partition()); });
   api.add(http::Verb::get, "/api/v1/dannan/clock", read, [this](std::shared_ptr<Call> call) { call->respond(http::Status::ok, clock()); });
+  RouteOptions held;
+  held.summary = "what background work is kept: the shares and memory floors in force, and who asks for more";
+  api.add(
+      http::Verb::get, "/api/v1/dannan/shares", read, [this](std::shared_ptr<Call> call) { call->respond(http::Status::ok, this->shares()); }, std::move(held));
   RouteOptions bounds;
   bounds.summary = "what each admin route's bounds have ended since the node started";
   api.add(
@@ -290,6 +296,27 @@ json::object DannanRoutes::clock() const {
                       {"not_merged", stats.not_merged},
                       {"overflows", stats.overflows},
                       {"raises_off_loop", stats.raises_off_loop}};
+}
+
+// What is in force, not what is configured: a floor lowered for foreground's largest message shows here as it is.
+json::object DannanRoutes::shares() const {
+  const auto now = _shares.now();
+  const auto memory = _memory();
+  const auto of = [&](sched::WorkClass work, uint64_t floor) {
+    const auto at = static_cast<size_t>(work);
+    return json::object{{"thousandths", now.of(work)}, {"floor_bytes", floor}, {"admissions", memory.admissions[at]}, {"waits", memory.waits[at]}};
+  };
+  json::array demands;
+  for (const auto& asked : _shares.asked())
+    demands.push_back(
+        json::object{{"name", asked.name}, {"class", asked.work == sched::WorkClass::loader ? "loader" : "speculative"}, {"thousandths", asked.thousandths}});
+  return json::object{{"loader", of(sched::WorkClass::loader, memory.loader_floor_bytes)},
+                      {"speculative", of(sched::WorkClass::speculative, memory.speculative_floor_bytes)},
+                      {"demands", std::move(demands)},
+                      {"memory", json::object{{"capacity_bytes", memory.capacity_bytes},
+                                              {"used_bytes", memory.used_bytes},
+                                              {"peak_used_bytes", memory.peak_used_bytes},
+                                              {"reclaimable_bytes", memory.reclaimable_bytes}}}};
 }
 
 }  // namespace dannan::admin

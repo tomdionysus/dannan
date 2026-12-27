@@ -61,7 +61,7 @@ struct OneNode {
                       node(9),
                       Agreement::Table{default_slots, ReplicaSet::of(genesis, 0)},
                       [this](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
-                             std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
+                             sched::WorkClass, std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
                         if (answering) done(std::nullopt, {});
                       },
                       [](const identity::NodeId&, const std::string&) { return true; },

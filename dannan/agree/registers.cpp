@@ -1103,13 +1103,14 @@ void Registers::served(const ReplicaSet& set, RegisterOp op, std::chrono::millis
   Call::make(_shared, std::move(op), false, deadline, std::move(executor), std::move(done), std::move(moving));
 }
 
-void Registers::read(Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+void Registers::read(Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done, sched::WorkClass as) {
   const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
   if (!call) return;
   call->reading = true;
-  call->attempt = [core = call->core, space = _shared->space, slot = call->slot, name = call->name, executor = call->executor](
+  call->attempt = [core = call->core, space = _shared->space, slot = call->slot, name = call->name, executor = call->executor, as](
                       const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
-    Agreement::any_change_on(core, space, slot, {name}, set.nodes, set.version, Agreement::identity_change(), {}, remaining, executor, std::move(next));
+    Agreement::any_change_on(core, space, slot, {name}, set.nodes, set.version, Agreement::identity_change(), {}, remaining, executor, std::move(next), false,
+                             {}, std::nullopt, {}, as);
   };
   call->start();
 }

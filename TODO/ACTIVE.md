@@ -36,16 +36,22 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-- **History rewrite: DONE on GitHub (COMPLETED.md).** The forge gets nothing of this repository until the coordinating session gives
-  the word. Two closed pull requests still reach old commits on GitHub, which no push can change: the maintainer's to settle. Commit
-  ids quoted in TODO are the new ones. Dagda's history was rewritten too: any of its commit ids quoted here is old.
+- **DEVELOP WAS RED on hosted CI at 3e5fd5e6 and d1c79a57, clang (x86-64) alone; the mend is pushed (daccafa0) and its hosted run,
+  468704f8, is to be followed to its end and reported. Nothing else lands on develop until it is green (the coordinating session).**
+  Before the push: all 328 objects of the tree with clang and the warning gate, none said anything; 450 of 450 named tests.
+- **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
+  that is how this one got through. The chain, the clock and the deciding half have not been.
+- **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only. No clone is made
+  from the forge until its index build is said to have ended. Two closed pull requests still reach old commits on GitHub, and nine
+  older branches that only the forge has were left: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
+  history was rewritten too: any of its commit ids quoted here is old.
 **THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
 exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
 everything below.
 - **Pushed:** develop and the six live feature branches match on both remotes, main and the tags too. The older
   branches are below.
 - **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
-  release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
+  release with the whole line. The reserved shares it waited for have landed; it still waits for steps 1 to 9 and the gate.
 - **The order, accepted by the coordinating session:**
   1. Step 1, the deciding half (feature/deciding-half): joined with (p1) in 15b6537d, 3358 PASSED and one failed,
      `Node.AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer`. CAUSE: the test's ids are random, and where the node that
@@ -57,9 +63,7 @@ everything below.
   2. (g6), the slow heal after a short split: LANDED, d812f818 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, 52085748 and 0650a806, with their gate
      in COMPLETED.md. Hosted CI is green to 96bd7fc8, mend (c) included.
-  4. (g5), the reserved shares (build/wt-shares, feature/fair-shares, 71e28ffe): written. All 18 rounds of breaks came out
-     red (build/shares-break-<round>.log, 42 names in build/shares-red.txt). All 42 owed are among them.
-     NEXT: develop merged in (13 files changed on both sides); the whole suite; one squash; the coordinating session told that its two conditions' tests ran.
+  4. (g5), the reserved shares: LANDED, d1c79a57 (COMPLETED.md).
   4b. Lone-genesis recovery, (p1): LANDED, f84d4f5f (COMPLETED.md); Dagda told. Joined with step 1's rule in 15b6537d
      (Decisions, "A catching-up read under the deciding half"). FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided
      write may be on one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
@@ -78,30 +82,50 @@ everything below.
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), now in the text of
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
-- **Pushes:** all done (COMPLETED.md). Open, the maintainer's call: whether to delete the nine older versions that are only
-  on the forge, beside their `<name>-local-20261226` copies.
 - **A replica the fast path left behind:** LANDED on develop, 34bf882b (COMPLETED.md). Merged into
   feature/deciding-half (de9c4e1c), where the test now runs forty seeds, half with two replicas and half with three; its run
   there is the running suite above. The rest of step 1's
   mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
-- **Hosted CI:** last green on develop before the rewrite; the runs of the rewritten develop (3e5fd5e6, the first with the served
-  gate and the administrators together) and main (80c2d952) are going. Follow both to the end.
+- **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop as said at the top.
 - **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole (0e3241a0):** the chain, the found act, joining, silence, standing
   down, the operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and
-  CHANGELOG. An earlier state of it ran (build/chain-mend-run.log): 449 PASSED, 5 FAILED. Causes:
-  - `SimClusterList`, three tests: `Node::start` returns early on a supplied schedule (the simulation), before it starts the chain
-    driver, the joiner, the silence watch and the leaving, or founds at start. The fault is in the node. Mend: one helper that
-    starts the list's parts, called on both paths.
-  - `Node.AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability`: not a fault. The branch carries step 1's rule,
-    under which the first of two commits alone, and an older copy of the test. The mended test is on feature/deciding-half:
-    merge that branch in.
-  - `ClusterSilence.AfterAStopNothingIsAskedAnsweredOrProposed`: not settled. The test stops two of three watches; the third
-    may be what still asks.
-  The whole of it is building (build/chain-back-run.log, remote tree wt-chain3), without these mends: the three simulation
-  failures will show there again. NEXT, in order: the mends above, and a run with them; build/chain-breaks.sh, no round of which
-  has run (ma1 to ma14 are the lost disk's); the docs target; the two tests that must be seen red
-  (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`, `ClusterJoin.BetweenTwoFoundings...`); develop merged in; the
-  coordinating session told of the join's, the coming back's and the lost disk's decisions.
+  CHANGELOG. An earlier state of it ran (build/chain-mend-run.log): 449 PASSED, 5 FAILED, all five explained:
+  - `SimClusterList`, three tests: a fault in the node. On a supplied schedule (the simulation) `Node::start` returned before it
+    started the chain driver, the joiner, the silence watch and the leaving. Mended: `Node::start_list()`, called on both paths.
+  - `Node.AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability`: an older copy of the test beside step 1's rule.
+    feature/deciding-half, with the mended test, is merged in.
+  - `ClusterSilence.AfterAStopNothingIsAskedAnsweredOrProposed`: the test counted the questions of the third node, whose own watch
+    still ran. It now counts only the two stopped.
+  Joined with step 1 and develop, docs target green, and four compiler warnings in its tests mended (a8aca699; none of it joined with
+  the reserved shares or develop's clang mend yet). Its whole suite: 3700 of 3710, ten red. 1645c9c4 holds the mends, pushed, NOT RUN:
+  - Two were faults in the tests, mended and since green.
+  - Eight are `LevelZero` tests of relayed circuits (seven then, another in the next run). CAUSE: the joiner. It asks its peers'
+    foundings every heartbeat, so two nodes that meet only through a relay have a CONTROL circuit of their own; with the joiner not
+    started, all of the family passed (build/chain-relay-break.log). A founded member asks the others too, so such a circuit is
+    normal from this step on: the tests now count DATA circuits and DATA ends alone (`data_circuits`, `data_ends`).
+    STILL OPEN: 763045 bytes on that circuit in about 22 s in one test. Measure what they are before landing; if they are the
+    asking's, it costs too much.
+  - One is a fault in the code, whose first mend (118fb2af) did not hold, two tests red (build/chain-relay-run.log): a member that lost
+    its disk never acknowledges the version, no step is sent before a deciding half has, so it was never asked for the vote it would
+    have refused. `note_vote` in the chain driver now reads it from the member's standing, `ChainStanding::acknowledges` and `voted`; the step's own
+    refusal still counts, with a test of its own. The named tests wait for cores (build/chain-vote-run.log, then -break.log without
+    `note_vote`).
+  NEXT, in order: read that run; the `LevelZero` family again; build/chain-breaks.sh, no round of which has run, though every pattern matches the code
+  (build/breaks-check.py asks that; ma1 to ma14 are the
+  lost disk's); the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
+  `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's
+  decisions.
+- **(u1), the unfounded node's retry lines, and (c1), the acceptor's clock:** develop already says each wait once, and again when
+  its reason changes, and names the unfounded state (`Shared::unserved`), with tests of its own; so feature/unfounded-quiet is
+  superseded and not merged (it stays on GitHub: no remote branch is deleted without the maintainer's yes). What is left of it, the
+  founding guide's paragraphs (what an unfounded node logs; two cut sides can each be founded) and a test, is with (c1) on
+  feature/acceptor-clock (pushed). Named tests 72 of 73, docs target green; the one red was that new test, which asked
+  a simulated node, and that starts no roster driver. It asks a real node now (`Node.AnUnfoundedNodeSaysWhyItsRosterWaits`).
+  The refusal is reworded at the coordinating session's asking, "the space is not yet founded: its replica set has no member, so no node
+  serves slot N" (c1f09ed2): the old words read as a comparison and left it open whether the space was founded.
+  Run: 147 of 147, and with the words taken out exactly the three tests that ask for them red (build/clock-said-run.log and
+  -break.log). Joined with the reserved shares (81e1deec, pushed), docs target green; the named tests of the join 376 of 376
+  (build/clock-joined-run.log). Its clang compile runs (build/clang-c1.log). NEXT: once develop is green, two squashes, their two hosts told through the coordinating session.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
@@ -356,9 +380,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - (c1), feature/acceptor-clock: agreement.h says an acceptor's votes never depend on its node's clocks, with
     `RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes` (states what is so; expected green); ~Agreement's contract on the
     completions it posts (Kvasir's case). No debug check, as ruled. Then Mimir and the coordinating session are told.
-  - (u1), feature/unfounded-quiet, "Fix in 0.16.0" (the maintainer, 2026-12-25, for Louhi): the roster driver and the served
-    gate say a reason once and again only when it changes, a slot with no member is named, and an unfounded node says so.
-    Reds b784dd0a, fix 9a58f72b; also the founding guide's two-clusters sentence. Run `RosterDriver.*:ServedGate.*:SimFounding.*`.
+  - (u1), "Fix in 0.16.0" (the maintainer, 2026-12-25, for Louhi): see "Resume here"; feature/unfounded-quiet is superseded.
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
