@@ -57,7 +57,9 @@
 - The cluster list's fence (the design's 4.6): each member keeps a lease on the list, renewed by the members' answers and
   ended within the fence time of any record that ends its seat, whether or not it has heard of it. The node logs when it
   gains the lease and when it loses it. A founding sets the fence time to a third of `cluster.dead_after_ms` and the guard to twice
-  that, and the members ask one another at least four times in a fence time. Nothing is decided under the lease yet.
+  that, and the members ask one another at least four times in a fence time: more often than `cluster.heartbeat_ms` where that is
+  too long for it, which the node logs. Settings that cannot carry the fence (a `dead_after` under 12 ms) are refused as
+  `settings_unfit`, a new last `cluster::Reason`, naming the setting. Nothing is decided under the lease yet.
 - The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
   values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
   record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can

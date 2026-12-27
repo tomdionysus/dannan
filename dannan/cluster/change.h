@@ -19,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -162,6 +163,9 @@ DANNAN_API bool put_setting(Settings& settings, const SettingChange& change);
 /// the fence time, clocks within five per cent, and a heartbeat longer than a quarter of the fence time
 /// made that quarter, so that a question lost does not cost the lease.
 DANNAN_API void set_fence_defaults(Settings& settings);
+/// The setting that keeps a founding with these from having a fence, by its name in Settings: there is a
+/// fence time, it holds (Settings::fence_holds), and four heartbeats fit in it. Empty where all is well.
+DANNAN_API std::string_view unfit_for_fence(const Settings& settings);
 
 /// What a record says, in the order of RecordKind.
 using ListChange = std::variant<FoundedChange, JoinedChange, SystemChange, IncarnationChange, SilentChange, ReturnedChange, LeavingChange, RetiredChange,

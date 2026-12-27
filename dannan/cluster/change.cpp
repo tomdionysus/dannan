@@ -642,6 +642,15 @@ void set_fence_defaults(Settings& settings) {
   settings.heartbeat = std::min(settings.heartbeat, std::max(std::chrono::milliseconds(1), settings.fence / 4));
 }
 
+std::string_view unfit_for_fence(const Settings& settings) {
+  if (settings.heartbeat.count() <= 0) return "heartbeat";
+  if (settings.fence.count() <= 0) return "dead_after";
+  if (!settings.fence_holds()) return "fence";
+  if (settings.heartbeat <= settings.fence / 4) return {};
+  // No heartbeat is shorter than a millisecond.
+  return settings.heartbeat.count() == 1 ? "dead_after" : "heartbeat";
+}
+
 bool put_setting(Settings& settings, const SettingChange& change) {
   switch (change.name) {
     case SettingName::dead_after:

@@ -9,9 +9,11 @@
 
 #include <atomic>
 #include <boost/asio/post.hpp>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <utility>
 
 #include "dannan/cluster/found_answer.h"
@@ -45,6 +47,14 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
       std::string message = "this node holds stores of an earlier founding or version (" + names + "): found again over them instead";
       return completion->finish(refused_found(Reason::holds_stores, std::move(names), std::move(message)));
     }
+    settings = ports.settings();
+    if (const std::string_view unfit = unfit_for_fence(settings); !unfit.empty()) {
+      const auto ms = [](std::chrono::milliseconds time) { return std::to_string(time.count()) + " ms"; };
+      return completion->finish(refused_found(Reason::settings_unfit, std::string(unfit),
+                                              "the setting " + std::string(unfit) + " cannot carry the list's fence (dead_after " + ms(settings.dead_after) +
+                                                  ", fence " + ms(settings.fence) + ", guard " + ms(settings.guard) + ", heartbeat " + ms(settings.heartbeat) +
+                                                  "): the fence time must be shorter than dead_after and hold four heartbeats"));
+    }
     ports.driver->foundings(ports.peers(), ports.executor, [self = shared_from_this()](const std::map<NodeId, RecordHash>& held) { self->asked(held); });
   }
 
@@ -59,7 +69,7 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
     FoundedChange change;
     ports.entropy->fill(change.random);
     change.members.push_back(ports.self());
-    change.settings = ports.settings();
+    change.settings = settings;
     Bytes record = link_record({.version = 1, .previous = {}}, encode_change({.stamp = ports.stamp(), .change = std::move(change)}));
     Stage expected = Stage::asking;
     if (!stage->compare_exchange_strong(expected, Stage::founding)) return;
@@ -81,6 +91,7 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
   const Ports ports;
   const std::shared_ptr<std::atomic<Stage>> stage;
   const std::shared_ptr<contract::Completion<Answer>> completion;
+  Settings settings;
 };
 
 FoundAct::FoundAct(Ports ports) : _ports(std::move(ports)) {}

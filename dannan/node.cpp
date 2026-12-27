@@ -1354,6 +1354,11 @@ void Node::open_chain(const agree::Agreement::Call& call) {
     settings.notice = _config.dead_after;
     settings.automatic_retire = true;
     cluster::set_fence_defaults(settings);
+    if (settings.heartbeat < _config.heartbeat) {
+      status::ScopedLogger(_log, "list")
+          .info("a founding here has the list's members ask one another every " + std::to_string(settings.heartbeat.count()) +
+                " ms, a quarter of its fence time, where cluster.heartbeat_ms is " + std::to_string(_config.heartbeat.count()));
+    }
     return settings;
   };
   act.joining = [this] { return _joiner->asked().has_value(); };

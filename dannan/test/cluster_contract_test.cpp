@@ -32,12 +32,12 @@ namespace dannan::cluster {
 namespace {
 
 // The reasons in the order they were first given out. A new one is added last, never between.
-constexpr std::array<std::string_view, 32> reasons_in_order{
+constexpr std::array<std::string_view, 33> reasons_in_order{
     "none",        "not_founded",       "already_founded", "holds_stores",   "no_majority",    "majority_in_reach",  "joining",
     "arriving",    "not_caught_up",     "leaving",         "retired",        "not_a_member",   "capability_missing", "version_refused",
     "stores_lost", "store_unavailable", "options_differ",  "space_ending",   "domain_ended",   "change_pending",     "directory_recovering",
     "lease_wait",  "chains_differ",     "other_cluster",   "other_founding", "no_merge_given", "format_not_read",    "domain_not_decided",
-    "no_entry",    "no_such_class",     "numbers_spent",   "no_space_named",
+    "no_entry",    "no_such_class",     "numbers_spent",   "no_space_named", "settings_unfit",
 };
 
 TEST(ClusterContract, IsVersionTwo) { EXPECT_EQ(contract_version, 2u); }
