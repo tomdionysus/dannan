@@ -11,11 +11,15 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <optional>
 
+#include "dannan/agree/founding.h"
 #include "dannan/cluster/cluster.h"
 #include "dannan/identity/node_id.h"
+#include "dannan/identity/served_spaces.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/sim/nodes.h"
 
 namespace dannan::test::sim {
@@ -32,6 +36,17 @@ bool lists(Node& node, const identity::NodeId& id) {
   return std::any_of(roster.begin(), roster.end(), [&](const membership::NodeRecord& record) { return record.id == id; });
 }
 
+// A node id drawn by this build has its served-spaces record, made before it; the harness writes ids of its own without.
+void drawn_by_this_build(SimNodes& nodes) {
+  nodes.configure = [](size_t, NodeConfig& config) {
+    storage::PosixFileSystem disk;
+    if (!identity::load_served_spaces(config.state_path, disk)) {
+      std::filesystem::create_directories(config.state_path);
+      identity::store_served_spaces(config.state_path, {}, disk);
+    }
+  };
+}
+
 Answer found_here(World& world, SimNodes& nodes, size_t i) {
   const auto came = std::make_shared<std::optional<Answer>>();
   nodes.node(i).found_act().run(10000ms, world.io.get_executor(), [came](Answer answer) { *came = std::move(answer); });
@@ -42,6 +57,7 @@ Answer found_here(World& world, SimNodes& nodes, size_t i) {
 TEST(SimClusterList, ANodeFoundsAloneAndKeepsItsListOverARestart) {
   World world(2701);
   SimNodes nodes(world, 1, {}, 0, 0, false);
+  drawn_by_this_build(nodes);
   nodes.start_all();
   EXPECT_EQ(nodes.node(0).chain_view()->version, 0u) << "it never founds by itself";
   const Answer answer = found_here(world, nodes, 0);
@@ -62,6 +78,7 @@ TEST(SimClusterList, ANodeFoundsAloneAndKeepsItsListOverARestart) {
 TEST(SimClusterList, ANodeBesideAFoundedOneIsToldToJoinIt) {
   World world(2702);
   SimNodes nodes(world, 2, {}, 0, 0, false);
+  drawn_by_this_build(nodes);
   nodes.start_all();
   ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(1), nodes.id(0)); }, steps));
   ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
@@ -70,6 +87,34 @@ TEST(SimClusterList, ANodeBesideAFoundedOneIsToldToJoinIt) {
   EXPECT_EQ(other.value.refusal.reason, cluster::Reason::already_founded);
   EXPECT_EQ(other.value.refusal.names, identity::to_string(nodes.id(0)));
   EXPECT_EQ(nodes.node(1).chain_view()->version, 0u);
+}
+
+// 4.4: a node with stores from an older version is founded over, by another act that says so.
+TEST(SimClusterList, ANodeOfAnEarlierVersionIsNotFoundedByThisAct) {
+  World world(2703);
+  SimNodes nodes(world, 1, {}, 0, 0, false);
+  nodes.start_all();
+  const Answer answer = found_here(world, nodes, 0);
+  EXPECT_EQ(answer.fault, contract::Fault::refused);
+  EXPECT_EQ(answer.value.refusal.reason, cluster::Reason::holds_stores);
+  EXPECT_EQ(answer.value.refusal.names, "a node id of an earlier version");
+  EXPECT_EQ(nodes.node(0).chain_view()->version, 0u);
+}
+
+TEST(SimClusterList, ANodeFoundedTheOldWayNamesWhatItHolds) {
+  World world(2704);
+  SimNodes nodes(world, 1, {}, 0, 0, false);
+  drawn_by_this_build(nodes);
+  nodes.start_all();
+  const auto old = std::make_shared<std::optional<agree::Founded>>();
+  nodes.node(0).context().founding().found({}, 10000ms, world.io.get_executor(), [old](agree::Founded founded) { *old = std::move(founded); });
+  ASSERT_TRUE(world.run_until([&] { return old->has_value(); }, steps));
+  ASSERT_TRUE((*old)->founded) << (*old)->why;
+  const Answer answer = found_here(world, nodes, 0);
+  EXPECT_EQ(answer.value.refusal.reason, cluster::Reason::holds_stores);
+  EXPECT_NE(answer.value.refusal.names.find("the agreement founded as " + identity::to_string((*old)->record->id)), std::string::npos)
+      << answer.value.refusal.names;
+  EXPECT_EQ(nodes.node(0).chain_view()->version, 0u);
 }
 
 }  // namespace

@@ -1267,7 +1267,19 @@ void Node::open_chain(const agree::Agreement::Call& call) {
     return settings;
   };
   act.joining = [] { return false; };
-  act.stores = [] { return std::vector<std::string>{}; };
+  // What this node keeps of an earlier version's agreement. A space is named in the served-spaces record before this node
+  // first votes in it, and an id is never on disk without that record unless an older build drew it. With a configured set
+  // the roster is founded in it as the node starts. Hosts' other stores are named once they are bound (the design, 4.8).
+  act.stores = [this] {
+    std::vector<std::string> out;
+    if (const auto old = _founding->record()) out.push_back("the agreement founded as " + identity::to_string(old->id));
+    if (!_config.agreement_genesis.empty()) out.push_back("the agreement of the configured set");
+    const auto served = identity::load_served_spaces(_config.state_path, _files);
+    if (!served) out.push_back("a node id of an earlier version");
+    if (served)
+      for (const std::string& space : served->spaces) out.push_back("the agreed space " + space);
+    return out;
+  };
   act.peers = [this] {
     std::vector<identity::NodeId> out;
     for (const auto& record : _members.active())
