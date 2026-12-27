@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 
 #include "dannan/agree/founding.h"
 #include "dannan/cluster/cluster.h"
@@ -73,6 +74,44 @@ TEST(SimClusterList, ANodeFoundsAloneAndKeepsItsListOverARestart) {
   const Answer again = found_here(world, nodes, 0);
   EXPECT_EQ(again.value.result, FoundResult::already_founded);
   EXPECT_EQ(again.value.founding, list.founding);
+}
+
+// 4.4, R27: for a kind that keeps nothing on disk.
+TEST(SimClusterList, ANodeSetToFoundAtEachStartDoesSoUnasked) {
+  World world(2707);
+  SimNodes nodes(world, 1, {}, 0, 0, false);
+  drawn_by_this_build(nodes);
+  nodes.configure = [record = nodes.configure](size_t i, NodeConfig& config) {
+    record(i, config);
+    config.found_at_each_start = true;
+  };
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until([&] { return nodes.node(0).chain_view()->version == 1; }, steps));
+  const auto founding = nodes.node(0).chain_view()->founding;
+  nodes.restart(0);
+  world.run_until([] { return false; }, 100'000);
+  EXPECT_EQ(nodes.node(0).chain_view()->founding, founding) << "what it still holds is not founded again";
+  EXPECT_EQ(nodes.node(0).chain_view()->version, 1u);
+}
+
+TEST(SimClusterList, FoundingAtEachStartIsRefusedBesideAConfiguredPeer) {
+  World world(2708);
+  SimNodes nodes(world, 1, {}, 0, 0, false);
+  nodes.configure = [](size_t, NodeConfig& config) {
+    config.found_at_each_start = true;
+    config.bootstrap = {{.host = "203.0.113.7", .port = 4500}};
+  };
+  EXPECT_THROW(nodes.start_all(), std::invalid_argument);
+}
+
+// Every refusal of the act stands: this node holds an earlier version's id.
+TEST(SimClusterList, FoundingAtEachStartFoundsOverNothing) {
+  World world(2709);
+  SimNodes nodes(world, 1, {}, 0, 0, false);
+  nodes.configure = [](size_t, NodeConfig& config) { config.found_at_each_start = true; };
+  nodes.start_all();
+  world.run_until([] { return false; }, 100'000);
+  EXPECT_EQ(nodes.node(0).chain_view()->version, 0u);
 }
 
 TEST(SimClusterList, ANodeBesideAFoundedOneIsToldToJoinIt) {

@@ -81,6 +81,9 @@ struct DANNAN_API NodeConfig {
   std::string node_name;
   /// Seeds, not masters: exchanged with every heartbeat.
   std::vector<net::Endpoint> bootstrap;
+  /// For a kind of node that keeps nothing on disk, and only for it: found a cluster of one at each start, by the
+  /// found act and under its refusals (the cluster design, 4.4). Refused beside any `bootstrap` peer.
+  bool found_at_each_start = false;
   /// Whether the node accepts inbound connections: yes, no, or found out by dial-back.
   reach::Inbound inbound = reach::Inbound::automatic;
   /// The node's key custody (identity/key_custody.h), opened at start; it must have been made
@@ -618,6 +621,8 @@ class DANNAN_API Node final : public Context {
   // stop()'s first act: dannan.leaving set and pushed, waited for at most leave_notice.
   void say_leaving();
   /// Opens the list's chain and builds what moves it (the constructor's, once).
+  /// NodeConfig::found_at_each_start.
+  void found_at_start();
   void open_chain(const agree::Agreement::Call& call);
   void advertise(const reach::PublicConnectivityStatus& status);
   void refresh_public_connectivity(bool probe, bool force_probe, boost::asio::any_io_executor executor,

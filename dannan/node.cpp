@@ -643,6 +643,8 @@ namespace {
 NodeConfig prepared(NodeConfig config) {
   // Refused before anything is built, rather than when start() builds level 0's paths.
   if (config.path_workers == 0 || config.path_observers == 0) throw std::invalid_argument("level 0's paths need at least one worker and one observer");
+  if (config.found_at_each_start && !config.bootstrap.empty())
+    throw std::invalid_argument("a node that founds at each start has no peers configured: with peers, one of them founds once and the others join it");
   // A finished retirement waits for the peer's close no longer than the peer may be silent before it is taken for dead,
   // on both the sessions it dials and those it accepts.
   if (!config.session_limits.retire_linger) config.session_limits.retire_linger = config.dead_after;
@@ -1216,6 +1218,13 @@ void Node::start() {
   _gate->start();
   // Founded, joined and placed in turn, each tried again until it holds; on a restart each is found done.
   _roster_driver->start();
+  if (_config.found_at_each_start) found_at_start();
+}
+
+void Node::found_at_start() {
+  _found_act->run(std::chrono::seconds(10), _io.get_executor(), [log = status::ScopedLogger(_log, "list")](const contract::Outcome<cluster::Found>& came) {
+    if (!came.ok()) log.error("this node founds at each start, and could not: " + came.message);
+  });
 }
 
 void Node::open_chain(const agree::Agreement::Call& call) {
