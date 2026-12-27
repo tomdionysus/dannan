@@ -1309,7 +1309,7 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   driver.schedule = schedule;
   const cluster::ChainDriver::Call ask = [call](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
                                                 std::function<void(std::optional<net::Bytes>, std::string)> done) {
-    call(to, type, std::move(payload), deadline, deadline, {},
+    call(to, type, std::move(payload), deadline, deadline, {}, sched::WorkClass::control,
          [done = std::move(done)](std::optional<net::Bytes> reply, const agree::Unanswered& why) { done(std::move(reply), why.why); });
   };
   driver.call = ask;
