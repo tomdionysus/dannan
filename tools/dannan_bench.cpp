@@ -481,6 +481,7 @@ int main(int argc, char** argv) {
   const auto kdf = std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384);
   // The root's adapters.
   const contract::SteadyTimeSource steady;
+  const contract::BootTimeSource boot;
   const contract::SystemWallClock wall;
   storage::PosixFileSystem files;
   const auto log = status::console_sink(status::LogFormat::text, status::LogLevel::warn, wall);
@@ -495,7 +496,7 @@ int main(int argc, char** argv) {
   if (io_threads == 0) io_threads = std::max(4U, std::thread::hardware_concurrency());
   for (unsigned i = 0; i < io_threads; ++i) threads.emplace_back([&] { supervise::run_io(io, escape); });
   const config::ProcessEnvironment environment;
-  const Ports ports{steady, wall, environment, files, *log, crypto.suite()};
+  const Ports ports{steady, wall, environment, files, *log, crypto.suite(), boot};
   const auto load_key = [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); };
   try {
     std::filesystem::create_directories(root);

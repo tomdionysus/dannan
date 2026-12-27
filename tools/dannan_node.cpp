@@ -264,6 +264,7 @@ int main(int argc, char** argv) {
   const crypto::openssl::StandardSuite crypto;
   const auto& suite = crypto.suite();
   const contract::SteadyTimeSource steady;
+  const contract::BootTimeSource boot;
   const contract::SystemWallClock wall;
   storage::PosixFileSystem files;
   const config::ProcessEnvironment environment;
@@ -318,7 +319,7 @@ int main(int argc, char** argv) {
   try {
     auto config = options.node;
     config.version = "dannan-node";
-    const Ports ports{steady, wall, environment, files, log, suite};
+    const Ports ports{steady, wall, environment, files, log, suite, boot};
     Node node(io, ports, config);
     const auto answer = [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
       return net::Handled::processed({net::message::ok, request.payload, {}});
