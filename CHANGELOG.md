@@ -117,11 +117,15 @@
   of each target, and a bad read inside a parser went unseen (found by reading, in Epona). Every Dannan target is now
   built with `-fsanitize=fuzzer-no-link,address,undefined` there, and the fuzz binaries link libFuzzer's main;
   `DANNAN_SANITIZE=thread` beside it is refused. The `Fuzz.*` smoke test was never affected. docs/building.md.
-- Added, the admin kit: `admin::UserStore` (`dannan/admin/user_store.h`), the port a cluster's administrators are read
-  and changed through. A service gives an adapter over a space of its own store; Dannan stores nothing. `read` answers
-  every entry this node's copy holds and the keys removed for good, `change` makes several writes whole and tells how
-  many members hold them, and `watch` tells of a change. Every answer is asynchronous, within a deadline. The port alone:
-  the kit does not use it yet.
+- Added, the admin kit: administrators kept by the cluster ([docs/guide/admin.md](docs/guide/admin.md)), so that one added,
+  edited or removed on any node is so on all. `admin::UserStore` (`dannan/admin/user_store.h`) is the port they are read
+  and changed through: a service gives an adapter over a merged space of its own store, and Dannan stores nothing.
+  `admin::ClusterAdministrators` reads and watches it, judges it with the node's own `admin.users` and `admin.tokens`, and
+  is what `PasswordSignOn` and `TokenVerifier` read; `admin::AdministratorsRoutes` adds `/api/v1/administrators`, to list, add,
+  edit and remove, at `<service>:admin`. A removal is for good and stops every node's setting of that name or token. A
+  setting of a name the cluster does not have still signs in on its own node, and every node's list shows it, by an advert
+  (`dannan/admin/break_glass.h`). `ClusterAdministrators::seed` fills the space once after a founding. Off unless a root
+  builds them: nothing that built before changes.
 - Added, the admin kit: a password sign-on for a service's standalone admin page (`dannan/admin/sign_on.h`,
   [docs/guide/admin.md](docs/guide/admin.md)). `admin::PasswordSignOn` adds `POST /session` and `DELETE /session`:
   a username and a password, as `application/json` only, answered with a session token (`dss_` and 32 random bytes,
