@@ -7,6 +7,38 @@
   answers takes who gave each answer and the set. See docs/upgrading.md. With two nodes, a decided write may be on
   one disk until the second has it. So `Agreement::recover()` on the first of two, its state lost, ends not committed
   and says why once the second has answered, and its store does not vote.
+- FIX, a replica that missed a commit was left behind by the fast path. A node that changes the same names again and
+  again goes one round, on the base its last commit left; a replica that had missed one commit refused every such base
+  while the others committed without it, so it stayed at its old value, and its set one replica short, until something
+  else prepared those names. A replica that answers that it is behind now sends the next change of those names the full
+  way, which brings it up, and the one after is one round again. A replica that is merely down, or takes no votes,
+  costs nothing. Nothing committed was lost. Nothing in the API or on the wire changes.
+- The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
+  values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
+  record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can
+  write its ports and fakes against them. Nothing in Dannan answers with them yet, and a name or a shape may still
+  be corrected until the second version works. An addition: nothing that built before changes.
+- An admin page and its routes under a base of the operator's choosing (tir-admin's admin-base.md). Additions, each off
+  unless asked for: `admin::ApiOptions::base` puts every route, the OpenAPI document's paths and `admin::Common`'s module
+  under `/name/`, while `/health`, `/ready` and any route with `admin::RouteOptions::at_root` stay at the listener's root;
+  `http::StaticSiteOptions::page` (`http::SitePage`: `base`, `placeholder`, `reserved`, `missing`) answers one page for every
+  path under the base that no route takes, a dotted deep link included, with a 307 from the base without its last slash;
+  `http::Router::add_last` is the place it takes; `http::RouteOptions::accept` limits a route to requests that name its
+  media type, with `Vary: Accept` on every answer there; `dot_names`, on both `RouteOptions`, reads the names `~`, `~.` and
+  `~..` as the empty name, `.` and `..`. A base that is not one throws at the start. A site with `spa_fallback` and no
+  `page` is as before. See docs/guide/admin.md.
+- The admin kit guards a change of a merged object: `admin::Call::if_held(held)`, beside `if_match`. A request
+  without `If-Held` goes on; one whose `If-Held` names another version than the node holds is answered 412
+  `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. An `If-Match`
+  that names a tag is refused there, 400 `invalid`, with a message that names `If-Held`: a merged object cannot keep
+  what it asks. A preflight's
+  `Access-Control-Allow-Headers` is now `Authorization, Content-Type, If-Match, If-Held`. An addition: nothing
+  that built before changes.
+- The admin kit answers a merged write that fewer members hold than it sought: `admin::Call::respond_spread(status,
+  body, spread)`, with `admin::Spread{held, sought}`. The write succeeded; the answer says how far it has gone in the
+  header `Tir-Spread: held=<n>, sought=<m>`, which CORS exposes, and in a body field `"spread": {"held", "sought"}`.
+  A route that answers 204 answers 200 when short, since a 204 has no body. Held by all it sought, a write is
+  answered as before, with neither. An addition: a route that does not call it is unchanged but for the exposed header.
 - NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
   A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
   `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and
@@ -32,6 +64,22 @@
 - Changed: `Identity::derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`, announced as
   going in 0.16.0, stay through 0.16.x, so a hosted store can still open state sealed under them until it has
   re-sealed. They are for reading existing state only.
+- NOTICE, wire, beside the schedule's: the register forward gains kind 5, `forget_if_absent`. Forwarding is new in
+  0.16.0 and a 0.15 node takes no forward at all, so no released node is affected; a forward of kind 5 reaches only
+  0.16.0 members, which decode it.
+- Added, as Ath asked: `agree::Registers::forget_if_absent(name, ...)` and `agree::RegisterOp::forget_if_absent(name)`
+  (kind 5 on the forward's wire), a forget that deletes the name only when it holds no value, and otherwise
+  declines with the value that stands in `Outcome::values`. A lock released by a clear and then a forget could
+  have the plain forget bury a lock another node took between the two; the conditional forget leaves it. Made
+  twice it deletes no value, so a forwarded one moves on from a silent member as a compare-and-set does. A
+  transaction's lock declines it as it does `forget`. See docs/guide/transactions.md.
+- Fixed, Aonbharr's finding: a node that waits says why once. A node of a cluster not yet founded tries the roster's
+  steps and the read of its agreed sequence every retry for as long as it runs, and each try wrote a line: two a
+  second, about 32 MB a node in seventeen hours. Now `placement::RosterDriver` says a step's reason once and again
+  only when the reason changes, and `placement::ServedGate` does the same for the read; the tries go on as
+  before, and `standing()` and `refused()` keep the newest reason. Each of those lines also ended in nothing: a
+  change forwarded from outside a slot's set, or a page of its names, named the last member's refusal, and a set
+  with no member has none. `agree::Registers::apply()` and `names()` now answer that no node serves the slot yet.
 - Fixed, Dagda's finding: a gossiped node record carries no signature and the roster kept the copy with the
   highest stamp, so a member, or a node whose clock once ran ahead, could pin another node's record (its address,
   adverts and failure domain) with a far-future stamp until the owner's wall passed it, and the roster file kept

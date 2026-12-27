@@ -2583,15 +2583,17 @@ TEST(Simulation, TheFastPathIsTakenUncontendedAndLeftWhenContended) {
   EXPECT_EQ(decode(after.result), 5u);
 }
 
-// A replica that could not take one commit is not left behind by the fast path: the others decide without it and nothing
-// falls back, so once it answers again, refusing a base it never had, the change after that must reach it. Of two, the
-// first decides alone; of three, any two do.
+// A replica that could not take one commit is not left behind by the fast path: the others decide without it, and once it
+// votes again, refusing a base it never had, the change after that reaches it, whether its refusal comes before the
+// commit or after. While it takes no votes it costs the others nothing: they stay on the fast path. Of two,
+// the first decides alone; of three, any two do.
 TEST(Simulation, AReplicaThatMissedACommitIsReachedAgainByLaterChanges) {
-  for (const size_t size : {size_t{2}, size_t{3}}) {
-    SCOPED_TRACE(size);
-    World world(5);
-    Cluster cluster(world, size, NetworkFaults{});
+  for (uint64_t seed = 1; seed <= 40; ++seed) {
+    SCOPED_TRACE(seed);
+    World world(seed);
+    const size_t size = 2 + seed % 2;
     const size_t last = size - 1;
+    Cluster cluster(world, size, NetworkFaults{});
     const auto increment_once = [&] {
       std::optional<agree::Outcome> out;
       cluster.agreement(0).change(Cluster::space, counter_slot, {agree::Name{'c'}}, cluster.ids(), Cluster::genesis_version, increment(), {}, 2000ms,
@@ -2609,16 +2611,27 @@ TEST(Simulation, AReplicaThatMissedACommitIsReachedAgainByLaterChanges) {
     ASSERT_EQ(held(last), std::optional<uint64_t>(1));
 
     cluster.store(last).set_ready(false);
-    ASSERT_TRUE(increment_once().committed);
-    ASSERT_EQ(held(0), std::optional<uint64_t>(2));
+    for (int i = 0; i < 3; ++i) {
+      const auto without = increment_once();
+      ASSERT_TRUE(without.committed) << without.why;
+      EXPECT_TRUE(without.fast) << "a replica that takes no votes cost a round";
+    }
+    ASSERT_EQ(held(0), std::optional<uint64_t>(4));
     ASSERT_EQ(held(last), std::optional<uint64_t>(1)) << "it took a change while it could not vote";
 
     cluster.store(last).set_ready(true);
-    // The first may be the one that finds it behind; the second reaches it.
-    ASSERT_TRUE(increment_once().committed);
-    ASSERT_TRUE(increment_once().committed);
-    EXPECT_EQ(held(0), std::optional<uint64_t>(4));
-    EXPECT_EQ(held(last), std::optional<uint64_t>(4)) << "left behind while it votes and answers";
+    // The first finds it behind; the second goes the full way and reaches it; the third is one round again, and there too.
+    const auto found = increment_once();
+    ASSERT_TRUE(found.committed) << found.why;
+    const auto reached = increment_once();
+    ASSERT_TRUE(reached.committed) << reached.why;
+    EXPECT_FALSE(reached.fast);
+    EXPECT_EQ(held(0), std::optional<uint64_t>(6));
+    EXPECT_EQ(held(last), std::optional<uint64_t>(6)) << "left behind while it votes and answers";
+    const auto after = increment_once();
+    ASSERT_TRUE(after.committed) << after.why;
+    EXPECT_TRUE(after.fast);
+    EXPECT_EQ(held(last), std::optional<uint64_t>(7));
   }
 }
 
