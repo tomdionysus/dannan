@@ -1794,6 +1794,9 @@ once they are on apt.
   - Added in the writing: a node that lost its disk asks under incarnation 1 and is refused `retired`; it then fetches the chain from the
     member that refused it, which shows it the number to ask under. Reason: it could otherwise never come back under its id.
   - Its break rounds are ba1 to ba8 in build/chain-breaks.sh; jo3, jo5, ja2, le1 and le4 there were renewed for the changed code.
+  - On whole nodes: `SimClusterList.AMemberRetiredWhileItWasCutOffComesBackByItself`, `SimClusterList.AMemberThatLeftStaysOutOverARestart`,
+    and `NodeOperator.TheToolBringsBackANodeThatLeft`, which is also the tool's and the route's test of `join` (rounds nd2 to nd4).
+    NEXT: build and run all of it (nothing of the standing down, the join or the coming back has been compiled), then the break rounds.
 - **The operator's `join` (2026-12-27, to be told to the coordinating session with step 2).** It names a peer in reach by its address and
   makes the joiner ask that peer's founding, in place of any asked before, with a warning that names the one asked before. Reason: the
   joiner waits "until told which", and a second asker beside it could ask two foundings at once. A join that ends well answers
