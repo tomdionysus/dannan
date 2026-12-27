@@ -4,15 +4,35 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Administrators kept by the cluster, `UserStore` and the kit's routes (2026-12-27)
+
+One squash onto develop, 0b4bde6e, from feature/user-store (c47931c1). Decisions of 2026-12-26 hold the reasons; docs/guide/admin.md says how a
+host takes it. Gate: every test seen red, whole suite 3441 of 3441, docs target green after the comment on `max_user_value`. The served
+gate's mend, in files this does not touch, was merged in after that suite: hosted CI is the first run of the two together. By reading alone:
+the wiping of a request's body (`append_wiped`, `wipe` in api.cpp) and the IPv4-mapped loopback in `plain()`.
+
+## The history rewritten, on GitHub (2026-12-27)
+
+The maintainer's order: machine names, private addresses and user paths taken out of `TODO/ACTIVE.md` in every commit and
+out of one commit message; the commit addresses were right already. 131 branches and 4 tags moved (0.14.0, 0.14.1, 0.14.2, 0.15.0), 26 branches and 35 tags did not; 3192
+commits before and after; nothing deleted. GitHub matches the rewritten copy ref for ref. Gate, from the rewritten tree before the push:
+whole suite 3338 of 3338, docs target green. NOT reached: GitHub's own refs of two closed pull requests. The forge waits for the
+coordinating session's word.
+
+## A space served after the gate adopted the agreed sequence recovers (2026-12-27)
+
+One squash onto develop, dec2e328, from feature/served-recover-deadline (d044b458). Its message holds the invariant; (s1), recovery's own
+deadline, is in it. Gate: every break red where meant, whole suite 3347 of 3347, docs target green, on the same code.
+
 ## `no_space_named`, a new refusal reason (2026-12-27)
 
-Asked by Dagda, 13fc7162 on develop: an object put that names neither its heads space nor grace only is refused by this name, the
+Asked by Dagda, 130851d2 on develop: an object put that names neither its heads space nor grace only is refused by this name, the
 last of `cluster::Reason`. Gate: the contract tests red without it (2 as meant), 56 of 56 with it (build/nospace-red.log,
 build/nospace-green.log); no whole suite here, hosted CI run 52042602034 is its first.
 
 ## A restored node recovers by those that answer, a lone one on its operator's word (2026-12-27)
 
-One squash onto develop, bd474f1c, from feature/lone-genesis-recover (ca07fe60). Its message holds the invariant.
+One squash onto develop, f84d4f5f, from feature/lone-genesis-recover (587016e7). Its message holds the invariant.
 - What: a node whose agreement store was lost never counts itself in its catching-up read, so a set of two recovers from its
   one peer; a node with nobody to ask recovers only on `RecoverOptions{.alone}` or `cluster.agree.recover_alone`; the mark
   `state/roster-kept`, durable before the roster store's first keep, tells a lost store from a new one; a recovering node's
@@ -22,16 +42,16 @@ One squash onto develop, bd474f1c, from feature/lone-genesis-recover (ca07fe60).
 
 ## The simulated network ends the calls of a route closed on silence (2026-12-27)
 
-One squash onto develop, 5c3ff092, from feature/split-heal-time (a87c7fd8). Tests only.
+One squash onto develop, d812f818, from feature/split-heal-time (b9412650). Tests only.
 - What: the slow heal after a short split, (g6), was the simulator's: it left the calls waiting on a closed route to hang for
   the 30 s exchange budget. The real client ends them at once, and has a test for it now.
 - Gate: whole suite 3315 of 3315 (build/g6-suite.log) before develop was merged in, then the simulator tests 197 of 197
   (build/g6-merged.log). Heals: 27.3 to 27.5 s without the mend, 567 to 594 ms with it, at ten seeds.
-- Not done: no whole suite was run here on this and the recovery together; hosted CI on 5c3ff092 is the first.
+- Not done: no whole suite was run here on this and the recovery together; hosted CI on d812f818 is the first.
 
 ## A replica the fast path left behind is brought up (2026-12-27)
 
-One squash onto develop, 665f64b3, from feature/fast-path-behind (673185cf).
+One squash onto develop, 34bf882b, from feature/fast-path-behind (2a01a0b2).
 - What: a replica that refuses a fast accept because it is behind sends the next change of those names the full way.
 - How old: the test is red on develop without the mend at every seed with three replicas, so the fault is not of the
   deciding half. It is a known fault of the 0.15 line, and has no 0.15 patch: the next release carries the mend.
@@ -40,14 +60,14 @@ One squash onto develop, 665f64b3, from feature/fast-path-behind (673185cf).
 
 ## The admin kit's short spread, and a page under a base (2026-12-26)
 
-Two squashes onto develop, a9d56ab1 from feature/admin-spread (73838a4d) and 3a79792a from feature/page-base (0e07cb2c).
+Two squashes onto develop, 52085748 from feature/admin-spread (88c5b710) and 0650a806 from feature/page-base (7dbc96ab).
 - What, the spread: `admin::Call::respond_spread(status, body, Spread{held, sought}, headers)`, the header `Tir-Spread` (among
   the CORS exposed ones) and the body's `spread`; a tag in `If-Match` on a merged object is `400 invalid`, naming `If-Held`
   (`*` names no version and goes on).
 - What, the base: `http::Router::add_last`; `http::RouteOptions::accept` (named types only) and `dot_names`;
   `http::StaticSiteOptions::page`, a `SitePage{base, placeholder, reserved, missing}`; `admin::ApiOptions::base` and
   `admin::RouteOptions::at_root`, health and ready staying at the root. A site without `page` looks files up as before.
-- Gate (release build, one build machine, at 0e07cb2c, which holds both): 443 of 443 named tests, then the whole suite once,
+- Gate (release build, one build machine, at 7dbc96ab, which holds both): 443 of 443 named tests, then the whole suite once,
   3271 of 3271 PASSED. Three rounds of deliberate breaks over the named tests: 7, 11 and 19 FAILED, among them the tests of
   what each round broke; every break changed its file, and the files were put back (build/kit-breaks.log).
 - Not done: the branch was made before the cluster contract's headers landed, which touch none of its code files; hosted CI
@@ -63,7 +83,7 @@ Two squashes onto develop, a9d56ab1 from feature/admin-spread (73838a4d) and 3a7
 
 ## The second contract's first headers: build step 0 (2026-12-26)
 
-One squash onto develop from feature/contract-2 at a850f56d. Headers only, nothing that built before changes.
+One squash onto develop from feature/contract-2 at d480f30e. Headers only, nothing that built before changes.
 - What: `dannan/cluster/`: `founding.h`, `list.h`, `cluster.h` (the Cluster, Clock and Operator ports), `reason.h`,
   `standing.h`, `registers.h`, `transaction.h`, `handover.h`, `store.h`; `dannan/test/cluster_contract_test.cpp` holds
   the headers' own logic and a fake of every port.
@@ -77,7 +97,7 @@ One squash onto develop from feature/contract-2 at a850f56d. Headers only, nothi
 
 ## A waiting node says why once (2026-12-26)
 
-One squash onto develop (7a90b3a6) from feature/quiet-waiting at c6558397: Aonbharr's report, Dannan's defect, a
+One squash onto develop (60208349) from feature/quiet-waiting at 226a30e2: Aonbharr's report, Dannan's defect, a
 live fix.
 - What: a node of a cluster not yet founded wrote two lines a second for as long as it ran (about 32 MB a node in
   seventeen hours), each ending in an empty reason. `placement::RosterDriver` now says a step's reason once and
@@ -90,16 +110,16 @@ live fix.
   `ServedGate.AReadThatKeepsFailingSaysWhyOnceAndAgainOnlyWhenTheReasonChanges`,
   `Registers.AForwardedChangeWhereNoNodeServesTheSlotSaysSo`, `Registers.APageOfNamesWhereNoNodeServesTheSlotSaysSo`.
 - Gate (release build, whole suite, one build machine, run once over this branch merged with
-  feature/admin-if-held at d13f75d2): build 0, docs 0, 3252 PASSED and 1 FAILED of 3253. The one,
+  feature/admin-if-held at 35bc6b2a): build 0, docs 0, 3252 PASSED and 1 FAILED of 3253. The one,
   `AdminSignOnCors.ThePreflightOfTheRouteAllowsItsPostAndItsDelete`, pinned the kit's list of allowed headers without
-  `If-Held`; the expected list was corrected (526ebcc0, that line alone) and the tests of the kit and of this mend
+  `If-Held`; the expected list was corrected (ea985726, that line alone) and the tests of the kit and of this mend
   run again by name: 403 PASSED, 0 FAILED. The whole suite was not run again here; hosted CI runs it on the push.
 - Not done: the driver's found step itself goes at build step 2 (a node never founds by itself); sanitizers are
   hosted CI's.
 
 ## The admin kit's `If-Held` (2026-12-26)
 
-One squash onto develop (d422d63c) from feature/admin-if-held at 526ebcc0: the guard a cut-off node can check,
+One squash onto develop (5f86e0c9) from feature/admin-if-held at ea985726: the guard a cut-off node can check,
 for merged objects, beside `If-Match`.
 - Tests first: red against the stub 4 FAILED; green `AdminApi.*` 66 PASSED; docs/guide/admin.md and the changelog
   say what it does.
@@ -110,7 +130,7 @@ for merged objects, beside `If-Match`.
 
 ## A forget that leaves a value alone: `forget_if_absent` (2026-12-26)
 
-One squash onto develop from feature/conditional-forget at 43f5d584: (g4), Ath's ask, the third of the three fixes
+One squash onto develop from feature/conditional-forget at 41e8b416: (g4), Ath's ask, the third of the three fixes
 parked at the stop (the maintainer, 2026-12-25: into 0.16.0; 2026-12-26: "Land them first").
 - What: `agree::Registers::forget_if_absent(name, ...)` and `agree::RegisterOp::forget_if_absent(name)` (kind 5 on
   the forward's wire): a forget that deletes the name only when it holds no value, and otherwise declines with the
@@ -124,13 +144,13 @@ parked at the stop (the maintainer, 2026-12-25: into 0.16.0; 2026-12-26: "Land t
   the plain forget (five fail for their reasons, the guard passes), and the coordinating session's extra case,
   a repeated conditional forget over a value written after the first, seen red against a second stub (the pass
   made unconditional: the repeat commits over the value). Forced by step, not by timing.
-- Gate at 43f5d584 (develop at 99e74785 merged in; develop has since gained plan text only): release build 0;
+- Gate at 41e8b416 (develop at 21815820 merged in; develop has since gained plan text only): release build 0;
   dannan_tests 3246 of 3246 (3240 and these six); docs clean. Sanitizers: hosted CI on the landing.
 
 
 ## Test callbacks that outlive what they touch: the rest (2026-12-26)
 
-One squash onto develop from fix/sim-outcome-lifetime at d84425cb: the second of the three fixes parked at the
+One squash onto develop from fix/sim-outcome-lifetime at 158e9037: the second of the three fixes parked at the
 stop. Test files only, `dannan/test/node_test.cpp` and `dannan/test/sim_nodes_test.cpp`; no library change.
 - What: since the cancellable schedule, an agreement call in flight when its Agreement goes is answered "the node
   is stopping" at once, on the caller's executor, so a completion can run during a fixture's teardown; a local
@@ -144,29 +164,29 @@ stop. Test files only, `dannan/test/node_test.cpp` and `dannan/test/sim_nodes_te
   ever, so a failing test hung; the opener and a guard that lets the held call go are now declared after the node.
 - Sanitizers on a build machine, whole suite: ASan plus UBSan 3240 of 3240, no report. The whole-suite TSan run
   there never finished (the machine went down twice in it); hosted CI runs TSan on the landing.
-- Gate at d84425cb (develop at 415e688f merged in; develop has since gained only the session-room test's change,
+- Gate at 158e9037 (develop at b9e80d6a merged in; develop has since gained only the session-room test's change,
   in another test file, and plan text): release build 0; dannan_tests 3240 of 3240; docs clean.
 
 
 ## The session-room test drains the write it took (2026-12-26)
 
-One squash onto develop from fix/session-room-drain at 004e8a2d: the first of the three fixes parked at the stop
+One squash onto develop from fix/session-room-drain at 070c642a: the first of the three fixes parked at the stop
 (the maintainer, 2026-12-26: "Land them first"). Test file only, `dannan/test/net_session_test.cpp`; no library
 change.
 - What: hosted TSan had gone red on develop (run 51845769834, x86-64) with a race in the SessionRoom test: a write
   the test had taken was still on its way to the test's hold when the test ended. The test now lets the taken
   write in, waits on the hold's condition until it has arrived, then releases it, so nothing the test took
   outlives what it touches. The other two SessionRoom tests take no write they do not wait for (by reading).
-- Red seen on a build machine, under TSan: with the write made late off the session's strand (e98c9f04; the
+- Red seen on a build machine, under TSan: with the write made late off the session's strand (bc3b04b8; the
   earlier device held the completion on the strand, so the pair's close queued behind it and the test could not
-  fail), the test's end FAILED 1 of 3 with the late-news message; with the drain (6382fa3d) PASSED 3 of 3, no
+  fail), the test's end FAILED 1 of 3 with the late-news message; with the drain (f3ed7bc4) PASSED 3 of 3, no
   sanitizer report in either run.
-- Gate at 004e8a2d, develop's tip merged in: release build 0; dannan_tests 3240 of 3240; docs clean.
+- Gate at 070c642a, develop's tip merged in: release build 0; dannan_tests 3240 of 3240; docs clean.
 
 
 ## (g3) The cancellable schedule, in 0.16.0 (2026-12-25)
 
-One squash onto develop, 92b859af, from feature/cancel-schedule at 86f0fbc5 (Kvasir's finding, ruled by the coordinating
+One squash onto develop, d481f743, from feature/cancel-schedule at 8ad2e5af (Kvasir's finding, ruled by the coordinating
 session 2026-12-24, widened 2026-12-25).
 - What: one type, `contract::Cancel`, returned by every schedule (`contract::Schedule`, `Agreement::Schedule`,
   `NodeConfig::schedule`, `WorkerPoolConfig::schedule`, `dannan::Time::after`). A Cancel is never empty, safe
@@ -188,14 +208,14 @@ session 2026-12-24, widened 2026-12-25).
   destroy cases): ASan plus UBSan 50 of 50, TSan 50 of 50, no report. After-end counts over 2087 crashes in 698
   clusters: 0 in all but two, at most 2; max_after_end 16.
   CORRECTED 2026-12-25: both were FILTERED runs on that 50-test set, not the whole suite, so (g3) had no
-  whole-suite sanitizer run before landing. Hosted asan then went red on the landing, 211b448b (run 51799279190,
+  whole-suite sanitizer run before landing. Hosted asan then went red on the landing, d8e31f0a (run 51799279190,
   LeakSanitizer at exit in SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound, a test outside the set); mended
   on fix/sim-outcome-lifetime. Whole-suite ASan+UBSan and TSan on develop follow, before (g4) lands.
-- Gate at 86f0fbc5, develop's tip merged in: dannan_tests 3240 of 3240; docs clean.
+- Gate at 8ad2e5af, develop's tip merged in: dannan_tests 3240 of 3240; docs clean.
 
 ## The owner's record and the stamp clamp, in 0.16.0 (2026-12-25)
 
-One squash onto develop, 48846a24, from feature/owner-record (Dagda's finding, ruled by the coordinating session
+One squash onto develop, 7d9b5322, from feature/owner-record (Dagda's finding, ruled by the coordinating session
 2026-12-24, narrowed 2026-12-25).
 - What: a gossiped or persisted record stamp is held to this node's wall plus `RosterLimits::stamp_tolerance`
   (one minute); the owner's own record, from its handshake or a push on its own connection, replaces a held copy
@@ -209,73 +229,73 @@ One squash onto develop, 48846a24, from feature/owner-record (Dagda's finding, r
 - The skew exception, bounded and forced: an owner whose clock runs ahead within the tolerance can have a stale
   handshake replace its newer gossip until this node's wall passes the held stamp. A member re-sending forged
   stamps is not stopped: owner-signed records, 0.17.0.
-- Gate at 0bdf3968: 3226 of 3226; docs clean.
+- Gate at 356d5c4b: 3226 of 3226; docs clean.
 
 ## Placement part 1, the agreed roster, in 0.16.0 (2026-12-25)
 
-One squash onto develop, f6613660, from feature/agreed-roster at 085c3ae5.
+One squash onto develop, c5c479ee, from feature/agreed-roster at 2b7ad2dc.
 
 - The agreed roster is the value of a roster space every node serves on disk and advertises (founding, joins,
   state, weight, failure domain, the encoding); the served-spaces record beside the node id; the served-spaces
   gate holding each served space's vote until the sequence agreed for this node allows it, wired into the node
   with Diagnostics::held_spaces; placement::RosterDriver founding, joining and placing until each holds.
-- Gate, once, on a build machine at develop's tip merged in (beb16f89): build clean, dannan_tests 3222 of 3222. The docs
-  step failed on two undocumented HeldSpace fields; documented in 085c3ae5 and the docs step alone run again,
+- Gate, once, on a build machine at develop's tip merged in (ccfe63fc): build clean, dannan_tests 3222 of 3222. The docs
+  step failed on two undocumented HeldSpace fields; documented in 2b7ad2dc and the docs step alone run again,
   clean. No test rerun.
 
 ## The admin stream idle test waits for the write's progress stamp, in 0.16.0 (2026-12-24)
 
-One squash onto develop, 79a043bd, from fix/admin-stream-progress (the coordinating session's ruling: fixed before part 1's gate).
+One squash onto develop, f5782c00, from fix/admin-stream-progress (the coordinating session's ruling: fixed before part 1's gate).
 
 - AdminApi.AStreamsIdleRunsFromItsWritesLastProgress failed once in 3221: one send can hand the client all it takes before that
   write's completion stamps progress (http/server.cpp:404), and the second move queued the idle wait first. The product is right:
   progress is the server's write completion, so a stalled server never looks live; the test read the client's take as progress.
 - AClientsTakeIsNotTheWritesProgress forces it: both server threads held once the write waits, two moves around a 4 KiB take, the
   stream ends every time. The idle test checks the first move fires no wait, then awaits the server's next clock reading, the stamp.
-- AdminApi.* once on a build machine at e105cb11: 63 of 63. Test-only; part 1's gate covers the whole suite.
+- AdminApi.* once on a build machine at e79044f7: 63 of 63. Test-only; part 1's gate covers the whole suite.
 
 ## agree::FileStore, a durable acceptor store (placement, part 0), in 0.16.0 (2026-12-24)
 
-One squash onto develop, d8cd16e4, from feature/file-store (TODO/2026-12-24-placement.md, part 0; the maintainer's "Go, part 0 first").
+One squash onto develop, e0d4aac8, from feature/file-store (TODO/2026-12-24-placement.md, part 0; the maintainer's "Go, part 0 first").
 
 - `agree::FileStore`: an acceptor store over the file system port. A log synced before every keep is answered, a snapshot past `snapshot_after`,
   read back at start so a restarted node votes at once. A cut last record is dropped; a corrupt one with more after it, or a corrupt snapshot,
   leaves it not ready until caught up; a failed write or sync stops it voting. `MemoryStore` gains `keep_now`, `held_now`, `restore` and `image`.
-- Red on a build machine, on a stub: 7 tests failed, then a segfault where two tests indexed an empty log; those were guarded (faf48d00) so a stub
+- Red on a build machine, on a stub: 7 tests failed, then a segfault where two tests indexed an empty log; those were guarded (3f6b8ce3) so a stub
   fails them cleanly. Green 53 of 53 on FileStoreTest.* and MemoryStore*.
-- Gate on a build machine, at b365a5f5, an incremental build in the kept tree: build 0, dannan_tests 3150 passed, none failed, docs 0. b365a5f5 is what landed, outside TODO.
+- Gate on a build machine, at 1ba3a5c3, an incremental build in the kept tree: build 0, dannan_tests 3150 passed, none failed, docs 0. 1ba3a5c3 is what landed, outside TODO.
 
 Docs: CHANGELOG, guide/founding.md, the header's contract.
 
 ## custody_created, a host told when a node's key custody is made (Manannan's ask, Dagda's backing), in 0.16.0 (2026-12-24)
 
-One squash onto develop, 098c2934, from feature/custody-created (the maintainer, via the coordinating session: "Into 0.16.0").
+One squash onto develop, 4977d19b, from feature/custody-created (the maintainer, via the coordinating session: "Into 0.16.0").
 
 - `supervise::ProgramSpec::custody_created`: called once with the node id when `--init-custody` has made the node's key custody, never on
   `--show-identity` or a start, so a host founds its stores fresh when the node is new. If it throws, the program exits 1 and keeps the custody.
-- Red: both new tests red on a stub (declared, not called); the refusal and the passphrase case followed. Green with 382b1726.
-- Gate on a build machine, at d5e13a18, an incremental build in the kept tree: build 0, dannan_tests 3135 passed, none failed, docs 0. ci.sh check 0. d5e13a18 is what landed,
+- Red: both new tests red on a stub (declared, not called); the refusal and the passphrase case followed. Green with 1d514224.
+- Gate on a build machine, at cd5033b3, an incremental build in the kept tree: build 0, dannan_tests 3135 passed, none failed, docs 0. ci.sh check 0. cd5033b3 is what landed,
   outside TODO.
 
 Docs: CHANGELOG, guide/settings.md, upgrading.md, the header's contract.
 
 ## A relaxed groups list keeps the hybrid in a tuple of its own, in 0.16.0 (2026-12-24)
 
-One squash onto develop, 174d814b, from fix/tls-groups-list (Louhi's finding, Ilmarinen's reading). In an OpenSSL 3.5 groups
+One squash onto develop, 6bc13dbb, from fix/tls-groups-list (Louhi's finding, Ilmarinen's reading). In an OpenSSL 3.5 groups
 list a ':' joins one tuple, within which a server takes whichever group the caller sent a key share for; so
 "X25519MLKEM768:X25519:P-256" gave a hybrid-capable caller whose share was X25519 the classical group. No non-test path
 had such a list (the Suite's groups are the hybrid alone); the test fixture `classical_tuning()` did.
 
 - The fixture's list is "X25519MLKEM768/X25519:P-256"; TlsPolicy.AHybridCapableCallerGetsTheHybridFromAMixedList.
 - `crypto::TlsAlgorithms::groups` and `listen::TlsTuning::groups` say what '/' does and why.
-- Red: on the test's commit 30b098f9, the fixture's list still "X25519MLKEM768:X25519:P-256": TlsPolicy.AHybridCapableCallerGetsTheHybridFromAMixedList red (a caller whose share is X25519 got X25519), 8 others of TlsPolicy.* green (build/tlsred.log); at 5335c4d5 green, 58 of 58 of TlsPolicy, StreamConnector, StreamListener and *Tls* (build/tlsgreen.log).
-- Gate on a build machine, at f425c2a8: build 0, dannan_tests 3133 passed, none failed, docs 0. ci.sh check 0. f425c2a8 is what landed, outside TODO.
+- Red: on the test's commit 6c0cb902, the fixture's list still "X25519MLKEM768:X25519:P-256": TlsPolicy.AHybridCapableCallerGetsTheHybridFromAMixedList red (a caller whose share is X25519 got X25519), 8 others of TlsPolicy.* green (build/tlsred.log); at fd2a6876 green, 58 of 58 of TlsPolicy, StreamConnector, StreamListener and *Tls* (build/tlsgreen.log).
+- Gate on a build machine, at 2c7f1f02: build 0, dannan_tests 3133 passed, none failed, docs 0. ci.sh check 0. 2c7f1f02 is what landed, outside TODO.
 
 Docs: CHANGELOG, guide/nodes.md, suite.h, certificates.h.
 
 ## The accept-pause tests onto a seam, in 0.16.0 (2026-12-24)
 
-One squash onto develop, 8caec515, from fix/accept-pause-seam (agreed with the coordinating session after hosted run
+One squash onto develop, 505175bd, from fix/accept-pause-seam (agreed with the coordinating session after hosted run
 51566130618 was red in deb (arm64) on ServerWaits.AnAcceptPauseEndsOnTheStepOfItsTime alone: its sign of the pause,
 one more watch on the stepped clock, was shared with the handshake bound admit() starts, and descriptor exhaustion is
 process-wide, so an accept that succeeded could pass the wait. Not a server fault).
@@ -283,64 +303,64 @@ process-wide, so an accept that succeeded could pass the wait. Not a server faul
 - `ServerOptions::accept_fault`, for tests: asked after each accept that succeeded, its error taken as the accept's own.
 - Both accept-pause tests fail the next accept through it and assert the pause's own watch, `pre_auth()==0`, before
   the step; the first also that the failed connection was closed. The `Exhausted` helper is gone.
-- Red: on the tests' commit 4e0e2b4d, the option declared and unused: both accept-pause tests red (AnAcceptPauseEndsOnTheStepOfItsTime 30097 ms, the failed connection kept; StopEndsAnAcceptPauseOnAClockThatNeverMoves 4 ms, pre_auth 1 at the watch), 16 others of ServerWaits.*:Server.* green (build/seamred.log); green 18 of 18 at a6c7b06e (build/seamgreen.log).
-- Gate on a build machine, at 3678161e: build 0, dannan_tests 3132 passed, none failed, docs 0. ci.sh check 0. 3678161e is what landed, outside TODO.
+- Red: on the tests' commit 1cde13d2, the option declared and unused: both accept-pause tests red (AnAcceptPauseEndsOnTheStepOfItsTime 30097 ms, the failed connection kept; StopEndsAnAcceptPauseOnAClockThatNeverMoves 4 ms, pre_auth 1 at the watch), 16 others of ServerWaits.*:Server.* green (build/seamred.log); green 18 of 18 at 3711c454 (build/seamgreen.log).
+- Gate on a build machine, at b65eaafd: build 0, dannan_tests 3132 passed, none failed, docs 0. ci.sh check 0. b65eaafd is what landed, outside TODO.
 
 Docs: CHANGELOG, server.h.
 
 ## The admin kit's asks: the error table, the handler checks, OpenAPI, HEAD and the manifest 404, in 0.16.0 (2026-12-24)
 
-One squash onto develop, 9fec587b, from feature/admin-kit-asks (the maintainer, asked by question: each "in 0.16.0").
+One squash onto develop, bec00dab, from feature/admin-kit-asks (the maintainer, asked by question: each "in 0.16.0").
 
 - Aonbharr's error table: the codes `internal`, `no_majority` and `short_of_majority`, and evidence on `error_json`, `Call::refuse` and `Api::refuse`.
 - Anghammarad's per-request checks: `Call(service)`, `has_scope`, `demand_scope`, `demand_step_up`.
 - OpenAPI: `RouteOptions` `parameters`, `request_body`, `responses`, `item_schema` (a list's page typed by its item), `ApiOptions::schemas`.
 - HEAD beside GET: `RouteOptions::head`, registered in `install()`; on /health, /ready, the manifest, whoami, node, cluster and openapi.json.
 - A service with no admin plugin answers its manifest 404 (`not_found`, "this service has no admin plugin"), Cache-Control no-cache.
-- Red: on the frozen stubs (6097bc79), filter Admin*: 12 failed, every one a new test, 332 passed (build/kitred.log); green on the code, 344 of 344 (build/kitgreen.log). The green run found a broken initialiser in the list's page schema, rewritten before the gate (6ae88615).
-- Gate on a build machine, at 6ae88615, an incremental build in the kept tree: build 0, dannan_tests 3132 passed, none failed, docs 0. ci.sh check 0. 6ae88615 is what landed,
+- Red: on the frozen stubs (6097bc79), filter Admin*: 12 failed, every one a new test, 332 passed (build/kitred.log); green on the code, 344 of 344 (build/kitgreen.log). The green run found a broken initialiser in the list's page schema, rewritten before the gate (3cf42fce).
+- Gate on a build machine, at 3cf42fce, an incremental build in the kept tree: build 0, dannan_tests 3132 passed, none failed, docs 0. ci.sh check 0. 3cf42fce is what landed,
   outside TODO.
 
 Docs: CHANGELOG, guide/admin.md, upgrading.md.
 
 ## How a transaction that did not commit ended, and who took a committed one's decide (Epona's and Kvasir's asks), in 0.16.0 (2026-12-24)
 
-One squash onto develop, 7b9d70c9, from feature/txn-ended-kind (the maintainer, asked by question: "0.16.0, both").
+One squash onto develop, e0945b82, from feature/txn-ended-kind (the maintainer, asked by question: "0.16.0, both").
 
 - `agree::TxnEnded` (`none`, `refused`, `aborted`, `unreached`, `unknown`) in the new field `TxnOutcome::ended`, carried into `agree::Outcome::ended`
   by `Registers::transact`; `why` unchanged. Local to the node that began the transaction: nothing sent, no wire change.
 - `TxnOutcome::accepted`, `refused`, `silent`: the acceptors of the round that decided the record, told on a commit and on an unknown commit, empty
   otherwise; `Transaction::commit` answers them; `Registers::transact` fills `Outcome`'s lists, empty for a committed transaction before. Guards alone:
   the lists are the checks' taken together. Both structs grow at their end.
-- Red, on a Pi: at 838e2aed (tests, field declared and unset) 24 failed across GuardedEnded, TransactEnded, RegistersTxnEnded and Stepwise, 96 passed
-  (build/txn-red-ended.log); at 5b6458c8 (tests, lists declared and empty) 11 of 12 failed across GuardedEvidence, Stepwise, TransactEvidence and
+- Red, on a Pi: at a1cf45dc (tests, field declared and unset) 24 failed across GuardedEnded, TransactEnded, RegistersTxnEnded and Stepwise, 96 passed
+  (build/txn-red-ended.log); at 3024ae0b (tests, lists declared and empty) 11 of 12 failed across GuardedEvidence, Stepwise, TransactEvidence and
   RegistersTxnEvidence (build/txn-red2.log). The five new tests green on those commits are the cases an unset kind or empty lists already answer: the two
   `ACommittedOneAndADeclinedOneSayNoKind` and the three `...NamesNobody` (build/txn-all-new.txt against build/txn-failed.txt).
-- Gate on a build machine, at 9583133e, an incremental build in the kept tree: build 0, dannan_tests 3120 passed, none failed, docs 0. ci.sh check 0. 9583133e is what landed,
+- Gate on a build machine, at 40a4ffd4, an incremental build in the kept tree: build 0, dannan_tests 3120 passed, none failed, docs 0. ci.sh check 0. 40a4ffd4 is what landed,
   outside TODO. The gate was the branch's green.
 
 Docs: CHANGELOG, guide/transactions.md, upgrading.md, agreement.h's contracts.
 
 ## A libFuzzer build instruments every Dannan target (Epona's finding), in 0.16.0 (2026-12-24)
 
-One squash onto develop, ddd82752, from fix/fuzz-instrument.
+One squash onto develop, 3c594100, from fix/fuzz-instrument.
 
 - Under a compiler with libFuzzer, every Dannan target builds with `-fsanitize=fuzzer-no-link,address,undefined`; each
   fuzz binary links libFuzzer's main. `DANNAN_SANITIZE=thread` is refused beside it. C targets take the flags only
   when the C compiler accepts them (the vendored SHA-1 under GCC as C builds uninstrumented, with a status line).
 - Proof on a build machine (build/fuzz-proof.log, build/fuzz-proof-after.log): dannan_fuzz_records under clang 19,
-  seed 1, 50000 runs from an empty corpus: cov 87 before (4d78f2b8), 382 after. A read planted one byte past the
+  seed 1, 50000 runs from an empty corpus: cov 87 before (d4c6ec5e), 382 after. A read planted one byte past the
   input in `net::decode_interest`, in scratch copies only: unreported before; after, ASan heap-buffer-overflow at
   fanout.cpp:78. The proof found a fault in the mend's first version (GCC as C refused `fuzzer-no-link`), mended in
-  35988bbe and shown building in the same run.
-- Gate on a build machine, at 71e2e7f9, an incremental build in the kept tree: build 0, dannan_tests 3078 passed, none failed, docs 0. ci.sh
-  check 0. 71e2e7f9 is what landed, outside TODO.
+  ee6ea20e and shown building in the same run.
+- Gate on a build machine, at feb1b315, an incremental build in the kept tree: build 0, dannan_tests 3078 passed, none failed, docs 0. ci.sh
+  check 0. feb1b315 is what landed, outside TODO.
 
 Docs: CHANGELOG, building.md.
 
 ## The admin kit's password sign-on (Dannan kit, the maintainer's ruling), in 0.16.0 (2026-12-24)
 
-One squash onto develop, c9ec9fd3, from feature/admin-password-sign-on (TODO/2026-12-23-admin-password-sign-on.md, the design note, read by the coordinating session).
+One squash onto develop, 9aaf3e0a, from feature/admin-password-sign-on (TODO/2026-12-23-admin-password-sign-on.md, the design note, read by the coordinating session).
 
 - `admin::PasswordSignOn` (`dannan/admin/sign_on.h`): `POST /session`, `DELETE /session`; a `dss_` session token resolved as the Api's `Verifier`, acr
   `urn:dannan:acr:password`. `admin::UserStore`, `users_from`, `make_user`, `admin::FirstOf`, and `dannan-admin user`.
@@ -348,31 +368,31 @@ One squash onto develop, c9ec9fd3, from feature/admin-password-sign-on (TODO/202
   listener is a WARN per connection, or refused with `refuse_plain`.
 - Reds: on a stub, filter Admin*:ReachPaths*:Session.*, 387 ran, 217 red across the twelve sign-on suites (build/pair-red3.log); the stub-passes by
   design accepted by the coordinating session. Greens 386 of 387; the one red was the test's own (no step past the per-name back-off), mended in the
-  test (584b93fc), then 387 of 387 (build/pair-green2.log).
+  test (15cf93b4), then 387 of 387 (build/pair-green2.log).
 - **One test alone guards step-up:** under a scratch break letting a held `<service>:admin` skip step-up, only
   `AdminApi.AnAdminScopeDoesNotStandInForStepUp` was red (build/pair-owed.log).
 - The admin guide's timing keys named with their unit (`admin.deadline_ms`, `admin.transfer_ms`, `admin.stream_idle_ms`, `admin.stream_total_ms`),
   as told to Lir.
-- Gate on a build machine, at b8679f16, an incremental build in the kept tree: build 0, dannan_tests 3078 passed, none failed, docs 0. ci.sh check 0. b8679f16 is what landed,
+- Gate on a build machine, at c8a9954d, an incremental build in the kept tree: build 0, dannan_tests 3078 passed, none failed, docs 0. ci.sh check 0. c8a9954d is what landed,
   outside TODO.
 
 Docs: CHANGELOG, guide/admin.md, upgrading.md, the dannan-admin man page.
 
 ## The three hosted reds of the gate of four mended, in 0.16.0 (2026-12-24)
 
-One squash onto develop, e9ba7d47, from fix/hosted-reds (fix/dial-abort-sticky, fix/observe-failure-as-value and fix/clang-shadow merged; each mechanism
+One squash onto develop, bfc9e659, from fix/hosted-reds (fix/dial-abort-sticky, fix/observe-failure-as-value and fix/clang-shadow merged; each mechanism
 and its red accepted by the coordinating session before its mend).
 
 - release (arm64) and coverage: a dial's abort, from `stop()` or its own bound, was lost before the first stage or during the name's resolution. A dial
   now ends at once at its last stage, its bound or `stop()`; `ClientOptions::resolve` is the new seam. The bound's loss is in every release since the
-  first client step. Reds: the seven new ClientWaits tests red by name on 909a9746, 49 green (build/dial-red.log); green on the mend.
+  first client step. Reds: the seven new ClientWaits tests red by name on 99f15a95, 49 green (build/dial-red.log); green on the mend.
 - `Client.ACallHandleCancelsPromotesAndAborts` raced its own cancel against a loopback dial (red once on the mend's run): it now holds the name until the
   cancel has completed the call. Red by a scratch break making that order certain (build/cancel-break.log); then 56 of 56 on the filter.
 - tsan: `reach::observe_from` carries a failure's text as a value. Its witness is the hosted tsan job on `LevelZero.TheNextMoveUpWaitsForTheNodesTime`;
   `ReachPathsWaits.AnObservationSaysWhyItsHandshakeFailed` pins the reason carried (red under a scratch break dropping it), not its ownership.
 - clang: `Session::tell_rooms`'s capture renamed; a clang 19 compile on a Pi of the 21 changed sources, no warning.
 - **Coverage gap, stated:** the connect handler's check for an ended dial (client.cpp, the async_connect handler) has no test; no connect seam in 0.16.0.
-- Gate on a build machine, at 4dae9112, an incremental build in the kept tree: build 0, dannan_tests 2858 passed, none failed, docs 0. ci.sh check 0. 4dae9112 is what landed,
+- Gate on a build machine, at ff2828be, an incremental build in the kept tree: build 0, dannan_tests 2858 passed, none failed, docs 0. ci.sh check 0. ff2828be is what landed,
   outside TODO.
 - The witnesses for the hold: tsan green on LevelZero.TheNextMoveUpWaitsForTheNodesTime; coverage and release (arm64) green on
   ADialTimesOutOnTheClientsTime and StopEndsEveryWaitOnAClockThatNeverMoves; ASan green on
@@ -382,7 +402,7 @@ Docs: CHANGELOG, config.md, guide/delivery.md, upgrading.md.
 
 ## A failed start after prepare runs unprepare before the node goes (Hearth's reading), in 0.16.0 (2026-12-24)
 
-One squash onto develop, 972710f2, from fix/program-unprepare (placed in 0.16.0 by the coordinating session; the maintainer asked before it landed).
+One squash onto develop, fb2dabeb, from fix/program-unprepare (placed in 0.16.0 by the coordinating session; the maintainer asked before it landed).
 
 - The fault: `run_node_program` destroyed its Node with no step run when the start failed after `ProgramSpec::prepare` had returned, so what a binary
   built in prepare on the node's Context outlived it. An on_stop step exists only once the hosted root has been called.
@@ -390,19 +410,19 @@ One squash onto develop, 972710f2, from fix/program-unprepare (placed in 0.16.0 
   root is never called; what it throws is said on stderr and goes no further. `ProgramSpec` grows by the field.
 - Tests: `NodeProgram.AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes` (the probe's port held by the test, a route bound in prepare and
   unbound by its holder's destructor) and `NodeProgram.UnprepareIsNotCalledOnceTheHostHasRun`.
-- Red: the tests commit (f2fe1420, unprepare declared and not called) on the kept tree, filter `NodeProgram*`, once on a build machine: 1 of 17 failed,
+- Red: the tests commit (7d995af5, unprepare declared and not called) on the kept tree, filter `NodeProgram*`, once on a build machine: 1 of 17 failed,
   `AStartThatFailsAfterPrepareRunsUnprepareBeforeTheNodeGoes`: no `probe.unprepared`, and the probe ended by signal 7 (exit 135) on a plain release
   build, its route's holder destroyed after the node.
   `UnprepareIsNotCalledOnceTheHostHasRun` passes on that commit, as it must, so it was seen red by a scratch break in which the guard is never
   disarmed (never merged): filter `NodeProgram*`, once on a build machine, 1 of 17 failed, that test alone.
-- Gate on a build machine, at 97f4392e, an incremental build in the kept tree: build 0, dannan_tests 2848 passed, none failed, docs 0. ci.sh check 0. 97f4392e is what landed,
+- Gate on a build machine, at 066c25f3, an incremental build in the kept tree: build 0, dannan_tests 2848 passed, none failed, docs 0. ci.sh check 0. 066c25f3 is what landed,
   outside TODO.
 
 Docs: CHANGELOG, guide/settings.md, the header's contract.
 
 ## The store codec's chain call (Mimir's ask, with Dagda's), in 0.16.0 (2026-12-24)
 
-One squash onto develop, f2bcce7c, from feature/codec-chain (the maintainer, asked by question: "0.16.0, but design first"; the note, draft 2, accepted
+One squash onto develop, 3644f64e, from feature/codec-chain (the maintainer, asked by question: "0.16.0, but design first"; the note, draft 2, accepted
 by the coordinating session; Dagda's and Mimir's answers in it).
 
 - `agree::MemoryStore::Codec::chain(summary, length, delta)`: the summary and length a delta leaves, worked out without the value; nothing means it
@@ -413,39 +433,39 @@ by the coordinating session; Dagda's and Mimir's answers in it).
   and the space's name. A codec with chain and the default summary is refused at construction, by every store that takes the Codec.
 - The hold (the coordinating session's wording): no durable store keeps on chain alone. It lifts only when the fourth cause is closed (a delta the
   owner's maker got wrong, which today only an acceptor's apply at the keep stops), by a rule in 0.17.0's design or the owner's two-part argument.
-- Red: the tests commit (50807c68, the member declared and unused) on the gated tree, filter `MemoryStore*`, once on a build machine: 9 of 37 failed, the nine
+- Red: the tests commit (03e8b26e, the member declared and unused) on the gated tree, filter `MemoryStore*`, once on a build machine: 9 of 37 failed, the nine
   that need the code (eight of the chain fixture's and the refusal at construction); `ChainIsNotAskedWhereTheBaseIsNotHeld` passed, as it must.
   An eleventh test, `AChainWithNoApplyIsNeverAsked` (asked for by the coordinating session), passes on that commit too, so it was seen red by a
   scratch break that asks a chain with no apply (never merged): filter `MemoryStore*`, once on a build machine, 1 of 38 failed, that test alone.
-- Gate on a build machine, at 5b716627, an incremental build in the kept tree: build 0, dannan_tests 2846 passed, none failed, docs 0. ci.sh check 0. 5b716627 is what landed,
+- Gate on a build machine, at 41b4bec3, an incremental build in the kept tree: build 0, dannan_tests 2846 passed, none failed, docs 0. ci.sh check 0. 41b4bec3 is what landed,
   outside TODO. The gate was the branch's first compile and its green.
 
 Docs: CHANGELOG, upgrading.md, guide/transactions.md ("A delta kept without the value"), the headers' contracts.
 
 ## A service's admin scope passes its every route (the admin kit), in 0.16.0 (2026-12-24)
 
-One squash onto develop, 57a7fb25, from fix/admin-scope-includes (Tir Admin's contract, admin-api.md, "Scopes"; landed on its own after the gate of four,
+One squash onto develop, 0b629cc6, from fix/admin-scope-includes (Tir Admin's contract, admin-api.md, "Scopes"; landed on its own after the gate of four,
 the coordinating session's ruling).
 
 - A credential holding `<service>:admin` passes every route of that service's Api, whatever scope the route names. Before, a route's scope was matched
   exactly, so a person holding only admin was refused the read routes. No other scope includes another; another service's admin scope includes nothing
   here; `whoami` answers the scopes as granted. The rule is about a route's scope only: step-up (acr_values, max_age) is still asked of every principal.
 - The Verifier port, Verdict and Principal do not change. Lugh was told before it landed and its adapter is not crossed.
-- Red: each stage once on a build machine, filter `Admin*` (112 tests): the tests alone (c7a72d8f) 1 of 112 failed,
-  `AdminApi.TheServicesAdminScopeIncludesItsOtherScopes`; the rule broken to take the service's admin for any service's scope (49d08d78) 1 of 112
-  failed, `AdminApi.AnotherServicesAdminScopeIncludesNothingHere`; the branch (4f092a99) 112 of 112.
-- Gate on a build machine, at b35e669a, an incremental build in the kept tree: build 0, dannan_tests 2835 passed, none failed, docs 0. ci.sh check 0. b35e669a is what landed,
+- Red: each stage once on a build machine, filter `Admin*` (112 tests): the tests alone (a3facbf9) 1 of 112 failed,
+  `AdminApi.TheServicesAdminScopeIncludesItsOtherScopes`; the rule broken to take the service's admin for any service's scope (8a414cc8) 1 of 112
+  failed, `AdminApi.AnotherServicesAdminScopeIncludesNothingHere`; the branch (fd6add4b) 112 of 112.
+- Gate on a build machine, at 812c9671, an incremental build in the kept tree: build 0, dannan_tests 2835 passed, none failed, docs 0. ci.sh check 0. 812c9671 is what landed,
   outside TODO.
 
 Docs: CHANGELOG, guide/admin.md, the header's contract.
 
 ## The gate of four, working record to 2026-12-24 (landed, the four entries below)
 
-Moved from ACTIVE.md's "Resume here" when the gate of four landed. Gate: scratch/gate-three e1720487, once, incremental in the kept tree, build 0, 2832 of 2832, docs 0.
+Moved from ACTIVE.md's "Resume here" when the gate of four landed. Gate: scratch/gate-three 71dee3be, once, incremental in the kept tree, build 0, 2832 of 2832, docs 0.
 
   3. The timers with the relayed open, the wire version tests, the sweep's mend (below) and LLMS: **one gate**
      (Decisions), of
-     `scratch/gate-three` (build/three/wt-three, local; at e4683356 it holds the timers, the wire tests and LLMS
+     `scratch/gate-three` (build/three/wt-three, local; at 713242bb it holds the timers, the wire tests and LLMS
      from before the ceiling landed; now rebuilt, see Next). State, 2026-12-23 23:45Z:
      - Reds: the timers' seen (runs11 to runs13). The wire tests' **seen** (runs20, the forced control's own warning
        counted: 4 of 6 `WireVersions.*` failed, the four that count warnings; build/forced-red.txt written). The
@@ -453,25 +473,25 @@ Moved from ACTIVE.md's "Resume here" when the gate of four landed. Gate: scratch
        Sweep tests, 21 passed. **A finding:** r2 and r3 did not compile, and nor had the branch: the mend's new
        member `waiting` (a count) was shadowed by two older locals in `Sweeping::start()` and `tell()`, refused by
        -Werror=shadow; r1 compiled only because it has the member out. Mended by renaming the two locals
-       (d2cf0159 on fix/sweep-finishes-first, pushed; no behaviour in it). The coordinating session accepts it as a
-       build that failed, not a rerun: r1's red stands, and r2, r3 and green run once on d2cf0159. runs21's last
-       stage was the green on the mended tip (it compiled, which 8cb0e1a4 cannot): **24 of 24 passed**, filter
-       `Sweep.*:ClearedRecords.*:RecordsLeft.*`. runs23 (build/runs23.log), on d2cf0159, each once: r2
-       (`scratch/sweep-r2b` 683436cc, a forget given all the sweep has left) **1 of 24 failed**,
-       `Sweep.AForgetHasAStepsTimeAndNotAllTheSweepHasLeft`; r3 (`scratch/sweep-r3b` 2fd8011e, what a stopped
+       (85ebe9dd on fix/sweep-finishes-first, pushed; no behaviour in it). The coordinating session accepts it as a
+       build that failed, not a rerun: r1's red stands, and r2, r3 and green run once on 85ebe9dd. runs21's last
+       stage was the green on the mended tip (it compiled, which 1dd9946f cannot): **24 of 24 passed**, filter
+       `Sweep.*:ClearedRecords.*:RecordsLeft.*`. runs23 (build/runs23.log), on 85ebe9dd, each once: r2
+       (`scratch/sweep-r2b` 1b8bf2e0, a forget given all the sweep has left) **1 of 24 failed**,
+       `Sweep.AForgetHasAStepsTimeAndNotAllTheSweepHasLeft`; r3 (`scratch/sweep-r3b` 619bf245, what a stopped
        sweep had found not counted) **2 of 24 failed**, `AReplicaAwayLeavesTheForgettingAndNoLaterSlotsRecord` and
        `WhatItHadFoundWhenItStoppedIsCountedAsLeft`. As expected; build/sweep-red.txt written. So every red of
-       the four is seen. LLMS has no tests. Hosted CI on develop eb23c577 (run 51458190621): **success**. runs23
+       the four is seen. LLMS has no tests. Hosted CI on develop 88d2722b (run 51458190621): **success**. runs23
        goes on into runs22 (the admin scope rule's reds, below; the Pi claim runs to 01:07Z).
      - **Owed in the report to the coordinating session** (its ask, 2026-12-23): how a branch that never compiled
        is kept off the forge next time without Mac builds. The means chosen: a mend is committed locally and not
        pushed until its first compile on a Pi has passed; `tools/ci.sh check` alone never earns a push of code.
-     - develop eb23c577 (with the ceiling) is merged into feature/timers-on-port (de1ecc3e and after),
-       fix/wire-tests-forced (0d90b61c) and feature/llms-0.16 (4fadb960); ci.sh check 0 on each; pushed. Into
-       fix/sweep-finishes-first as 618594e2 (after the reds; ci.sh check 0), **local, not pushed**: its first
+     - develop 88d2722b (with the ceiling) is merged into feature/timers-on-port (9f2edeb2 and after),
+       fix/wire-tests-forced (19acb697) and feature/llms-0.16 (de30fdd7); ci.sh check 0 on each; pushed. Into
+       fix/sweep-finishes-first as 3a643cdb (after the reds; ci.sh check 0), **local, not pushed**: its first
        compile on a Pi is the gate tree's (Decisions).
-     - **The gate tree is built**: `scratch/gate-three` at e1720487 (local) holds all four branches and
-       eb23c577; one conflict, CHANGELOG.md, both sides kept (the sweep's entry after the timers'); ci.sh check 0.
+     - **The gate tree is built**: `scratch/gate-three` at 71dee3be (local) holds all four branches and
+       88d2722b; one conflict, CHANGELOG.md, both sides kept (the sweep's entry after the timers'); ci.sh check 0.
        **The gate of four is running since 2026-12-24 00:01Z** (background task b3jj4noi1, log
        build/gate-three.log, the claim "main" on a Pi until 01:40Z): from build/three/wt-three,
        `TREE=wt-ceilred LIMIT=6000 bash ../../gate-on.sh <ip>`, so an incremental build in the tree the red runs
@@ -479,8 +499,8 @@ Moved from ACTIVE.md's "Resume here" when the gate of four landed. Gate: scratch
        hosted CI's, followed to its end before done is reported). On green: land3.sh from build/wt-develop, EQUAL,
        push develop and the sweep branch, restore this file onto develop, follow hosted CI, report per branch.
      - **The admin scope rule's reds are seen and accepted** (runs22, build/admin-red.txt, each once, Admin*, 112
-       tests): r1 the tests alone c7a72d8f 1 of 112 failed (TheServicesAdminScopeIncludesItsOtherScopes); r2 the
-       rule broken 49d08d78 1 of 112 failed (AnotherServicesAdminScopeIncludesNothingHere); green 4f092a99 112 of
+       tests): r1 the tests alone a3facbf9 1 of 112 failed (TheServicesAdminScopeIncludesItsOtherScopes); r2 the
+       rule broken 8a414cc8 1 of 112 failed (AnotherServicesAdminScopeIncludesNothingHere); green fd6add4b 112 of
        112. It lands on its own after the gate of four: merge develop, its own gate once, one squash.
        Ready for the scope rule's own landing afterwards: build/land-scope.txt (its squash message; land with
        build/land.sh, and rec.py needs a new key for it). The sign-on note now holds the coordinating session's
@@ -494,8 +514,8 @@ Moved from ACTIVE.md's "Resume here" when the gate of four landed. Gate: scratch
        tip, report to the coordinating session per branch, tell Kvasir, Dagda and Mimir the commits.
      - **More landings before the tag** (below), none holding the gate of four unless the coordinating session
        says so: (a) the kit's `<service>:admin` rule, **written** on `fix/admin-scope-includes` (build/admin/wt-admin,
-       off eb23c577: tests c7a72d8f, the rule 4f092a99, ci.sh check 0, pushed), reds not yet run
-       (build/runs22.sh: r1 the tests alone at c7a72d8f, r2 `scratch/admin-r2` 49d08d78 in build/admin/wt-adminred,
+       off 88d2722b: tests a3facbf9, the rule fd6add4b, ci.sh check 0, pushed), reds not yet run
+       (build/runs22.sh: r1 the tests alone at a3facbf9, r2 `scratch/admin-r2` 8a414cc8 in build/admin/wt-adminred,
        the service's admin taken for any service's scope, then green, filter `Admin*`; expected r1 fails
        TheServicesAdminScopeIncludesItsOtherScopes only, r2 fails AnotherServicesAdminScopeIncludesNothingHere
        only); owed: run it after runs21, tell the coordinating session and Lugh before it lands, ask whether it
@@ -513,11 +533,11 @@ Moved from ACTIVE.md's "Resume here" when the gate of four landed. Gate: scratch
        self-signed pair goes in chain and key under ClassicalTls::certificate and WARNs every handshake;
        `admin.step_up` becomes an accepted acr list plus max_age (its default goes to the coordinating session);
        the audit line logs the acr; the stream sets event_bytes and writes an SSE comment when quiet; it adopts
-       f4550260's ApiOptions fields. Kit candidates it raised, **not placed**: a count of streams per subject and
+       4c14a6e2's ApiOptions fields. Kit candidates it raised, **not placed**: a count of streams per subject and
        in all, and a notice to a stream's handler that its client has gone while nothing is pending.
      - **Epona's fixtures question: answered** (2026-12-23, with the one line for the coordinating session): the
-       installed `dannan::testing` at the shared prefix's 5ad4c7ea is current (nothing under dannan/test/fixtures
-       changed up to eb23c577); test::SteppedTime, test::SteppedWall and the sim world are what it uses; no fake
+       installed `dannan::testing` at the shared prefix's aa1d5be9 is current (nothing under dannan/test/fixtures
+       changed up to 88d2722b); test::SteppedTime, test::SteppedWall and the sim world are what it uses; no fake
        of Agreement is installed or planned, so its port fakes are its own, checked against the real Agreement
        in the sim world.
      - **Dagda answered the Codec note (2026-12-24), no change of shape asked:** DurableStore already stops
@@ -525,15 +545,15 @@ Moved from ACTIVE.md's "Resume here" when the gate of four landed. Gate: scratch
        restart makes it ready again until the next read), which is Dagda's own change to make before it ever
        keeps on chain alone, riding with the hold's lifting. It needs nothing more of the call, makes the
        default-summary refusal in its own constructor (the Codec's contract now says every store does, local
-       commit 1c5a2353), and keeps the hold: it applies at every keep. Recorded at the note's end.
+       commit 741992ae), and keeps the hold: it applies at every keep. Recorded at the note's end.
      - **Owed in the next report to the coordinating session (Epona's suggestion, relayed 2026-12-24):** offer
        `dannan::agree::NameBefore` (agree/wire.h; it works round GCC 14's release-build -Wstringop-overread on
        comparing two byte vectors) from dannan/contract/ beside names.h, and say 0.16.0 or 0.17.0. My answer,
        to send with the gate's report: 0.17.0. It is already in an installed header, so a hosted system can use
        it today by including dannan/agree/wire.h; moving it is a convenience and an API change nobody waits on.
      - **Dagda's report (2026-12-23), answered from reading, not a run:** one sim case of its own, green on
-       0.15.0 and red on 5ad4c7ea: a node cut off for 5 s and healed has no active peer 10 s later, and is whole
-       at 60 s. The reading: since f68838c the sim transport closes a route silent for dead_after_ms (2000), so a
+       0.15.0 and red on aa1d5be9: a node cut off for 5 s and healed has no active peer 10 s later, and is whole
+       at 60 s. The reading: since cb4e38d the sim transport closes a route silent for dead_after_ms (2000), so a
        heal is crossed only by a membership pass's exchange call, and the pass begun in the split waits out
        `exchange_budget` (30000 ms) first; Dannan's own sim tests wait on everyone_knows_everyone after a heal
        (sim_nodes_test.cpp:457 says why). Dagda was given a diagnostic to confirm (the time node 0 regains a
@@ -546,15 +566,15 @@ Moved from ACTIVE.md's "Resume here" when the gate of four landed. Gate: scratch
        that a delta has been applied by someone before a quorum can commit it, or by the owner's two-part written
        argument read by the coordinating session and put to the maintainer. **Code may start when the gate of
        four is running**, tests 1, 2, 4, 5, 6 red first. **Written, local, not pushed** (build/codec/wt-codec,
-       `feature/codec-chain` off eb23c577): 50807c68 the tests with the member declared and unused (ten new
+       `feature/codec-chain` off 88d2722b): 03e8b26e the tests with the member declared and unused (ten new
        tests; with it unused nine must fail, all but ChainIsNotAskedWhereTheBaseIsNotHeld), then the code
        (MemoryStore asks chain beside apply only where apply is set; `chain_faults()`; one WARN naming the space;
        construction throws on chain with the default summary). ci.sh check 0 on the tests commit. **Still to do
        on the branch:** a test that a codec with chain and no apply is never asked (every delta whole, as
        today), the contract text (agreement.h keep(), memory_store.h), docs/upgrading.md, the guide section
        (docs/guide/transactions.md, "A delta kept without the value") and the changelog are **done, local**:
-       73f9864f the code, 514681c0 the contract and docs; ci.sh check 0. Eleven new tests in all, nine red at
-       50807c68. **Left:** when the gate's cores are free, the red at 50807c68 and the green on a Pi (filter
+       9725ebc2 the code, ae1bd563 the contract and docs; ci.sh check 0. Eleven new tests in all, nine red at
+       03e8b26e. **Left:** when the gate's cores are free, the red at 03e8b26e and the green on a Pi (filter
        `MemoryStore*`), the push, a merge of develop, its own gate, one squash with a rec.py key. Read for it: MemoryStore has no logger and is not told
        its space, so its constructor gains `std::optional<status::ScopedLogger> log` and `std::string space`
        (trailing, defaulted); the tests go in dannan/test/agree_memory_store_test.cpp beside `appending()`, with
@@ -589,16 +609,16 @@ Moved from ACTIVE.md's "Resume here" when the gate of four landed. Gate: scratch
 
 ## LLMS for 0.16.0, and catch_up()'s contract, in 0.16.0 (2026-12-23)
 
-One squash onto develop, 175629e4, from feature/llms-0.16. Docs only: LLMS.yaml brought to 0.16.0, and a paragraph in `Agreement::catch_up()`'s contract
+One squash onto develop, 5e07b1e5, from feature/llms-0.16. Docs only: LLMS.yaml brought to 0.16.0, and a paragraph in `Agreement::catch_up()`'s contract
 saying the store must not be voting on the names while the call runs (Mimir's reading, confirmed against the code: the install is the store's own
 load and keep, outside the acceptor's order). No tests: nothing that runs changed.
 
-- Gate: the one gate of the four landings, at e1720487: build 0, dannan_tests 2832 passed, none failed, docs 0. ci.sh check 0. This is the gated tree: `git diff` of this
-  commit against e1720487 is empty outside TODO.
+- Gate: the one gate of the four landings, at 71dee3be: build 0, dannan_tests 2832 passed, none failed, docs 0. ci.sh check 0. This is the gated tree: `git diff` of this
+  commit against 71dee3be is empty outside TODO.
 
 ## A sweep finishes every slot's records before it forgets any name (Kvasir's finding), in 0.16.0 (2026-12-23)
 
-One squash onto develop, 455e77b4, from fix/sweep-finishes-first (placed in 0.16.0 by the maintainer, asked by question: "Yes, in 0.16.0").
+One squash onto develop, 5844e910, from fix/sweep-finishes-first (placed in 0.16.0 by the maintainer, asked by question: "Yes, in 0.16.0").
 
 - The fault: `Agreement::Sweeping` went slot by slot, finishing a slot's records and then forgetting its cleared names with all that was left of the
   sweep's one deadline. A forget needs every replica, so with one away it waited the deadline out at the first slot that had a cleared name, and
@@ -615,26 +635,26 @@ One squash onto develop, 455e77b4, from fix/sweep-finishes-first (placed in 0.16
   (its new count `waiting` was shadowed by two older locals, refused by -Werror=shadow; the first break compiled only because it has the count out);
   the two locals were renamed, no behaviour in it, and the second and third breaks and the green ran once on the mended tip. The first break's red
   stands from before the rename.
-- Gate: the one gate of the four landings, at e1720487: build 0, dannan_tests 2832 passed, none failed, docs 0. ci.sh check 0. Not separately gated.
+- Gate: the one gate of the four landings, at 71dee3be: build 0, dannan_tests 2832 passed, none failed, docs 0. ci.sh check 0. Not separately gated.
 
 Docs: CHANGELOG, guide/transactions.md, the header's contract.
 
 ## The wire version tests' condition forced on every machine, in 0.16.0 (2026-12-23)
 
-One squash onto develop, b6998144, from fix/wire-tests-forced. Tests only.
+One squash onto develop, 58e5cf41, from fix/wire-tests-forced. Tests only.
 
 - The four `WireVersions.*` tests that count warnings asked for the system's own congestion control, so a machine with BBR never met the warning a
   hosted runner without it gives. They now ask for a control no kernel has, so every machine gives that warning, and count every warning but it.
 - Red: with the forced control's own warning counted (scratch; runs20, on a build machine), 4 of 6 on the filter `WireVersions.*` failed, the four that count
   warnings (`ADiallerClosedOnWithoutAWordSaysItsOwnVersions`, `ADiallerToldTheVersionsWarnsOnce`, `AnAcceptorTellsAProvenPeerAndWarnsOnce`,
   `AnAcceptorTellsAStrangerNothing`); the two that count none passed. So every machine now meets the warning. Green is the gate.
-- Gate: the one gate of the four landings, at e1720487: build 0, dannan_tests 2832 passed, none failed, docs 0. Not separately gated (the entry above).
+- Gate: the one gate of the four landings, at 71dee3be: build 0, dannan_tests 2832 passed, none failed, docs 0. Not separately gated (the entry above).
 
 Docs: none; nothing outside the tests changed.
 
 ## Timers on the port, with the relayed open, in 0.16.0 (2026-12-23)
 
-One squash onto develop, c0d14c5c, from feature/timers-on-port, which held feature/relayed-open-deadline, feature/relay-carrier and
+One squash onto develop, 57e8b08b, from feature/timers-on-port, which held feature/relayed-open-deadline, feature/relay-carrier and
 feature/handshake-on-port. Its working record, every red and run, is the next entry.
 
 - The relayed open: a DATA circuit begun on CONTROL moves its bulk onto DATA at each hop once the lane is up, never back; the open has one deadline, the
@@ -647,7 +667,7 @@ feature/handshake-on-port. Its working record, every red and run, is the next en
   process. They now cancel, and a connect that met the far end is taken. Proven through `PunchOptions::connect_answered` (tests only): the break failed
   both race tests; green 212 of 212 on the wide filter (runs13).
 - The IoC check refuses a timer named outside the adapters; 19 files are excepted by name, to move in 0.17.0.
-- Gate on a build machine, at e1720487, the one tree of four landings: build 0, dannan_tests 2832 passed, none failed, docs 0. ci.sh check 0.
+- Gate on a build machine, at 71dee3be, the one tree of four landings: build 0, dannan_tests 2832 passed, none failed, docs 0. ci.sh check 0.
 
 Docs: CHANGELOG, upgrading.md, the headers' contracts.
 
@@ -666,7 +686,7 @@ Moved from ACTIVE.md's "Resume here" when it was cut to the current state; the l
      - The relay waits for neither end's lane: with only the far end's lane down, the far end's handshake timed out while the relay waited (seen 2026-12-21).
      - The deadline's test steps its clock by hand, past each wait as `lane_wait_hook` tells of it, for the far end's lane down and for both down.
      - **The handshake and the path wait on the client's time** (asked for by the coordinating session, accepted 2026-12-21): branch
-       `feature/handshake-on-port` (build/timer/wt-timer, bcad8c82, pushed), on top of this one. `Client::adopt`'s handshake bound and
+       `feature/handshake-on-port` (build/timer/wt-timer, a56a640e, pushed), on top of this one. `Client::adopt`'s handshake bound and
        `ask_for_path`'s `path_timeout` were bare `asio::steady_timer`s; both are now `contract::TimeWait`s on `ClientOptions::time`, taken
        when the call is made. Tests `LevelZeroWaits.*` (net_client_test.cpp, end of file), ten-minute bounds ended only by the step. The
        relay carrier's test now steps its clock too (`SteppedLaneWaits`). The handshake timeout the carrier's test met in real time cannot be
@@ -681,22 +701,22 @@ Moved from ACTIVE.md's "Resume here" when it was cut to the current state; the l
      - **Every other real timer goes behind the port in 0.16.0** (the maintainer, 2026-12-21, relayed: "Move in 0.16.0"), on
        `feature/timers-on-port` (build/timers/wt-timers). Each red first with a long bound only a step ends; stop() ends every wait
        on any clock, a test with a clock that never moves. Accepted: the carrier's old timeout is not reproduced by stepping.
-       - **Done (06e9ab6b, pushed):** `TimeWait::expire()` ends a wait now, its task posted once, the polling timer let go. The
+       - **Done (37610e7c, pushed):** `TimeWait::expire()` ends a wait now, its task posted once, the polling timer let go. The
          client's waits for a reverse dial, the peer's session and a path are a `Client::Pending` (its `at` taken when the wait is
          made, its bound a TimeWait armed on the health strand by `arm_wait`); every settle site and stop() call `expire()`, so
          `reverse_expired` runs once. The dial's bound is `Dialling::bound` on the client's time, `at` taken before `dial_hook`.
          Tests `TimeWait.AnExpiredWait*`, `ClientWaits.*`.
-       - Also done: the CHANGELOG (Unreleased), and hlc.h's receiver list corrected (a541bc3a): the agreement carries no hybrid
+       - Also done: the CHANGELOG (Unreleased), and hlc.h's receiver list corrected (05ea47db): the agreement carries no hybrid
          stamp and admits none (Mimir asked, 2026-12-22; answered).
-       - **The path maker, written (2026-12-22, pushed):** commit A 9ee94ea8 (`observe_from` and `simultaneous_open` take the
+       - **The path maker, written (2026-12-22, pushed):** commit A f2d5de98 (`observe_from` and `simultaneous_open` take the
          caller's `TimeSource` and a last `BoundTold`; tests `ReachPathsWaits.*`: an observation of a silent acceptor and an
          open to a closed port, each ended by a 10-minute step and by `expire()` on a clock that never moves, and
-         `StopEndsAnObservationOnAClockThatNeverMoves` through `Paths::observe()`), commit B 56f9a970 plus e26a511c (the
+         `StopEndsAnObservationOnAClockThatNeverMoves` through `Paths::observe()`), commit B 37a233cb plus 40093c55 (the
          observation's bound a TimeWait, its real `future.wait_for` guard gone; the open's window, attempt bound and pauses
          TimeWaits, the window's end closing a connect under way or cutting a pause short; `Paths::keep_bound()` holds every
          bound told, `stop()` expires them). Not compiled yet. The attempt timeout has no deterministic loopback test (a SYN
          is refused, never dropped). A punch's stop() is the same `keep_bound()`, tested through the observation only.
-       - **Next:** the red on A (a worktree at 9ee94ea8, filter `ReachPathsWaits.*`; expected: all five fail), once runs3 is
+       - **Next:** the red on A (a worktree at f2d5de98, filter `ReachPathsWaits.*`; expected: all five fail), once runs3 is
          done; runs3's green rsyncs this worktree when it reaches it, so it builds B and runs `ReachPaths*` too. Then the IoC
          check over net/, and tell the coordinating session what else waits on a real clock: `asio::steady_timer` in the
          heartbeat, ping, retry, server.cpp:61, the pump's `later` and `shortly`, `await_data_lane`'s 5 ms poll, and
@@ -720,14 +740,14 @@ Moved from ACTIVE.md's "Resume here" when it was cut to the current state; the l
          exception list (file, reason, real wait or not); what is not a real wait is fixed in the rule's matching, not
          listed; a test fails on an entry that no longer matches, so the list only shrinks; the real waits listed move in
          0.17.0 (design and CHANGELOG).
-         **Done, pushed, not yet built (2026-12-22):** the server's red af90e73a (`ServerWaits.*`, net_server_test.cpp end:
+         **Done, pushed, not yet built (2026-12-22):** the server's red 21263e65 (`ServerWaits.*`, net_server_test.cpp end:
          a handshake's bound and the accept pause, ten minutes on a SteppedTime, each ended by its step, and stop() ending
          each on a clock that never moves; `ServerOptions::accept_pause`, 100 ms, added so a test can set it) and green
-         5e298725 (`Handshaking::bound` and `_accept_pause` are TimeWaits on `ServerOptions::time`; stop() `expire()`s the
-         pause, whose task ends the operation it holds). The rule's red bc74ba54 ("real timer": adapters and root only)
-         and green 767e8e6b (19 files listed `later`, "moves onto its owner's TimeSource in 0.17.0"; the include lines,
+         fb27c4c6 (`Handshaking::bound` and `_accept_pause` are TimeWaits on `ServerOptions::time`; stop() `expire()`s the
+         pause, whose task ends the operation it holds). The rule's red d3b8cfe0 ("real timer": adapters and root only)
+         and green a41fa089 (19 files listed `later`, "moves onto its owner's TimeSource in 0.17.0"; the include lines,
          `Node::sleep_until` and `wait_for_change` are not matched).
-       - **Health loop moved (39af0d02; reds 5284d200, `HealthWaits.*`, on a SteppedTime polled hourly):** the heartbeat,
+       - **Health loop moved (87f137ab; reds 02d19532, `HealthWaits.*`, on a SteppedTime polled hourly):** the heartbeat,
          each ping's bound and each retry's pause are TimeWaits on `liveness_time()`; stop() expires them. Not yet built.
        - **The path maker's polls, approved 2026-12-22 (the coordinating session's ruling):** the pump's `later` (paths.cpp
          ~855) and `Paths::shortly` (~1246) retry, every 5 ms of real time, a send the session refused as full
@@ -739,7 +759,7 @@ Moved from ACTIVE.md's "Resume here" when it was cut to the current state; the l
          clock that never moves; reds: a full queue that drains wakes the sender with no step, a route that arrives wakes
          await_data_lane with no step, the bound ends each on a step. Then `adopt_and_wait`'s guard goes, its frozen-clock
          stop test proving nothing else needed it. Both signals documented in the API docs and the CHANGELOG.
-         **State (2026-12-22):** the red is 22ad2714 (pushed: the API stubbed, `SessionRoom.*` and `RouteSignal.*`).
+         **State (2026-12-22):** the red is 2a1ca1ea (pushed: the API stubbed, `SessionRoom.*` and `RouteSignal.*`).
          The session's and the client's green are written, uncommitted in build/timers/wt-timers (`Session::tell_rooms`;
          `Client::take_route_waits_locked` at the three installs, `tell_route_waits` posting them in order, stop() telling
          false): keep them out of the next commit. The path maker's side is committed as work in progress over the stubs
@@ -748,11 +768,11 @@ Moved from ACTIVE.md's "Resume here" when it was cut to the current state; the l
          the pump's `room()`/`await_room()` with a `RoomWait` per direction and a bound at `finish_wait` ending the circuit
          (`later` gone); `send_until_taken(..., until)` with room and a bound; the relay's `advance` on room, a leg that
          takes nothing within `finish_wait` `lost()` (`shortly` gone). **Committed and pushed:** the path maker's tests,
-         red over the stubs, 06a7ae6d (`ReachPathsWaits.ALaneWaitEndsOnTheStepOfItsBound`,
+         red over the stubs, 78ab04c7 (`ReachPathsWaits.ALaneWaitEndsOnTheStepOfItsBound`,
          `StopEndsALaneWaitOnAClockThatNeverMoves` on `LaneWaitRig`; `LevelZero.ALaneThatComesUpWakesItsWaitWithNoStep`,
          `StopEndsAnOpenersHandshakeWaitOnAClockThatNeverMoves`, `AnEndWhoseSessionNeverDrainsEndsItsCircuitOnTheFinishBound`,
          the last through a new tests-only `PathsConfig::full_hook` / `NodeConfig::relay_full_hook`); the client and session
-         green 4af745c5 (with the health green's `-Wshadow` mend). The two stop/bound tests pass on any code with a stop or
+         green 835e9ab9 (with the health green's `-Wshadow` mend). The two stop/bound tests pass on any code with a stop or
          bound, so their red is a deliberate break, local scratch commits never pushed (build/mut/wt-mut): 0b4f9074 (stop()
          ends no waiter), e7a01e50 (no bound on a wait for room). CHANGELOG entry written (Unreleased, "New, API: a
          session's room and a client's route are told"); the header docs were written with the stubs. **Next:** read
@@ -781,44 +801,44 @@ Moved from ACTIVE.md's "Resume here" when it was cut to the current state; the l
            red is the stubs, and the IoC timer rule refuses the sleep_for. Tell the coordinating session that.
        - **Runs, 2026-12-22:** runs3 hung on a silent ssh and was stopped at 17:42Z; only carred ran (red, as expected:
          `ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp`). Now build/runs5.sh into build/runs5.log, one detached
-         worktree (build/chain/wt-chain) checked out per step, ssh keepalives added: the green at c8a640e9 (wide filter plus
-         `HealthWaits.*:ReachPaths*`), then the reds healthred 5284d200 (`HealthWaits.*`), pmred 9ee94ea8
-         (`ReachPathsWaits.*`), timersred d3841341, timerred 2ad669a4. B and 39af0d02 are compiled first there. **The green
-         did not build:** 39af0d02's `await_retry` shadows `stopped` in its TimeWait's task (-Werror=shadow, client.cpp); mended
+         worktree (build/chain/wt-chain) checked out per step, ssh keepalives added: the green at 14b25836 (wide filter plus
+         `HealthWaits.*:ReachPaths*`), then the reds healthred 02d19532 (`HealthWaits.*`), pmred f2d5de98
+         (`ReachPathsWaits.*`), timersred d3841341, timerred 7fe714a8. B and 87f137ab are compiled first there. **The green
+         did not build:** 87f137ab's `await_retry` shadows `stopped` in its TimeWait's task (-Werror=shadow, client.cpp); mended
          in wt-timers (`stopping`), so the green is rerun at the branch tip after the signals land. **runs5 ended 2026-12-22:**
          timersred red on the three `ClientWaits` bounds, timerred red on both `LevelZeroWaits`, as expected; healthred and
-         pmred did not build (a dangling else in reach_paths_test.cpp, mended at the tip in 8f66c36d).
-       - **runs6 (started 2026-12-22, build/runs6.sh into build/runs6.log):** the green at 8f66c36d (wide filter, with
+         pmred did not build (a dangling else in reach_paths_test.cpp, mended at the tip in f7aabc46).
+       - **runs6 (started 2026-12-22, build/runs6.sh into build/runs6.log):** the green at f7aabc46 (wide filter, with
          `IocCheck.*:ServerWaits.*:Server.*`), then each red as a local scratch commit (never pushed) carrying the later build
          mends, mapped in runs6.sh's head: sigred, srvred, iocred, healthred, pmred, mutstop, mutroom. Expected: green all pass;
          sigred fails `SessionRoom`/`RouteSignal` and `ALaneThatComesUp...`; srvred the four `ServerWaits`; iocred
          `NothingOutsideTheRootAndTheAdapters`; healthred the four `HealthWaits`; pmred the five `ReachPathsWaits`; each break red.
          **runs6 ended 2026-12-22:** healthred red on all four `HealthWaits`, pmred red on all five `ReachPathsWaits`, as
          expected; every tree with the pump's room wait failed to build on g++ (`RoomWait` named in a declaration before the
-         struct), mended in f131c196.
-       - **runs7 (f131c196):** srvred red on all four `ServerWaits`, iocred red on `NothingOutsideTheRootAndTheAdapters`, as
+         struct), mended in b6707e8c.
+       - **runs7 (b6707e8c):** srvred red on all four `ServerWaits`, iocred red on `NothingOutsideTheRootAndTheAdapters`, as
          expected. The room-bound test failed in the green ("no chunk of the circuit was sent"): its full hook went to
-         `!config.relay` nodes, and every node has `relay` on by default, so no node had it; mended in d7a9639e (every node).
+         `!config.relay` nodes, and every node has `relay` on by default, so no node had it; mended in 99af72b5 (every node).
          **mutstop passed:** with Paths::stop's waiter end removed, the opener's test still ends, in 86 ms.
-       - **runs8 (d7a9639e):** mutroom now red at the bound (lines 1273, 1274), as it should be; mutstop passed again; the green
+       - **runs8 (99af72b5):** mutroom now red at the bound (lines 1273, 1274), as it should be; mutstop passed again; the green
          **segfaults** after the LevelZero suite passes, in `ReachPathsWaits.AnObservationEndsOnTheStep` (runs7 crashed in
          `ManyTransfersAtOnce...` instead: order-dependent, unexplained); sigred timed out (124) after its expected red.
        - **runs9 (running, build/runs9.sh into runs9.log):** a probe scratch 7de9b2e9 (stop break plus stderr lines in
          adopt_and_wait and Paths::stop) to see what ends the opener's wait without the waiter end; `ReachPathsWaits.*` alone
-         at d7a9639e; the green under gdb for a backtrace (runs9-gdb.log). **Found (runs9):** (a) the segfault is the
+         at 99af72b5; the green under gdb for a backtrace (runs9-gdb.log). **Found (runs9):** (a) the segfault is the
          four `ReachPathsWaits` tests' `told` promise, declared before `Io io`: the TimeWait it keeps outlived the io and its
-         strand died after the strand service (also alone, `ReachPathsWaits.*` crashed); mended in 06ea2d7e. (b) The probe:
+         strand died after the strand service (also alone, `ReachPathsWaits.*` crashed); mended in 6cdfdc1a. (b) The probe:
          the opener's adopt is told "handshake read: Operation canceled" before Paths::stop runs, because Node::stop's
          `cancel_outbound_calls` stops the client first (traced: `NetTransport::stop_calling` is `Client::stop`,
          which takes `_dialling`, the adopts' handshakes included, and cancels them). So the node test proves the ruling at the node, but never reaches
          Paths::stop's own waiter end. **Next:** a Paths-level red, `ReachPathsWaits.StopEndsAnAdoptWaitWithTheClientRunning`
          (own client with a control route to a hub Node of the cluster key, the relay's `Caller` faked to answer
          relay_open with a circuit, the full hook on so the opener's hello never leaves, the client left running, then
-         `paths.stop()`), then the green rerun (06ea2d7e plus that test) and sigred. **Written (55baef44):** a
+         `paths.stop()`), then the green rerun (6cdfdc1a plus that test) and sigred. **Written (56c43b76):** a
          `BarePeer` hub with a real route, the Caller faked, `full_hook` refusing the hello (the room bound is a
          `once_at`, cancelled at stop, so nothing but the waiter end lets the worker go; a red stops the client to end).
          Its break is scratch c39fd269 (`(void)waiter;` at stop). **runs10:** the break aborted in the new test
-         ("FrameOpener: a route table is required"; the client now has `with_dannan_types()`). The green 55baef44
+         ("FrameOpener: a route table is required"; the client now has `with_dannan_types()`). The green 56c43b76
          passed 39, then aborted in `LevelZero.TheNextMoveUpWaitsForTheNodesTime`: `simultaneous_open`'s
          `connected()` called `local_endpoint()` on a socket closed under it (EBADF, uncaught). **Found:** an
          attempt's bound, or the window's end, closes `tcp` on the strand when the connect has succeeded but its
@@ -827,16 +847,16 @@ Moved from ACTIVE.md's "Resume here" when it was cut to the current state; the l
          window `cancel()` the connect instead of closing it, so only the handler closes the socket, and the
          handler takes a success at its bound as a connection. The deterministic red needs a single-threaded io driven
          by the test; the coordinating session is asked whether a seam is wanted instead.
-         **runs11 (build/runs11.log):** the break (scratch 232f66d7 on 3391870d) red on exactly
+         **runs11 (build/runs11.log):** the break (scratch 232f66d7 on 1cbd8d5e) red on exactly
          `StopEndsAnAdoptWaitWithTheClientRunning` ("stop() did not let the worker in the handshake's wait go",
-         30 s, then the client's stop ended it), 7 others passed; the green 3391870d `ReachPathsWaits.*` 8 of 8.
+         30 s, then the client's stop ended it), 7 others passed; the green 1cbd8d5e `ReachPathsWaits.*` 8 of 8.
          The stop condition is proven. **Waiting on the coordinating session:** the punch race's proof (A, a
          test-driven io, recommended; B, a seam). Then: the fix and its red, the wide green, sigred, mutroom.
 
 
 ## The hybrid clock starts from the larger ceiling when custody was given later (Mimir's), in 0.16.0 (2026-12-23)
 
-One squash onto develop, 43958c3e, from fix/custody-ceiling (placed in 0.16.0 by the maintainer, "Yes, in 0.16.0").
+One squash onto develop, 773ee7d9, from fix/custody-ceiling (placed in 0.16.0 by the maintainer, "Yes, in 0.16.0").
 
 - The fault: a node given key custody after running without it read only its new, empty sealed counter and never the plain `clock/hlc-ceiling`, so
   its clock began at the wall, and with the wall behind that ceiling a stamp could repeat. Every node given custody late was on this path.
@@ -847,13 +867,13 @@ One squash onto develop, 43958c3e, from fix/custody-ceiling (placed in 0.16.0 by
 - Red: on the code before (scratch, the mend out; runs19, on a build machine), 2 of 17 on the filter failed, the two that need the mend
   (`Node.ItsHybridClockGivenCustodyStartsAboveThePlainCeilingLeftBehind`, `CustodyTool.CeilingUnderCustodyAnswersAPlainOneAboveTheSealed`); the equal
   ceilings case passed there, as it should: it guards a start that already worked. Green is the gate.
-- Gate on a build machine, at fbc8fa1a: build 0, dannan_tests 2791 passed, none failed, docs 0. ci.sh check 0. fbc8fa1a is what landed, outside TODO.
+- Gate on a build machine, at fe740bab: build 0, dannan_tests 2791 passed, none failed, docs 0. ci.sh check 0. fe740bab is what landed, outside TODO.
 
 Docs: CHANGELOG, guide/clocks.md, the dannan-custody man page.
 
 ## A plain change stamped above the slot's floor (Kvasir's), in 0.16.0 (2026-12-23)
 
-One squash onto develop, 9cfb925a, from feature/stamped-change (placed in 0.16.0 by the coordinating session; option 1, the scope).
+One squash onto develop, d57c6e30, from feature/stamped-change (placed in 0.16.0 by the coordinating session; option 1, the scope).
 
 - `Agreement::change_stamped()`: a plain change whose Change is handed its commit stamp, above the slot's stamp floor, the stamp in its Outcome.
   `Accept::stamp`: an acceptor refuses it at or below its slot's floor and tells the floor, otherwise takes it and raises the floor to it; the proposer
@@ -864,47 +884,47 @@ One squash onto develop, 9cfb925a, from feature/stamped-change (placed in 0.16.0
 - Red: the stub, 3 of 10 failed (clock behind, fast path, repeatable; runs16). Three breaks (runs18): adoption of the lowest ballot failed both adoption
   tests; no acceptor check failed both acceptor tests and the fast path; the stamp left off the wire failed the wire test and five riding on it. Green
   34 of 34 on its filter.
-- Gate on a build machine, at 7222473a: build 0, dannan_tests 2788 passed, none failed, docs 0. ci.sh check 0. 7222473a is what landed, outside TODO.
+- Gate on a build machine, at 79dd9a8c: build 0, dannan_tests 2788 passed, none failed, docs 0. ci.sh check 0. 79dd9a8c is what landed, outside TODO.
 
 Docs: CHANGELOG, agreement.h, caspaxos.h, guide/transactions.md.
 
 ## A snapshot read's raise orders later commits above it (Kvasir's), in 0.16.0 (2026-12-23)
 
-One squash onto develop, 91b7a856, from feature/snapshot-raise (placed in 0.16.0 by the coordinating session).
+One squash onto develop, d144ae04, from feature/snapshot-raise (placed in 0.16.0 by the coordinating session).
 
 - The guarantee already held: an acceptor raises its slot's stamp floor on a prepare as well as an accept, so a raise to S by an identity change orders
   every later commit in the slot above S. Now documented (agreement.h, the transactions guide) and tested: four `SnapshotRaise.*` tests (a transaction
   laying its own intents, register transactions from every node, a lock on the fast path told the floor, a raise below the floor a silent no-op).
 - Red: a break that never sends the caller's raise (a1b5d6e1) failed all four; green 91 of 91 on the floor's neighbours (runs15, on a build machine).
-- Gate on a build machine, at ba1e1434: build 0, dannan_tests 2779 passed, none failed, docs 0. ci.sh check 0. ba1e1434 is what landed, outside TODO.
+- Gate on a build machine, at 151c39fe: build 0, dannan_tests 2779 passed, none failed, docs 0. ci.sh check 0. 151c39fe is what landed, outside TODO.
 
 Docs: CHANGELOG, agreement.h, guide/transactions.md.
 
 ## JSON integers past 64 bits refused on request (Ilmarinen's), in 0.16.0 (2026-12-23)
 
-One squash onto develop, 59cca094, from feature/json-refuse-wide (the coordinating session's ruling: refuse now, exact in 0.17.0).
+One squash onto develop, fef9044b, from feature/json-refuse-wide (the coordinating session's ruling: refuse now, exact in 0.17.0).
 
 - `json::ParseOptions` and a `json::parse` overload taking it. With `refuse_wide_integers` (off by default) a parse refuses an integer outside int64
   and uint64, which Boost.JSON otherwise makes a double, and `why` says at which byte it began.
 - Red: on the code before, 1 of 7 tests failed (`Json.ARefusingParseSaysWhereAnIntegerPast64BitsBegan`); green 7 of 7 (runs14, on a build machine).
-- Gate on a build machine, at a541ba02: build 0, dannan_tests 2775 passed, none failed, docs 0. ci.sh check 0. a541ba02 is what landed, outside TODO.
+- Gate on a build machine, at b4d6c86f: build 0, dannan_tests 2775 passed, none failed, docs 0. ci.sh check 0. b4d6c86f is what landed, outside TODO.
 
 Docs: CHANGELOG, the header's contract.
 
 ## The wire version tests on a kernel without BBR, in 0.16.0 (2026-12-21)
 
-One squash onto develop, 4c84b933, from fix/wire-test-sockets. Tests only: hosted run 50879466389, the first of the named types, was red on four WireVersions tests.
+One squash onto develop, 06ee4661, from fix/wire-test-sockets. Tests only: hosted run 50879466389, the first of the named types, was red on four WireVersions tests.
 
 - They count every warning a node logs, and a node whose kernel has no BBR warns of that as well. The build machines have BBR, so the gate was green. The tests'
   node now gives its socket options to its server too, and the four ask for the system's own congestion control.
 - Red, on a copy whose BBR is made unavailable: the same four tests, as on the hosted runners. Green with the mend on that same copy.
-- Gate on a build machine, at 0630f179: build 0, dannan_tests 2772 passed, none failed, docs 0. ci.sh check 0. 0630f179 is what landed, outside TODO.
+- Gate on a build machine, at 182d6e25: build 0, dannan_tests 2772 passed, none failed, docs 0. ci.sh check 0. 182d6e25 is what landed, outside TODO.
 
 Docs: none; nothing outside the tests changed.
 
 ## 64-bit types and owners registered by name, wire 4 alone, in 0.16.0 (2026-12-21)
 
-One squash onto develop, 7aa5cdf5, from feature/named-types (the maintainer's decisions of 2026-12-20 in the plan; the design's "Wire 4"; the wire spec, section 4).
+One squash onto develop, e49ee05b, from feature/named-types (the maintainer's decisions of 2026-12-20 in the plan; the design's "Wire 4"; the wire spec, section 4).
 
 - A message type and a memory owner are 64-bit numbers worked out from a name (the first 8 bytes of its SHA-256), so Dannan keeps no registry of ranges.
   Two names on one number are refused where the second is registered. `contract/names.h`, `net::message_type()`, `sched::memory_owner()`.
@@ -913,26 +933,26 @@ One squash onto develop, 7aa5cdf5, from feature/named-types (the maintainer's de
   closed on without a word (0.15.0's way) logs its own versions and what the other may be.
 - Five tests went with wire 3's behaviour, two in net_session_test.cpp and three in net_assembler_test.cpp; the last three have a wire-4 test each instead.
 - Red: ten mutations of the built tree, each failing the test meant for it (build/types-mutate.py).
-- Gate on a build machine, at 09a9b9cc: build 0, dannan_tests 2772 passed, none failed, docs 0. ci.sh check 0. 09a9b9cc is what landed, outside TODO.
+- Gate on a build machine, at a73307df: build 0, dannan_tests 2772 passed, none failed, docs 0. ci.sh check 0. a73307df is what landed, outside TODO.
 
 Docs: CHANGELOG, LLMS.yaml, upgrading.md, overview.md, guide/delivery.md, guide/nodes.md, README, the wire spec.
 
 ## An unfinished call goes with its node, in 0.16.0 (2026-12-21)
 
-One squash onto develop, de5d6301, from fix/run-cycle. A leak the prefix mend (5d8f775d) brought in, found by hosted ASan; no release has it.
+One squash onto develop, bc7a88c0, from fix/run-cycle. A leak the prefix mend (0b8853ef) brought in, found by hosted ASan; no release has it.
 
 - `Run` owned the `Watch` its deadline's wait holds, and the `Watch` the run; the sweep the same. One unfinished when its node stopped was never freed. The wait
   alone owns the `Watch` now.
-- Red on 5d8f775d's code: `RunRelease.AnUnansweredCallGoesWithTheWaitItsNodeDrops` and `AnUnfinishedSweepGoesWithTheWaitItsNodeDrops`.
+- Red on 0b8853ef's code: `RunRelease.AnUnansweredCallGoesWithTheWaitItsNodeDrops` and `AnUnfinishedSweepGoesWithTheWaitItsNodeDrops`.
 - `ARunningNodeKeepsNoCallPastItsDeadline` and `ARunningNodeKeepsNoSweepPastItsDeadline` (asked for by the coordinating session) are green on that code: a
   running node did not grow. With both let-gos removed from that code they are red, all 64 calls and all 64 sweeps held.
-- Gate on a build machine, at 8c842d11: build 0, dannan_tests 2745 passed, none failed, docs 0. ci.sh check 0. 8c842d11 is what landed.
+- Gate on a build machine, at 62705254: build 0, dannan_tests 2745 passed, none failed, docs 0. ci.sh check 0. 62705254 is what landed.
 
 Docs: none; no release has the fault, so the CHANGELOG does not name it.
 
 ## A peer's return told, in 0.16.0 (2026-12-21)
 
-One squash onto develop, a46273bb, from fix/missed-return (Ilmarinen's finding; the shape accepted by the coordinating session, 2026-12-21).
+One squash onto develop, 0928f4e9, from fix/missed-return (Ilmarinen's finding; the shape accepted by the coordinating session, 2026-12-21).
 
 - A peer silent past `dead_after` and heard again before the next roster reading was told to no watcher. It is now told as `left`, with the record last
   held, then `joined` with the new one; an advert watcher is told the withdrawal, then the value. No new kind. A behaviour change: consumers now see the pair
@@ -940,13 +960,13 @@ One squash onto develop, a46273bb, from fix/missed-return (Ilmarinen's finding; 
 - `Membership` numbers each arrival, roster-wide and never reused (`arrived()`); `Node::topology_changed()` compares it with the one last told.
 - Red: four `SimReturn` tests on the old code (heard directly, by gossip, across a restart, and an advert watcher). A fifth, two peers lost together
   (Ilmarinen's case, seen by it on 0.14.2 too), is red with the comparison taken out. Two `Membership` tests of the arrival number came with the mend.
-- Gate on a build machine, at d730137e: build 0, dannan_tests 2741 passed, none failed, docs 0. ci.sh check 0. d730137e is what landed.
+- Gate on a build machine, at bfa918be: build 0, dannan_tests 2741 passed, none failed, docs 0. ci.sh check 0. bfa918be is what landed.
 
 Docs: CHANGELOG, upgrading.md, guide/membership.md.
 
 ## A prefix in one slot, names paged, runs released, in 0.16.0 (2026-12-20)
 
-One squash onto develop, 5d8f775d, from feature/prefix-slot (the coordinating session's mend before the tag, 2026-12-16; design 5c, "As built").
+One squash onto develop, 0b8853ef, from feature/prefix-slot (the coordinating session's mend before the tag, 2026-12-16; design 5c, "As built").
 
 - `Registers` takes a separator byte last and places a name by the part before the first one, so a prefix holding it is in one slot; any other prefix,
   or a change outside the prefix's slot, is refused. `read_prefix()` takes no slot. No prefix is guarded until `Registers::misplaced()` has made one whole
@@ -957,90 +977,90 @@ One squash onto develop, 5d8f775d, from feature/prefix-slot (the coordinating se
   from 0.9.0 (CHANGELOG). Red: four `RunRelease`/`FetchRestart` tests on the old code. About 667 B a call stays till its deadline, a known bound.
 - `read_prefix()` moves its pages on instead of copying them a page. Red: `PrefixReadCost` 18.6 against 42.6 allocations a name at 16 and 64 pages.
 - One node, one group: 100k names, the pass 0.69 s, read_prefix() 0.51 s, peak 251 MB (were 20.8 s, 21.5 s, 1.17 GB); 1M, 4.3 s, 4.2 s, peak 1.9 GB.
-- Gate on a build machine, at ad784d87: build 0, dannan_tests 2734 passed, none failed, docs 1 (three members of the new structs undocumented). At 6cc95e57, those
-  three comments added and nothing else outside TODO: docs 0. ci.sh check 0. 6cc95e57 is what landed.
+- Gate on a build machine, at 55f0127b: build 0, dannan_tests 2734 passed, none failed, docs 1 (three members of the new structs undocumented). At cb111c60, those
+  three comments added and nothing else outside TODO: docs 0. ci.sh check 0. cb111c60 is what landed.
 
 Docs: CHANGELOG, LLMS.yaml, upgrading.md, guide/transactions.md, design 5c.
 
 ## Host checked, and the absolute form taken, in 0.16.0 (2026-12-20)
 
-One squash onto develop, f4cfe09c, from feature/host-target (the maintainer's 2026-12-16 answer: in 0.16.0).
+One squash onto develop, ae13e446, from feature/host-target (the maintainer's 2026-12-16 answer: in 0.16.0).
 
 - The HTTP server answers 400 to an HTTP/1.1 request with no Host, and to any with several Host lines or an invalid one, before any route or
   /health (RFC 9112 3.2). An absolute-form target (http or https, no userinfo) is served, its authority taken as the host (3.2.2).
 - `http::Exchange::host()`: the target's authority, else Host, else empty. `Exchange`'s constructor, which only the server calls, takes it after the scheme.
 - Red check: with the Host check and the absolute branch taken out, 3 tests fail (the two new ones and the strict-target test turned round).
-- Gate on a build machine, at 914a16ef: build 0, dannan_tests 2711 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+- Gate on a build machine, at 5e342514: build 0, dannan_tests 2711 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
 
 Docs: CHANGELOG, upgrading.md.
 
 ## A clock offset has an age, in 0.16.0 (2026-12-20)
 
-One squash onto develop, e6d5f140, from feature/clock-age (Lugh's ask of 2026-12-11; the decision of 2026-12-20 in the plan).
+One squash onto develop, 34d8db87, from feature/clock-age (Lugh's ask of 2026-12-11; the decision of 2026-12-20 in the plan).
 
 - A sample expires after `NodeConfig::clock_sample_lifetime` (`cluster.clock_sample_ms`, 60 s by default); the shortest round trip of those
   not expired is believed, and a peer with none counts as not yet probed. Samples are kept for agreed members and active peers only.
 - `Nodes::clock_sample()` gives the believed offset with its age; the admin route shows it. `membership::ClockOffsets` takes a time source and the lifetime.
 - Red check: a copy with the lifetime ignored, in what is dropped and in what is believed, fails 4 tests (3 ClockOffsets, 1 SimClock).
-- Gate on a build machine, at 8fb2a74d: build 0, dannan_tests 2709 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+- Gate on a build machine, at dd984b7f: build 0, dannan_tests 2709 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
 
 Docs: CHANGELOG, LLMS.yaml, config.md, guide/clocks.md, upgrading.md.
 
 ## The prefix guard (Lir's), in 0.16.0 (2026-12-16)
 
-One squash onto develop, 37397b0f, from feature/prefix-guard (TODO/2026-12-13-0.16.0-design.md, section 5c, reviewed by Lir).
+One squash onto develop, 527fe9b7, from feature/prefix-guard (TODO/2026-12-13-0.16.0-design.md, section 5c, reviewed by Lir).
 
 - `Agreement::change()` and `Registers::change()` take a `PrefixGuard`: committed only if no name under the prefix in its slot was written, cleared or
   created since the revision `read_prefix()` gave. Refused unless every replica of the set publishes that it checks one.
 - `AcceptorStore::load_prefix()` has a default, so a store need not change. A failed guard may come with `unknown`; a strict read settles it.
 - Red checks: step 1 9 of 11 tests red on its stub; steps 2 and 3 6 tests red on theirs (the acceptor's rules and the load by prefix; two more state what a stub does not break); 24 of 24 broken copies red (build/breaks-prefix.py). Four passed at first and
   were met by new tests (a change that never was; an old advert; a page repeated; an empty prefix without a majority).
-- Gate on a build machine, at 88e380fc: build 0, dannan_tests 2703 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+- Gate on a build machine, at 7ae0ca9c: build 0, dannan_tests 2703 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
 
 Docs: CHANGELOG, LLMS.yaml, guide/transactions.md, upgrading.md.
 
 ## Signed URLs (Aonbharr's D7), in 0.16.0 (2026-12-16)
 
-One squash onto develop, 45cd4c86, from feature/signed-urls (TODO/2026-12-15-d7-signed-urls.md, with the coordinating session's rulings).
+One squash onto develop, 694a7961, from feature/signed-urls (TODO/2026-12-15-d7-signed-urls.md, with the coordinating session's rulings).
 
 - `http::UrlSigner`, `UrlGrant` and `UrlKeys` (`http/signed_url.h`): HMAC over SHA3-256, keys of 32 bytes or more, older keys beside the current one.
   `check()` gives an Outcome with what was granted or the reason, against a `now` passed in. The query is covered unless `open_query`, itself signed.
 - A fuzz target, `http_signed_url`.
 - Red checks: 16 of 16 tests red on a stub; 47 of 47 broken copies red (build/breaks-d7.py), one of them only after a renamed parameter was added to the
   tests.
-- Gate on a build machine, at 6b65d333: build 0, dannan_tests 2637/2637, docs 0. ci.sh check 0. The gated tip is what landed.
+- Gate on a build machine, at 10a7ba2b: build 0, dannan_tests 2637/2637, docs 0. ci.sh check 0. The gated tip is what landed.
 
 Docs: CHANGELOG, LLMS.yaml, guide/index.md.
 
 ## Answers compressed for who accepts them (Aonbharr's D5), in 0.16.0 (2026-12-16)
 
-One squash onto develop, 8352d798, from feature/compression (TODO/2026-12-15-d5-compression.md, with the coordinating session's rulings).
+One squash onto develop, d699b78e, from feature/compression (TODO/2026-12-15-d5-compression.md, with the coordinating session's rulings).
 
 - `http::Compression` in `ServeOptions` and `StaticSiteOptions`: off until a media type is named, 1 KiB least, 1 MiB most held whole.
   `http::choose_encoding()` is the negotiation by itself.
 - The gzip form has its own tag; preconditions, ranges and If-Range are of the form sent. Only on a method other than GET and HEAD does
   `evaluate()` take the gzip form's tag for the plain one's.
 - Red checks: 20 tests red on the old code; 40 of 40 broken copies red (build/breaks-d5.py).
-- Gate on a build machine, at 900f09d4: build 0, dannan_tests 2621 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+- Gate on a build machine, at 217306a2: build 0, dannan_tests 2621 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
 
 Docs: CHANGELOG, LLMS.yaml, guide/index.md, upgrading.md.
 
 ## The two sanitizer faults, and the fuzz smoke's order, in 0.16.0 (2026-12-16)
 
-One squash onto develop, 9ae4bfe2, from feature/http-sanitizer-faults. Hosted CI's asan jobs had found the first two at 50139d15.
+One squash onto develop, dcedae89, from feature/http-sanitizer-faults. Hosted CI's asan jobs had found the first two at 67baf52f.
 
 - `http_date()` overflowed (undefined) for a time in the clock's first day, 21 September 1677, as a request's date can be.
 - Three tests left a held read's callback where it held its own source: 30,405 bytes leaked. `BodySource::read`'s contract says it now.
 - A fuzz mutation's two draws were arguments of one call, so x86-64 and arm64 tried different inputs. They are drawn in a stated order, and
   `FuzzHarness.MutationIsTheSameOnEveryCompiler` pins the result.
 - Each was seen on the old code. With the mends, under ASan and UBSan on arm64: `Http*` 182 and `Fuzz*` 11 pass, with no report.
-- Gate on a build machine, at 93ae6755: build 0, dannan_tests 2588/2588, docs 0. ci.sh check 0. The gated tip is what landed.
+- Gate on a build machine, at eb4682cc: build 0, dannan_tests 2588/2588, docs 0. ci.sh check 0. The gated tip is what landed.
 
 Docs: CHANGELOG.
 
 ## The forwarded data transact and names() from outside, in 0.16.0 (2026-12-16)
 
-One squash onto develop, 474b4fde, from feature/forwarded-transact (section 5b of the 0.16.0 design, with the coordinating session's three
+One squash onto develop, d628fb34, from feature/forwarded-transact (section 5b of the 0.16.0 design, with the coordinating session's three
 conditions, each with a test). A node outside a slot's serving set sends each step of a transaction to a member of it.
 
 - The steps as data (`agree/txn_step.h`), one `step_on()` for every change, the wire (`StepMessage`, `StepAnswer`, `agree_list` 37 with its reply
@@ -1049,31 +1069,31 @@ conditions, each with a test). A node outside a slot's serving set sends each st
   are asked where it is, once.
 - A lock is not repeated after a silent member; a names page is, since a page changes nothing. The page's silence is bounded by `page_wait` and
   `first_round` together.
-- Red checks: 36 of 36 broken copies (build/breaks-5b.py). Gate on a build machine, at 57298619: build 0, dannan_tests 2586/2586, docs 0.
+- Red checks: 36 of 36 broken copies (build/breaks-5b.py). Gate on a build machine, at 3c598545: build 0, dannan_tests 2586/2586, docs 0.
   ci.sh check 0. Nothing else landed on develop outside TODO after develop was merged in, so the gated tip is what landed.
 
 Docs: CHANGELOG, LLMS.yaml, guide/transactions.md, upgrading.md.
 
 ## A body source, preconditions and ranges (Aonbharr's D3, D2 and D1), in 0.16.0 (2026-12-15)
 
-Three squashes onto develop, stacked: 62ae107e from feature/body-source, fe15cfb2 from feature/conditionals, 63034a80 from
+Three squashes onto develop, stacked: 0ad5e447 from feature/body-source, 6c56e152 from feature/conditionals, 49e8cae6 from
 feature/ranges. Nothing else landed on develop outside TODO after they were merged with it, so each gated tip is what landed.
 
 - D3: `http::Exchange::serve(Representation, ServeOptions)` answers from an `http::BodySource` a piece at a time; `http::FileSource`;
   `ServeOptions::always`, with the fields that frame or describe a body refused; `http::StaticSite` answers through it. Red checks: 35 of 35
-  broken copies. Gate on a build machine, at 88a33219: build 0, dannan_tests 2481/2481, docs 0.
+  broken copies. Gate on a build machine, at eafbd89f: build 0, dannan_tests 2481/2481, docs 0.
 - D2: `http::evaluate()`, the three date forms, `ServerOptions::wall`, `http::CacheControl`, `add_vary()`, `set_age()`. Mended: a 204 or a 304
-  carried a Content-Length. Red checks: 41 of 41. Gate at 64e73893: build 0, dannan_tests 2507/2507, docs 1 (ten members without
-  comments); at 9c24fff4, which adds comments alone, docs 0.
+  carried a Content-Length. Red checks: 41 of 41. Gate at 454ddea9: build 0, dannan_tests 2507/2507, docs 1 (ten members without
+  comments); at d73b4f7a, which adds comments alone, docs 0.
 - D1: 206, `multipart/byteranges`, 416 and If-Range; `http::parse_ranges()`; `ServeOptions::most_ranges`; `ServerOptions::entropy`, without which
-  several ranges are answered whole. Red checks: 43 of 43. Gate at ce764476: build 0, dannan_tests 2530/2530, docs 1 (members without
-  comments); at be026968, which adds comments alone, docs 0.
+  several ranges are answered whole. Red checks: 43 of 43. Gate at 9773f794: build 0, dannan_tests 2530/2530, docs 1 (members without
+  comments); at 4030f36d, which adds comments alone, docs 0.
 
 Docs: CHANGELOG, LLMS.yaml, guide/index.md, upgrading.md. ci.sh check 0 on each.
 
 ## Guards across several slots, the stamp floor and the forget floor, in 0.16.0 (2026-12-15)
 
-One squash onto develop, df8e2ae1, from feature/multi-slot-guards. A transaction may guard names in any slots. With every guard in the
+One squash onto develop, e62c1c46, from feature/multi-slot-guards. A transaction may guard names in any slots. With every guard in the
 first part, the commit keeps its one round; otherwise every guard is checked in a round before it. Each acceptor keeps two floors
 in a slot's record, which only rise: `SlotState::stamp_floor`, above which a later commit in the slot is stamped, and
 `SlotState::forget_floor`, the highest `changed_at` of a name forgotten there, so a name written and forgotten is told from one never written.
@@ -1086,21 +1106,21 @@ Red checks: the stamp floor's ten broken copies and the 24 of the guards and the
 rules, none deleted: AGuardOnAnotherPartOrOnTheFirstPartsNamesIsRefused, now AGuardNamingOneOfItsPartsNamesOrAnotherGuardsIsRefused;
 AGuardInAnotherSlotOrOnTheNameIsRefused, now AChangesGuardInAnotherSlotOrAnyOnItsNameIsRefused; and Snapshots.ACommitIsAboveWhatItsFunctionReadAfter,
 which keeps every assertion and gains one. The first gate failed (dannan_tests 139), at a retry that read its node's roster after the node
-had gone: Agreement.ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts fails without the mend. Gate on a build machine, at 2e7c2753:
-build 0, dannan_tests 2448/2448, docs 0; ci.sh check 0. What landed differs from that only by 87bf0870, one node test and a comment.
+had gone: Agreement.ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts fails without the mend. Gate on a build machine, at 2e0dbd60:
+build 0, dannan_tests 2448/2448, docs 0; ci.sh check 0. What landed differs from that only by d4848b04, one node test and a comment.
 
 ## The whole-bounds hook told before the client sees the end, in 0.16.0 (2026-12-15)
 
-One squash onto develop, 7ff06678, from feature/cut-counted. `RouteOptions::total_passed` was told after the connection was cut, so a
+One squash onto develop, fe6f562d, from feature/cut-counted. `RouteOptions::total_passed` was told after the connection was cut, so a
 client could see the end before the count moved; it is told first. Found by hosted run 49626176895, whose coverage job failed
 AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted.
 
 Red check: without the mend HttpServer.TheWholeBoundsHookIsToldBeforeTheClientSeesTheEnd fails (1 of 110), with it 110 pass. Gate on a
-build machine, at f9225ea6, whose code is what landed: build 0, dannan_tests 2364/2364, docs 0; ci.sh check 0.
+build machine, at 66a4eea3, whose code is what landed: build 0, dannan_tests 2364/2364, docs 0; ci.sh check 0.
 
 ## A message too large to send, told at once, in 0.16.0 (2026-12-15)
 
-One squash onto develop, 09223e6b, from feature/too-large. A change whose accept is larger than a replica's session may queue ended
+One squash onto develop, 8523b426, from feature/too-large. A change whose accept is larger than a replica's session may queue ended
 as silence, at its deadline. Its size is now looked at before any replica is sent it, this node's own included, and a transfer's
 joining nodes are looked at too; the session's own refusal is told as standing. Docs: CHANGELOG, running.md, upgrading.md,
 LLMS.yaml.
@@ -1108,33 +1128,33 @@ LLMS.yaml.
 Red checks: on develop's code AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce fails; without the check in `send_accept`,
 AnAcceptLargerThanAPeerMayBeSentEndsTheChangeBeforeAnyIsSent and AMoveItsJoiningNodesCannotBeSentIsBegunNowhere fail.
 AMoveOneJoiningNodeCannotBeSentIsMadeByTheOthers passes either way: it states what must not be refused. Gate on a build
-machine, at 14d45e23, whose code is what landed: build 0, dannan_tests 2363/2363, docs 0; ci.sh check 0.
+machine, at d107ce1a, whose code is what landed: build 0, dannan_tests 2363/2363, docs 0; ci.sh check 0.
 
 ## A request a majority cannot read ends the change, in 0.16.0 (2026-12-15)
 
-One squash onto develop, f18ff64f, from feature/standing-400. A change whose prepare or accept a majority of its replicas refuse
+One squash onto develop, 744dfa20, from feature/standing-400. A change whose prepare or accept a majority of its replicas refuse
 with 400 `invalid_request` ends once the attempt's answers are in, with their words, as a 413 already did; it was asked again
 until its deadline. The one rule is `agree::refused_by`. Docs: CHANGELOG, upgrading.md.
 
-Gate on a build machine, at 8cd7d702, whose code is what landed: build 0, dannan_tests 2356/2356, docs 0; ci.sh check 0.
+Gate on a build machine, at c3a116e2, whose code is what landed: build 0, dannan_tests 2356/2356, docs 0; ci.sh check 0.
 
 ## Progress frames that tell only of work that moved, in 0.16.0 (2026-12-15)
 
-One squash onto develop, 36488cac, from feature/progress-frames. A node reports a request to its caller (`call_progress`) only
+One squash onto develop, ba2f29dd, from feature/progress-frames. A node reports a request to its caller (`call_progress`) only
 when its handler noted a step (`net::Progress`) or, once answered, while the session writes. A timer never reports, so a wedged
 handler or store is cut at its caller's round. The setting `cluster.answer_work_ms` and `SessionLimits::answer_work`, which
 bounded the older timed reports, are gone: they had not been released. An acceptor notes decode and load, a store the parts of
 a keep, and a member running a forwarded operation tells its forwarder. Docs: CHANGELOG, config.md, upgrading.md.
 
 Tests: three broken copies were red as meant. node_test.cpp's AnAnswerWorkBoundShorterThanTheRoundIsRefused went with the setting it
-tested; AStepNotedAfterTheAnswerOrTheSessionIsHarmless stands in its place. Gate on a build machine, at c66271a4: build 0,
+tested; AStepNotedAfterTheAnswerOrTheSessionIsHarmless stands in its place. Gate on a build machine, at 55ec8993: build 0,
 dannan_tests 2348/2348, docs 0. What landed differs from that only by an unused test constant. ci.sh check 0.
-Hosted run 49620957423 (develop at b3ae7f70) passed all 15 jobs, TSan 2348 of 2348,
+Hosted run 49620957423 (develop at 5dbbefe5) passed all 15 jobs, TSan 2348 of 2348,
 Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget among them in 12.8 s.
 
 ## ClassWaits by class then arrival, and the relay's credit in whole batches, in 0.16.0 (2026-12-15)
 
-Two squashes onto develop, gated together: f73e92f6 from fix/relay-credit-batch, 0aa93652 from feature/class-waits-fifo.
+Two squashes onto develop, gated together: 828372a6 from fix/relay-credit-batch, d6a98e5c from feature/class-waits-fifo.
 
 The relay's credit (reach/paths.cpp `pay()`): chunks that landed while a credit was being written made an odd
 amount owing, paid whole, so an end that had taken 64 could have paid for 59 and its peer stopped short of the
@@ -1178,7 +1198,7 @@ send-side shutdown lets the dialler close, and close() cancels the dialler's lin
 (session.cpp:533-538, time_wait.cpp:80-89). Where the dialler closed before the test thread looked, the count went
 1, 2, 1 and the wait never saw 2. The test now waits for the dialler's close, then checks the acceptor has not closed
 outright before its held reader is let go. Red, forced: the old count placed after the dialler's close fails every
-time (2 s wait); green 45/45 Session tests. Gate on develop f66abdf4 plus the branch: release build clean,
+time (2 s wait); green 45/45 Session tests. Gate on develop aef20f82 plus the branch: release build clean,
 dannan_tests 2329/2329, `tools/ci.sh check` clean. No docs touched.
 
 ## The notice fields and the orphan notice, in 0.16.0 (2026-12-15, squashed from feature/notice-fields)
@@ -1201,7 +1221,7 @@ AnAbortsResolutionNoticeNamesItsTransaction, ANodeThatAdvertisesNoticesAsBeforeI
 ALateAcceptAdoptedByAStrictReadIsToldToEverySubscriber. Red: the tests and Notice's fields on develop's agreement and
 caspaxos: all four fail; green 5/5 with NoNoticeIsSentForTheRecord.
 
-Gate, develop fc4f6da3 (unmoved), on the second build machine: release build clean, dannan_tests 2329/2329, the docs
+Gate, develop 8447bcc0 (unmoved), on the second build machine: release build clean, dannan_tests 2329/2329, the docs
 build clean, `tools/ci.sh check` clean. The first full run failed the AntiEntropy test above (fixed: the orphan as a
 repair) and once `Session.ACancelCrossingTheLastReplyMeetsNoClosedReader`, untouched by this change; it is a finding
 in ACTIVE.md.
@@ -1222,7 +1242,7 @@ Reds: develop's facade with the new tests failed AFunctionIsNotRunOnceItsFacadeI
 give_up();` losing its return (agreement.cpp, part_done) failed AFunctionIsNeverRunAfterDone; a copy sharing its
 original's lifetime failed ACopysTransactionOutlivesTheFacadeItWasCopiedFrom; green RegistersTxn 26/26.
 
-Gate, develop 8926159a, on the second build machine: release build clean, dannan_tests 2325/2325, the docs build
+Gate, develop 20a3a563, on the second build machine: release build clean, dannan_tests 2325/2325, the docs build
 clean, `tools/ci.sh check` clean. A stale object from the red tree (rsync -a times) failed the copy test twice
 before it was forced to rebuild; the gate scripts now sync by checksum (Decisions).
 
@@ -1246,12 +1266,12 @@ other guards); the after-done stop, removed with the deadline stop that also cov
 NothingOfAChangeIsSentAfterItsDone and AnAcceptAskedForWholePastItIsNotSentAgain. Mimir's pinning test
 AValueLessChangeCommittedWithNoAcceptSettlesNothing is red against the acceptor break and green on B.
 
-Gate, develop 2480f1dd merged, on the second build machine: release build clean, dannan_tests 2322/2322, the docs
+Gate, develop 8dcfca8c merged, on the second build machine: release build clean, dannan_tests 2322/2322, the docs
 build with warnings as errors clean (two fixes: the batch structs' members documented, a guide link). `tools/ci.sh
 check` clean.
 
 
-## A write's idle bound tested over a memory link the test drives (2026-12-15, develop 2480f1dd, squashed from feature/write-idle-test)
+## A write's idle bound tested over a memory link the test drives (2026-12-15, develop 8dcfca8c, squashed from feature/write-idle-test)
 
 Finding (c), hosted run 49452680935's asan x86-64: HttpServer.AWriteItsClientDoesNotTakeEndsAtItsIdle waited only
 until the write's bound was armed, but every write completion is progress (http/server.cpp:378), so the kernel taking
@@ -1260,7 +1280,7 @@ bytes after the clock moved pushed the bound on. A test defect; the server misse
 no sooner than an idle after the last take. Red: with that progress() removed it is cut at step 4, every time.
 Green 3/3 beside its neighbours; gate on a build machine: release build, dannan_tests 2297/2297.
 
-## Wire 4: a message's first fragment tells its total; an old-wire join yields the strand, in 0.16.0 (2026-12-15, develop 468c7419, squashed from feature/fragment-total)
+## Wire 4: a message's first fragment tells its total; an old-wire join yields the strand, in 0.16.0 (2026-12-15, develop b43b46e3, squashed from feature/fragment-total)
 
 The 64 MiB tsan stall (Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget): the peer joined a whole large message in
 one step on the session's read strand, with no progress noted, so the caller's round went silent and cancelled. At
@@ -1277,7 +1297,7 @@ context). Red, deterministic: the old code served the large message before the s
 test pieces under the pool's floor and that promote() gap. Gate on a build machine: release build, dannan_tests
 2297/2297. Docs: channel.h, upgrading.md (wire version 4), CHANGELOG.
 
-## A value fetched in pieces from one store load, one version at a time, in 0.16.0 (2026-12-15, develop d2f76d5f, squashed from feature/accept-cut-retry)
+## A value fetched in pieces from one store load, one version at a time, in 0.16.0 (2026-12-15, develop a8271d1f, squashed from feature/accept-cut-retry)
 
 - Defect 2: a fetch reloaded the whole value per piece (64 MiB: 4 GiB copied), so a cut large accept could not
   finish its retry's fetch. AcceptorStore::value takes (offset, length) and may answer a range, a part or the whole;
@@ -1291,7 +1311,7 @@ test pieces under the pool's floor and that promote() gap. Gate on a build machi
   The fetcher names the last refusal in its reason. Agreement's constructor takes the ledger (node passes its own).
 - Proof: red first on a build machine with the tests and not the code: the seven FetchRestart tests failed (16
   beginnings against a bound of 2, no refusal, nothing charged), the wire test passed. Green: the fetch filter 64/64.
-  Gate: develop ad15bafe merged, release build with warnings as errors, dannan_tests 2285/2285. Hosted CI on develop
+  Gate: develop c28ea92f merged, release build with warnings as errors, dannan_tests 2285/2285. Hosted CI on develop
   runs the sanitizers. Docs: upgrading.md (the value's range, the restart's kept copy), CHANGELOG.
 
 ## The guarded change: a change that commits only while its guards are unchanged, in 0.16.0 (2026-12-15, squashed from feature/guarded-change)
@@ -1303,7 +1323,7 @@ test pieces under the pool's floor and that promote() gap. Gate on a build machi
   on a guard fails the call at once as guard_held, a decided one is finished first, and an expired one aborted
   (guarded_on's `judge`; Registers passes its clock's judged_at()). transact with guards (TxnPart::guards, first part
   only, decided in the commit round, TxnOutcome's guard fields). Registers change and transact with guards.
-- Also in the squash: 0ec28356 (the retire linger count through Node::traffic; upgrade notes).
+- Also in the squash: 7f61a473 (the retire linger count through Node::traffic; upgrade notes).
 - Tests: AgreementGuard.* (12) and 2 AgreementWire; GuardedChange.* (10), GuardedTransaction.* (5),
   GuardedRegisters.* (3). Docs: guide transactions.md ("Unchanged since it was read: guards"), CHANGELOG,
   upgrading.md, the API reference in the headers.
@@ -1319,7 +1339,7 @@ test pieces under the pool's floor and that promote() gap. Gate on a build machi
   full suite 2260 of 2260; docs gate clean; exports 1586, nothing outside the interface; check (header block 431
   files, format 430). Accepted by the coordinating session before the full gate.
 
-## A stream's idle bound tested from its write's last progress (2026-12-15, develop 4b22a6f9)
+## A stream's idle bound tested from its write's last progress (2026-12-15, develop fb16d0de)
 
 - Hosted run 49396580039 (TSan) hung in AdminApi.AStreamWhoseClientTakesNothingEndsAtItsIdle: the loopback buffers
   took part of the write after the clock moved, so the idle bound ran from that progress (http/server.cpp:348, 378)
@@ -1359,7 +1379,7 @@ test pieces under the pool's floor and that promote() gap. Gate on a build machi
 
 ## A progress report is told as of its writing; the names deadline test forced, in 0.16.0 (2026-12-14, squashed from feature/retiring-race)
 
-- Why: hosted arm64 run on 24f7ec48: Session.RetiringAdmitsNothingNewAndClosesOnceDrained closed the acceptor
+- Why: hosted arm64 run on 9860a03c: Session.RetiringAdmitsNothingNewAndClosesOnceDrained closed the acceptor
   "Broken pipe". The coordinating session's ruling: cause found and forced, no tolerance of "Broken pipe".
 - Cause: a progress tick falling while the reply to the far end's last call was being written found its request
   still owed, and queued a report behind the reply. The far end, holding both notices, closed on the reply; the
@@ -1408,9 +1428,9 @@ test pieces under the pool's floor and that promote() gap. Gate on a build machi
 - Gates: red, all five failed on a stub; green, release suite 2205/2205 (2201 + 4), the docs gate, check-exports
   1575 symbols, `ci.sh check`.
 
-## Hosted CI mends for the admin kit (2026-12-14, develop 24f7ec48, squashed from feature/ci-mends)
+## Hosted CI mends for the admin kit (2026-12-14, develop 9860a03c, squashed from feature/ci-mends)
 
-- Why: hosted run 49352428566 on 5e1fd69e failed: release (x86-64), clang (x86-64), deb (both).
+- Why: hosted run 49352428566 on 4ce381e0 failed: release (x86-64), clang (x86-64), deb (both).
 - What: GCC 14.2 at -O3 on x86-64 warned falsely (`-Wstringop-overread`) on `std::set<Bytes>::insert` in
   `TokenVerifier::reload`; the digests now sit in an `unordered_set<std::string>`. clang's `-Wunused-lambda-capture` on
   `large` (http_server_test.cpp, the option A wedge test): now constexpr and not captured. lintian's
@@ -1421,7 +1441,7 @@ test pieces under the pool's floor and that promote() gap. Gate on a build machi
 - Also: the folding tests run red as the coordinating session asked: 7 of 9 fail on the old ASCII-only fold; the two
   that pass (the ASCII q test, a code point with no folding) hold under either.
 
-## The admin kit's two mends, in 0.16.0 (2026-12-14, develop 48e029e0, squashed from feature/token-sha3)
+## The admin kit's two mends, in 0.16.0 (2026-12-14, develop bc3baea8, squashed from feature/token-sha3)
 
 - Why: the coordinating session's rulings at the kit's landing. The kit hashed tokens with SHA-256, drift from the
   design's Q2 (SHA3-256) that the kit note recommended without naming Q2; and q's ASCII-only folding was refused in
@@ -1476,7 +1496,7 @@ repository's ten worktrees moved (84 refs, none left; reset --keep kept uncommit
 Ids cited in these notes before this entry are the pre-rewrite ones: the history was rewritten on 2026-12-14, and
 build/before-author-fix.bundle keeps the old ids; build/author-rewrite-commit-map.txt maps them. Hosted CI ran no run for
 the push (no path changed, so ci.yml's paths-ignore skipped it); run 49298177288 on b5ea978a, whose tree the rewritten
-develop eb2441cc has, passed every job, asan on both architectures and tsan included.
+develop 7cde51bf has, passed every job, asan on both architectures and tsan included.
 
 ## Register forwarding, in 0.16.0 (2026-12-14, squashed from feature/register-forwarding)
 

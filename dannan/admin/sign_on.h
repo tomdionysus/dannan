@@ -61,10 +61,10 @@ struct DANNAN_API User {
 
 /// Where the configured users come from: a port (the 0.16.0 design's IoC section), as TokenStore is. The
 /// root's adapter reads the node's configuration, `admin.users`, with users_from(); a test's fake holds a
-/// list; a service with users of its own gives its own.
-class DANNAN_API UserStore {
+/// list. They are this node's own: the administrators a cluster shares are in a UserStore (user_store.h).
+class DANNAN_API ConfiguredUsers {
  public:
-  virtual ~UserStore() = default;
+  virtual ~ConfiguredUsers() = default;
   /// The users now. Called at construction and at each reload(), on the caller's thread; may wait on the
   /// configuration it reads.
   /// @throws whatever its source does when it cannot be read; the sign-on then keeps the users it had.
@@ -223,7 +223,7 @@ class DANNAN_API PasswordSignOn final : public Verifier {
   /// @throws std::invalid_argument for a hash that is not SHA3-256, a password hash that is not Argon2id, a
   ///   path not starting with '/', `hashing`, `sessions` or `sessions_per_user` of 0, a `lifetime` not above
   ///   0, or users reload() refuses; whatever the store throws.
-  PasswordSignOn(SignOnOptions options, UserStore& store, const crypto::PasswordHash& argon2id, const crypto::Hash& sha3_256, crypto::Entropy& entropy,
+  PasswordSignOn(SignOnOptions options, ConfiguredUsers& store, const crypto::PasswordHash& argon2id, const crypto::Hash& sha3_256, crypto::Entropy& entropy,
                  const contract::TimeSource& time, const contract::WallClock& wall, boost::asio::any_io_executor hashing, status::ScopedLogger logger);
 
   /// Adds `POST <path>` and `DELETE <path>` to `api`, both open; call it before Api::install. Every answer
@@ -311,7 +311,7 @@ class DANNAN_API PasswordSignOn final : public Verifier {
   void end(const std::shared_ptr<Call>& call);
 
   const SignOnOptions _options;
-  UserStore& _store;
+  ConfiguredUsers& _store;
   const crypto::PasswordHash& _password_hash;
   const crypto::Hash& _hash;
   crypto::Entropy& _entropy;

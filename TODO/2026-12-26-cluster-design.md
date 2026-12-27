@@ -1858,6 +1858,17 @@ Dannan's state, or one system's store.
   seat's (safety G3). It asks the others for `incarnation(itself, node, n+1, restored)`,
   which is decided without its vote. From the next version it votes on the list; its
   seats are new and its writers take new ids.
+- Dannan's own state lost whole, the node's id kept or drawn as before: the chain and the
+  votes on it are one file, and a random mark is written in that file when it is made.
+  The list shows each seat with the mark of the disk that has it (from the founding, the
+  joining, or the node's `incarnation` record). A node whose seat shows another mark
+  gives no vote on the list and no acknowledgement, proposes and completes nothing,
+  marks nobody and does not leave. It asks to join as a new node does; a member refuses
+  the number it names if the list has reached it, the node reads the chain, and asks
+  again under the next number, which is decided without its vote. The asker names the
+  number, not the member asked, so that an ask left over from an earlier life never
+  takes the seat from the disk that has it now. A process that had the seat and sees it
+  go to another mark stops asking and says so: two machines run under one id.
 - A restore that leaves nobody to decide the incarnation: a lone node, the first of a
   pair, or a deciding half of the list put back together. This is the whole-cluster
   case, and the restore tool founds again on the restored nodes (4.9). There is no state
@@ -2569,7 +2580,7 @@ The rules, checked.
 
 ## 8. Where today's code stands
 
-Read on develop at 415e688f, read only; redone from the feasibility review, which found
+Read on develop at b9e80d6a, read only; redone from the feasibility review, which found
 five statements of draft 3's section wrong about the code.
 
 What exists and is kept.

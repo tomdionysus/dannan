@@ -12,7 +12,8 @@
 /// every acceptor store this node serves is wrapped, and votes only once its space is named in the node's record and
 /// the record's sequence is agreed in the roster space (`served/<node id>`). A record older than the agreed sequence
 /// is a state directory restored from earlier: every space is refused until each has recovered from its peers, and
-/// only then does the node take the agreed sequence back.
+/// only then does the node take the agreed sequence back. Its record says from then on that it was restored, and a space
+/// the record does not name recovers before it is named, whenever it is first served.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
@@ -48,7 +49,7 @@ struct DANNAN_API ServedGatePorts {
   std::function<void(const std::string&, std::chrono::milliseconds, boost::asio::any_io_executor, std::function<void(agree::Outcome)>)> recover;
   /// Runs a task once a wait has passed (Agreement::Schedule): the wait before a step that failed is tried again.
   agree::Agreement::Schedule schedule;
-  /// Each step's deadline.
+  /// Each step's deadline; a recovery's is agree::recovery_deadline() of it, the recovery's wait for adverts added.
   std::chrono::milliseconds deadline{std::chrono::seconds(10)};
   /// The wait before a failed step is tried again.
   std::chrono::milliseconds retry{std::chrono::seconds(1)};
@@ -86,7 +87,7 @@ class DANNAN_API ServedGate {
   /// Reads the agreed sequence and lets the spaces through, or finds a restore and recovers every space first.
   void start();
   /// Whether a store for `space` may vote while empty (FileStoreOptions::ready_if_empty): the record exists and does
-  /// not name it. A restore found later still holds the store back until it has recovered.
+  /// not name it, nor was ever restored. A restore found later still holds the store back until it has recovered.
   bool fresh(const std::string& space) const;
   /// The spaces held back now, for status.
   std::vector<Refused> refused() const;

@@ -14,11 +14,13 @@
 #include <charconv>
 #include <cstdint>
 #include <exception>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
 
 #include "dannan/http/head.h"
+#include "dannan/identity/crypto.h"
 
 namespace dannan::admin {
 
@@ -474,6 +476,29 @@ void Call::pump() {
   });
 }
 
+namespace {
+
+// A body may hold a password: no copy of one is left in memory the allocator hands on.
+void wipe(std::string& text) {
+  identity::cleanse(std::span(reinterpret_cast<uint8_t*>(text.data()), text.size()));
+  text.clear();
+}
+
+// Appends `piece` and wipes it. A string growing by itself frees its old buffer as it was, so it is grown by hand.
+void append_wiped(std::string& body, std::string& piece) {
+  if (body.capacity() - body.size() < piece.size()) {
+    std::string larger;
+    larger.reserve(std::max(body.capacity() * 2, body.size() + piece.size()));
+    larger.append(body);
+    wipe(body);
+    body = std::move(larger);
+  }
+  body.append(piece);
+  wipe(piece);
+}
+
+}  // namespace
+
 void Call::read_json(std::vector<Field> fields, std::function<void(std::optional<json::object>)> done) {
   auto refused = [this, &done](const Code& code, const std::string& message) {
     refuse(code, message);
@@ -499,6 +524,7 @@ void Call::read_more(std::shared_ptr<std::string> body, std::vector<Field> field
       room, [self = shared_from_this(), body, fields = std::move(fields), done = std::move(done)](std::optional<std::string> piece, std::string) mutable {
         if (!piece) {
           // The connection failed; nobody is left to answer.
+          wipe(*body);
           self->claim();
           done(std::nullopt);
           return;
@@ -507,8 +533,9 @@ void Call::read_more(std::shared_ptr<std::string> body, std::vector<Field> field
           self->resume_deadline();
           return self->finish_json(*body, fields, std::move(done));
         }
-        *body += *piece;
+        append_wiped(*body, *piece);
         if (body->size() > self->_bounds.body_bytes) {
+          wipe(*body);
           self->refuse(Code::too_large(), "the body is larger than this route takes (" + std::to_string(self->_bounds.body_bytes) + " bytes)");
           done(std::nullopt);
           return;
@@ -517,13 +544,14 @@ void Call::read_more(std::shared_ptr<std::string> body, std::vector<Field> field
       });
 }
 
-void Call::finish_json(const std::string& body, const std::vector<Field>& fields, std::function<void(std::optional<json::object>)> done) {
+void Call::finish_json(std::string& body, const std::vector<Field>& fields, std::function<void(std::optional<json::object>)> done) {
   auto refused = [&](const std::string& message) {
     refuse(Code::invalid(), message);
     done(std::nullopt);
   };
   std::string why;
   auto value = json::parse(std::string_view(body), &why);
+  wipe(body);
   if (!value) return refused("the body is not JSON: " + why);
   if (!value->is_object()) return refused("the body must be a JSON object");
   auto& object = value->as_object();

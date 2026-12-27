@@ -330,7 +330,7 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   void resume_deadline();
   http::Headers merged(http::Headers headers) const;
   void read_more(std::shared_ptr<std::string> body, std::vector<Field> fields, std::function<void(std::optional<json::object>)> done);
-  void finish_json(const std::string& body, const std::vector<Field>& fields, std::function<void(std::optional<json::object>)> done);
+  void finish_json(std::string& body, const std::vector<Field>& fields, std::function<void(std::optional<json::object>)> done);
   // One piece of a streamed answer, or its end.
   struct Piece {
     std::string text;
