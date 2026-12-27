@@ -41,6 +41,7 @@ add_executable(dannan_tests
   cluster_chain_driver_test.cpp
   cluster_found_act_test.cpp
     cluster_join_test.cpp
+    cluster_operator_desk_test.cpp
     cluster_silence_test.cpp
   cluster_chain_member_test.cpp
   cluster_chain_wire_test.cpp

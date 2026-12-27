@@ -74,6 +74,7 @@ add_library(dannan SHARED
   cluster/chain_driver.cpp
   cluster/found_act.cpp
   cluster/join.cpp
+  cluster/operator_desk.cpp
   cluster/silence.cpp
   cluster/chain_member.cpp
   cluster/chain_wire.cpp
