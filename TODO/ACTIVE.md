@@ -59,9 +59,11 @@ everything below.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares, pushed.
      NOTHING LEFT TO WRITE but the breaks. The full build failed once, on a real omission: a catch-up ignored the class its
      caller named. Mended at the branch's tip; `Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` covers it.
-     RUNNING: build/shares3-run.sh, build and named tests (build/shares-second.log). Seen red so far: the five first tests
-     (build/red-shares.log) and the two class tests (build/shares-first.log). Next: the reds by breaks, WRITTEN,
-     not run: build/shares-breaks.sh <ip>, 16 rounds in the same remote tree, so only once shares3-run.sh has ended; for `FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, the four `DutyShare.*` (the flood:
+     Built, 519 of 520 named tests PASSED (build/shares-second.log). The one, `WorkerPool.BackgroundWorkHasItsTenth...`, was the
+     test's: its clock stood still, so the least microsecond a burst is charged never rested off. The clock now moves between
+     turns (8fbe6cf9). Seen red so far: the five first tests (build/red-shares.log) and the two class tests
+     (build/shares-first.log). QUEUED: build/shares4-run.sh, that test green (build/shares-pool.log), then build/shares-breaks.sh,
+     17 rounds of breaks (build/shares-break-<round>.log, build/shares-red.txt), for `FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, the pool's test, the four `DutyShare.*` (the flood:
      `least_charge_ns` to 0; the short task: 1 ms again), the floors tests and `AUnitDeclaredFitsHoweverHighTheSharesAreRaised`
      in `Node.*`, the first two new `BufferPool.*` (the third is a guard that passes either way),
      `NodeSettings.BackgroundWorksShares*`, `AdminDannanRoutes.SharesSay*`, `Registers.AReadTravels*`, that node test, and
