@@ -315,6 +315,20 @@ TEST_F(ClusterChainDriver, MembersThatMayVoteNoLongerRefuseTheStepAndAreNoDecidi
   EXPECT_FALSE((*came)->may_yet_be);
 }
 
+TEST_F(ClusterChainDriver, AMemberThatMayVoteAgainIsNoLongerNamedAsSilent) {
+  found(5);
+  for (size_t place = 1; place < 5; ++place) nodes[place]->member->set_may_vote(false);
+  start();
+  world.run(heartbeat * 2);
+  nodes[1]->member->set_may_vote(true);
+  world.run(heartbeat * 2);
+  const auto came = change(0, notice_of(5), heartbeat * 2);
+  world.run(heartbeat * 2 + milliseconds(1));
+  ASSERT_TRUE(came->has_value());
+  EXPECT_EQ((*came)->how, How::no_majority) << "two of five";
+  EXPECT_EQ((*came)->silent, (std::vector<NodeId>{id_of(3), id_of(4), id_of(5)}));
+}
+
 TEST_F(ClusterChainDriver, TimeThatRanOutWithMembersAnsweringIsNotNoMajority) {
   found(3);
   start();
