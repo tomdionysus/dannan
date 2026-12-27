@@ -99,11 +99,12 @@ everything below.
   45a5cbd5, pushed, develop merged in to a4af5fb3. The last WHOLE suite, at a8aca699: 3700 of 3710; its ten red are mended since, and
   named tests at 45a5cbd5 (the driver, join, leaving, silence and `LevelZero`) are 167 of 167. Without `note_vote` exactly
   its three tests are red (build/chain-vote2-run.log, -break.log).
-  STILL OPEN, a landing condition: 763045 bytes on the relay's control circuit in about 22 s, heartbeat 100 ms, from a FAILING run of
-  `LevelZero.AChunkLostWithTheSendersSessionEndsTheCircuitWithinTheBound` that waited 20 s. First measure (2026-12-27), a run that passed in
-  266 ms: 11 list exchanges of about 159 bytes, 19 member exchanges of about 957; too short to explain it. Being measured again on
-  one core with the circuit held 20 s (claim measure-held; `build/measure-held.sh`; build/measure-held-out.log; every
-  message by type, node and peer, and the circuit's own count at both ends of the hold). If the asking's, it is capped.
+  THE BYTES, EXPLAINED (2026-12-27; the landing condition): `LevelZero.AChunkLostWithTheSendersSessionEndsTheCircuitWithinTheBound` held for 20 s
+  (build/measure-held.sh, -out.log, -raw.log) gives the figure again: 758938 bytes on the relay's control circuit, heartbeat 100 ms. All of it is
+  accounted for: 3232 messages of one pair, 565078 bytes of payload and 60 a message of framing. The member exchange 51.7 per cent (a
+  reply of 913 bytes each beat), telemetry 20.5, THE LIST'S ASKING 14.3, revocations 7.2, pings 6.3. Step 2 added only the asking: about 558
+  bytes a beat for a pair, both ways together, so about 220 bytes a second at the fence's founding heartbeat of 2.5 s. Not the cause: no cap.
+  Measured with three nodes only.
   THE BREAK ROUNDS si1 to ca5 are read: every meant test red but those owed. RUNNING, on one core of the machine with a free one, straight after
   the fence's rounds (claim chain-breaks; `build/chain-mars.sh`; output build/chain-breaks-out2.log): the built tree copied Pi to Pi; ca6, ro1,
   fi1, fi2, to1, nd1 to nd4, ma1 to ma14; then `build/edit-late.py` once (build/edit-late.done marks it: a second that answers late after the
@@ -137,13 +138,13 @@ everything below.
   WRITTEN AND GREEN: feature/lost-list (09aee6ed, pushed; build/wt-lost, off 45a5cbd5): `ChainLog`'s third path (`list-held` in the state path) and
   `lost()`, `Joiner::Ports::older` naming the stores, `lost`, the two messages; guide and CHANGELOG. Build 0, 71 of 71 of
   `ClusterChainLog.*:ClusterJoin.*:SimClusterList.*`, the five new tests among them. BREAK ROUNDS (build/lost-breaks-out.log): ll1 to ll7 each red
-  on the test meant (ll2 and ll7 on others of the same rule too), the no-vote test the coordinating session asked for among them; ll8 RUNNING.
+  on the test meant (ll2 and ll7 on others of the same rule too), the no-vote test the coordinating session asked for among them, and so is ll8: all eight.
   RUNNING, claim clang-develop: a clang compile of this tree (build/clang-lost-out.log; "whole build 0" is green). By the code, such a node does not come
   back by itself: it asks nobody, and records come only in answer to a question that names the founding. So the message and
   the guide stand. LEFT: squash it into feature/list-chain once no round uses wt-chain, and tell the coordinating session. (2) The control
-  circuit's bytes a heartbeat explained by figures, and capped if the list's own asking is the cause: as above.
+  circuit's bytes explained by figures: DONE, as above.
 - **Step 2's NEXT:**
-  the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
+  the rounds not run and those owed; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
