@@ -56,8 +56,8 @@ everything below.
      `Node.AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer`. CAUSE: the test's ids are random, and where the node that
      lost its directory is the first of the two, the new rule rightly refuses its recovery from its peer. The mend is in the
      test (build/wt-deciding, not committed): the order is fixed, and `Node.TheFirstOfTwoThatLostItsRosterDirectoryIsHeldBackAndSaysWhy`
-     is the other order. Both orders green, 15 of 15 (build/roster-order-run.log); the proof with the wrong order forced
-     is running (roster-order-break.log). Its breaks are red where meant (eight). It lands only after the founding that keeps
+     is the other order. Both orders green, 15 of 15 (build/roster-order-run.log); with the wrong order
+     forced that test alone fails, 14 of 15 (roster-order-break.log). NEXT: committed once the worktrees are moved. Its breaks are red where meant (eight). It lands only after the founding that keeps
      older nodes out (item 6).
   2. (g6), the slow heal after a short split: LANDED, d812f818 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, 52085748 and 0650a806, with their gate
@@ -184,27 +184,10 @@ everything below.
   only under its claim (build/named-chain2.log). The tests were written with the code, so each rule is still to be
   seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
   classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
-  The driver
-  (`dannan/cluster/chain_driver.h`) is written with its tests, not built: the heartbeat's questions, asking back, the
-  attempts with their deadline and waits, finishing a step left half done, fetching. Added 2026-12-27, not built: the
-  driver's `found` and `foundings`, no heartbeat before the first record is held (it ticked every millisecond, found by
-  reading), and the found act (`dannan/cluster/found_act.h`, tests in `cluster_found_act_test.cpp`). Next, in order:
-  build and red proofs, the idle driver's first; a node test for the wiring (`Node::open_chain`: log under
-  `state/cluster/chain`, driver, both messages served, the act), which is written with two whole-node tests
-  (`SimClusterList.*`, in the queued run); the act's operator's route;
-  see the joining build and its tests red by breaks (the act's `joining` port is the joiner's now, so a route may call the act);
-  silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27): WRITTEN, d61ec7d0, three tests, not yet compiled.
-  WRITTEN too (feature/list-chain f0a0298a, pushed): the operator's route and its opening by the node, the reading of its key
-  and port from a state directory (`operator_files`), and the tool `dannan-operator` (found-here, acts, run) with its man page
-  and tests. The third build failed in one file, operator_caller.cpp: its alias `Came` met the list's enum of that name;
-  mended. BUILDING since 02:42Z: build/chain4-run.sh, build/named-chain4.log. The rounds for the route's
-  files, `operator_files`, the tool and the node's wiring are written in build/chain-breaks.sh (de7, ac1, ca1 to ca6, ro1, fi1,
-  fi2, to1, nd1), not run. The guide (founding.md, "The cluster's list, and its operator"), the changelog and the upgrade note
-  are written. NEXT, in order: read that build; every break round, under a claim of two cores, on tree wt-chain2, each round's
-  red names against the ones it means; the docs target; the operator's `join`, standing down, and a memory-only node's lost
-  promises. Standing down was begun at d9197291 (its rest is written, see Resume here): `dannan/cluster/leaving.h` and `.cpp` (mark, `retired(stood_down)`,
-  the wait until a deciding half of those that stay holds the record). NOT built, not in CMakeLists.txt, not wired in
-  node.cpp, no tests: write `cluster_leaving_test.cpp` in the shape of `cluster_silence_test.cpp`.
+  WRITTEN, all with tests: the driver (`chain_driver.h`), the found act, joining, silent, returned and retired, founding at each
+  start (R27), the operator's route, files and tool with its man page, standing down, the operator's `join`, a retired node's
+  coming back; guide (founding.md), changelog and upgrade note. What was built, what is not committed and what is left stands
+  under "Resume here"; the decisions under Decisions, 2026-12-27.
   The found act, joining, silence and operator route decisions are ALL ACCEPTED (the coordinating session, 2026-12-27),
   with these conditions, OWED before step 2 lands:
   - the two tests asked for are written, each to be seen red: `ClusterFoundAct.WhereTheTimePassesWhilePeersAreAskedNothingIsFounded`
@@ -1878,7 +1861,7 @@ once they are on apt.
   act, so every refusal of that act stands (a founded peer in reach, stores held), logged with the peer or the stores named;
   "already founded" is no fault. No second founding path. Still owed for that kind: a node back under its old id gives no vote
   until a new incarnation of it is decided without it (the design, 4.4).
-- **Marking silent, returning and retiring (2026-12-27, this session's, for the coordinating session's review; WRITTEN with 21 tests, never compiled).**
+- **Marking silent, returning and retiring (2026-12-27, this session's, accepted by the coordinating session; written with 21 tests).**
   The design's 4.5, steps 1 to 3. Files `dannan/cluster/silence.{h,cpp}`, tests `cluster_silence_test.cpp`, class `SilenceWatch`,
   built in `Node::open_chain` beside the joiner, started after the driver and stopped before it.
   - Heard: the driver tells a new port `heard(node)` of each question or step answered by a member or asked by it. Nothing
