@@ -127,10 +127,12 @@ everything below.
   before dropped, forgotten at once, never forgotten (`AVersionLongSupersededIsForgotten` had never been red); fe10, a seat's ending; fm4 had
   CRASHED (139: the seat is null where the list has none), and fm4b breaks a rule that had no test: `ASeatOfAnEarlierIncarnationIsNotLeasedToALaterOne`
   is written and committed (ff934aaf, local only). Second pass (build/fence-breaks-out2.log): fe2, fe2b, fe7, fe7b, fe8, fe8b, fe8c and fe9 red as
-  meant; the whole tree with the test, build 0, tests 0, 40 of 40 (build/fence-fourth-run.log). RUNNING, claim fence-breaks: fe10, fm4, fm4b.
-  LEFT, in order: read those three; `python3 build/edit-fence-bootwait.py` once from build/wt-fence (moves
-  `BootTimeSource::wake_within` out of line; the header rebuilds the tree) and rounds ft1 and ft2, the boot clock's two tests, never seen red;
-  merge step 2's later changes; clang; docs target; whole suite; `settings_unfit` into the design's list of reasons when it lands.
+  meant; the whole tree with the test, build 0, tests 0, 40 of 40 (build/fence-fourth-run.log). fe10, fm4 and fm4b red as
+  meant too: every round of that pass. feature/lost-list merged in and `BootTimeSource::wake_within` moved out of line (7348ed1b, pushed to both).
+  RUNNING, claim fence-last: the whole rebuild, its named tests (build/fence-fifth-run.log), then ft1 and ft2, the boot clock's two rounds, never
+  seen red (build/fence-last-out.log).
+  LEFT, in order: read those; tell the coordinating session the rounds and both builds; clang; step 2's later test commits merged; docs
+  target; whole suite; `settings_unfit` into the design's list of reasons when it lands.
   For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
   The coordinating session has the join's, the coming back's, the lost disk's and the may-not-vote decisions and agrees to all four (2026-12-27).
   Its two conditions before step 2 lands: (1) a node taken for one of an earlier version (it lost `state/cluster/` alone, or was just upgraded)
@@ -141,9 +143,9 @@ everything below.
   `ClusterChainLog.*:ClusterJoin.*:SimClusterList.*`, the five new tests among them. BREAK ROUNDS (build/lost-breaks-out.log): ll1 to ll7 each red
   on the test meant (ll2 and ll7 on others of the same rule too), the no-vote test the coordinating session asked for among them, and so is ll8: all eight.
   CLANG, first compile: RED, two thread-safety errors in step 2's code (chain_member.cpp `paced()`, chain_driver.cpp `expire()`): no race, both hold
-  the lock; clang cannot see that through `may_decide`. Mended by counting from a local set (1435186e, pushed). RUNNING: the compile again (claim
-  clang-develop, build/clang-lost-out2.log; "whole build 0" is green) and `Cluster*:SimClusterList.*` (claim lost-mend, build/lost-mend-run.log).
-  feature/fence has the same two places: it takes the mend with step 2's merge. By the code, such a node does not come
+  the lock; clang cannot see that through `may_decide`. Mended by counting from a local set (1435186e), and an unused capture in the found act's tests (16648d2a), both pushed. NOW GREEN:
+  "whole build 0" (build/clang-lost-out3.log); 298 of 298 of `Cluster*:SimClusterList.*`, then the found act's 15 again. feature/fence has it merged.
+  By the code, such a node does not come
   back by itself: it asks nobody, and records come only in answer to a question that names the founding. So the message and
   the guide stand. LEFT: squash it into feature/list-chain once no round uses wt-chain, and tell the coordinating session. (2) The control
   circuit's bytes explained by figures: DONE, as above.
