@@ -91,6 +91,9 @@ everything below.
   those figures; and `Budget::reserve()`, which never waits, sheds nothing and so is refused for as long as the pool is full (accepted by the
   coordinating session: mended for loader and speculative, red first, with a test whose holder gives back on another executor than the caller's).
   Refusing at start a pool bound above its class: withdrawn, as the default bound would refuse every small node and does no harm once shed.
+  The real case for `reserve()`: Dagda's `DistributedStore::enqueue_local_copy`, speculative, which drops its copy when refused. Told Dagda (by
+  the 0.14.2 code, no test): a reply's fragments pass outside the speculative share but count in it, and a full ledger pauses that connection's
+  reading rather than refusing, without asking idle buffers back. Dagda checks whether repair asks for more memory while it holds the reply.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), now in the text of
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop as said at the top.
