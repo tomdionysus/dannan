@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-26. 0.15.0 is released (COMPLETED.md); what follows is after it.
+Last updated: 2026-12-27. 0.15.0 is released (COMPLETED.md); what follows is after it.
 
 **Forced tests and named orders (the first work after 0.15.0; the maintainer, relayed 2026-12-11: "bullshit brute force 1000 run
 testing is poor engineering and will not be tolerated"; "No, do some actual engineering please").** A race is found by reading and shown
@@ -97,25 +97,17 @@ everything below.
      `RecoverOptions{.alone}` in a set whose only member is this node. Later the design's new incarnation, re-formed set
      and loss mark (4.7, 4.8) take its place. FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided write may be on
      one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
-  5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
-     Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
-     kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. WRITTEN: the port
-     (`user_store.h`, eed84493, with Dagda's five points), records and `judge()` (`administrators.h`),
-     `ClusterAdministrators` with add, edit, remove and seed, and the break-glass told to the cluster (`break_glass.h`): green
-     at 11e53cc5, 438 of 438 named (build/named-users3.log). `UserStorePort.*` is the port's own; every other test was written
-     with the code and owes its red: `build/users-breaks.sh`, rounds a1 to a5, c1 to c4, g1, r1 and r2, each several breaks in
-     one file (logs `build/users-break-<round>.log`, the tests seen red in `build/users-red.txt`). It runs with the
-     routes' (below). A test in no round's list still owes its red;
-     `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` is known to, since its break is a deadlock.
-     The branch lands whole, not the port alone: Dagda's adapter comes after its step 7, so nothing waits on the port sooner.
-     The routes are written too (`dannan/admin/administrators_routes.h`, whose comments hold their shape and rules). First
-     build 2026-12-27: 457 PASSED, 1 FAILED (build/named-users4.log), the test's mistake: it wanted `spread` in the answer
-     to a change held as widely as sought, and Call::respond_spread says it only when it is short. Mended, with four tests
-     more, for a change short of its spread, one not read back here, and a secret from afar without TLS, warned of or
-     refused. RUNNING: build/users5-run.sh, green (named-users5.log), then every break round (r1 to r3 are the routes').
-     With the routes the admin kit wipes every request's body once it is read (api.cpp, `append_wiped`, `wipe`); no test can
-     see that, so a reading is its check. Starting a seed by name is the operator's loopback route, with
-     step 2. Next: the reds; the whole suite; the guide (`docs/guide/admin.md`), `docs/upgrading.md` and the changelog; develop.
+  5. The administrators kept by the cluster: `UserStore`, records and `judge()`, `ClusterAdministrators`, the seed, break-glass
+     and the routes. Worktree build/wt-users, feature/user-store. ALL WRITTEN, documented (73e41ddd: docs/guide/admin.md, "The
+     cluster's administrators"; docs/upgrading.md; the changelog), and GREEN, 462 of 462 named (build/named-users5.log). The branch
+     lands whole, as Dagda's adapter comes after its step 7. RUNNING: build/users6-run.sh, the break rounds a2, a5, c1, c2, c3
+     and r1 again: the runner had cut its list of failed tests at 30 lines, so the first count of reds (49 of 91) was too
+     low, two breaks did not compile, and a5 turned nothing red. a5 was a real gap: the test of a name added again gave no
+     setting; it does now (f6b5f1b4). It ends by printing the tests never seen red (build/users-all.txt less build/users-red.txt):
+     write a break for each. `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a deadlock for its red. No test can see
+     the kit wiping a request's body (api.cpp, `append_wiped`, `wipe`), nor covers the IPv4-mapped loopback in `plain()`: a
+     reading is their check. Next: the whole suite, the `docs` target, develop as one squash, then Dagda and the
+     coordinating session told the commit. Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were
