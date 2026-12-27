@@ -23,7 +23,7 @@ using std::chrono::milliseconds;
 
 namespace {
 
-using Came = Outcome<Bytes>;
+using Answer = Outcome<Bytes>;
 
 std::span<const uint8_t> bytes_of(const std::string& body) { return {reinterpret_cast<const uint8_t*>(body.data()), body.size()}; }
 
@@ -34,8 +34,8 @@ void say_not_done(Acted& acted, Fault fault) { acted.result = may_have_happened(
 void say_not_done(std::vector<ListedAct>&, Fault) {}
 
 template <typename T>
-contract::Done<Came> read_as(T (*decode)(std::span<const uint8_t>), contract::Done<Outcome<T>> done) {
-  return [decode, done = std::move(done)](const Came& came) {
+contract::Done<Answer> read_as(T (*decode)(std::span<const uint8_t>), contract::Done<Outcome<T>> done) {
+  return [decode, done = std::move(done)](const Answer& came) {
     Outcome<T> out = Outcome<T>::failure(came.fault, came.message);
     say_not_done(out.value, came.fault);
     if (came.ok() || !came.value.empty()) {
@@ -61,7 +61,7 @@ struct OperatorCaller::Core : std::enable_shared_from_this<OperatorCaller::Core>
 
   std::string where() const { return ports.url + operator_path; }
 
-  void ask(const System& system, std::string act, Bytes request, contract::Deadline deadline, contract::Executor executor, contract::Done<Came> done) const {
+  void ask(const System& system, std::string act, Bytes request, contract::Deadline deadline, contract::Executor executor, contract::Done<Answer> done) const {
     OperatorAsk wanted{.challenge = {}, .system = system, .act = std::move(act), .request = std::move(request), .deadline = {}, .signature = {}};
     http::ClientRequest greet;
     greet.url = where();
@@ -71,8 +71,8 @@ struct OperatorCaller::Core : std::enable_shared_from_this<OperatorCaller::Core>
   }
 
   void greeted(const Outcome<http::ClientResponse>& came, OperatorAsk ask, contract::TimePoint end, const contract::Executor& executor,
-               contract::Done<Came> done) const {
-    const auto nothing_sent = [&](const std::string& why) { done(Came::failure(Fault::unavailable, why + "; nothing was asked of it")); };
+               contract::Done<Answer> done) const {
+    const auto nothing_sent = [&](const std::string& why) { done(Answer::failure(Fault::unavailable, why + "; nothing was asked of it")); };
     if (!came.ok()) return nothing_sent("the node does not answer its operator at " + where() + " (" + came.message + ")");
     if (came.value.status != 200)
       return nothing_sent("what answers at " + where() + " is not a node's operator's route (HTTP " + std::to_string(came.value.status) + ")");
@@ -100,11 +100,11 @@ struct OperatorCaller::Core : std::enable_shared_from_this<OperatorCaller::Core>
     act.body.assign(body.begin(), body.end());
     ports.http->send(std::move(act), left, executor,
                      [self = shared_from_this(), node = greeting.node, challenge = std::move(ask.challenge),
-                      done = std::move(done)](const Outcome<http::ClientResponse>& came) { done(self->judge(node, challenge, came)); });
+                      done = std::move(done)](const Outcome<http::ClientResponse>& answer) { done(self->judge(node, challenge, answer)); });
   }
 
-  Came judge(const NodeId& node, const Bytes& challenge, const Outcome<http::ClientResponse>& came) const {
-    const auto not_known = [](const std::string& why) { return Came::failure(Fault::timed_out, why + ": the act was sent, and may have happened"); };
+  Answer judge(const NodeId& node, const Bytes& challenge, const Outcome<http::ClientResponse>& came) const {
+    const auto not_known = [](const std::string& why) { return Answer::failure(Fault::timed_out, why + ": the act was sent, and may have happened"); };
     if (!came.ok()) return not_known("no answer came back (" + came.message + ")");
     if (came.value.status != 200) return not_known("the answer was HTTP " + std::to_string(came.value.status) + ", which the node does not sign");
     try {
