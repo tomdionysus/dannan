@@ -1771,6 +1771,26 @@ once they are on apt.
 
 ## Decisions
 
+- **A retired node's coming back (2026-12-27, designed, NOT written; to be told to the coordinating session with step 2).** A node the list
+  retired as SILENT joins again by itself, at once and without a restart, under the incarnation after the one it was retired with. Reason:
+  nodes come and go, and the one that was cut off did not choose to go. A node that STOOD DOWN does not: only an operator's `join` brings
+  it back (asked of its own founding; not kept over a restart, so it is run again then). Reason: it was told it may stop for good. The
+  new incarnation needs no file of its own: the chain on disk shows the one retired. No formation is to be closed first in step 2, since
+  no set is formed over the list yet; step 4 adds that. How:
+  - `ChainView::incarnation` (last field): what this node's seat has, or last had; `ChainMember::show()` raises it from the seat and from
+    the list's `retired` entries, the constructor's number being the floor. `question()` reads it. `Node::open_chain` passes 1 and its own
+    `ListReader` pass goes; `Leaving::Ports::incarnation` becomes a function reading the view (its test keeps its two numbers).
+  - `Leaving`: `_told` becomes the incarnation it was told for, and the round goes on after it, so that a node come back can leave again.
+  - `Joiner`: `ended()` is false for a node retired as silent, and for one stood down once an operator said so (`_told_back`, cleared when
+    listed); the founding asked is the held chain's where there is one, else `asked()` (also in `answered()`); `ask()` sends the last
+    retired incarnation plus one; new `Joiner::moved()`, posted from the driver's `moved` port, begins a round where idle and not ended;
+    `start()` says by `held_up` that a stood-down node waits for an operator.
+  - `JoinAct`: a node of that founding that is not listed is no longer refused `retired`: it goes on to the joiner and is looked at until
+    listed; its stores and the earlier-founding warning are looked at only where it holds no chain.
+  - Tests in `ClusterJoin.*`: retired as silent while running, and across a restart; stood down stays out, across a restart too, and comes
+    back by `join`; a founder retired as silent (it never asked anyone); retired twice; the seats' driver gets `.moved`. Changed by this:
+    `AJoinRunAgainChangesNothingAndARetiredNodeIsRefused`, whose second half must now expect the rejoin. `ClusterLeaving.*`: leaves,
+    rejoins, leaves again. Guide (Silence, Leaving, Joining), man page `join`, CHANGELOG.
 - **The operator's `join` (2026-12-27, to be told to the coordinating session with step 2).** It names a peer in reach by its address and
   makes the joiner ask that peer's founding, in place of any asked before, with a warning that names the one asked before. Reason: the
   joiner waits "until told which", and a second asker beside it could ask two foundings at once. A join that ends well answers
