@@ -102,13 +102,15 @@ everything below.
   5. The administrators kept by the cluster: `UserStore`, records and `judge()`, `ClusterAdministrators`, the seed, break-glass
      and the routes. Worktree build/wt-users, feature/user-store. ALL WRITTEN, documented (73e41ddd: docs/guide/admin.md, "The
      cluster's administrators"; docs/upgrading.md; the changelog), and GREEN, 462 of 462 named (build/named-users5.log). The branch
-     lands whole, as Dagda's adapter comes after its step 7. RUNNING: build/users6-run.sh, the break rounds a2, a5, c1, c2, c3
-     and r1 again: the runner had cut its list of failed tests at 30 lines, so the first count of reds (49 of 91) was too
-     low, two breaks did not compile, and a5 turned nothing red. a5 was a real gap: the test of a name added again gave no
-     setting; it does now (f6b5f1b4). It ends by printing the tests never seen red (build/users-all.txt less build/users-red.txt):
-     write a break for each. `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a deadlock for its red. No test can see
+     lands whole, as Dagda's adapter comes after its step 7. Seen red: 86 of 91 tests. RUNNING on one core:
+     build/users7-run.sh, rounds a6 and c5 of build/users-breaks.sh for four or five of the rest, then the whole suite with
+     develop merged in (build/users-suite.log; the tests seen red, build/users-red.txt). Two notes on those tests:
+     `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a deadlock for its red; and
+     `AnEditOfOneChangedMeanwhileElsewhereIsAConflictAndIsReadAgain` is red for the conflict alone, since the fake store
+     tells its watch of the arrival too: that a failed change is followed by a read of its own (`State::change`) has no test
+     of its own yet. It needs a fake that takes a write without telling. No test can see
      the kit wiping a request's body (api.cpp, `append_wiped`, `wipe`), nor covers the IPv4-mapped loopback in `plain()`: a
-     reading is their check. Next: the whole suite, the `docs` target, develop as one squash, then Dagda and the
+     reading is their check. Next: that test, the `docs` target, develop as one squash, then Dagda and the
      coordinating session told the commit. Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
