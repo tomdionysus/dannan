@@ -455,7 +455,9 @@ TEST_F(ClusterChainMember, ARetiredNodeAndOneThatCannotReadTheListBeginNothing) 
 
   Bytes later = encode_change(node_two_leaves);
   later[0] = 200;  // a kind of a later build
-  EXPECT_EQ(member(1).view()->retired(id_of(2)), nullptr) << "another's, or none";
+  ASSERT_NE(member(1).view()->retired(id_of(2)), nullptr);
+  EXPECT_EQ(member(1).view()->retired(id_of(2))->node, id_of(2));
+  EXPECT_EQ(member(1).view()->retired(id_of(1)), nullptr) << "a member's: none";
   const Bytes unreadable = link_record({.version = 3, .previous = hash_record(retired)}, later);
   ASSERT_EQ(member(0).learn(std::vector<Bytes>{unreadable}, founding), Learnt::learnt) << "it is kept all the same";
   time.pass(heartbeat);

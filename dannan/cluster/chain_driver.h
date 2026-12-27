@@ -35,9 +35,10 @@ struct DANNAN_API ChangeCame {
     chosen = 1,
     /// The list no longer calls for it, at `version`: nothing was made.
     not_called_for,
-    /// No deciding half of the list at `version` answered in the time given; `silent` did not.
+    /// No deciding half of the list at `version` answered in the time given and may vote; `silent`
+    /// did not answer, or may not: a member whose disk lost the chain answers, and has no vote.
     no_majority,
-    /// A deciding half answered, but the time ran out first.
+    /// A deciding half answered and may vote, but the time ran out first.
     timed_out,
     /// This node may not propose: it is no member, or holds a record it cannot read.
     may_not_propose,

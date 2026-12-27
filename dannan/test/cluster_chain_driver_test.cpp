@@ -85,10 +85,10 @@ FoundedChange founding_of(uint8_t count) {
 }
 
 struct Node {
-  Node(uint8_t last, World& world) : self(id_of(last)), log(disk, "/state/chain") {
+  Node(uint8_t last, World& world, const NodeId& mark = {}) : self(id_of(last)), log(disk, "/state/chain") {
     EXPECT_TRUE(disk.make_directories("/state").ok());
     EXPECT_TRUE(disk.sync_directory("/").ok());
-    EXPECT_TRUE(log.open({}).ok());
+    EXPECT_TRUE(log.open(mark).ok());
     member = std::make_unique<ChainMember>(log, world.time, self, 1, id_of(static_cast<uint8_t>(100 + last)), true);
   }
   NodeId self;
@@ -107,6 +107,7 @@ class ClusterChainDriver : public testing::Test {
   void found(uint8_t count, uint8_t more = 0) {
     const std::vector<Bytes> first{link_record({.version = 1, .previous = {}}, encode_change({.stamp = {}, .change = founding_of(count)}))};
     founding = hash_record(first[0]);
+    record_one = first;
     for (uint8_t each = 1; each <= count + more; ++each) {
       nodes.push_back(std::make_unique<Node>(each, world));
       if (each <= count) {
@@ -114,6 +115,13 @@ class ClusterChainDriver : public testing::Test {
       }
       drive(nodes.size() - 1);
     }
+  }
+  // The node's disk lost the chain: the file made in its place has another mark than the list shows.
+  void lose_disk(size_t place) {
+    nodes[place] = std::make_unique<Node>(static_cast<uint8_t>(place + 1), world, id_of(71));
+    EXPECT_EQ(nodes[place]->member->learn(record_one, founding), Learnt::learnt);
+    EXPECT_FALSE(nodes[place]->member->view()->seated);
+    drive(place);
   }
   void drive(size_t place) {
     Node& node = *nodes[place];
@@ -185,6 +193,7 @@ class ClusterChainDriver : public testing::Test {
   World world;
   std::vector<std::unique_ptr<Node>> nodes;
   RecordHash founding;
+  std::vector<Bytes> record_one;
   std::set<size_t> down;
   std::set<std::pair<size_t, size_t>> cut;
   std::set<std::pair<net::MessageType, size_t>> lost_answers;
@@ -275,6 +284,19 @@ TEST_F(ClusterChainDriver, WithoutADecidingHalfItSaysWhoIsSilent) {
   EXPECT_EQ((*came)->how, How::no_majority);
   EXPECT_EQ((*came)->silent, (std::vector<NodeId>{id_of(2), id_of(3)}));
   EXPECT_FALSE((*came)->may_yet_be) << "nothing was sent to be accepted";
+}
+
+TEST_F(ClusterChainDriver, MembersThatAnswerButMayNotVoteAreNoDecidingHalf) {
+  found(3);
+  lose_disk(1);
+  lose_disk(2);
+  start();
+  const auto came = change(0, notice_of(5), milliseconds(1000));
+  world.run(milliseconds(1001));
+  ASSERT_TRUE(came->has_value());
+  EXPECT_EQ((*came)->how, How::no_majority);
+  EXPECT_EQ((*came)->silent, (std::vector<NodeId>{id_of(2), id_of(3)}));
+  EXPECT_FALSE((*came)->may_yet_be);
 }
 
 TEST_F(ClusterChainDriver, TimeThatRanOutWithMembersAnsweringIsNotNoMajority) {

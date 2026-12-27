@@ -701,9 +701,10 @@ TEST_F(ClusterJoin, WhereAnotherMachineTookItsSeatItAsksNoMoreAndSaysSoOnce) {
   ASSERT_TRUE(seat(9).member->view()->seated);
   JoinAsk other = ask_of(9, founding, 2);
   other.joined.mark = id_of(72);
-  ASSERT_EQ(served(1, 9, encode_join_ask(other))->said, Said::member);
   asked.clear();
   said.clear();
+  // The members tell each other of a record at once, so node 9 learns of this one while it is made.
+  ASSERT_EQ(served(1, 9, encode_join_ask(other))->said, Said::member);
   for (int times = 0; times < 2; ++times) {
     seat(9).driver->fetch(id_of(1), founding, io.get_executor(), [](std::optional<Learnt>) {});
     joiner->moved();

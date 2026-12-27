@@ -11,6 +11,7 @@
 #include <boost/asio/post.hpp>
 #include <boost/asio/strand.hpp>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -191,6 +192,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     _view = std::move(now);
     _watching = 0;
     _resting = 0;
+    _voteless.clear();
     end_attempt();
     std::erase_if(_reached, [this](const auto& each) DANNAN_REQUIRES(_gate) { return !listed(each.first); });
     settle();
@@ -228,10 +230,11 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     if (job == _jobs.end()) return;
     ChangeCame came{.how = ChangeCame::How::timed_out, .version = _view->version, .may_yet_be = false, .silent = {}};
     const std::vector<NodeId> voters = members();
-    if (!may_decide(voters, [this](const NodeId& node) DANNAN_REQUIRES(_gate) { return reached(node); })) {
+    const auto votes = [this](const NodeId& node) DANNAN_REQUIRES(_gate) { return reached(node) && !_voteless.contains(node); };
+    if (!may_decide(voters, votes)) {
       came.how = ChangeCame::How::no_majority;
       for (const NodeId& node : voters) {
-        if (!reached(node)) came.silent.push_back(node);
+        if (!votes(node)) came.silent.push_back(node);
       }
     }
     finish(*job, std::move(came));
@@ -359,6 +362,10 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
   void took(const NodeId& node, const StepAnswer& answer) DANNAN_REQUIRES(_gate) {
     using Phase = StepAttempt::Phase;
     if (answer.said == StepSaid::chains_differ) tell_differs(node);
+    if (answer.said == StepSaid::may_not_vote)
+      _voteless.insert(node);
+    else
+      _voteless.erase(node);
     // It asks this node for what it lacks, and can then vote.
     if (answer.said == StepSaid::lacks_records) return send_again(node);
     const Phase was = _active->attempt.phase();
@@ -484,6 +491,8 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
   std::map<NodeId, bool> _asking DANNAN_GUARDED_BY(_gate);
   // Whether each member answered when last called.
   std::map<NodeId, bool> _reached DANNAN_GUARDED_BY(_gate);
+  // The members that last answered a step of this version that they may not vote.
+  std::set<NodeId> _voteless DANNAN_GUARDED_BY(_gate);
   // The version whose next step was seen in flight; nought for none.
   uint64_t _watching DANNAN_GUARDED_BY(_gate) = 0;
   // Set while no attempt is to begin: which rest it is.

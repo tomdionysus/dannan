@@ -212,7 +212,7 @@ void Leaving::leave(contract::Deadline deadline, contract::Executor executor, co
           return done(Answer::failure(contract::Fault::timed_out, "the mark was proposed and its end is not known: the list says, and asking again is safe",
                                       std::move(recorded)));
         }
-        if (came.how == How::no_majority) return done(refused(Reason::no_majority, "list", "too few of the cluster's members answered"));
+        if (came.how == How::no_majority) return done(refused(Reason::no_majority, "list", "too few of the cluster's members answered and may vote"));
         if (came.how == How::timed_out) return done(Answer::failure(contract::Fault::timed_out, "the time given passed before the mark could be proposed"));
         done(Answer::failure(contract::Fault::unavailable, "this node is stopping, or holds a record it cannot read"));
       });
