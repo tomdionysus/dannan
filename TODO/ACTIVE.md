@@ -63,11 +63,8 @@ everything below.
   4b. Lone-genesis recovery, (p1): LANDED, f84d4f5f (COMPLETED.md); Dagda told. Joined with step 1's rule in 15b6537d
      (Decisions, "A catching-up read under the deciding half"). FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided
      write may be on one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
-  5. The administrators kept by the cluster (build/wt-users, feature/user-store, 9fd0700d): whole suite GREEN with develop
-     merged in, 3441 of 3441; every test seen red. The docs target FAILED on one undocumented constant, `max_user_value`
-     in dannan/admin/user_store.h. NEXT: that comment, the docs target, one squash, Dagda and the coordinating session told.
-     No test can see the kit wiping a request's body (api.cpp, `append_wiped`, `wipe`), nor covers the IPv4-mapped loopback in
-     `plain()`: a reading is their check. Starting a seed by name is the operator's loopback route, with step 2.
+  5. The administrators kept by the cluster: LANDED, 0b4bde6e (COMPLETED.md). Starting a seed by name is the operator's loopback route,
+     with step 2.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were

@@ -4,6 +4,13 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Administrators kept by the cluster, `UserStore` and the kit's routes (2026-12-27)
+
+One squash onto develop, 0b4bde6e, from feature/user-store (c47931c1). Decisions of 2026-12-26 hold the reasons; docs/guide/admin.md says how a
+host takes it. Gate: every test seen red, whole suite 3441 of 3441, docs target green after the comment on `max_user_value`. The served
+gate's mend, in files this does not touch, was merged in after that suite: hosted CI is the first run of the two together. By reading alone:
+the wiping of a request's body (`append_wiped`, `wipe` in api.cpp) and the IPv4-mapped loopback in `plain()`.
+
 ## The history rewritten, on GitHub (2026-12-27)
 
 The maintainer's order: machine names, private addresses and user paths taken out of `TODO/ACTIVE.md` in every commit and
