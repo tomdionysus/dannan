@@ -36,18 +36,21 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
+- **This Mac's disk is full (2026-12-27, 18:58Z: 260 MB of 932 GB free; mostly not this repository's).** Seven old build trees of this
+  project's scratch (build/linux, ci-out, red-snapshot) were removed for room. Look at `df` before a long run that logs here: a round
+  whose log cannot be written does not run.
 - **Develop was red at 357414ac on x86-64 alone; the mend is 7075ae8b, its hosted run 52153804385 IN PROGRESS** (build/ci-7075ae8b.log).
   Cause and gates in COMPLETED.md. NOTHING ELSE LANDS BEFORE IT IS GREEN; its end is reported to the coordinating session.
 - **The use-after-move gate (build/wt-tidy, feature/use-after-move, ebb66d9f, pushed; plan accepted by the coordinating session,
   2026-12-27):** one change of its own, after develop is green. WRITTEN: the places clang-tidy names, rewritten so a move and its use are plainly
   on separate paths; the `tidy` step in tools/ci.sh (any hit fails it) and its job in ci.yml; docs/building.md; CHANGELOG.
-  - The tree as it was, 263 of 328 sources read: ten hits beyond the roster keeper, none a fault, all rewritten. Eight are in
-    cluster_administrators.cpp, sign_on.cpp (two), agreement.cpp, file_store.cpp, scheduler.cpp, paths.cpp and command.cpp; two are in
-    net_session_test.cpp, which reads a refused call's payload on purpose. Still running (claim tidy-whole, build/tidy-whole.log).
+  - The tree as it was, all 328 sources read (75 minutes on one Pi core): fourteen hits beyond the roster keeper. Ten are rewritten. FOUR
+    ARE LEFT TO READ AND REWRITE: admin/api.cpp:427 (`ready`), contract/completion.h:176 (`cancel`), net/client.cpp:525 and :558 (`call`).
+    Then the parts' tests again, and all four told to the coordinating session.
   - The touched parts' tests: 965 of 965 on one Pi core.
-  - LEFT: later hits; the new tree at zero, `encoding/case_fold.cpp` included (its table is generated first, as the step does); the step seen
-    red with the roster keeper's old signature; clang compile; docs; land; read the hosted job's time (one Pi core: about 85 minutes; the
-    job's limit is 60 on four hosted cores; split it if it does not fit, the whole tree at least on main).
+  - LEFT: those four; the new tree at zero, `encoding/case_fold.cpp` included (its table is generated first, as the step does); the step seen
+    red with the roster keeper's old signature; clang compile; docs; land; read the hosted job's time (the job's limit is 60 on four hosted
+    cores; split it if it does not fit, the whole tree at least on main).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
 - **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
@@ -93,15 +96,22 @@ everything below.
   STILL OPEN: 763045 bytes on the relay's control circuit in about 22 s in one test, heartbeat 100 ms. The question itself is small; the
   signed member records are a guess, not shown. Measure before landing (one relay test with each request's type and size logged on
   the remote copy, in `RequestScheduler`'s run of a job); if they are the asking's, it costs too much.
-  RUNNING: every round of build/chain-breaks.sh on two cores (claim chain-breaks; build/chain-breaks-out.log). `python3 build/rounds-check.py`
-  holds each round against its meant tests. Read as far as de6: both tests that had to be seen red have been (fa1; jo3 and jo4).
-  WRITTEN, to run when it ends (wt-chain must not change before: each round copies it): `python3 build/edit-late.py`, once, adds a second
+  THE BREAK ROUNDS ended at ca6, because this Mac's disk was full, not by any test. si1 to ca5 are read: every meant test red but those
+  owed below. NOT RUN: ca6, ro1, fi1, fi2, to1, nd1 to nd4, ma1 to ma14 (`ONLY="ca6 ro1 ..." build/breaks-run.sh`); wt-chain does not change
+  before they have. `python3 build/rounds-check.py` holds each round against its meant tests.
+  WRITTEN, to run after those: `python3 build/edit-late.py`, once, adds a second
   that answers late after the first slept (cluster_silence_test.cpp) and makes the desk's test compare the texts' kinds alone; then
   `build/chain-breaks-owed.sh <ip> <tree>` under a claim of two cores: si4, ja1, le3, ba4 (did not compile), si6 (the late second), si7 (the
   watch's rule and the chain's both broken), jo7 (`ended()` and `wanted()` both), de8 and de6 (the break, and the test, proved nothing).
   A test that still stays green is mended or its break is, never explained away (the coordinating session, 2026-12-27).
-- **Step 3, the fence (build/wt-fence, feature/fence, off feature/list-chain; begun 2026-12-27, no code yet).** The design is under Decisions.
-  NEXT, in order: the rounds' end and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
+- **Step 3, the fence (build/wt-fence, feature/fence, off feature/list-chain).** The design is under Decisions. WRITTEN, NOT YET COMPILED
+  (2026-12-27): `cluster/fence.h` (the lease as a value) with its tests; `ChainMember::leased_until()` and `now()`, `heard` given the
+  sending time; the driver's question deadline; `contract::BootTimeSource`, a new last member `boot_time` of `dannan::Ports` (each host's
+  root names it), made in node_program.cpp and the tests' RootPorts. LEFT: compile and run; tests of the lease in the member's and the
+  driver's (a cut-off node's lease ends within F, before the others can retire it); its loss told and shown; the proposer's rule for F, G
+  and the rates in change.cpp; 4.6's wording; CHANGELOG, upgrading.md and the guide for `boot_time`; break rounds.
+- **Step 2's NEXT:**
+  the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
@@ -1755,6 +1765,8 @@ once they are on apt.
     A record this build cannot read adds no version, so the lease runs out by itself.
   - The clock counts time suspended: CLOCK_BOOTTIME on Linux, CLOCK_MONOTONIC_RAW on macOS, an adapter of `TimeSource` made at the root.
   - A question's deadline is the lesser of the round and the greater of the heartbeat and F/2, so one lost answer does not cost the lease.
+  - The clock is a port of its own, `Ports::boot_time`, and not the steady one: every other wait is made on timers that stand still in a
+    suspension, and points of the two clocks cannot be compared. Tests that step time give one source for both.
   - Step 3 holds the lease, shows it in the standing and tells its loss. The data sets' votes check it from steps 4 and 5, when sets are chosen
     from the list: before that a node not in the list would stop deciding.
 
