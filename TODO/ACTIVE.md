@@ -52,13 +52,13 @@ everything below.
 - **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
   release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
 - **The order, accepted by the coordinating session:**
-  1. Step 1, the deciding half (feature/deciding-half): joined with (p1) in 15b6537d, 3358 PASSED and ONE FAILED,
-     `Node.AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer` (timed out at 30 s). LIKELY CAUSE, by reading, not
-     yet proven: the test's ids are random, and when the node that lost its directory is the first of the two the new rule
-     rightly refuses its recovery from its peer. WRITTEN, not committed (build/wt-deciding):
-     the order is fixed in that test, and `Node.TheFirstOfTwoThatLostItsRosterDirectoryIsHeldBackAndSaysWhy` is the other
-     order. Running with the forced wrong order after it (build/roster-order-run.log, roster-order-break.log). Its breaks are red where meant (eight). It does not land before that is green for a reason that can be named, nor before
-     the founding that keeps older nodes out (item 6).
+  1. Step 1, the deciding half (feature/deciding-half): joined with (p1) in 15b6537d, 3358 PASSED and one failed,
+     `Node.AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer`. CAUSE: the test's ids are random, and where the node that
+     lost its directory is the first of the two, the new rule rightly refuses its recovery from its peer. The mend is in the
+     test (build/wt-deciding, not committed): the order is fixed, and `Node.TheFirstOfTwoThatLostItsRosterDirectoryIsHeldBackAndSaysWhy`
+     is the other order. Both orders green, 15 of 15 (build/roster-order-run.log); the proof with the wrong order forced
+     is running (roster-order-break.log). Its breaks are red where meant (eight). It lands only after the founding that keeps
+     older nodes out (item 6).
   2. (g6), the slow heal after a short split: LANDED, d812f818 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, 52085748 and 0650a806, with their gate
      in COMPLETED.md. Hosted CI is green to 96bd7fc8, mend (c) included.
@@ -1771,6 +1771,19 @@ once they are on apt.
 
 ## Decisions
 
+- **A member that lost its state takes a new seat before it votes (2026-12-27, not yet written; to be told to the coordinating session with
+  step 2).** The hole: a node that kept nothing, or lost `state/cluster/`, asks to join under incarnation 1, is answered `member` where the
+  list shows it so, fetches the chain and votes, having forgotten its votes. The design's 4.8 wants `incarnation(node, n+1)`, decided without
+  its vote. The mend:
+  - A random mark, drawn when the chain file holds none and kept IN that file. Reason: the chain and the votes are one file, so they and
+    the mark are lost together; `durability_epoch` is new in every process, and a mark kept only in memory would let a node vote that
+    crashed half-way through fetching its chain.
+  - The founding's first members, `joined` and the node's own `incarnation` record carry the mark, and the list shows it on the seat.
+  - Asked by a node it shows under the same mark, a member answers `member` (a repeat whose answer was lost). Under another mark it has
+    `incarnation(node, held + 1)` decided first.
+  - A node votes and acknowledges on the list only where its seat shows its own mark. Reason: that needs no timing and holds over a crash.
+  - A lone node, or the first of a pair, that lost its state has nobody who may decide it: that is founding again (4.9, step 9).
+
 - **A retired node's coming back (2026-12-27, written in build/wt-chain, not yet built; to be told to the coordinating session with step 2).** A node the list
   retired as SILENT joins again by itself, at once and without a restart, under the incarnation after the one it was retired with. Reason:
   nodes come and go, and the one that was cut off did not choose to go. A node that STOOD DOWN does not: only an operator's `join` brings
@@ -1796,7 +1809,7 @@ once they are on apt.
   - Its break rounds are ba1 to ba8 in build/chain-breaks.sh; jo3, jo5, ja2, le1 and le4 there were renewed for the changed code.
   - On whole nodes: `SimClusterList.AMemberRetiredWhileItWasCutOffComesBackByItself`, `SimClusterList.AMemberThatLeftStaysOutOverARestart`,
     and `NodeOperator.TheToolBringsBackANodeThatLeft`, which is also the tool's and the route's test of `join` (rounds nd2 to nd4).
-    NEXT: build and run all of it (nothing of the standing down, the join or the coming back has been compiled), then the break rounds.
+    The first compile of all of it is going (build/chain-back-run.log). It found a wrong include in `join_act.h`, mended. Then the break rounds.
 - **The operator's `join` (2026-12-27, to be told to the coordinating session with step 2).** It names a peer in reach by its address and
   makes the joiner ask that peer's founding, in place of any asked before, with a warning that names the one asked before. Reason: the
   joiner waits "until told which", and a second asker beside it could ask two foundings at once. A join that ends well answers
