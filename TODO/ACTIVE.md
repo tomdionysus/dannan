@@ -48,10 +48,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
     has a route is placed at once, with the lock let go). Told to the coordinating session.
   - The first ten's parts: 965 of 965 on one Pi core. With all fourteen, the WHOLE suite runs now (claim tidy-suite; build/tidy-suite-run.log).
   - Clang compile GREEN (whole build 0; build/clang-tidy-tree.log). RUNNING: that suite (claim tidy-suite, one core).
-  - RUNNING (claim tidy-step, from 19:47Z; build/tidy-step-run.log): `tools/ci.sh tidy` itself. On roster_keeper.cpp alone with the old signature
-    it named the uses; on that file as mended, nothing; the whole tree, `encoding/case_fold.cpp` included, is under way and must be at zero.
-  - LEFT: those two; docs target; land as one squash commit; read the hosted job's time (the job's limit is 60 on four hosted cores; split it
-    if it does not fit, the whole tree at least on main).
+  - `tools/ci.sh tidy` itself (build/tidy-step-run.log): RED on roster_keeper.cpp alone with the old signature, its five uses named; green on that
+    file as mended; the whole tree, 319 sources of 319, `encoding/case_fold.cpp` included, at ZERO in 36 minutes on two Pi cores. Docs target green.
+  - LEFT: the suite; land as one squash commit; read the hosted job's time (its limit is 60 on four hosted cores).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
 - **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
