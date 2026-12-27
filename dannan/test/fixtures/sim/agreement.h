@@ -432,7 +432,7 @@ class Cluster {
     node.agreement = std::make_unique<agree::Agreement>(
         _world.io.get_executor(), node.id, epoch, agree::Agreement::Table{node.slots, _genesis},
         [this, i](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
-                  net::Progress, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
+                  net::Progress, sched::WorkClass, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
           // Nothing here moves byte by byte: a message arrives whole or not at all, so silence is time without the answer.
           send(i, index(to), type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done));
         },

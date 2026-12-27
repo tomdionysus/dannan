@@ -135,6 +135,8 @@ struct DANNAN_API ClientOptions {
   size_t max_frame = 256 * 1024;
   std::shared_ptr<const RouteTable> routes;
   sched::RetainedMemoryLedger* memory = nullptr;
+  // The node's shares for background work (0.16.0), read at each turn; outlive this. None: the defaults.
+  const sched::Shares* shares = nullptr;
   // The node's transfer buffers, for its sessions; none, plain allocation.
   std::shared_ptr<sched::BufferPool> buffers;
   // Shared with the node's server: the node's whole cluster traffic.

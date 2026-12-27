@@ -85,12 +85,13 @@ bool WorkerPool::Turn::should_yield() {
 }
 
 WorkerPool::WorkerPool(WorkerPoolConfig config, ClassGates& gates, const contract::TimeSource* time, supervise::SupervisedThreads* threads,
-                       ThreadCpu thread_cpu)
+                       ThreadCpu thread_cpu, const Shares* shares)
     : _config(checked(std::move(config))),
       _gates(gates),
       _threads(threads),
       _time(time),
-      _thread_cpu(thread_cpu ? std::move(thread_cpu) : ThreadCpu(thread_cpu_seconds)) {}
+      _thread_cpu(thread_cpu ? std::move(thread_cpu) : ThreadCpu(thread_cpu_seconds)),
+      _shares(shares) {}
 
 WorkerPool::~WorkerPool() {
   stop();
@@ -202,31 +203,42 @@ void WorkerPool::sweep(contract::TimePoint now, std::vector<std::pair<Pending, E
   }
 }
 
-WorkerPool::Picked WorkerPool::pick(contract::TimePoint now, contract::TimePoint& wake) {
-  for (size_t i = 0; i < _queues.size(); ++i) {
-    if (_queues[i].empty()) continue;
-    const auto cap = _config.max_running[i] ? _config.max_running[i] : _config.threads;
-    if (_stats[i].running >= cap) continue;
-    // What must stay free for the classes above, less what they already hold.
-    size_t held_back = 0;
-    for (size_t above = 0; above < i; ++above)
-      if (_config.reserve[above] > _stats[above].running) held_back += _config.reserve[above] - _stats[above].running;
-    const size_t free_after = _config.threads - _running - 1;
-    if (free_after < held_back) continue;
-    const auto which = class_at(i);
-    if (background(which)) {
-      auto& gate = _gates.gate(which);
-      if (!gate.may_start()) {
-        // A rest ends at a time; a burst another worker holds ends when it finishes.
-        if (const auto rest = gate.rest(); rest.count() > 0) {
-          const auto until = now + rest;
-          if (wake == contract::TimePoint{} || until < wake) wake = until;
-        }
-        continue;
-      }
-    }
-    return {true, i};
+bool WorkerPool::may_run(size_t i, contract::TimePoint now, contract::TimePoint& wake) {
+  if (_queues[i].empty()) return false;
+  const auto cap = _config.max_running[i] ? _config.max_running[i] : _config.threads;
+  if (_stats[i].running >= cap) return false;
+  // What must stay free for the classes above, less what they already hold.
+  size_t held_back = 0;
+  for (size_t above = 0; above < i; ++above)
+    if (_config.reserve[above] > _stats[above].running) held_back += _config.reserve[above] - _stats[above].running;
+  const size_t free_after = _config.threads - _running - 1;
+  if (free_after < held_back) return false;
+  const auto which = class_at(i);
+  if (!background(which)) return true;
+  auto& gate = _gates.gate(which);
+  if (gate.may_start()) return true;
+  // A rest ends at a time; a burst another worker holds ends when it finishes.
+  if (const auto rest = gate.rest(); rest.count() > 0) {
+    const auto until = now + rest;
+    if (wake == contract::TimePoint{} || until < wake) wake = until;
   }
+  return false;
+}
+
+WorkerPool::Picked WorkerPool::pick(contract::TimePoint now, contract::TimePoint& wake) {
+  FairTurns::Waiting waiting{};
+  for (size_t i = 0; i < _queues.size(); ++i) waiting[i] = _queues[i].empty() ? 0 : 1;
+  const auto take = [&](size_t i) DANNAN_NO_THREAD_SAFETY_ANALYSIS {
+    _turns.spent(class_at(i), 1, waiting, shares_now(_shares));
+    return Picked{true, i};
+  };
+  constexpr auto control = index_of(WorkClass::control);
+  if (may_run(control, now, wake)) return take(control);
+  // A background class behind its share goes before foreground.
+  for (const auto work : {WorkClass::loader, WorkClass::speculative})
+    if (const auto i = index_of(work); _turns.due(work, waiting[i]) && may_run(i, now, wake)) return take(i);
+  for (size_t i = control + 1; i < _queues.size(); ++i)
+    if (may_run(i, now, wake)) return take(i);
   return {};
 }
 

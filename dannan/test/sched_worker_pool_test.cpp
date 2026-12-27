@@ -393,6 +393,32 @@ TEST(WorkerPool, OnAScheduleRunsOneTaskATurnByClassWithNoThreads) {
   EXPECT_EQ(order.back(), "speculative");
 }
 
+// Law 2's reserved share, in the pool: while foreground tasks never stop queueing, loader and speculative each have
+// a tenth of the turns and foreground keeps at least half. One worker, one turn at a time, on a clock that moves only
+// between turns: a task takes no time by it, and the rest each is charged at the least is over by the next turn, so no
+// gate's rest has a part in it.
+TEST(WorkerPool, BackgroundWorkHasItsTenthUnderASteadyForeground) {
+  test::HandSchedule schedule;
+  test::SteppedTime time;
+  FakeCpu cpu;
+  auto config = one_thread();
+  config.schedule = schedule.schedule();
+  ClassGates gates(&time);
+  WorkerPool pool(config, gates, &time, nullptr, cpu.thread_source());
+  for (int i = 0; i < 100; ++i)
+    for (const auto type : {FrameType::foreground, FrameType::loader, FrameType::speculative})
+      ASSERT_TRUE(pool.submit(of(type), [](WorkerPool::Turn&) {}).accepted);
+  pool.start();
+  for (int i = 0; i < 100; ++i) {
+    time.advance(std::chrono::milliseconds(1));
+    ASSERT_TRUE(schedule.run_one());
+  }
+  EXPECT_GE(pool.stats(WorkClass::loader).ran, 10u);
+  EXPECT_GE(pool.stats(WorkClass::speculative).ran, 10u);
+  EXPECT_GE(pool.stats(WorkClass::foreground).ran, 50u);
+  pool.stop();
+}
+
 // On a schedule, stop() takes back the turn it booked (0.16.0, the coordinating session's ruling):
 // none of its entries stays live once it has stopped, whether booked at start or by a submit.
 TEST(WorkerPool, OnAScheduleAStopTakesBackItsBookedTurn) {

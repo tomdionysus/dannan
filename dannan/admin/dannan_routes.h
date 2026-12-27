@@ -9,7 +9,7 @@
 
 /// @file
 /// What Dannan answers for every service on it (0.16.0; TODO/2026-12-13-admin-kit-note.md; Tir Admin's
-/// docs/admin-api.md, "What Dannan answers"): members, peers, partition and clock under /api/v1/dannan/,
+/// docs/admin-api.md, "What Dannan answers"): members, peers, partition, clock, shares and bounds under /api/v1/dannan/,
 /// each read-only at `<service>:read`, the reading of the node that answered. /api/v1/dannan/agreement is
 /// reserved and not served.
 
@@ -28,6 +28,8 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/export.h"
 #include "dannan/membership/agreed_roster.h"
+#include "dannan/sched/retained_memory.h"
+#include "dannan/sched/shares.h"
 
 namespace dannan::admin {
 
@@ -64,16 +66,19 @@ DANNAN_API ListSpec<DannanPeer> peers_spec();
 /// Dannan's routes. The constructor adds them to `api` at `<service>:read`, before the Api is installed.
 /// `nodes` and `hlc` are the node's (Context::nodes(), Context::hlc()); `time` is its steady time
 /// (Context::time().source()), which Nodes::absent_since() reads; `wall` its wall clock; `votes` the agreed
-/// roster's votes (Node::votes()); `clock_offset_bound` the node's NodeConfig::clock_offset_bound. Every
-/// collaborator outlives the routes.
+/// roster's votes (Node::votes()); `clock_offset_bound` the node's NodeConfig::clock_offset_bound; `shares` its
+/// Context::shares() and `memory` its budget's figures (Context::budget().stats()). Every collaborator outlives
+/// the routes.
 class DANNAN_API DannanRoutes {
  public:
   /// Every member of the agreed roster with its vote.
   using Votes = std::function<std::map<identity::NodeId, membership::Vote>()>;
+  /// The memory budget as it stands.
+  using Memory = std::function<sched::RetainedMemoryStats()>;
 
   /// Adds the routes to `api`.
   DannanRoutes(Api& api, const Nodes& nodes, const contract::HlcClock& hlc, const contract::TimeSource& time, const contract::WallClock& wall, Votes votes,
-               std::chrono::milliseconds clock_offset_bound);
+               std::chrono::milliseconds clock_offset_bound, const sched::Shares& shares, Memory memory);
 
   /// The members, read now, in no order.
   std::vector<DannanMember> members() const;
@@ -83,6 +88,7 @@ class DANNAN_API DannanRoutes {
  private:
   json::object partition() const;
   json::object clock() const;
+  json::object shares() const;
 
   const Nodes& _nodes;
   const contract::HlcClock& _hlc;
@@ -90,6 +96,8 @@ class DANNAN_API DannanRoutes {
   const contract::WallClock& _wall;
   const Votes _votes;
   const std::chrono::milliseconds _clock_offset_bound;
+  const sched::Shares& _shares;
+  const Memory _memory;
   const ListSpec<DannanMember> _members_spec;
   const ListSpec<DannanPeer> _peers_spec;
   VectorSource<DannanMember> _members_source;

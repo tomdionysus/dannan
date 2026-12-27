@@ -58,6 +58,14 @@ bool ClassGate::contended() const {
 
 void ClassGate::note_higher(int delta) noexcept { _higher.fetch_add(delta, std::memory_order_relaxed); }
 
+void ClassGate::set_share(uint32_t thousandths) {
+  if (!thousandths || thousandths >= 1000) throw std::invalid_argument("a gate's share is from 1 to 999 in 1000");
+  // own / (own + higher) against thousandths / 1000, in whole numbers.
+  const uint64_t own = _config.own_weight;
+  if (own * 1000 >= thousandths * (own + _config.higher_weight)) return _share.set_weights(_config.higher_weight, _config.own_weight);
+  _share.set_weights(1000 - thousandths, thousandths);
+}
+
 bool ClassGate::may_start() {
   const auto now = _time->now();
   {
@@ -134,6 +142,11 @@ ClassGate& ClassGates::gate(WorkClass work) {
   if (work == WorkClass::loader) return _loader;
   if (work == WorkClass::speculative) return _speculative;
   throw std::invalid_argument("only loader and speculative work has a gate");
+}
+
+void ClassGates::set_shares(const BackgroundShares& shares) {
+  _loader.set_share(shares.loader);
+  _speculative.set_share(shares.speculative);
 }
 
 void ClassGates::note(WorkClass work, int delta) noexcept {

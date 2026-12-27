@@ -46,3 +46,27 @@ gives the figure. A call with a larger request fails at once with `CallOutcome::
 sends: a change whose accept is too large for a majority of its replicas, or a move whose joining nodes could not be sent
 what the slot holds, ends with nothing sent and nothing committed, naming the size and the bound. A program's
 `AgreementTuning::max_send_bytes` may set it lower.
+
+## Background work's share
+
+Foreground work goes first, but never takes everything: loader and speculative work each keep a tenth of the node while
+foreground never stops (`cluster.shares.loader` and `.speculative`, in thousandths). The same shares hold for the
+workers' turns, the request queues, each session's link, the class gates and the memory budget. On an idle node
+background work has all of it. Control is outside this, always first and never counted.
+
+A hosted system that is behind asks for more, and withdraws it when it has caught up:
+
+```cpp
+auto more = context.shares().demand(sched::WorkClass::loader, "dagda/repair");
+more.set(400);  // 40% for loader work, here, until set again or `more` goes
+```
+
+The largest demand for a class counts, not the sum, and loader and speculative together never pass `cluster.shares.bound`
+(a half). A demand is this node's alone.
+
+In the memory budget the shares are floors: bytes foreground leaves free for each background class. Bytes that may be
+shed (a cache, the buffer pool's idle buffers) do not count as a class using its floor. Where the floors would leave
+foreground no room for the largest message a session may carry, they are lowered in proportion, and the node says so at
+its start with a WARN, `MEMORY FLOORS LOWERED`, naming the configured and the effective bytes. Raise
+`cluster.memory_bytes`, or lower the shares or that limit. `GET /api/v1/dannan/shares` shows the shares and
+floors in force and who asks for more; `Context::budget().stats()` and `Context::shares().asked()` have the same.

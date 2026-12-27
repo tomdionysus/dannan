@@ -81,7 +81,7 @@ struct Paged {
                       node(9),
                       Agreement::Table{1, genesis},
                       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
-                         std::function<void(std::optional<net::Bytes>, Unanswered)>) {},
+                         sched::WorkClass, std::function<void(std::optional<net::Bytes>, Unanswered)>) {},
                       [](const identity::NodeId&, const std::string&) { return true; },
                       &time,
                       [](std::chrono::milliseconds, std::function<void()>) { return contract::Cancel([] {}); },

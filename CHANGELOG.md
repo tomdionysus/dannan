@@ -8,6 +8,27 @@
   caller's executor, run after the destructor returns, so its owner stops or drains that executor, or keeps what
   the completions capture alive, before destroying it. Not checked: Dannan cannot see a caller's captures, and
   AddressSanitizer finds the fault. See docs/upgrading.md.
+- A register's refusal where no node serves its slot now begins "the space is not yet founded".
+- NOTICE, a change of behaviour, the reserved share: loader and speculative work each keep a tenth of the node while
+  foreground never stops, in the worker pool, the request scheduler, each session's link, the class gates and the
+  memory ledger. Before, a steady foreground could hold them off for good. Set by `NodeConfig::shares` or
+  `cluster.shares.loader`, `.speculative` and `.bound` (thousandths: 100, 100, 500). A system that is behind asks for
+  more through the new `Context::shares()`, `demand(work, name).set(thousandths)`; the largest demand for a class
+  counts, and the two together never pass the bound. Control stays first and uncounted. What a host may notice:
+  - a class gate at its default weights (95 to 5) gives background work a tenth rather than a twentieth; weights that
+    give more than the share are kept;
+  - a gate charges a burst the time it used, at least one microsecond, where it charged at least a millisecond, so
+    short background tasks get their share of the time;
+  - foreground's largest single admission to the memory ledger is smaller by the two floors. Where they would leave no
+    room for `SessionLimits::max_message_bytes` they are lowered, with a WARN at the start (`MEMORY FLOORS LOWERED`);
+    `RetainedMemoryStats` shows the floors in force;
+  - the buffer pool's idle buffers are reclaimable: freed for a waiter of any class, counted in
+    `BufferPoolStats::freed_shed`;
+  - `RetainedMemoryLedger::try_acquire_or_notify()` asks for shedding before it keeps the retry, so shed callbacks run
+    on its caller's thread: call it under no lock that one of them takes.
+- NOTICE, wire 4, unreleased until now: an agreement's prepares, accepts, fetches and their answers may travel in any
+  class, on the control lane only. An agreement read, `Registers::read` and `catch_up` take an optional class, control by default; votes,
+  commits and sweeps stay control's.
 - FIX, a replica that missed a commit was left behind by the fast path. A node that changes the same names again and
   again goes one round, on the base its last commit left; a replica that had missed one commit refused every such base
   while the others committed without it, so it stayed at its old value, and its set one replica short, until something
@@ -387,7 +408,7 @@
   (`Api::counts()`, served at `GET /api/v1/dannan/bounds`), and the OpenAPI document states every route's bounds. Lists (`admin/lists.h`): `ListSpec`, `ListSource`,
   `page()` and `add_list`, with limit (cut to `admin.page_ceiling`, 1000), cursor, sort, `filter[f]` and its
   ranges, and q, which ignores case by Unicode simple case folding. `admin::Common` serves `/health`, `/ready`, the manifest, the console module, whoami, cluster
-  and node; `admin::DannanRoutes` a node's members, peers, partition, clock and bounds. The Api serves its own `GET
+  and node; `admin::DannanRoutes` a node's members, peers, partition, clock, shares and bounds. The Api serves its own `GET
   /api/v1/openapi.json`, OpenAPI 3.1 made from the routes as added. `admin::TokenVerifier` resolves bearer
   tokens configured on the node (`admin.tokens`: subject, name, the token's SHA3-256 as `sha3_256`, scopes), read through an
   `admin::TokenStore` and again on `reload()`, each digest compared in constant time; the new tool

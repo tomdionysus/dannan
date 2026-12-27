@@ -120,7 +120,7 @@ Server::Server(asio::io_context& io, std::string listen_host, uint16_t port, Ser
               throw;
             }
           },
-          _options.time, _options.log, _options.memory, _options.threads),
+          _options.time, _options.log, _options.memory, _options.threads, _options.shares),
       _admitted(std::move(admitted)),
       // On a strand: its accept handler and stop()'s close never run at once.
       _acceptor(asio::make_strand(io)) {
@@ -262,6 +262,7 @@ void Server::established(const std::shared_ptr<Handshaking>& connection, std::ex
   };
   SessionOptions options;
   options.memory = _options.memory;
+  options.shares = _options.shares;
   options.buffers = _options.buffers;
   options.traffic = _options.traffic;
   options.time = _options.time;

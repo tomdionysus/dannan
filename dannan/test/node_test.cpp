@@ -654,6 +654,74 @@ TEST(Node, ANodeWithNoHostedPartsFitsItselfAndUnderTheLimitNothingShrinks) {
   EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY OVER LIMIT"), 1u);
 }
 
+// The background floors give way to foreground's largest message, and never in silence: a warning names what was
+// configured and what is in force, and the ledger's figures show it.
+TEST(Node, FloorsLoweredForTheLargestMessageAreSaidAndShown) {
+  constexpr uint64_t mib = 1ull << 20;
+  test::TempDir dir;
+  Io io;
+  auto log = std::make_shared<test::RecordingSink>();
+  auto settings = config(dir.path() / "a", cluster_key(dir.path()));
+  settings.memory_bytes = 240 * mib;
+  settings.control_reserve_bytes = settings.foreground_reserve_bytes = settings.loader_reserve_bytes = settings.reassembly_reserve_bytes = 20 * mib;
+  ASSERT_EQ(settings.session_limits.max_message_bytes, 128 * mib);
+  Node node(io.context, io.root.ports({.log = log.get()}), settings);
+  // A tenth each of the 180 MiB beside the reserves fits; the bound's half does not leave 128 of 200.
+  EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY FLOORS LOWERED at the configured shares"), 0u);
+  EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY FLOORS LOWERED at the shares' bound: loader 75497472 to "), 1u);
+  EXPECT_EQ(node.context().budget().stats().loader_floor_bytes, 18 * mib);
+
+  auto repair = node.context().shares().demand(sched::WorkClass::loader, "repair");
+  repair.set(1000);
+  const auto stats = node.context().budget().stats();
+  EXPECT_LT(stats.loader_floor_bytes, 72 * mib);
+  EXPECT_LE(stats.loader_floor_bytes + stats.speculative_floor_bytes, 72 * mib);
+  EXPECT_GT(stats.loader_floor_bytes, 56 * mib);
+  EXPECT_TRUE(node.memory().try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 128 * mib));
+}
+
+// A unit of work a class declares is one it can always hold: with every other share raised as far as it goes, the largest
+// unit accepted is granted on an idle node, and foreground may declare its largest message.
+TEST(Node, AUnitDeclaredFitsHoweverHighTheSharesAreRaised) {
+  constexpr uint64_t mib = 1ull << 20;
+  test::TempDir dir;
+  Io io;
+  auto settings = config(dir.path() / "a", cluster_key(dir.path()));
+  settings.memory_bytes = 240 * mib;
+  settings.control_reserve_bytes = settings.foreground_reserve_bytes = settings.loader_reserve_bytes = settings.reassembly_reserve_bytes = 20 * mib;
+  Node node(io.context, io.root.ports(), settings);
+  auto& budget = node.context().budget();
+  const auto accepts = [&](sched::WorkClass work, uint64_t bytes) {
+    try {
+      budget.declare(work, bytes);
+      return true;
+    } catch (const std::invalid_argument&) {
+      return false;
+    }
+  };
+  EXPECT_TRUE(accepts(sched::WorkClass::foreground, settings.session_limits.max_message_bytes));
+  using sched::WorkClass;
+  for (const auto work : {WorkClass::control, WorkClass::foreground, WorkClass::loader, WorkClass::speculative})
+    for (const auto raised : {WorkClass::loader, WorkClass::speculative}) {
+      if (raised == work) continue;
+      uint64_t largest = 0;
+      while (accepts(work, largest + mib)) largest += mib;
+      ASSERT_GT(largest, 0u) << sched::work_class_name(work);
+      auto demand = node.context().shares().demand(raised, "test");
+      demand.set(1000);
+      EXPECT_TRUE(budget.reserve(work, largest)) << sched::work_class_name(work) << " with " << sched::work_class_name(raised) << " raised: " << largest / mib
+                                                 << " MiB";
+    }
+}
+
+TEST(Node, FloorsThatFitAreNotWarnedOf) {
+  test::TempDir dir;
+  Io io;
+  auto log = std::make_shared<test::RecordingSink>();
+  Node node(io.context, io.root.ports({.log = log.get()}), config(dir.path() / "a", cluster_key(dir.path())));
+  EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY FLOORS LOWERED"), 0u);
+}
+
 // The node's one wait guard, reached through the Context, logs through its sink.
 TEST(Node, TheWaitGuardIsTheNodesOwn) {
   auto log = std::make_shared<test::RecordingSink>();
@@ -1344,10 +1412,10 @@ TEST(Node, TheGatesRunOnTheirOwnTime) {
   gate.set_contended([] { return true; });
   gate.started();
   paced.advance(10ms);
-  // 95:5 by default: 10 ms earns 190 ms, in the gates' time alone.
-  EXPECT_EQ(gate.finished(), 190ms);
-  EXPECT_EQ(gate.rest(), 190ms);
-  paced.advance(190ms);
+  // The node's tenth by default, more than the gate's own 95:5: 10 ms earns 90 ms, in the gates' time alone.
+  EXPECT_EQ(gate.finished(), 90ms);
+  EXPECT_EQ(gate.rest(), 90ms);
+  paced.advance(90ms);
   EXPECT_EQ(gate.rest(), 0ms);
   gate.set_contended({});
 }
@@ -3846,6 +3914,60 @@ TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) 
   const auto refused = agree_now(*pair.b, {a, b}, 1, put("stranger"), 500ms, pair.io);
   EXPECT_FALSE(refused.committed);
   EXPECT_FALSE(refused.why.empty());
+}
+
+// (g5): a strict read and a catch-up a consumer names as loader work travel in the loader class, the request and its
+// answer, so they wait behind control on both nodes. Unnamed, they are control, as every change is.
+TEST(Node, AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames) {
+  Pair pair({}, {}, true);
+  pair.b->start();
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  ASSERT_TRUE(eventually([&] { return knows(*pair.a, b) && knows(*pair.b, a); }));
+  for (auto* node : {pair.a.get(), pair.b.get()}) {
+    node->context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+    node->context().nodes().advertise("test", {});
+  }
+  const auto advertising = [](Node& node, const identity::NodeId& id) {
+    for (const auto& record : node.context().nodes().active())
+      if (record.id == id) return record.adverts.contains("test");
+    return false;
+  };
+  ASSERT_TRUE(eventually([&] { return advertising(*pair.a, b) && advertising(*pair.b, a); }));
+  const auto founded = told_within([&](auto done) { pair.a->context().agreement().found("test", 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(founded.committed) << founded.why;
+  const auto put = [](std::span<const std::optional<agree::Bytes>> current) {
+    return agree::Changed{std::vector<std::optional<agree::Bytes>>(current.size(), agree::Bytes{'v'}), {}};
+  };
+  ASSERT_TRUE(agree_now(*pair.a, {a}, 0, put, 10s, pair.io).committed);
+  const auto grown = told_within(
+      [&](auto done) { pair.a->context().agreement().transfer("test", k_slot, {a}, 0, {a, b}, 1, 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(grown.committed) << grown.why;
+
+  constexpr auto loader = static_cast<size_t>(sched::FrameType::loader);
+  const auto read = [&](sched::WorkClass as) {
+    return told_within([&](auto done) {
+      pair.b->context().agreement().read("test", k_slot, {agree::Name{'k'}}, {a, b}, 1, {}, 10s, pair.io.context.get_executor(), std::move(done), as);
+    });
+  };
+  ASSERT_TRUE(read(sched::WorkClass::control).committed);
+  EXPECT_EQ(pair.b->traffic().out_bytes[loader], 0u);
+  EXPECT_EQ(pair.a->traffic().out_bytes[loader], 0u);
+
+  const auto named = read(sched::WorkClass::loader);
+  ASSERT_TRUE(named.committed) << named.why;
+  EXPECT_TRUE(eventually([&] { return pair.b->traffic().out_bytes[loader] > 0; })) << "the read's request went in another class";
+  EXPECT_TRUE(eventually([&] { return pair.a->traffic().out_bytes[loader] > 0; })) << "the read was answered in another class";
+
+  const auto asked = pair.b->traffic().out_bytes[loader];
+  const auto answered = pair.a->traffic().out_bytes[loader];
+  const auto caught = told_within([&](auto done) {
+    pair.b->context().agreement().catch_up("test", k_slot, {agree::Name{'k'}}, {a, b}, 1, 10s, pair.io.context.get_executor(), std::move(done),
+                                           sched::WorkClass::loader);
+  });
+  ASSERT_TRUE(caught.committed) << caught.why;
+  EXPECT_TRUE(eventually([&] { return pair.b->traffic().out_bytes[loader] > asked; })) << "the catch-up's request went in another class";
+  EXPECT_TRUE(eventually([&] { return pair.a->traffic().out_bytes[loader] > answered; })) << "the catch-up was answered in another class";
 }
 
 // A peer that refuses an accept as larger than it will ever queue (413 too_large) refuses it for

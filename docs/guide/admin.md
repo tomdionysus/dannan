@@ -99,7 +99,8 @@ none, and every answer at that path carries `Vary: Accept`.
 dannan::admin::Common serves what every service answers: `/health`, `/ready` (503 with the
 names of the checks not ready), the manifest at `/.well-known/tir-admin.json`, the console module,
 and under `<service>:read` whoami, cluster and node. dannan::admin::DannanRoutes adds a node's own
-view: members, peers, partition, clock and bounds. The Api adds `GET /api/v1/openapi.json` itself, an
+view: members, peers, partition, clock, shares (what background work is kept, the memory floors in force and who asks
+for more) and bounds. The Api adds `GET /api/v1/openapi.json` itself, an
 OpenAPI 3.1 document made from the routes as added, so it cannot drift from them.
 Every one of these GET routes answers HEAD too, checked as GET is: the status and fields of GET's answer, no
 body. A service's own GET route answers HEAD only when it sets `RouteOptions::head`. A service with no plugin

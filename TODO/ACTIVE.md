@@ -45,7 +45,7 @@ everything below.
 - **Pushed:** develop and the six live feature branches match on both remotes, main and the tags too. The older
   branches are below.
 - **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
-  release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
+  release with the whole line. The reserved shares it waited for have landed; it still waits for steps 1 to 9 and the gate.
 - **The order, accepted by the coordinating session:**
   1. Step 1, the deciding half (feature/deciding-half): joined with (p1) in 15b6537d, 3358 PASSED and one failed,
      `Node.AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer`. CAUSE: the test's ids are random, and where the node that
@@ -57,10 +57,7 @@ everything below.
   2. (g6), the slow heal after a short split: LANDED, d812f818 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, 52085748 and 0650a806, with their gate
      in COMPLETED.md. Hosted CI is green to 96bd7fc8, mend (c) included.
-  4. (g5), the reserved shares (build/wt-shares, feature/fair-shares, 71e28ffe): written. All 18 rounds of breaks came out
-     red (build/shares-break-<round>.log, 42 names in build/shares-red.txt). All 42 owed are among them.
-     Joined with develop (88fd3762, pushed); docs target green. Its whole suite is running (build/shares-whole-run.log).
-     NEXT: one squash; the coordinating session told that its two conditions' tests ran.
+  4. (g5), the reserved shares: LANDED, d1c79a57 (COMPLETED.md).
   4b. Lone-genesis recovery, (p1): LANDED, f84d4f5f (COMPLETED.md); Dagda told. Joined with step 1's rule in 15b6537d
      (Decisions, "A catching-up read under the deciding half"). FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided
      write may be on one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
@@ -85,8 +82,8 @@ everything below.
   feature/deciding-half (de9c4e1c), where the test now runs forty seeds, half with two replicas and half with three; its run
   there is the running suite above. The rest of step 1's
   mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
-- **Hosted CI:** last green on develop before the rewrite; the runs of the rewritten develop (3e5fd5e6, the first with the served
-  gate and the administrators together) and main (80c2d952) are going. Follow both to the end.
+- **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop green to 4ada31b8. The runs of 3e5fd5e6 (the first with the
+  served gate and the administrators together) and d1c79a57 (the reserved shares) are to be followed to the end.
 - **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole (0e3241a0):** the chain, the found act, joining, silence, standing
   down, the operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and
   CHANGELOG. An earlier state of it ran (build/chain-mend-run.log): 449 PASSED, 5 FAILED, all five explained:
@@ -96,16 +93,27 @@ everything below.
     feature/deciding-half, with the mended test, is merged in.
   - `ClusterSilence.AfterAStopNothingIsAskedAnsweredOrProposed`: the test counted the questions of the third node, whose own watch
     still ran. It now counts only the two stopped.
-  Joined with step 1 and develop (d2b03556, pushed); docs target green. Its whole suite is running (build/chain-whole-run.log,
-  remote tree wt-chain3). NEXT, in order: read it and mend; build/chain-breaks.sh, no round of which has run (ma1 to ma14 are the
+  Joined with step 1 and develop, docs target green, and four compiler warnings in its tests mended (a8aca699, pushed; none of it
+  joined with the reserved shares yet). Its whole suite is running (build/chain-whole-run.log,
+  remote tree wt-chain3), three red so far.
+  Two were faults in the tests (`ClusterChainMember.ARetiredNodeAndOneThatCannotReadTheListBeginNothing`,
+  `ClusterJoin.WhereAnotherMachineTookItsSeatItAsksNoMoreAndSaysSoOnce`). One was a fault in the code: a member that answers but may
+  not vote (its disk lost the chain) counted towards a deciding half, so a change ended `timed_out`, not `no_majority`, and the first of
+  two that lost its disk never said why it was not taken back. Mended in the chain driver with a test of its own, all three NOT RUN
+  since. NEXT, in order: read it and mend; build/chain-breaks.sh, no round of which has run, though every pattern matches the code
+  (build/breaks-check.py asks that; ma1 to ma14 are the
   lost disk's); the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
   `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's
   decisions.
-- **(u1), the unfounded node's retry lines:** develop already says each wait once, and again when its reason changes, and names the
-  unfounded state (`Shared::unserved`), with tests of its own. So the branch is not merged whole. What it has beyond develop is one
-  simulation test (sim_founding_test.cpp) and a paragraph of docs/guide/founding.md: carry those two onto develop, then tell its host.
-- **(c1), the acceptor's clock:** joined with develop on feature/acceptor-clock, not built since. NEXT: `RegistersTxn.*`, the docs
-  target, one squash, its host told.
+- **(u1), the unfounded node's retry lines, and (c1), the acceptor's clock:** develop already says each wait once, and again when
+  its reason changes, and names the unfounded state (`Shared::unserved`), with tests of its own; so feature/unfounded-quiet is
+  superseded and not merged (it stays on GitHub: no remote branch is deleted without the maintainer's yes). What is left of it, the
+  founding guide's paragraphs (what an unfounded node logs; two cut sides can each be founded) and a test, is with (c1) on
+  feature/acceptor-clock (pushed). Named tests 72 of 73, docs target green; the one red was that new test, which asked
+  a simulated node, and that starts no roster driver. It asks a real node now (`Node.AnUnfoundedNodeSaysWhyItsRosterWaits`), NOT RUN.
+  The refusal is reworded at the coordinating session's asking, "the space is not yet founded: its replica set has no member, so no node
+  serves slot N" (c1f09ed2): the old words read as a comparison and left it open whether the space was founded.
+  NEXT: that test (remote tree wt-c1), two squashes, their two hosts told through the coordinating session.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
@@ -360,9 +368,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - (c1), feature/acceptor-clock: agreement.h says an acceptor's votes never depend on its node's clocks, with
     `RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes` (states what is so; expected green); ~Agreement's contract on the
     completions it posts (Kvasir's case). No debug check, as ruled. Then Mimir and the coordinating session are told.
-  - (u1), feature/unfounded-quiet, "Fix in 0.16.0" (the maintainer, 2026-12-25, for Louhi): the roster driver and the served
-    gate say a reason once and again only when it changes, a slot with no member is named, and an unfounded node says so.
-    Reds b784dd0a, fix 9a58f72b; also the founding guide's two-clusters sentence. Run `RosterDriver.*:ServedGate.*:SimFounding.*`.
+  - (u1), "Fix in 0.16.0" (the maintainer, 2026-12-25, for Louhi): see "Resume here"; feature/unfounded-quiet is superseded.
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
