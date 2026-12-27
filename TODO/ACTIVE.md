@@ -97,8 +97,8 @@ everything below.
   signed member records are a guess, not shown. Measure before landing (one relay test with each request's type and size logged on
   the remote copy, in `RequestScheduler`'s run of a job); if they are the asking's, it costs too much.
   THE BREAK ROUNDS ended at ca6, because this Mac's disk was full, not by any test. si1 to ca5 are read: every meant test red but those
-  owed below. NOT RUN: ca6, ro1, fi1, fi2, to1, nd1 to nd4, ma1 to ma14 (`ONLY="ca6 ro1 ..." build/breaks-run.sh`); wt-chain does not change
-  before they have. `python3 build/rounds-check.py` holds each round against its meant tests.
+  owed below. NOT RUN: ca6, ro1, fi1, fi2, to1, nd1 to nd4, ma1 to ma14: they WAIT for two cores where the built tree is (claim chain-breaks, remote
+  tree `wt-chain3`; build/chain-breaks-out2.log); wt-chain does not change before they have. `python3 build/rounds-check.py` holds each round against its meant tests.
   WRITTEN, to run after those: `python3 build/edit-late.py`, once, adds a second
   that answers late after the first slept (cluster_silence_test.cpp) and makes the desk's test compare the texts' kinds alone; then
   `build/chain-breaks-owed.sh <ip> <tree>` under a claim of two cores: si4, ja1, le3, ba4 (did not compile), si6 (the late second), si7 (the
@@ -108,9 +108,11 @@ everything below.
   value (`cluster/fence.h`), the member's lease, the driver's question deadline, `Ports::boot_time`, the settings' rule and the founding's figures, the
   lease told when gained and lost, the founding's refusal `settings_unfit`, tests for each; README, CHANGELOG, upgrading.md, the guide's clocks and
   founding pages (the list's times, the shortened heartbeat, the refusal). The `cut_off` state of contract 2 is step 7's.
-  FIRST BUILD (one core, 19:12Z to 19:45Z): the library compiled; three examples and the node program named no boot clock, now they do, and the
-  bench with them. RUNNING: the second build, of the tree as it stands, and its named tests (claim fence-second; build/fence-second-run.log).
-  LEFT, in order: that build and what it shows; the break rounds
+  BUILDS: the first (one core) compiled the library; three examples, the node program and the bench named no boot clock, and now do. The second, of
+  the tree as it stands with the founding's refusal: build 0, 409 of 410 named tests (the fence, the chain, the found act, joining, silence, leaving,
+  `Node*`, `SimClusterList`); the one red was the IoC check, rightly: `contract/time_source.cpp` reads the system's clock and was not named as an
+  adapter. It is now. RUNNING (claim fence-breaks, from 20:55Z; build/fence-breaks-out.log): that check again, then every break round.
+  LEFT, in order: the break rounds
   (build/fence-breaks.sh <ip> <remote tree>, under a two-core claim; patterns checked by build/fence-breaks-check.py; red names go to
   build/fence-red.txt); merge step 2's later changes; clang; docs target; whole suite. Both builds and the rounds are reported to the
   coordinating session. For the hosts' relay (it has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
