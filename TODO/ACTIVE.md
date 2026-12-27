@@ -111,8 +111,8 @@ everything below.
   member `boot_time` of `dannan::Ports` (each host's root names it), made in node_program.cpp and the tests' RootPorts. Its first build and
   named tests wait for two cores (claim fence; build/fence-run.log). The disk was full when it was written: `contract/time_source.cpp`
   had not been kept and is written again; the other files are whole.
-  LEFT, in order: the driver's tests (one lost answer does not cost the lease; a cut-off member's ends within F of the last question
-  answered, before the others can retire it; `patience()`); its loss told and shown; the proposer's rule for F, G and the rates in
+  The driver's three lease tests are written too (a lost answer, a cut-off member, how long a question waits), not compiled.
+  LEFT, in order: its loss told and shown; the proposer's rule for F, G and the rates in
   change.cpp; 4.6's wording; CHANGELOG, upgrading.md and the guide for `boot_time`; break rounds for every rule.
 - **Step 2's NEXT:**
   the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
