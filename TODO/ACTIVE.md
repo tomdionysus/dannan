@@ -46,17 +46,10 @@ everything below.
 - **The order, accepted by the coordinating session:**
   1. Step 1, the deciding half (feature/deciding-half): its two breaks and the recovery rule's break were red where meant
      (4b has the rule); named run 32 of 32. Its whole suite: 3302 passed, 1 failed (build/decidingall-suite.log), the fast path's
-     red test, whose mend (c) that branch lacked. Develop is merged in since (d007122c, pushed), and the whole suite is QUEUED on it
+     red test, whose mend (c) that branch lacked. Develop is merged in since (d007122c, pushed), and the whole suite is RUNNING on it
      (build/deciding-run.sh, claim deciding3, build/deciding3-suite.log). It does not land before the
      founding that keeps older nodes out (item 6).
-  2. (g6), the slow heal after a short split: the cause is the simulated network, not the library (two runs changing the
-     fixture alone decided it: build/g6-flip-a.log red, g6-flip-b.log green, heals in 567 to 594 ms at ten seeds). A silent
-     route was closed and the calls waiting on it left to hang for the 30 s exchange budget; the real client fails them at
-     once. The mend is ACCEPTED (Decisions) and committed, 50fd1642 on feature/split-heal-time, with
-     `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt` for the real client, seen green (24 of 24) and red by a break in
-     `Session::mark_closed`. Its whole suite: 3315 of 3315 PASSED, docs 0 (build/g6-suite.log).
-     Develop is merged in (a87c7fd8, pushed). RUNNING: that tree's simulator tests (build/g6-merged.log, claim g6merged). Then develop as one
-     squash, Ilmarinen told the cause; build/wt-g6-0142 may go.
+  2. (g6), the slow heal after a short split: LANDED, 5c3ff092 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. Hosted CI is green to b4975e3c, mend (c) included.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares, pushed.
@@ -64,23 +57,15 @@ everything below.
      caller named. Mended at the branch's tip; `Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` covers it.
      Built, 519 of 520 named tests PASSED (build/shares-second.log). The one, `WorkerPool.BackgroundWorkHasItsTenth...`, was the
      test's: its clock stood still, so the least microsecond a burst is charged never rested off. The clock now moves between
-     turns (8fbe6cf9). Seen red so far: the five first tests (build/red-shares.log) and the two class tests
-     (build/shares-first.log). QUEUED: build/shares4-run.sh, that test green (build/shares-pool.log), then build/shares-breaks.sh,
+     turns (8fbe6cf9). Round f1's four `FairTurns.*` are seen red. Seen red before: the five first tests (build/red-shares.log) and the two class tests
+     (build/shares-first.log). That test's group is green, 38 of 38 (build/shares-pool.log). RUNNING: build/shares-breaks.sh,
      17 rounds of breaks (build/shares-break-<round>.log, build/shares-red.txt), for `FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, the pool's test, the four `DutyShare.*` (the flood:
      `least_charge_ns` to 0; the short task: 1 ms again), the floors tests and `AUnitDeclaredFitsHoweverHighTheSharesAreRaised`
      in `Node.*`, the first two new `BufferPool.*` (the third is a guard that passes either way),
      `NodeSettings.BackgroundWorksShares*`, `AdminDannanRoutes.SharesSay*`, `Registers.AReadTravels*`, that node test, and
      `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`; then the whole suite, develop as one squash, and
      the coordinating session told that its two conditions' tests ran, the flood's red included.
-  4b. **Lone-genesis recovery, ahead of the rest since 2026-12-26 22:55Z (the coordinating session asked: Dagda's founding
-     suite waits on it).** `feature/lone-genesis-recover`. Whole suite before the merge: 3335 of 3335 PASSED
-     (build/lone3-green.log). Develop is merged in (ca07fe60, not yet pushed). RUNNING: the merged whole suite
-     (build/lone-merged.log); green, it lands as one squash. The suite before the mend had one failure, and all three
-     breaks were red where meant. The one was `Node.ARestoredStateDirectoryRecoversBeforeItsSpacesVote`, a race in the test: it served its
-     space after the start, and where that beat the gate's read the space had to recover, which a cluster of one now does
-     only on its operator's statement. The test serves before the start and states it; its red without the statement is SEEN, that test alone (build/lone3-red.log).
-     Green: merge develop, the suite on the merged result, squash onto develop with `build/p1-invariant.txt` in the message,
-     tell Dagda and the coordinating session the commit. OWED TO STEP 1, before it lands: `Attempt::needed()` for a node
+  4b. Lone-genesis recovery, (p1): LANDED, bd474f1c (COMPLETED.md); Dagda told. OWED TO STEP 1, before it lands: `Attempt::needed()` for a node
      catching up assumes a majority decides. Where half of an even set with its first member decides, a wiped
      first member of two cannot learn from its peer what it decided alone. RULE ACCEPTED (the coordinating session, as
      reviewer, 2026-12-26; it tells the maintainer as information, and says before step 1 lands if he wants it otherwise): a recovery finishes only when the members that have not answered, itself
@@ -89,7 +74,7 @@ everything below.
      needs the first and one more, odd sets are unchanged. WRITTEN on `feature/deciding-half` (565bb0fd the two tests
      `DecidingHalf.TheFirstOfTwoNeverRecoversByItself` and `DecidingHalf.TheSecondOfTwoRecoversFromTheFirst`, then the
      rule in `SlotPager::enough()`, the header, the changelog's NOTICE and docs/upgrading.md); its first run: 32 of 32 named
-     PASSED, and the break failed exactly `TheFirstOfTwoNeverRecoversByItself` (31 of 32), as meant. NEXT its whole suite. WHEN DEVELOP WITH (p1) IS MERGED IN,
+     PASSED, and the break failed exactly `TheFirstOfTwoNeverRecoversByItself` (31 of 32), as meant. Its whole suite is item 1's. DEVELOP NOW HOLDS (p1): when it is merged in,
      the loss would turn silent unless: the catching-up read (`Attempt::needed()`, `catching_up()`, which count by majority)
      commits on `may_block(the others that answered)`; `SlotPager::enough()` keeps this branch's rule; `CatchUp.*`
      are restated by that rule; and (p1)'s tests of a wiped node of two wipe the SECOND member. Look also at
@@ -124,7 +109,7 @@ everything below.
   on the forge, beside their `<name>-local-20261226` copies.
 - **A replica the fast path left behind:** LANDED on develop, 665f64b3 (COMPLETED.md). Merged into
   feature/deciding-half (d007122c), where the test now runs forty seeds, half with two replicas and half with three; its run
-  there is the queued suite above. The rest of step 1's
+  there is the running suite above. The rest of step 1's
   mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
 - **FAULT FOUND BY READING 2026-12-27, unreleased (the served-spaces gate is 0.16.0's), on develop too:** a restored
   node's space served after the gate has adopted the agreed sequence votes without recovering.
@@ -136,7 +121,7 @@ everything below.
   `restored` in `identity::ServedSpaces`, set for good on adoption, when the record keeps only the names that have recovered;
   while it is set, a space not named recovers before it votes and is never `fresh()`. The names then mean exactly "may vote".
   Cost: such a node recovers each space on its first serving, for the identity's life (a cluster of one needs the
-  operator's statement). Written after (p1) lands, unless the reviewer objects.
+  operator's statement). NEXT, now that (p1) has landed, unless the reviewer objects.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
@@ -386,207 +371,16 @@ everything below.
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **NOW, 2026-12-25 22:30Z.** (1) Develop CI RED, run 51845769834, tsan x86-64 only: a race in the TEST
-  SessionRoom.AWriteThatMakesRoomTellsTheRefusedSender. Fix on fix/session-room-drain (build/wt-drain, pushed): red
-  af310603 (a gate forces the third write to reach the hold after the test ends), green d366d548 (await on a
-  condition, then release). Accepted as designed by the coordinating session; it lands only after both runs:
-  build/drain-remote.sh is copied to the claimed Pi with drain-red.cpp and drain-green.cpp; run it there in
-  /root/dannan-wt-chain2 (same net/ and test file as develop) once the simfix TSan suite ends, then report both runs
-  and how 51846950300 ended (watch bgef0m26t, log build/ci-51846950300.log). Sweep: the other SessionRoom tests are
-  clear. (2) Simfix TSan suite running DETACHED on the claimed Pi (claim simfix-tsan2, poll bvvvyzxxn, log
-  build/simfix-tsan3.log). Then simfix squash, (g4), (p1) via `sh build/m1-run.sh <address>`, (c1), (u1) now with
-  the event wait (Decisions), (s1). (3) Founding answered to the coordinating session, Dagda, Mimir and Aonbharr;
-  the maintainer's three rulings are under Decisions, two points still open there. The founding guide gets the
-  two-clusters sentence with (u1).
-- (c1) WRITTEN, NOT YET BUILT**
-  on feature/acceptor-clock (build/wt-c1, pushed): 7beee092 the statement in agreement.h's class doc ("an
-  acceptor's votes never depend on its node's clocks") with RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes
-  (two nodes, node 1's TxnClock throws ClockOutOfBounds: its own transaction refused, node 0's change and
-  transaction commit on its vote); 10977432 the Kvasir destruction contract (~Agreement doc, CHANGELOG,
-  docs/upgrading.md 0.16.0 program section), no debug check as ruled; 016a6e08 the changelog line. It states
-  behaviour already there, so the test is expected green, not red: its build waits for cores after (p1). NEXT for
-  (c1): build and run RegistersTxn.*, tell Mimir and the coordinating session, gate, land. (s1) WRITTEN, NOT YET
-  BUILT on feature/served-recover-deadline (build/wt-served, pushed): 616915f1 the unit red, 4965f6d9 the fix
-  (derived once in ServedGate::recover_space), 663a70b3 the header line, the node red 6f1b6048; (p1)'s branch at 5e7d93ae merged in on
-  2026-12-26; build after (p1).
-  **(u1) ADDED, the maintainer 2026-12-25 ("Fix in 0.16.0"), from Louhi:** an unfounded node logs two INFO
-  lines every retry (placement/roster_driver.cpp:83, placement/served_gate.cpp:132), each ending in an empty reason
-  (agree/registers.cpp:363, no member asked), and neither says "not founded". Fix: each line once and again only
-  when its reason changes; name the unfounded state; never end a reason empty. Red first. After (c1), before (g6);
-  tell Louhi (uds:/tmp/cc-socks/42863.sock) when landed. WRITTEN, NOT YET BUILT on feature/unfounded-quiet
-  (build/wt-u1, pushed): 6d38e2de the reds (RosterDriver.AStepNotDoneForTheSameReasonIsSaidOnce,
-  ServedGate.AReadThatFailsForTheSameReasonIsSaidOnce, SimFounding.AnUnfoundedNodeSaysItIsNotYetFounded),
-  671a61ca the fix (driver and gate say a reason once per change; registers.cpp names a slot with no member;
-  founding.md, CHANGELOG). Build: red at 6d38e2de, then the tip, with RosterDriver.*:ServedGate.*:SimFounding.*.
-  (p1) M1 AND M2 WRITTEN, RUNNING (m1-run.sh above).
-  M2 on the same branch: 1eee650d the reds (RosterKeeper.AFoundingPassesOverAMemberStillRecoveringAndItFoundsNothing;
-  node_test's held-back test now asserts the proposal kept and the mark set, the ruled design, and the two recovery
-  tests assert the mark cleared), e51bb1e8 the fix (roster.h roster_recovering_advert "dannan.roster.recovering";
-  Candidate::recovering; found() passes a marked member over, naming it, and a marked self founds nothing; node.cpp
-  always advertises the proposal, sets the mark while the store recovers, clears it once recovered; founding.md).
-  NEXT: once granted, `sh build/m1-run.sh <address>` (M1 red, M2 red, then the tip with the named tests; logs
-  build/m1-red.log, m2-red.log, p1-green.log), release, send the coordinating session the result and the M1 rule
-  correction, then the (p1) gate (merge develop first), CHANGELOG entries, rec.py 'p1', land, tell Dagda. Also
-  done this period: Manannan's HTTPS-trust question answered (intended since 0.15.0; docs/upgrading.md fixed,
-  11b01f78; CI 51833812778 followed). Earlier, 19:30Z: (p1) M1 WRITTEN, NOT YET BUILT. feature/lone-genesis-recover (build/wt-lone), pushed:
-  dcdc5e7c the reds (agree_caspaxos_test.cpp, TEST(CatchUp, ...): the count for 2 to 5 nodes with odd sizes
-  unchanged, refusals it can spare, a competitor below, above every majority, and above during the read for 2, 3 and
-  4 nodes, a node that kept its promises), with Attempt::catching_up() a stub that only checks its arguments;
-  b40ce002 the fix: catching_up(self) takes self out of the recipients, Attempt::needed() is size - majority + 1 for
-  the catching-up set, lost() counts only those asked; catch_up_on (agreement.cpp:3515) builds its own Run with
-  no fast path, finish_moves and raise 0 as before; the safety argument in caspaxos.h at catching_up() and
-  agreement.h at catch_up(). CORRECTION to send the coordinating session with the result: the rule is
-  "size - majority + 1 of the others, self never counted", which equals "self counted as one" only for an even
-  size; for an odd size it is a majority from the others, unchanged. Condition (b): the not-wiped case needs no
-  telling apart, since self is never counted (the others meet every majority whether self is in it or not) and the
-  install keeps a higher promise; tested. NEXT: on a claimed Pi, build dcdc5e7c and run CatchUp.* red, then b40ce002
-  with CatchUp.*:Recovery.*:Node.*Roster* (the node roster test stays red until M2); then M2. Earlier, 18:40Z: (p1) RULED (the coordinating session): M1 then M2, red first, on
-  feature/lone-genesis-recover (build/wt-lone, tip 194849e0).** p1-why run (claim released): both reds failed as
-  diagnosed, and both guards GREEN on develop without (p1), 2 of 2.
-  M1 (proven red, Recovery.AWipedNodeOfTwoRecoversFromItsOnePeer: "not committed within the deadline: this acceptor
-  is catching up"): the catch-up read (catch_up_on, agreement.cpp:3515; the count at caspaxos.cpp:752 Attempt::enough)
-  commits on enough() = min(others, n - majority + 1) of the others (the pager's count, agreement.cpp:3758), counting
-  this node's own yes. CONDITIONS: (a) the safety argument written into the agreement doc beside the code: every
-  committed value is seen because those others meet every majority this node can have been in; its own yes is sound
-  because a wiped node holds no promise it must keep, and the read's ballot is above every promise among the others
-  it reached. (b) Forced cases, each run once, beside the red: a competing proposer during catch-up at a lower and at
-  a higher ballot, for sets of 2, 3 and 4; and a node catching up but NOT wiped (its store kept promises, see the
-  comment at agreement.cpp:3540): it must not count itself, or the doc says why the rule is only for a wiped node and
-  how the code tells the two apart. (c) A test showing the counts for 3 and 5 nodes unchanged (and 4: 2 of 3 others).
-  M2 (node red: "slot 0: 0 of the 1 replicas needed answered for its names"): the peer refuses names pages from a
-  sender without the space's capability (agreement.cpp:1423; node.cpp:861-863 reads members' adverts), and (p1)
-  holds the roster advert back while recovering (node.cpp:943). FIX AS RECOMMENDED: the capability advert is always
-  set; a separate "recovering" mark, read by the founding and the roster driver to pass the node over. The permission
-  check is not weakened. Red first: the node test (now prints the held reason) plus a unit test on the founding's
-  candidate reading. Then the (p1) gate, rec.py 'p1', land, tell Dagda; then (s1), then (c1) with the Kvasir contract
-  (ACCEPTED: its own commit, no debug check). Earlier, 18:05Z: RUNNING, two claims, one Pi each (scripts in build/, logs beside them):**
-  (i) simfix resume on bc557624 (build/gate-resume.sh, claim simfix-san, until 21:59Z): bc557624's two tests named
-  in release, then whole-suite ASan+UBSan and TSan, then docs; build/simfix-resume.log ends "exit N". Green: squash
-  1bd1710f+bc557624 onto develop (build/simfix-msg.txt), push, follow CI, counts (release 3240 from the cut gate,
-  asan, tsan) to the coordinating session, then land (g4). (ii) build/p1-why.sh (claim p1-why, until ~19:35Z):
-  Recovery.AWipedNodeOfTwoRecoversFromItsOnePeer plus the roster test on wt-lone (build/p1-why.log), then the
-  guards on develop (build/p1-guard.log). Release each claim when its job ends.
-  (p1) mechanism, drafted, goes to the coordinating session with the red BEFORE any fix (its ruling): an attempt
-  needs a majority of its set (caspaxos.cpp:752) and a catching-up node refuses its own vote, so in a set of two the
-  catch-up read can never commit. Recommendation: the catch-up read commits on min(others, n - majority + 1) of the
-  others, the pager's enough() count (agreement.cpp:3758), the node itself counted as it installs at the read's
-  ballot. Safe: those others meet every majority this node was in; with it they make a majority above every promise.
-  Same as now for 3 and 5 nodes, 2 instead of 3 for 4, and 1 instead of an impossible 2 for 2. Then 17:50Z: The lab LAN dropped from the Mac at 17:10-17:20Z (a host rebooting; node loss, not
-  the security sweep, which changed nothing on the ssh path). Live nodes now drop inbound by default, so any new
-  listening port goes to the coordinating session first. Cut: the
-  simfix gate (release 3240 of 3240 PASSED; ASan was running, its log ends mid-test, no error), and the (p1) guard
-  run (still compiling, stopped as unclaimed). Resume script build/gate-resume.sh (sanitizers and docs only, plus an
-  optional named filter for bc557624), waiting for the claimed Pi that holds the warm ASan tree (wait simfix-san; the board holds one wait a session, so
-  a second wait replaced the first: the coordinating session's board fault, for board 0.8.0; hold one wait at a time). (p1) mend run (65 of 66): ONE RED, Node.AKeptIdThatLostItsRosterDirectory-
-  RecoversFromItsPeer, 30 s, its roster reads "this acceptor is catching up". Mechanism suspected, not yet proven:
-  in a set of two, catch_up_on's committed read needs a majority of the set (2) while the catching-up node refuses
-  to vote, so a wiped node of two never catches up; the pager's enough() already asks only n - majority + 1 others.
-  194849e0 on the branch: the test now prints the held reason, and Recovery.AWipedNodeOfTwoRecoversFromItsOnePeer
-  (sim, stepped) is the red; run it first, then report to the coordinating session with a recommendation before any
-  fix (the design question: catch-up's read counting this node as it installs at the ballot). (s1) red written on
-  feature/served-recover-deadline (6f1b6048, build/wt-served), branched from (p1). (c1) PLACED IN 0.16.0, after (s1)
-  (the coordinating session for Mimir, 17:50Z): agreement.h states that an acceptor's votes never depend on its wall
-  clock, with a stepped test (out of bounds, and issuing() false: it still promises and accepts, and a peer's change
-  commits on it); no behaviour change, does not hold the tag. Same branch, separate commit (the coordinating
-  session, 18:15Z, from Kvasir's bus error on 92b859af, its fault and mended): ~Agreement (agreement.h:684, "Ends
-  every call in flight") gains the contract that take_back_all() (agreement.cpp:2521) posts each call's ending to
-  the caller's executor, run after the destructor returns, so the caller stops or drains that executor, or keeps
-  what its completions capture alive, before destroying what they reach; the same in the 0.16.0 changelog's
-  upgrade notes and docs/upgrading.md. A debug-build check was asked to be considered: view to give with the (p1)
-  report: Dannan cannot see the lifetimes of a caller's captures (the bad reads are in the caller's callbacks), and
-  ASan on hosted CI finds it, so none is proposed. Earlier, 16:20Z: Order: fix/sim-outcome-lifetime [below], (g4) [GATE PASSED 3246 of 3246, docs
-  clean, build/g4-gate-count.txt; lands after the whole-suite sanitizer runs are green via land.sh with
-  build/g4-msg.txt (written) and rec.py 'g4', tell Ath], (p1) lone-genesis recover [reds all seen (Recovery 5 of 5,
-  node and unit 8 of 8 on the stubs); the first mend run had 4 failures, causes found and mended in 6cfbc76f:
-  recover_roster's deadline was 10 s against recovery_wait's 11 s (both node timeouts); the hearing-nobody test
-  withdrew live peers' adverts, which they republish (1 and 2 now stopped first); NodeSettings count 94. 2ad905f7:
-  agree::recovery_deadline(step) derives the deadline in one place, with its test (the coordinating session's ask);
-  the refusal by name already has Recovery.ADeadlineWithinTheWaitIsToldAtOnce. RUNNING on a claimed Pi (claim
-  p1-mend2, build/p1-pair.sh): the named filter on wt-lone (build/p1-mend2.log), then the two guards on develop
-  without (p1) in build/lone-guard (build/p1-guard.log; must be green there). Then the gate, rec.py 'p1', land
-  with build/p1-invariant.txt in the message, tell Dagda], (s1) served-gate recover deadline [the coordinating
-  session's ruling: own branch straight after (p1), node-level red first: ServedGate::recover_space gives
-  Agreement::recover ServedGatePorts::deadline (10 s), always within recovery_wait, so a space registered when
-  the gate finds a restore never recovers and is held for good. Only reached when the space is served before the
-  gate's read (ARestoredStateDirectoryRecoversBeforeItsSpacesVote serves after start, so it never meets it). Red:
-  two nodes sharing "test", B's served-spaces record restored, "test" served on B before start. Fix with
-  recovery_deadline; the only other caller is recover_roster. Not in 0.15.0, so no Fixed entry], (g6) [red
-  written; develop via REMOTE=wt-chain2 tree build/wt-g6, then 0.14.2 tree build/wt-g6-0142], (g5), then parts 6,
-  3 (with the founders fix), 2, 4, 5, 7. Hosted 51806413916 on develop 3fa74943: GREEN, every job.
-  HOSTED CI RED on develop 211b448b (run 51799279190): asan on both arches, LeakSanitizer at exit in
-  SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound. (g3)'s in-flight call is answered "the node is stopping"
-  during ~SimNodes, and the test's `out` was declared after `nodes`. Test defect; approved fix on
-  fix/sim-outcome-lifetime (build/wt-simfix):
-  - 3fa74943 on develop (audit of every sim_*_test.cpp and node_test.cpp: 8 sim_nodes tests and 4 helpers, the
-    sim_return and sim_hold Beds, 11 node_test tests, the founding test via shared_ptr; CHANGELOG and
-    upgrading.md say a pending completion runs during the Agreement's destruction). It went on before any build;
-    the coordinating session: squash only after a green build and gate. Hosted 51806413916 on it: green.
-  - On the branch, NOT LANDED: 1bd1710f (holders left below their node made safe: began by value, the map's value
-    by value, b_started above Io, ARestart's meeting armed after its last early return); bc557624 (two failure
-    paths end instead of hanging: Time.AfterAndA's opener and ARestart's let-go guard after the node).
-  - RUNNING: gate of the branch at 1bd1710f with SAN="address thread" (release suite, whole-suite ASan+UBSan and
-    TSan, docs) on the g6-red claim, build/simfix-gate.log. Then bc557624 once: its two tests named, same claim.
-    Counts to the coordinating session; squash 1bd1710f and bc557624 after.
-  - Why the local (g3) ASan 50/50 missed it: same ASAN_OPTIONS and LSan as hosted, the run reached exit, but it
-    was a chosen 50-test filter without the SimNodes tests. build/gate-remote.sh now runs SAN= over the whole
-    suite as tools/ci.sh does. The (g3) record in COMPLETED.md is corrected.
-  (p1) PLACED IN 0.16.0 by the coordinating session 2026-12-25, Dagda's find (Manannan's): a wiped node alone in
-  its genesis set, inside a larger cluster, finishes recover() alone and votes from an empty store.
-  Recovery::alone() (agreement.cpp:3794) counts an empty advert map as alone; SlotPager's "nobody" (3638) is
-  taken as nothing to catch up (3827). The same hole one level down: a wiped node can compare-and-set a roster
-  of only itself on the genesis-served roster register. View sent before code (alone() only on a founded
-  roster held durably naming this node alone; "nobody" a failure with its reason; a node still recovering is not
-  counted for the upgrade founding; four reds on stepped time); proposed its own branch
-  feature/lone-genesis-recover after (g4)'s gate, part 3 building on it. Waits on the coordinating session's
-  RULED 2026-12-25 (the coordinating session): accepted as set out, (a) to (c), the four reds each seen failing
-  first, (c) with its own forced case; feature/lone-genesis-recover after (g4)'s gate, before (g6); part 3 builds
-  on it. Additions: the refusal's reason names the explicit act that founds again a one-node cluster that lost its
-  store, documented in docs/guide; the changelog states it under "Changed". Tell Dagda when it lands.
-  RULED further 2026-12-25 (the coordinating session, "yes to both"): (1) after a whole-node wipe recovery is never
-  alone (the roster is a register in the same acceptor store); the explicit act is a caller option,
-  Agreement::recover(..., RecoverOptions{alone = true}), never a default, refused where the roster as learned (the
-  genesis set, the slot adverts heard) names another member; (2) Recovery.AClusterOfOneRecoversAtOnce keeps its name
-  and assertion, its setup gains the option, a new red beside it asserts the refusal without it; the setup change
-  goes in the changelog with the behaviour change, and the test commit says why. Condition: using the option logs at
-  WARN, naming the node and its statement that no other node can have counted its promises, and Status shows it once.
-  RULED further 2026-12-25 (the coordinating session, on this session's finding that node.cpp:905-911 serves the
-  roster space ready_if_empty, so a node that kept its id and lost its roster directory votes there from nothing):
-  the roster store is ready-if-empty only when this start created the node's identity; a kept id with an empty
-  roster store waits for recover() under the same alone rule. Same branch, same "Changed" entry, forced red seen
-  failing first. Conditions: (1) "this start created the identity" comes from the identity write itself, made
-  durable before the store is opened, never from the store being empty; a crash between creating the id and the
-  first vote restarts as a kept id and must recover (a lone new node states RecoverOptions{alone}), with its own
-  test; (2) the docs say where the identity lives relative to the state directory, and what each loss (whole wipe,
-  roster directory only, one space) does.
-  RULED further 2026-12-25 (the coordinating session) on this session's findings that init-custody creates the id
-  before the first start (supervise/node_program.cpp:403) and that every 0.15.0 node upgrades with no roster
-  directory: the mark is state/roster-kept beside node-id (node-id cannot take a field: a 0.15.0 reader refuses
-  anything past the id, so a rollback would not start; say so in the commit). Absent: the id never served the roster,
-  an empty store votes at once; present with the store empty: lost, it recovers. The gap (mark and roster directory
-  lost together, node-id kept) is documented with the kinds of loss. Forced tests, red first: a whole 0.15.0 cluster
-  upgraded together founds its roster; a custody node's first start votes at once; a kept id with a lost roster
-  directory recovers; a crash after the mark and before the first vote recovers (a lone node states alone). (c): the
-  roster proposal advert only once the roster store is ready; forced case held recovering, not counted, then counted.
-  Marking before the store's FIRST KEEP, not at its open: ACCEPTED by the coordinating session 2026-12-25, on
-  conditions: the commit states the invariant "no promise or vote leaves this node before the mark is durable",
-  names each answer the roster space gives without a keep (refusals, reads, repeated promises) and why it binds
-  nothing, verified in the acceptor code; the mark is fsynced with its directory (durable_replace_file). New forced
-  case: a Node built and destroyed unstarted leaves no mark, and its next start votes at once.
-  IN PROGRESS: build/wt-lone, feature/lone-genesis-recover, tip 38b7a686 (pushed), unbuilt until the runs
-  below. Written: agree mend; FileStoreOptions::before_first_keep; identity::roster_kept/mark_roster_kept;
-  cluster.agree.recover_alone (config, test, docs/config.md); Node roster hold and recover_roster() on the served
-  gate's deadline and retry; docs/guide/founding.md "Losing state, and recovering alone"; CHANGELOG "Changed";
-  node tests (unstarted leaves no mark; kept id lost roster held, not counted; recovers on the statement; crash
-  after the mark recovers; a 0.15.0 pair upgraded together founds; lost roster recovers from its peer); unit tests
-  (two for before_first_keep, one for the mark). The invariant text for the commit: build/p1-invariant.txt
-  (verified in agreement.cpp's judge and caspaxos.cpp on_prepare/on_accept).
-  RUNNING (build/p1-runs.sh, claim p1-reds on a second claimed Pi until 16:53Z, one remote tree REMOTE=wt-lone):
-  build/p1-red-agree.log ('Recovery.*' at build/lone-red, 39a20570), build/p1-red-node.log (node and unit reds at
-  build/lone-red2: the tip with the node mark and hold switched off, file_store hook off, mark stubs), then
-  build/p1-mend.log (all on wt-lone). The upgraded-pair and recover-from-peer tests are guards, green on the old
-  code too: say so. NEXT: read the three logs; fix compile errors on wt-lone if any; send reds, mend and commits to
-  the coordinating session; squash-ready commit message with the invariant and the node-id note; gate; rec.py
-  p1; land; tell Dagda. Release claim p1-reds when done.
+- **Written before the stop and still parked, each red first and unbuilt:**
+  - (s1), feature/served-recover-deadline: the served gate gave `recover()` a deadline always inside `recovery_wait`, so a
+    space served before the gate's read never recovered. Fix 4965f6d9, red 616915f1 and 6f1b6048. It lands with the
+    served-gate mend above; (p1) is merged into it.
+  - (c1), feature/acceptor-clock: agreement.h says an acceptor's votes never depend on its node's clocks, with
+    `RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes` (states what is so; expected green); ~Agreement's contract on the
+    completions it posts (Kvasir's case). No debug check, as ruled. Then Mimir and the coordinating session are told.
+  - (u1), feature/unfounded-quiet, "Fix in 0.16.0" (the maintainer, 2026-12-25, for Louhi): the roster driver and the served
+    gate say a reason once and again only when it changes, a slot with no member is named, and an unfounded node says so.
+    Reds 6d38e2de, fix 671a61ca; also the founding guide's two-clusters sentence. Run `RosterDriver.*:ServedGate.*:SimFounding.*`.
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
