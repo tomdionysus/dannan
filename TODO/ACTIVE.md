@@ -98,15 +98,14 @@ everything below.
      one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
   5. The administrators kept by the cluster: `UserStore`, records and `judge()`, `ClusterAdministrators`, the seed, break-glass
      and the routes. Worktree build/wt-users, feature/user-store. ALL WRITTEN, documented (73e41ddd: docs/guide/admin.md, "The
-     cluster's administrators"; docs/upgrading.md; the changelog), and GREEN, 462 of 462 named (build/named-users5.log). The branch
-     lands whole, as Dagda's adapter comes after its step 7. Seen red: 86 of 91 tests. RUNNING on one core:
-     build/users7-run.sh, rounds a6 and c5 of build/users-breaks.sh for four or five of the rest, then the whole suite with
-     develop merged in (build/users-suite.log; the tests seen red, build/users-red.txt). One note:
-     `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a deadlock for its red. The fake store can now take a write
-     untold (`quiet`), so `AnEditOfOneChangedMeanwhileElsewhereIsAConflictAndIsReadAgain` proves the read after a failed change
-     too: its red for that, `self->read()` taken out, is still to be run, alone. No test can see
-     the kit wiping a request's body (api.cpp, `append_wiped`, `wipe`), nor covers the IPv4-mapped loopback in `plain()`: a
-     reading is their check. Next: that red, the `docs` target, develop as one squash, then Dagda and the
+     cluster's administrators"; docs/upgrading.md; the changelog). WHOLE SUITE GREEN with develop merged in, 3416 of 3416
+     (build/users-suite.log, before the test-only c364d4b0). The branch lands whole, as Dagda's adapter comes after its step 7.
+     Seen red: 89 of 91. The two left: `ATokensSeededKeyIsOfItsHash` (its round gave no result, to be run again), and
+     `AChangeWaitingForItsReadIsAnsweredByAStop`, which did not test what it names; mended in c364d4b0, with a second case for
+     a change waiting behind a read in flight. NOT YET RUN: build/users8-run.sh (rounds a6, c6, c7, c8, the group green, the
+     `docs` target), when a core is free where that tree is. `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a
+     deadlock for its red. No test can see the kit wiping a request's body (api.cpp, `append_wiped`, `wipe`), nor covers the
+     IPv4-mapped loopback in `plain()`: a reading is their check. Next: develop as one squash, then Dagda and the
      coordinating session told the commit. Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
@@ -221,8 +220,10 @@ everything below.
   `state/cluster/chain`, driver, both messages served, the act), which is written with two whole-node tests
   (`SimClusterList.*`, in the queued run); the act's operator's route;
   see the joining build and its tests red by breaks (the act's `joining` port is the joiner's now, so a route may call the act);
-  silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27; NEXT, its design in Decisions, no code yet).
-  Building: the list's chain with all of this (build/chain-run.sh, build/named-chain2.log).
+  silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27): WRITTEN, 49ad89fe, three tests, not yet compiled.
+  NEXT: the operator's loopback route (its design in Decisions, no code yet). QUEUED: the build of all of this at a593647c
+  (build/chain-run.sh, build/named-chain2.log); the build before it stopped at one const slip in join.cpp, mended, 25 of 146
+  steps in, so most of it is still uncompiled.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **Next, in order:** the model, contract 2 and step 1, as above; `UserStore`'s extension, whose docs say that a
@@ -1971,7 +1972,18 @@ once they are on apt.
 
 ## Decisions
 
-- **The founding at each start, for a kind that keeps nothing on disk (2026-12-27, this session's; NOT WRITTEN).** R27's
+- **The operator's loopback route (2026-12-27, this session's, NOT WRITTEN; to go to the coordinating session).** The design's
+  3.12 as it will be built: a desk that knows no transport, and a thin HTTP adapter over it on the node's own listener on
+  the loopback address, any port, the port written in the state directory (`cluster/operator-port`).
+  - The node gives a random challenge, used once and short-lived. The caller signs, under a label of its own, the node's id,
+    the challenge, the act's system and name, and the body's hash: a signature is good for that one act alone.
+  - The node signs its answer too, over the challenge and the answer, under another label: another process that has taken a
+    stopped node's port cannot pass off a false answer.
+  - The key is the custody's node key. A node may have no custody; it then keeps an Ed25519 key for this route alone in its
+    state directory, mode 0600. Either way the operator is whoever can read the node's key.
+  - Served first: found here, and the acts hosts register. The other acts of `cluster::Operator` come with the steps that build
+    them, and until then fail as unsupported, by name; no release falls between.
+- **The founding at each start, for a kind that keeps nothing on disk (2026-12-27, this session's; written).** R27's
   flag is a setting of the node, `NodeConfig::found_at_each_start`, off unless asked for, which its host's start command sets.
   With any seed peer configured the start is refused, `std::invalid_argument`. At the end of `Node::start` it runs the same found
   act, so every refusal of that act stands (a founded peer in reach, stores held), logged with the peer or the stores named;
