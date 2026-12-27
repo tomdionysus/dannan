@@ -36,8 +36,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-- **Develop is green (468704f8, 15 of 15 hosted jobs, clang among them).** (c1) and the rest of (u1) landed after it (14f3e5f0,
-  357414ac; COMPLETED.md); the hosted run of 357414ac is to be followed to its end and reported.
+- **Develop is RED at 357414ac (run 52140788617): 10 of 15 jobs green, the five x86-64 test jobs fail on one test,
+  Node.AnUnfoundedNodeSaysWhyItsRosterWaits.** CAUSE, in the product: `roster_keeper.cpp` built a failure's words from
+  `outcome.why` in the same call that moved `outcome`; gcc makes the last argument first on x86-64, the first first on arm64,
+  so the Pis cannot show it. Five calls, one mend: `failed` takes the outcome by rvalue reference. The hosted x86-64 run is the
+  proof, red and green. Nothing else lands before it is green; then report to the coordinating session.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
 - **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
@@ -1736,6 +1739,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A helper that is given words made from a value and the value itself takes the value by rvalue reference (2026-12-27).** Reason: the
+  order of a call's arguments is the compiler's, and a by-value parameter empties the value before the words are read. Only
+  the hosted x86-64 jobs show it: our build machines are arm64, so a develop push is followed to its end there.
 
 - **A member that answers but may not vote is named among the silent (2026-12-27, on feature/list-chain; to be told with step 2).** Read from its
   standing: same founding, same version, neither acknowledging nor voted. Reason: no step is sent before a deciding half has
