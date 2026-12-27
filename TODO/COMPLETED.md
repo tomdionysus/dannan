@@ -4,6 +4,15 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A replica the fast path left behind is brought up (2026-12-27)
+
+One squash onto develop, 665f64b3, from feature/fast-path-behind (673185cf).
+- What: a replica that refuses a fast accept because it is behind sends the next change of those names the full way.
+- How old: the test is red on develop without the mend at every seed with three replicas, so the fault is not of the
+  deciding half. It is a known fault of the 0.15 line, and has no 0.15 patch: the next release carries the mend.
+- Gate: whole suite 3314 of 3314 (build/behindall-suite.log); 102 of 102 named; three breaks, each red on that test.
+
+
 ## The admin kit's short spread, and a page under a base (2026-12-26)
 
 Two squashes onto develop, a9d56ab1 from feature/admin-spread (73838a4d) and 3a79792a from feature/page-base (0e07cb2c).

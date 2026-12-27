@@ -79,8 +79,10 @@ everything below.
   4b. **Lone-genesis recovery, ahead of the rest since 2026-12-26 22:55Z (the coordinating session asked: Dagda's founding
      suite waits on it).** `feature/lone-genesis-recover`, develop merged in. The first build since
      (2026-12-27) failed on four strict warnings in agree_caspaxos_test.cpp alone, mended on the branch. RUNNING:
-     `build/lone-run2.sh`, the whole suite (`build/lone-green.log`), then three breaks
-     (`build/lone-break-{count,mark,advert}.log`); it ends at once at a failed build. Green: squash onto develop with `build/p1-invariant.txt` in the message,
+     `build/lone-run3.sh` (lone3-red.log, lone3-green.log). The suite before it: 3334 PASSED, 1 FAILED, and all three
+     breaks red where meant. The one was `Node.ARestoredStateDirectoryRecoversBeforeItsSpacesVote`, a race in the test: it served its
+     space after the start, and where that beat the gate's read the space had to recover, which a cluster of one now does
+     only on its operator's statement. The test serves before the start and states it; its red is the same without the statement. Green: squash onto develop with `build/p1-invariant.txt` in the message,
      tell Dagda and the coordinating session the commit. OWED TO STEP 1, before it lands: `Attempt::needed()` for a node
      catching up assumes a majority decides. Where half of an even set with its first member decides, a wiped
      first member of two cannot learn from its peer what it decided alone. RULE ACCEPTED (the coordinating session, as
@@ -123,23 +125,17 @@ everything below.
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Pushes:** all done (COMPLETED.md). Open, the maintainer's call: whether to delete the nine older versions that are only
   on the forge, beside their `<name>-local-20261226` copies.
-- **Step 1's mended tests:** 137 of 138 passed. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` fails, EXPLAINED by each
-  acceptor's own answers (build/diag-64m-answers.log; the print is out again). B's vote gate was not open yet, so B refused
-  the transfer and the 8 MiB value with "this acceptor is catching up"; A alone decides for the two, so both committed and
-  neither was sent again. The 64 MiB value then took the fast path from a base only A holds: B refused it with "the fast
-  path's last ballot is not the last here", and as A decided alone nothing fell back to the full way. Size is no part of it.
-  From the code, NOT tested: the third of three replicas can be left behind the same way today. Told to the coordinating
-  session. Both tests RUN, feature/deciding-half d3136a21 (build/red-left-behind.log): (a) the 64 MiB test, which now waits
-  until both nodes vote (`diagnostics().held_spaces` empty), PASSES; (b)
-  `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` is RED as expected for two and for three replicas: the
-  replica holds 1 where the others hold 4, two changes after it votes again. So the three-replica case is a fault of
-  the engine's fast path, not of step 1's rule. `Simulation.TheFastPath*` pass. The mend (Decisions) is
-  written on feature/fast-path-behind (673185cf, off develop); its test alone, on plain develop
-  with three replicas, is RED (2026-12-27, build/behind-red.log), so the fault is older than step 1. With the mend 102 of 102
-  named PASSED (build/behind-green.log), and each of three breaks turns the test red where it should: forgetting late, keeping
-  the memory early (the replica stays behind), and any refusal counted (a replica that takes no votes costs the others their
-  fast path). Its whole suite is RUNNING (build/behindall-suite.log), and step 1's (build/decidingall-suite.log). Next: the
-  whole suite, develop as one squash, then develop merged into feature/deciding-half, both versions of the test kept.
+- **A replica the fast path left behind:** LANDED on develop, 665f64b3 (COMPLETED.md). Owed: develop merged into
+  feature/deciding-half, whose own version of `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` has a case for
+  two replicas: keep both cases. Not before its whole suite ends (build/decidingall-suite.log). The rest of step 1's
+  mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
+- **FAULT FOUND BY READING 2026-12-27, no test yet, unreleased (the served-spaces gate is 0.16.0's), on develop too:** a restored
+  node's space served after the gate has adopted the agreed sequence votes without recovering.
+  `ServedGate::Shared::adopt_if_recovered()` (dannan/placement/served_gate.cpp) waits for the spaces registered by then; with
+  none, or with one served later, `_restoring` is already false and `wrap()` goes straight to `advance()`. The header says
+  every space is refused until each has recovered. What was adopted is on disk, so a restart forgets it as well. Next, with
+  (s1): a red unit test beside `ServedGate.ARestoreRefusesEverySpaceUntilEachHasRecovered`, then a mend for the coordinating
+  session to judge, since the record must then keep which spaces have recovered since the restore.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
