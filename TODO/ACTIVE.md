@@ -36,13 +36,15 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-- **History rewrite, WAITS ON THE MAINTAINER (2026-12-27).** The coordinating session relays an order to take machine
-  names, private addresses and user paths out of every branch and tag, and to force-push the result to GitHub (the
-  forge later, on its word). This session's standing rule is never to force-push and never to move a tag outside a
-  release, and a relayed yes does not lift it: asked of the maintainer directly. Nothing is rewritten or force-pushed
-  until that answer. Until the coordinating session says so, push nothing of this repository to the forge. The order's
-  method and scrub list are in the coordinating session's build directory (history-rewrite-order.txt). From now on
-  tracked text says "build node A" to "F", "forge node 1" to "4", "<lab address>" and "<home>".
+- **History rewrite, GRANTED by the maintainer (2026-12-27, this console; under Decisions).** In a separate mirror
+  clone, every branch and all 39 tags: machine names, private addresses and user paths out, and commit email addresses
+  to the maintainer's one in the same pass. Force-pushed to GitHub ONLY, `--force-with-lease` per ref. The forge gets
+  nothing of this repository until the coordinating session says its new version is in. Order: the backup bundle (DONE,
+  verified, `history-backups/dannan-before-scrub-20261227.bundle` beside the repositories); every hit read by eye, the
+  list in build/ and never committed; the rewrite; a scan to zero; build and named tests from the rewritten tree on a
+  claimed node; the tag map (old id, new id, clean or moved) to every pinner through the coordinating session BEFORE
+  the push; the push; ls-remote compared ref for ref; the worktrees moved over; the report. Tokens safe as identifiers:
+  build_a to build_f, forge_1 to forge_4; addresses to the documentation ranges, so fixtures still parse.
 
 **THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
 exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
@@ -1779,6 +1781,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **History rewritten once, tags included (the maintainer, 2026-12-27, asked in this console).** "Yes, branches and tags"
+  and, for the commit email clean-up held since it moves every tag, "Yes, same pass". Reason: the public repository names
+  machines, private addresses and user paths, and commit ids are to change once and not twice. This grants this one
+  rewrite and its force push to GitHub; the rule against force pushes stands for everything else.
 
 - **A catching-up read under the deciding half (2026-12-27, the maintainer's rule R1 to R6 applied; the recovery rule itself
   accepted by the coordinating session 2026-12-26).** The read commits once the OTHERS that answered may decide without the
