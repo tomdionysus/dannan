@@ -627,6 +627,8 @@ class DANNAN_API Node final : public Context {
   void wake_loops();
   // stop()'s first act: dannan.leaving set and pushed, waited for at most leave_notice.
   void say_leaving();
+  /// Starts what moves the list, on a supplied schedule as on the node's own threads.
+  void start_list();
   /// NodeConfig::found_at_each_start.
   void found_at_start();
   /// Opens the list's chain and builds what moves it (the constructor's, once).

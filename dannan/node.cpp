@@ -1196,6 +1196,7 @@ void Node::start() {
 
   if (_config.schedule) {
     _members.defer_observed_writes([this] { _roster_wanted.store(true); });
+    start_list();
     return schedule_loops();
   }
   contract::Lock loops(_loops_mutex);
@@ -1214,15 +1215,19 @@ void Node::start() {
   _loops.emplace_back([this](std::stop_token stop) { _threads.loop("cluster-roster", stop, [this, stop] { roster_loop(stop); }); });
   // The record kept, published and adopted; or one adopted from a holder already advertising it.
   _founding->start();
-  _chain_driver->start();
-  _joiner->start();
-  _silence->start();
-  _leaving->start();
+  start_list();
   serve_operator();
   // The agreed sequence is read once the roster space answers: before the founding, each read fails and is tried again.
   _gate->start();
   // Founded, joined and placed in turn, each tried again until it holds; on a restart each is found done.
   _roster_driver->start();
+}
+
+void Node::start_list() {
+  _chain_driver->start();
+  _joiner->start();
+  _silence->start();
+  _leaving->start();
   if (_config.found_at_each_start) found_at_start();
 }
 

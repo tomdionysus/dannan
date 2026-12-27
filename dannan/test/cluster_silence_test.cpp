@@ -444,7 +444,8 @@ TEST_F(ClusterSilence, AfterAStopNothingIsAskedAnsweredOrProposed) {
   seat(2).watch->stop();
   down = {3};
   run(notice * 3);
-  EXPECT_TRUE(asked.empty());
+  // The third's own watch still runs, and asks the two it no longer hears.
+  EXPECT_TRUE(std::all_of(asked.begin(), asked.end(), [](const auto& each) { return each.first == 3; }));
   EXPECT_EQ(version(1), 1u);
   EXPECT_EQ(seat(1).watch->serve(encode_silence_ask({.founding = founding, .node = id_of(3), .incarnation = 1})), std::nullopt);
 }
