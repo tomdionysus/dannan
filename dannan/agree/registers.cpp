@@ -149,7 +149,7 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   }
   // A set with no member has no node to ask: the space is not founded yet.
   static std::string unserved(Slot slot) {
-    return "no node serves slot " + std::to_string(slot) + " yet: its replica set has no member, as before the space is founded";
+    return "the space is not yet founded: its replica set has no member, so no node serves slot " + std::to_string(slot);
   }
 
   // Runs `attempt` on the slot's set, and again on a newer set a refusal names, within `until`.

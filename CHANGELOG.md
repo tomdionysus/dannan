@@ -8,6 +8,7 @@
   caller's executor, run after the destructor returns, so its owner stops or drains that executor, or keeps what
   the completions capture alive, before destroying it. Not checked: Dannan cannot see a caller's captures, and
   AddressSanitizer finds the fault. See docs/upgrading.md.
+- A register's refusal where no node serves its slot now begins "the space is not yet founded".
 - NOTICE, a change of behaviour, the reserved share: loader and speculative work each keep a tenth of the node while
   foreground never stops, in the worker pool, the request scheduler, each session's link, the class gates and the
   memory ledger. Before, a steady foreground could hold them off for good. Set by `NodeConfig::shares` or

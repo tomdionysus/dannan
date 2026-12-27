@@ -1198,6 +1198,7 @@ TEST(Registers, AForwardedChangeWhereNoNodeServesTheSlotSaysSo) {
   EXPECT_FALSE(out->unknown);
   EXPECT_EQ(u.asked, 0u);
   EXPECT_NE(out->why.find("no node serves slot"), std::string::npos) << out->why;
+  EXPECT_NE(out->why.find("not yet founded"), std::string::npos) << out->why;
   EXPECT_EQ(out->why.find("no member made it"), std::string::npos) << out->why;
   ASSERT_FALSE(out->why.empty());
   EXPECT_NE(out->why.back(), ' ') << out->why;
@@ -1214,6 +1215,7 @@ TEST(Registers, APageOfNamesWhereNoNodeServesTheSlotSaysSo) {
   EXPECT_FALSE(page->listed);
   EXPECT_EQ(u.asked, 0u);
   EXPECT_NE(page->why.find("no node serves slot"), std::string::npos) << page->why;
+  EXPECT_NE(page->why.find("not yet founded"), std::string::npos) << page->why;
   EXPECT_EQ(page->why.find("no member paged"), std::string::npos) << page->why;
   ASSERT_FALSE(page->why.empty());
   EXPECT_NE(page->why.back(), ' ') << page->why;

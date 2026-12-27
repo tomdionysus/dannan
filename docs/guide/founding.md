@@ -52,6 +52,15 @@ Context::founding() (dannan::agree::Founding):
 - Founding a founded cluster again answers founded with the record it holds. Asking for another set is
   refused.
 
+- Until it is founded, a node logs at INFO why its roster and its served spaces wait: once, and again only when the
+  reason changes. The reason says that the space is not yet founded, and
+  `diagnostics().roster_why` and `held_spaces` say the same. Nothing founds on its own: the hosted program, or an
+  operator through it, calls `found()` on any one node.
+- The act does not ask whether a majority of the nodes you meant is there. Two sides of a cut network, each of which has
+  dropped the other as dead (`NodeConfig::dead_after`), can each be founded, and are then two clusters that refuse
+  each other (below).
+  Found once, on one node, when every node you mean to have is up and in its roster.
+
 A node with `agreement_genesis` set takes no part: it founds as before, and a founded node never admits
 it, nor it a founded node.
 
