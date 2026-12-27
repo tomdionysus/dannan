@@ -23,4 +23,6 @@ TimePoint BootTimeSource::now() const noexcept {
   return TimePoint(std::chrono::duration_cast<Clock::duration>(std::chrono::seconds(read.tv_sec) + std::chrono::nanoseconds(read.tv_nsec)));
 }
 
+std::chrono::milliseconds BootTimeSource::wake_within(std::chrono::milliseconds remaining) const noexcept { return remaining; }
+
 }  // namespace dannan::contract

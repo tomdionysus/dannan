@@ -98,7 +98,7 @@ class DANNAN_API BootTimeSource final : public TimeSource {
   /// CLOCK_BOOTTIME on Linux; elsewhere CLOCK_MONOTONIC_RAW, which on macOS counts sleep.
   TimePoint now() const noexcept override;
   /// Exactly `remaining`. A timer does not run while the machine is suspended, so a wait may end late.
-  std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override { return remaining; }
+  std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override;
 };
 
 /// Wall-clock time since the Unix epoch, for what is recorded or gossiped as a date: when a node
