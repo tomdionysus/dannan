@@ -492,7 +492,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   Touches (5b): the simulator drops a call silently where a real session fails when it breaks.
   (5b) ON THE 0.17.0 LIST (the coordinating session, 2026-12-25), a consumer's report (Dagda, 2026-12-25, not blocking): the simulator drops a call to a
   node that is down and never fails it, where the real transport fails it; a caller with no deadline of its own
-  waits for good. Dagda proved it in its own fixture (red ce4160fd3, green 7d7e700c2 on its branch) and wraps it.
+  waits for good. Dagda proved it in its own fixture (red a63522dd3, green 518a9ed45 on its branch) and wraps it.
   To do: a red in Dannan's own sim tests first, then the maintainer's yes before any change.
   (5d) 0.17.0, APPROVED by the maintainer 2026-12-25 ("Yes, in 0.17.0", relayed by the coordinating session) (Lir via the coordinating session, 2026-12-25, plan only, no
   code before 0.16.0 is done): the admin kit's password sessions (PasswordSignOn) are known only to the node that
@@ -2190,7 +2190,7 @@ once they are on apt.
   refusal, not the first answer.
   Dagda's point for (b): a wiped node that has heard nobody holds no roster version at all, so (b) must also refuse
   to count a majority until the node holds a founded roster (the recover() rule); a host that never founds stays
-  exposed, and Dagda's docs say so. Dagda's forced red: dagda 0f46d7e37, feature/member-count-red.
+  exposed, and Dagda's docs say so. Dagda's forced red: dagda e8f09f3e0, feature/member-count-red.
 
 - **The acceptor-clock contract in 0.16.0 (the coordinating session, 2026-12-25 18:00Z, for Mimir).** agreement.h
   states that an acceptor's votes never depend on its wall clock, with a stepped test; its own branch after (s1).
