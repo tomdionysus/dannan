@@ -36,14 +36,18 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
+- **HOLD (2026-12-27): the forge is to be decommissioned, the maintainer's order relayed by the coordinating session.** Nothing is pushed to the forge
+  again; GitHub only. The two runs in hand (claims chain-breaks and fence-last) are read and committed, then NO NEW STEP until the coordinating
+  session brings what the maintainer wants of Dannan without the forge. Lines below that say "next" wait for that; "both remotes" is history.
+  Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
+  two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
+
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **Develop is GREEN at f3f1c866** (hosted run 52171261270, 16 of 16, the use-after-move gate; COMPLETED.md).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
-- **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
-  forge are allowed again. The nine older branches that only the forge had are deleted, and the two hold the same 197 refs. Two closed
-  pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
+- **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
   history was rewritten too: any of its commit ids quoted here is old.
 **THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
 exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
@@ -129,8 +133,9 @@ everything below.
   is written and committed (ff934aaf, local only). Second pass (build/fence-breaks-out2.log): fe2, fe2b, fe7, fe7b, fe8, fe8b, fe8c and fe9 red as
   meant; the whole tree with the test, build 0, tests 0, 40 of 40 (build/fence-fourth-run.log). fe10, fm4 and fm4b red as
   meant too: every round of that pass. feature/lost-list merged in and `BootTimeSource::wake_within` moved out of line (7348ed1b, pushed to both).
-  RUNNING, claim fence-last: the whole rebuild, its named tests (build/fence-fifth-run.log), then ft1 and ft2, the boot clock's two rounds, never
-  seen red (build/fence-last-out.log).
+  RUNNING, claim fence-last (one core): the whole rebuild, its named tests (build/fence-fifth-run.log), then ft1 and ft2, the boot clock's two
+  rounds, never seen red (build/fence-last-out.log). Step 2's rounds (claim chain-breaks; build/chain-breaks-out2.log): 25 printed at 23:10Z, ma12 CRASHED
+  (139), so it proves nothing yet; then its late tests, whose edits sit uncommitted in build/wt-chain until green, and the owed rounds.
   LEFT, in order: read those; tell the coordinating session the rounds and both builds; clang; step 2's later test commits merged; docs
   target; whole suite; `settings_unfit` into the design's list of reasons when it lands.
   For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
@@ -1793,6 +1798,8 @@ once they are on apt.
 
 ## Decisions
 
+- **The forge is decommissioned; Dannan's code lives on GitHub alone (2026-12-27, the maintainer's order, relayed by the coordinating session).** It
+  ends the mirror of every push (2026-12-06). No reason was relayed.
 - **`Budget::reserve()` has idle transfer buffers given back too, for loader and speculative work (2026-12-27, the coordinating session's).** In 0.16.0
   with the ledger's mend. Reason: a host that never waits would be refused for as long as the pool is full. No refusal at start of a pool bound above
   its class: the default bound would refuse every small node, and it does no harm once idle buffers give way.
