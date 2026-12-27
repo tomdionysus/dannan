@@ -113,9 +113,17 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     if (ports.heard) ports.heard(node);
   }
 
+  void note_lease() DANNAN_REQUIRES(_gate) {
+    const bool leased = ports.member->leased_until().has_value();
+    if (leased == _leased) return;
+    _leased = leased;
+    if (ports.leased) ports.leased(leased);
+  }
+
   // The questions.
 
   void tick() DANNAN_REQUIRES(_gate) {
+    note_lease();
     ask_all();
     if (ports.member->stand(ports.self, ports.member->question()).voted) note_in_flight();
     turn();
@@ -174,6 +182,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
       note_vote(node, *standing);
       if (standing->voted && standing->founding == _view->founding && standing->holds == _view->version) note_in_flight();
     }
+    note_lease();
     if (more || again) ask(node);
     turn();
   }
@@ -214,6 +223,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     std::erase_if(_reached, [this](const auto& each) DANNAN_REQUIRES(_gate) { return !listed(each.first); });
     settle();
     if (ports.moved) ports.moved(_view);
+    note_lease();
     // The first record begins the heartbeat: before it there is nobody to ask, and none is set.
     if (first && _started) return tick();
     if (spread) ask_all();
@@ -515,6 +525,8 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
   contract::IoMutex _gate;
   bool _stopped DANNAN_GUARDED_BY(_gate) = false;
   bool _started DANNAN_GUARDED_BY(_gate) = false;
+  // What `leased` was last told.
+  bool _leased DANNAN_GUARDED_BY(_gate) = false;
   View _view DANNAN_GUARDED_BY(_gate);
   std::vector<Job> _jobs DANNAN_GUARDED_BY(_gate);
   std::optional<Active> _active DANNAN_GUARDED_BY(_gate);

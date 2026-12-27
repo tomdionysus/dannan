@@ -1326,6 +1326,12 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   };
   driver.heard = [this](const identity::NodeId& node) { _silence->heard(node); };
   driver.moved = [this](const std::shared_ptr<const cluster::ChainView>&) { _joiner->moved(); };
+  driver.leased = [log = status::ScopedLogger(_log, "list")](bool leased) {
+    if (leased)
+      log.info("this node has its lease on the cluster's list");
+    else
+      log.warn("this node has no lease on the cluster's list: it may decide nothing until enough of the list's members answer it");
+  };
   driver.round = _config.agreement_tuning.first_round;
   _chain_driver = std::make_unique<cluster::ChainDriver>(std::move(driver));
 

@@ -100,6 +100,7 @@ struct Node {
   std::unique_ptr<ChainDriver> driver;
   std::vector<uint64_t> moved;
   std::set<NodeId> differs;
+  std::vector<bool> leases;
 };
 
 class ClusterChainDriver : public testing::Test {
@@ -137,6 +138,7 @@ class ClusterChainDriver : public testing::Test {
         .random = [this](uint64_t below) { return below == 0 ? 0 : (seed = seed * 6364136223846793005u + 1442695040888963407u, (seed >> 33) % below); },
         .moved = [&node](const std::shared_ptr<const ChainView>& view) { node.moved.push_back(view->version); },
         .differs = [&node](const NodeId& other) { node.differs.insert(other); },
+        .leased = [&node](bool leased) { node.leases.push_back(leased); },
         .round = round});
   }
   void start() {
@@ -633,6 +635,36 @@ TEST_F(ClusterChainDriver, ACutOffMembersLeaseEndsWithinTheFenceAndTheOthersKeep
   ASSERT_TRUE(came->has_value());
   EXPECT_EQ((*came)->how, How::chosen);
   EXPECT_EQ(view(0).version, 1u) << "it has not learnt that it is retired, and needs not to";
+}
+
+TEST_F(ClusterChainDriver, TheLeaseIsToldOnceWhenGainedAndOnceWhenLost) {
+  fence = heartbeat * 4;
+  found(3);
+  start();
+  EXPECT_TRUE(nodes[0]->leases.empty());
+  world.run(heartbeat * 10);
+  EXPECT_EQ(nodes[0]->leases, std::vector<bool>{true});
+  down = {0};
+  world.run(fence + heartbeat * 2);
+  EXPECT_EQ(nodes[0]->leases, (std::vector<bool>{true, false}));
+  world.run(heartbeat * 10);
+  EXPECT_EQ(nodes[0]->leases, (std::vector<bool>{true, false}));
+  down.clear();
+  world.run(heartbeat * 3);
+  EXPECT_EQ(nodes[0]->leases, (std::vector<bool>{true, false, true}));
+}
+
+TEST_F(ClusterChainDriver, ARetiredMemberIsToldOfItsLeasesEndWithTheRecord) {
+  fence = heartbeat * 400;
+  found(3);
+  start();
+  world.run(heartbeat * 2);
+  ASSERT_EQ(nodes[0]->leases, std::vector<bool>{true});
+  const auto came = change(1, RetiredChange{.node = id_of(1)});
+  world.run(heartbeat * 3);
+  ASSERT_TRUE(came->has_value());
+  ASSERT_EQ(view(0).version, 2u);
+  EXPECT_EQ(nodes[0]->leases, (std::vector<bool>{true, false}));
 }
 
 TEST_F(ClusterChainDriver, AQuestionWaitsAHeartbeatAtLeastAndAStepItsWholeRound) {
