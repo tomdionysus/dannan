@@ -43,6 +43,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   which no push can change: the maintainer's to settle. Order: the whole suite from the rewritten tree; the push to GitHub
   only, `--force-with-lease` per ref; ls-remote compared; the worktrees moved; the report. The forge gets nothing of this
   repository until the coordinating session says its new version is in. Commit ids quoted in TODO are the new ones.
+  Dagda's history was rewritten too: any of its commit ids quoted here is old, and a new one is asked of it.
 **THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
 exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
 everything below.
@@ -52,8 +53,10 @@ everything below.
   release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
 - **The order, accepted by the coordinating session:**
   1. Step 1, the deciding half (feature/deciding-half): joined with (p1) in 15b6537d, 3358 PASSED and ONE FAILED,
-     `Node.AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer` (timed out at 30 s). NEXT: its cause, by a deterministic
-     test. Its breaks are red where meant (eight). It does not land before that is green for a reason that can be named, nor before
+     `Node.AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer` (timed out at 30 s). LIKELY CAUSE, by reading, not
+     yet proven: the test's ids are random, and when the node that lost its directory is the first of the two the new rule
+     rightly refuses its recovery from its peer. NEXT: fix the order in that test (the lower id to A), add the other order as
+     a test of its own (held back, saying why), each shown by a forced order. Its breaks are red where meant (eight). It does not land before that is green for a reason that can be named, nor before
      the founding that keeps older nodes out (item 6).
   2. (g6), the slow heal after a short split: LANDED, d812f818 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, 52085748 and 0650a806, with their gate
@@ -95,7 +98,9 @@ everything below.
 - **Step 2's fourth build (feature/list-chain, d9197291's parent tree):** builds; three tests fail and one aborts.
   `ClusterChainDriver.AMemberBehindIsBroughtUpByBeingAsked`, `ClusterChainDriver.ANodeThatHoldsNothingFetchesTheChainPartAfterPart`,
   `ClusterJoin.AfterARestartItAsksTheFoundingItAskedBefore` (perhaps the test: the first of a pair can now decide alone), and
-  `NodeOperator.WhoeverReadsTheNodesKeyFoundsItOverItsLoopbackPort` calls an empty `std::function`. Standing down is begun, not built.
+  `NodeOperator.WhoeverReadsTheNodesKeyFoundsItOverItsLoopbackPort` calls an empty `std::function`. LIKELY CAUSE of the last, by reading:
+  `NodeConfig::schedule` is empty on an ordinary node, and `open_chain` and `open_operator_desk` hand it on; they are to be
+  given `Node::after`, as the gate and the roster driver are. Standing down is begun, not built.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
@@ -1758,6 +1763,9 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The one 192.168.0.1 in reach_upnp_test.cpp stays (the coordinating session, 2026-12-27).** Reason: it is a generic
+  router address that names nothing of ours, like the other test addresses left in place.
 
 - **History rewritten once, tags included (the maintainer, 2026-12-27, asked in this console).** "Yes, branches and tags"
   and, for the commit email clean-up held since it moves every tag, "Yes, same pass". Reason: the public repository names
