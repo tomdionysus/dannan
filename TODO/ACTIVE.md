@@ -114,12 +114,13 @@ everything below.
      not compiled since. It holds the port (`user_store.h`, all that Dagda needs), the records and `judge()`
      (`dannan/admin/administrators.h`): who may sign in, from the store's copy and the node's settings. Tests
      `UserStorePort.*`, `AdminRecords.*`, `AdminJudge.*`, the last two written with the code, so each owes a red by a break.
-     Written since (407d4e20 and 50412958, not compiled): `ClusterAdministrators` (`dannan/admin/cluster_administrators.h`), which reads and
+     Written since (407d4e20 and 50412958): `ClusterAdministrators` (`dannan/admin/cluster_administrators.h`), which reads and
      watches the store, is both `ConfiguredUsers` and `TokenStore` for `PasswordSignOn` and `TokenVerifier`, and has add, edit,
      remove and seed; its tests are `AdminCluster.*` and `AdminSeed.*`, each of which owes a red by a break.
-     Written too: `dannan/admin/break_glass.h` (tests `AdminBreakGlass.*`), the break-glass told to the cluster. The first
-     build, at 50412958, stopped on one warning (a seed's judgement read as unset); mended in 11e53cc5, whose build with
-     break-glass and named tests is running (build/named-users3.log).
+     Written too: `dannan/admin/break_glass.h` (tests `AdminBreakGlass.*`), the break-glass told to the cluster. At 11e53cc5
+     store, records, seed and break-glass are green, 438 of 438 named (build/named-users3.log); every one of their tests
+     still owes its red by a break. The routes' build runs next on the same tree (build/users4-run.sh, named-users4.log).
+     The branch lands whole, not the port alone: Dagda's adapter comes after its step 7, so nothing waits on the port sooner.
      The routes are written (6b038e93 on `feature/user-store`, NOT compiled): `dannan/admin/administrators_routes.h`, whose
      comments hold their shape and rules, and `AdminAdministratorsRoutes.*` (20 tests written with the code, so each owes a
      red by a break). With them the admin kit wipes every request's body once it is read (api.cpp, `append_wiped`, `wipe`);
