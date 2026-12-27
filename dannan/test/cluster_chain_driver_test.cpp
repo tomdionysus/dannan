@@ -434,14 +434,16 @@ TEST_F(ClusterChainDriver, AMemberWhoseChainDiffersIsNamed) {
   EXPECT_EQ((*came)->how, How::chosen) << "one damaged member does not stop the rest";
 }
 
-TEST_F(ClusterChainDriver, ANodeThatHoldsNothingRestsBetweenItsTurns) {
+TEST_F(ClusterChainDriver, ANodeThatHoldsNothingRestsUntilItsFirstRecord) {
   found(0, 1);
   start();
   world.settle();
-  size_t turns = 0;
-  for (const contract::TimePoint end = world.time.now() + plenty; world.events.begin()->first < end; ++turns)
-    world.run(world.events.begin()->first - world.time.now());
-  EXPECT_LE(turns, static_cast<size_t>(plenty / milliseconds(50))) << "no list sets its heartbeat: once a round, not without pause";
+  EXPECT_TRUE(world.events.empty()) << "nobody to ask, and no heartbeat set";
+  FoundedChange change = founding_of(1);
+  nodes[0]->driver->found(link_record({.version = 1, .previous = {}}, encode_change({.stamp = {}, .change = change})), world.io.get_executor(),
+                          [](std::optional<Learnt> came) { EXPECT_EQ(came, Learnt::learnt); });
+  world.settle();
+  EXPECT_FALSE(world.events.empty()) << "its first record begins its heartbeat";
 }
 
 TEST_F(ClusterChainDriver, ANodeThatHoldsNothingHoldsTheRecordItFoundsWith) {

@@ -90,7 +90,7 @@ class DANNAN_API ChainDriver {
   ChainDriver& operator=(const ChainDriver&) = delete;
 
   /// Asks every member at once, and from then on at each heartbeat the list sets; while no list is
-  /// held, it looks once a round.
+  /// held it asks and waits for nothing.
   void start();
   /// Ends every change in hand as `stopped`, and answers and asks nothing more. It waits for what runs
   /// on the strand; the member is not used after it returns. Not to be called on the strand: not

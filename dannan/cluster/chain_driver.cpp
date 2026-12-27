@@ -93,9 +93,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
   // `least`, and up to as much again at random.
   milliseconds about(milliseconds least) const { return least + milliseconds(ports.random(static_cast<uint64_t>(least.count()) + 1)); }
 
-  milliseconds heartbeat() const DANNAN_REQUIRES(_gate) {
-    return std::max(milliseconds(1), _view->version == 0 ? ports.round : _view->list.settings.heartbeat);
-  }
+  milliseconds heartbeat() const DANNAN_REQUIRES(_gate) { return std::max(milliseconds(1), _view->list.settings.heartbeat); }
   bool listed(const NodeId& node) const DANNAN_REQUIRES(_gate) { return _view->list.find(node) != nullptr; }
   std::vector<NodeId> members() const DANNAN_REQUIRES(_gate) {
     std::vector<NodeId> nodes;
@@ -184,6 +182,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
   void look(bool spread) DANNAN_REQUIRES(_gate) {
     View now = ports.member->view();
     if (now->version == _view->version) return;
+    const bool first = _view->version == 0;
     _view = std::move(now);
     _watching = 0;
     _resting = 0;
@@ -191,6 +190,8 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     std::erase_if(_reached, [this](const auto& each) DANNAN_REQUIRES(_gate) { return !listed(each.first); });
     settle();
     if (ports.moved) ports.moved(_view);
+    // The first record begins the heartbeat: before it there is nobody to ask, and none is set.
+    if (first && _started) return tick();
     if (spread) ask_all();
     turn();
   }
@@ -494,7 +495,7 @@ void ChainDriver::start() {
   _core->post([](Core& core) DANNAN_REQUIRES(core._gate) {
     if (core._started) return;
     core._started = true;
-    core.tick();
+    if (core._view->version != 0) core.tick();
   });
 }
 
