@@ -3577,7 +3577,7 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
                   });
             });
       },
-      true, {}, 0);
+      true, {}, 0, {}, as);
 }
 
 namespace {
