@@ -89,6 +89,28 @@ TEST(SimClusterList, ANodeBesideAFoundedOneIsToldToJoinIt) {
   EXPECT_EQ(nodes.node(1).chain_view()->version, 0u);
 }
 
+// 4.4: every other node of a new cluster joins by itself, and nobody is asked to say so.
+TEST(SimClusterList, ANodeBesideAFoundedOneJoinsItAndStaysOverARestart) {
+  World world(2705);
+  SimNodes nodes(world, 3, {}, 0, 0, false);
+  drawn_by_this_build(nodes);
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(0), nodes.id(2)); }, steps));
+  ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
+  const auto shows_all = [&](size_t i) { return nodes.node(i).chain_view()->list.members.size() == 3; };
+  ASSERT_TRUE(world.run_until([&] { return shows_all(0) && shows_all(1) && shows_all(2); }, steps));
+  const auto founding = nodes.node(0).chain_view()->founding;
+  EXPECT_EQ(nodes.node(1).chain_view()->founding, founding);
+  EXPECT_EQ(nodes.node(2).chain_view()->founding, founding);
+  EXPECT_EQ(nodes.node(0).chain_view()->version, 3u) << "one record for each that joined";
+
+  nodes.restart(1);
+  EXPECT_TRUE(shows_all(1));
+  const Answer again = found_here(world, nodes, 1);
+  EXPECT_EQ(again.value.result, FoundResult::already_founded);
+  EXPECT_EQ(again.value.cause, cluster::MemberCause::joined);
+}
+
 // 4.4: a node with stores from an older version is founded over, by another act that says so.
 TEST(SimClusterList, ANodeOfAnEarlierVersionIsNotFoundedByThisAct) {
   World world(2703);

@@ -106,6 +106,7 @@ inline constexpr MessageType agree_prefix{38};
 // The list's chain (0.16.0): a step's ask, and the question each member asks every other at a heartbeat.
 inline constexpr MessageType chain_step{39};
 inline constexpr MessageType chain_question{40};
+inline constexpr MessageType chain_join{41};
 inline constexpr MessageType ok{100};
 inline constexpr MessageType members_reply{101};
 inline constexpr MessageType telemetry_reply{102};
@@ -134,6 +135,7 @@ inline constexpr MessageType agree_prefix_reply{124};
 inline constexpr MessageType chain_step_reply{125};
 inline constexpr MessageType chain_question_reply{126};
 inline constexpr MessageType error{127};
+inline constexpr MessageType chain_join_reply{128};
 /// @endcond
 }  // namespace message
 

@@ -132,7 +132,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
       return;
     }
     const ChainQuestion question = ports.member->question();
-    ports.call(node, net::MessageType::chain_question, encode_question(question), ports.round,
+    ports.call(node, net::message::chain_question, encode_question(question), ports.round,
                [self = shared_from_this(), node, question](std::optional<Bytes> payload, const std::string&) {
                  self->post([node, question, payload = std::move(payload)](Core& core) DANNAN_REQUIRES(core._gate) { core.answered(node, question, payload); });
                });
@@ -324,7 +324,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
   }
 
   void send_step(const NodeId& node) DANNAN_REQUIRES(_gate) {
-    ports.call(node, net::MessageType::chain_step, encode_step_ask(_active->attempt.ask()), ports.round,
+    ports.call(node, net::message::chain_step, encode_step_ask(_active->attempt.ask()), ports.round,
                [self = shared_from_this(), node, phase = _active->phase](std::optional<Bytes> payload, const std::string&) {
                  self->post([node, phase, payload = std::move(payload)](Core& core) DANNAN_REQUIRES(core._gate) { core.step_answered(node, phase, payload); });
                });
@@ -394,13 +394,13 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
 
   std::optional<Bytes> serve(const NodeId& from, net::MessageType type, const Bytes& payload) DANNAN_REQUIRES(_gate) {
     try {
-      if (type == net::MessageType::chain_question) {
+      if (type == net::message::chain_question) {
         const ChainQuestion question = decode_question(payload);
         const ChainStanding standing = ports.member->stand(from, question);
         if (standing.holds > 0 && standing.founding == question.founding && question.holds > standing.holds) ask(from);
         return encode_standing(standing);
       }
-      if (type == net::MessageType::chain_step) {
+      if (type == net::message::chain_step) {
         const StepAnswer answer = ports.member->answer(decode_step_ask(payload));
         if (answer.said == StepSaid::lacks_records) ask(from);
         return encode_step_answer(answer);
@@ -413,7 +413,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
 
   void fetch(const std::shared_ptr<const Fetch>& fetching) DANNAN_REQUIRES(_gate) {
     const ChainQuestion question = ports.member->question(fetching->founding);
-    ports.call(fetching->node, net::MessageType::chain_question, encode_question(question), ports.round,
+    ports.call(fetching->node, net::message::chain_question, encode_question(question), ports.round,
                [self = shared_from_this(), fetching, question](std::optional<Bytes> payload, const std::string&) {
                  self->post([fetching, question, payload = std::move(payload)](Core& core)
                                 DANNAN_REQUIRES(core._gate) { core.fetched(fetching, question, payload); },
@@ -440,7 +440,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     asked->left = nodes.size();
     if (nodes.empty()) return asked->end();
     for (const NodeId& node : nodes) {
-      ports.call(node, net::MessageType::chain_question, encode_question(ports.member->question()), ports.round,
+      ports.call(node, net::message::chain_question, encode_question(ports.member->question()), ports.round,
                  [self = shared_from_this(), asked, node](std::optional<Bytes> payload, const std::string&) {
                    self->post(
                        [asked, node, payload = std::move(payload)](Core&) {

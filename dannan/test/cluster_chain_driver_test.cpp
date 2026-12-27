@@ -167,7 +167,7 @@ class ClusterChainDriver : public testing::Test {
   // node 1 is cut off. The promise is asked at 100 and heard at 102; the accept is taken at 103.
   void accepted_unheard() {
     world.run(heartbeat + crossing * 2);
-    lost_answers = {{net::MessageType::chain_step, 1}};
+    lost_answers = {{net::message::chain_step, 1}};
     world.run(crossing);
     lost_answers.clear();
     down = {0};
@@ -389,7 +389,7 @@ TEST_F(ClusterChainDriver, ANodeThatHoldsNothingFetchesTheChainPartAfterPart) {
   ASSERT_EQ(view(0).version, 6u);
   std::optional<Learnt> came;
   bool told = false;
-  const int before = sent[net::MessageType::chain_question];
+  const int before = sent[net::message::chain_question];
   nodes[1]->driver->fetch(id_of(1), founding, world.io.get_executor(), [&](std::optional<Learnt> each) {
     told = true;
     came = each;
@@ -397,7 +397,7 @@ TEST_F(ClusterChainDriver, ANodeThatHoldsNothingFetchesTheChainPartAfterPart) {
   world.run(heartbeat);
   ASSERT_TRUE(told);
   EXPECT_EQ(came, Learnt::learnt);
-  EXPECT_GT(sent[net::MessageType::chain_question] - before, 1) << "more than one part";
+  EXPECT_GT(sent[net::message::chain_question] - before, 1) << "more than one part";
   expect_all_at(6);
 }
 
@@ -492,8 +492,8 @@ TEST_F(ClusterChainDriver, WhatItCannotReadIsNotAnswered) {
     ++told;
     EXPECT_FALSE(answer.has_value());
   };
-  nodes[0]->driver->serve(id_of(2), net::MessageType::chain_question, {1, 2, 3}, none);
-  nodes[0]->driver->serve(id_of(2), net::MessageType::chain_step, {}, none);
+  nodes[0]->driver->serve(id_of(2), net::message::chain_question, {1, 2, 3}, none);
+  nodes[0]->driver->serve(id_of(2), net::message::chain_step, {}, none);
   nodes[0]->driver->serve(id_of(2), net::MessageType::error, {}, none);
   world.settle();
   EXPECT_EQ(told, 3);
@@ -508,7 +508,7 @@ TEST_F(ClusterChainDriver, StoppedItEndsWhatIsInHandAndAnswersNothingMore) {
   nodes[0]->driver->stop();
   const auto after = change(0, notice_of(6));
   bool told = false;
-  nodes[0]->driver->serve(id_of(2), net::MessageType::chain_question, encode_question({}), [&told](std::optional<Bytes> answer) {
+  nodes[0]->driver->serve(id_of(2), net::message::chain_question, encode_question({}), [&told](std::optional<Bytes> answer) {
     told = true;
     EXPECT_FALSE(answer.has_value());
   });

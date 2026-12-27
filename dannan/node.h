@@ -27,6 +27,7 @@
 #include "dannan/cluster/chain_log.h"
 #include "dannan/cluster/chain_member.h"
 #include "dannan/cluster/found_act.h"
+#include "dannan/cluster/join.h"
 #include "dannan/context.h"
 #include "dannan/crypto/suite.h"
 #include "dannan/export.h"
@@ -752,6 +753,8 @@ class DANNAN_API Node final : public Context {
   std::unique_ptr<cluster::ChainMember> _chain_member;
   std::unique_ptr<cluster::ChainDriver> _chain_driver;
   std::unique_ptr<cluster::FoundAct> _found_act;
+  std::unique_ptr<cluster::JoinDesk> _join_desk;
+  std::unique_ptr<cluster::Joiner> _joiner;
   // The roster space's facade and keeper (0.16.0, the placement paper, part 1), after the agreement they write through.
   std::unique_ptr<agree::Registers> _roster_registers;
   std::unique_ptr<placement::RosterKeeper> _roster_keeper;

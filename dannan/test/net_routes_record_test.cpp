@@ -31,7 +31,7 @@ TEST(RouteTable, DannansOwnTypesAreRegisteredWithTheirNumbers) {
   EXPECT_EQ(routes.find(message::dial_request)->name, "dial_request");
   EXPECT_EQ(routes.find(message::ok)->name, "ok");
   EXPECT_EQ(routes.find(message::error)->name, "error");
-  // Requests from 1, replies from 100, error last of the core block's.
+  // Requests from 1, replies from 100 but for error's 127.
   const std::vector<std::pair<MessageType, uint64_t>> numbers{{message::ping, 1},
                                                               {message::members, 2},
                                                               {message::session_retire, 3},
@@ -56,7 +56,9 @@ TEST(RouteTable, DannansOwnTypesAreRegisteredWithTheirNumbers) {
                                                               {message::punch_reply, 105},
                                                               {message::relay_open_reply, 106},
                                                               {message::relay_offer_reply, 107},
-                                                              {message::error, 127}};
+                                                              {message::error, 127},
+                                                              {message::chain_join, 41},
+                                                              {message::chain_join_reply, 128}};
   for (const auto& [type, number] : numbers) {
     EXPECT_EQ(static_cast<uint64_t>(type), number);
     EXPECT_NE(routes.find(type), nullptr) << number;

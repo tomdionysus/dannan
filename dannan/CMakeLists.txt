@@ -73,6 +73,7 @@ add_library(dannan SHARED
   cluster/chain_log.cpp
   cluster/chain_driver.cpp
   cluster/found_act.cpp
+  cluster/join.cpp
   cluster/chain_member.cpp
   cluster/chain_wire.cpp
   cluster/change.cpp
