@@ -112,8 +112,8 @@ everything below.
   named tests wait for two cores (claim fence; build/fence-run.log). The disk was full when it was written: `contract/time_source.cpp`
   had not been kept and is written again; the other files are whole.
   The driver's three lease tests are written too (a lost answer, a cut-off member, how long a question waits), not compiled.
-  LEFT, in order: its loss told and shown; the proposer's rule for F, G and the rates in
-  change.cpp; 4.6's wording; CHANGELOG, upgrading.md and the guide for `boot_time`; break rounds for every rule.
+  The settings' rule and the founding's figures are written (Decisions), not compiled.
+  LEFT, in order: its loss told and shown;  4.6's wording; CHANGELOG, upgrading.md and the guide for `boot_time`; break rounds for every rule.
 - **Step 2's NEXT:**
   the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
@@ -1757,6 +1757,14 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The fence's settings (2026-12-27, feature/fence).** Every version of the list keeps G / r_fast > F / r_slow and F < `dead_after`
+  (`Settings::fence_holds`), and the proposer refuses a `setting` that would break what held (`ChangeCame::breaks_the_fence`). That is
+  4.6's "against both the old and the new value of the others": one setting changes a step, and an opener waits the largest G since the
+  version the lost seat was last acknowledged at, so each version need only hold by itself. A list whose figures do not hold may be mended
+  a setting at a time. A voter never judges a record (safety B11). A fence time of nought holds: nobody has a lease by another's word.
+  A founding takes the design's figures from the configured `dead_after` D: F = D/3, G = 2F, five per cent. The LIST's heartbeat is the configured one or
+  F/4, whichever is shorter: with the default D of six heartbeats F is two of them, and one lost answer would cost the lease.
 
 - **How the fence is built (Dannan, 2026-12-27; design 4.6):**
   - The lease is kept in `ChainMember`, where every vote and record passes, under its view's lock, so reading it never waits for the disk.
