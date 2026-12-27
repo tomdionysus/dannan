@@ -67,7 +67,9 @@ struct RosterKeeper::Shared : std::enable_shared_from_this<Shared> {
   static void finish(const Executor& executor, Done done, RosterOutcome out) {
     boost::asio::post(executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
   }
-  static RosterOutcome failed(std::string why, agree::Outcome outcome = {}) {
+  // The outcome is taken by reference, and moved from only in here: callers build `why` out of the same outcome, and
+  // the order a call's arguments are made in is the compiler's (gcc makes the last first on x86-64).
+  static RosterOutcome failed(std::string why, agree::Outcome&& outcome = {}) {
     RosterOutcome out;
     out.why = std::move(why);
     out.outcome = std::move(outcome);
