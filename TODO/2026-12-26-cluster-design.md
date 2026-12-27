@@ -2569,7 +2569,7 @@ The rules, checked.
 
 ## 8. Where today's code stands
 
-Read on develop at 415e688f, read only; redone from the feasibility review, which found
+Read on develop at b9e80d6a, read only; redone from the feasibility review, which found
 five statements of draft 3's section wrong about the code.
 
 What exists and is kept.
