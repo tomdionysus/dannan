@@ -4,11 +4,29 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The acceptor's clock and the unfounded node's words, (c1) and (u1) (2026-12-27)
+
+Two squashes onto develop from feature/acceptor-clock. 14f3e5f0: agreement.h states that an acceptor's votes never depend on its
+node's clocks, pinned by `RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes`, and what destroying an Agreement asks of its owner (Kvasir's
+case; no debug check, as ruled). 357414ac: a refusal where no node serves the slot begins "the space is not yet founded", and the
+founding guide says what an unfounded node logs and that two cut sides can each be founded (Louhi's asking);
+`Node.AnUnfoundedNodeSaysWhyItsRosterWaits` asks a real node, as a simulated one starts no roster driver. Gate: 376 of 376 named tests
+joined with (g5); with the words removed exactly the three intended red; docs target green; the whole tree clean with clang.
+feature/unfounded-quiet is superseded and not merged.
+
+## Develop's clang job mended (2026-12-27)
+
+Red on hosted CI at 3e5fd5e6 and d1c79a57, clang (x86-64) alone. daccafa0 reads the guarded members by name under the lock and renames a
+lambda's capture; nothing is suppressed. Gate: all 328 objects with clang and the warning gate, 450 of 450 named tests; hosted run of
+468704f8 green, 15 of 15 jobs.
+
 ## The rewritten history on the forge (2026-12-27)
 
 The maintainer's own yes, asked for the forge by itself, as the first covered GitHub only. One atomic push, every ref leased against the
 forge's own value, exit 0 in 7 seconds: 135 refs forced (131 branches, 4 tags), one new, 61 already equal. Read back: 197 of 197
-branches and tags equal GitHub. Nine older branches that only the forge has were left alone.
+branches and tags equal GitHub. Nine older branches that only the
+forge had were left alone then, and deleted at 16:47Z on the maintainer's own yes: each was in the backup bundle at the same
+commit and each deletion was leased to it. The forge and GitHub hold the same 197 branches and tags.
 
 ## Reserved shares for background work, (g5) (2026-12-27)
 
