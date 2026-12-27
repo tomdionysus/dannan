@@ -84,6 +84,7 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.identity.revocations", Kind::value, "a revocations file");
   add("cluster.identity.no_cluster_key", Kind::toggle, "certificate alone");
   add("cluster.agree.notice_inline", Kind::value, "bytes, 0 to the ceiling (4096)");
+  add("cluster.agree.recover_alone", Kind::toggle, "the operator's statement that no other node can have counted this one's promises (off)");
   add("cluster.agree.notice_ceiling", Kind::value, "bytes, the same on every node (16384)");
   add("cluster.agree.first_round_ms", Kind::value, "milliseconds (250)");
   add("cluster.agree.round_doublings", Kind::value, "0 to 30 (16)");
@@ -182,6 +183,7 @@ NodeConfig node_config(const Settings& settings, const Environment& environment,
   if (const auto name = settings.text("cluster.name")) out.node_name = *name;
   if (const auto domain = settings.text("cluster.domain")) out.failure_domain = *domain;
   if (const auto relay = settings.toggle("cluster.relay")) out.relay = *relay;
+  if (const auto alone = settings.toggle("cluster.agree.recover_alone")) out.agreement_recover_alone = *alone;
   if (const auto address = settings.text("cluster.listen.address")) out.listen_host = *address;
   if (const auto port = settings.number("cluster.listen.port", 0, 65535)) out.port = static_cast<uint16_t>(*port);
   if (const auto advertise = settings.text("cluster.listen.advertise")) out.advertise_host = *advertise;

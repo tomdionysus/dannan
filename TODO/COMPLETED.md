@@ -4,6 +4,31 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## `no_space_named`, a new refusal reason (2026-12-27)
+
+Asked by Dagda, 13fc7162 on develop: an object put that names neither its heads space nor grace only is refused by this name, the
+last of `cluster::Reason`. Gate: the contract tests red without it (2 as meant), 56 of 56 with it (build/nospace-red.log,
+build/nospace-green.log); no whole suite here, hosted CI run 52042602034 is its first.
+
+## A restored node recovers by those that answer, a lone one on its operator's word (2026-12-27)
+
+One squash onto develop, bd474f1c, from feature/lone-genesis-recover (ca07fe60). Its message holds the invariant.
+- What: a node whose agreement store was lost never counts itself in its catching-up read, so a set of two recovers from its
+  one peer; a node with nobody to ask recovers only on `RecoverOptions{.alone}` or `cluster.agree.recover_alone`; the mark
+  `state/roster-kept`, durable before the roster store's first keep, tells a lost store from a new one; a recovering node's
+  proposal is marked, founding passes over it, and it founds nothing.
+- Gate: whole suite 3336 of 3336 with develop merged in (build/lone-merged.log), 3335 of 3335 before; reds seen, and three
+  breaks red where meant.
+
+## The simulated network ends the calls of a route closed on silence (2026-12-27)
+
+One squash onto develop, 5c3ff092, from feature/split-heal-time (a87c7fd8). Tests only.
+- What: the slow heal after a short split, (g6), was the simulator's: it left the calls waiting on a closed route to hang for
+  the 30 s exchange budget. The real client ends them at once, and has a test for it now.
+- Gate: whole suite 3315 of 3315 (build/g6-suite.log) before develop was merged in, then the simulator tests 197 of 197
+  (build/g6-merged.log). Heals: 27.3 to 27.5 s without the mend, 567 to 594 ms with it, at ten seeds.
+- Not done: no whole suite was run here on this and the recovery together; hosted CI on 5c3ff092 is the first.
+
 ## A replica the fast path left behind is brought up (2026-12-27)
 
 One squash onto develop, 665f64b3, from feature/fast-path-behind (673185cf).

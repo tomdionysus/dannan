@@ -3757,6 +3757,227 @@ TEST(AgreementWire, RefusesAPrefixPageThatCannotBe) {
   EXPECT_THROW(decode_prefix_answer(tells), net::DecodeError) << "a refusal that tells anything else";
 }
 
+// A catching-up node's read (0.16.0): its store refuses to vote, so it is asked nothing, and the read commits once
+// the others that answered may decide without it, so that they meet every deciding half of the set. This node's state, wiped or kept, is never counted.
+
+// Nodes 1 to `size`, the catch-up tests' genesis set.
+ReplicaSet first(uint8_t size) {
+  std::vector<identity::NodeId> nodes;
+  for (uint8_t n = 1; n <= size; ++n) nodes.push_back(node(n));
+  return ReplicaSet::of(nodes, 0);
+}
+
+Attempt catching(const ReplicaSet& set, Ballot b, const identity::NodeId& self) {
+  Attempt out(set, slot, b, {bytes("k")}, identity_change(), {}, set);
+  out.catching_up(self);
+  return out;
+}
+
+Attempt written(Acceptors& acceptors, const ReplicaSet& set, const identity::NodeId& from, Ballot b, Change change) {
+  Attempt out(set, slot, b, {bytes("k")}, std::move(change), {}, set);
+  drive(acceptors, out, from);
+  return out;
+}
+
+// What the catching-up node keeps of a committed read, as Agreement::catch_up_on() installs it: at the read's ballot,
+// any higher promise it kept left as it is.
+void install(Acceptors& acceptors, const identity::NodeId& at, const Attempt& read) {
+  auto held = acceptors.load(at, read.names(), false);
+  const auto& b = read.prepare().ballot;
+  for (size_t i = 0; i < held.states.size(); ++i)
+    held.states[i] = AcceptorState{
+        std::max(held.states[i].promised, b), b,    read.values()[i], read.changed_at()[i], {}, read.values()[i].has_value(), std::nullopt, {}, {},
+        read.prepare().set.version,           false};
+  held.slot.served = read.prepare().set;
+  held.floor = std::max(held.floor, b);
+  acceptors.keep(at, held);
+}
+
+void wipe(Acceptors& acceptors, const identity::NodeId& at) {
+  acceptors.held.erase(at);
+  acceptors.slots.erase(at);
+  acceptors.floor.erase(at);
+}
+
+std::vector<identity::NodeId> some(const std::vector<identity::NodeId>& nodes, size_t count) { return {nodes.begin(), nodes.begin() + count}; }
+
+TEST(CatchUp, ItCommitsOnceTheOthersDecideWithoutItAndOddSetsAreUnchanged) {
+  const std::map<uint8_t, size_t> needed{{2, 1}, {3, 2}, {4, 2}, {5, 3}};
+  for (const auto& [size, need] : needed) {
+    const auto set = first(size);
+    // Its last member catches up. A set of odd size needs a majority of the set from the others, as before 0.16.0.
+    const auto self = node(size);
+    if (size % 2) {
+      EXPECT_EQ(need, size / 2 + 1u) << size;
+    }
+    Acceptors acceptors;
+    acceptors.founders = set;
+    ASSERT_EQ(written(acceptors, set, node(2), ballot(1, 2), put("v")).phase(), Attempt::Phase::committed) << size;
+    wipe(acceptors, self);
+    auto short_of = catching(set, ballot(5, size), self);
+    const auto others = short_of.recipients();
+    ASSERT_EQ(others.size(), size - 1u) << size;
+    EXPECT_EQ(std::find(others.begin(), others.end(), self), others.end()) << "the catching-up node is asked nothing";
+    if (need > 1) drive(acceptors, short_of, self, some(others, need - 1), some(others, need - 1));
+    EXPECT_NE(short_of.phase(), Attempt::Phase::committed) << size;
+    auto enough = catching(set, ballot(6, size), self);
+    drive(acceptors, enough, self, some(others, need), some(others, need));
+    ASSERT_EQ(enough.phase(), Attempt::Phase::committed) << size;
+    ASSERT_TRUE(enough.values()[0]);
+    EXPECT_EQ(text(*enough.values()[0]), "v");
+  }
+}
+
+// The first of an even set decides with half of it, so the half without it does not tell what was decided: of four it
+// needs every other, where the last needs the first and one more.
+TEST(CatchUp, TheFirstOfFourNeedsEveryOther) {
+  const auto set = first(4);
+  Acceptors acceptors;
+  acceptors.founders = set;
+  // Decided by the first and node 2 alone.
+  Attempt half(set, slot, ballot(1, 1), {bytes("k")}, put("v"), {}, set);
+  drive(acceptors, half, node(1), {node(1), node(2)}, {node(1), node(2)});
+  ASSERT_EQ(half.phase(), Attempt::Phase::committed);
+  wipe(acceptors, node(1));
+  auto two = catching(set, ballot(5, 1), node(1));
+  drive(acceptors, two, node(1), {node(3), node(4)}, {node(3), node(4)});
+  EXPECT_NE(two.phase(), Attempt::Phase::committed) << "it would have missed what was decided";
+  auto all = catching(set, ballot(6, 1), node(1));
+  drive(acceptors, all, node(1));
+  ASSERT_EQ(all.phase(), Attempt::Phase::committed);
+  ASSERT_TRUE(all.values()[0]);
+  EXPECT_EQ(text(*all.values()[0]), "v");
+}
+
+TEST(CatchUp, MoreOthersRefusingThanItCanSpareEndsIt) {
+  // Of four, whose last catches up: the first and one more suffice, so one that is not the first may refuse, and the first
+  // may not. Of two, the first is all there is.
+  const std::map<uint8_t, std::vector<std::vector<uint8_t>>> ends{{2, {{1}}}, {4, {{2, 3}, {1}}}};
+  for (const auto& [size, orders] : ends)
+    for (const auto& refusing : orders) {
+      const auto set = first(size);
+      const auto self = node(size);
+      Acceptors acceptors;
+      acceptors.founders = set;
+      for (uint8_t n = 1; n < size; ++n) acceptors.held[node(n)][Acceptors::key(bytes("k"))].promised = ballot(9, 2);
+      auto read = catching(set, ballot(5, size), self);
+      for (const auto n : refusing) {
+        EXPECT_EQ(read.phase(), Attempt::Phase::preparing) << int{size} << " before " << int{n};
+        read.on_prepare(node(n), acceptors.prepare(node(n), self, read.prepare()));
+      }
+      EXPECT_EQ(read.phase(), Attempt::Phase::refused) << int{size};
+      ASSERT_TRUE(read.higher());
+      EXPECT_EQ(*read.higher(), ballot(9, 2));
+    }
+}
+
+TEST(CatchUp, ACompetitorBelowIsRefusedAboveSeesTheReadAndAboveDuringItWins) {
+  for (const auto size : std::initializer_list<uint8_t>{2, 3, 4}) {
+    const auto set = first(size);
+    const auto need = size / 2 + size % 2;
+    const auto self = node(size);
+    Acceptors acceptors;
+    acceptors.founders = set;
+    ASSERT_EQ(written(acceptors, set, node(2), ballot(1, 2), put("v")).phase(), Attempt::Phase::committed) << size;
+    wipe(acceptors, self);
+    auto read = catching(set, ballot(5, size), self);
+    const auto others = read.recipients();
+    drive(acceptors, read, self, some(others, need), some(others, need));
+    ASSERT_EQ(read.phase(), Attempt::Phase::committed) << size;
+    install(acceptors, self, read);
+    // Below the read's ballot: refused by every node it reached, and by this one, which installed at it.
+    EXPECT_EQ(written(acceptors, set, node(2), ballot(3, 2), put("w")).phase(), Attempt::Phase::refused) << size;
+    // Above it: every deciding half of the set, this node's included, sees what it read.
+    uint64_t counter = 10;
+    for (uint32_t mask = 0; mask < (1u << size); ++mask) {
+      std::vector<identity::NodeId> half;
+      for (uint8_t n = 0; n < size; ++n)
+        if (mask & (1u << n)) half.push_back(node(n + 1));
+      if (!set.may_decide(half)) continue;
+      Attempt above(set, slot, ballot(++counter, 2), {bytes("k")}, identity_change(), {}, set);
+      drive(acceptors, above, node(2), half, half);
+      ASSERT_EQ(above.phase(), Attempt::Phase::committed) << size << " mask " << mask;
+      ASSERT_TRUE(above.values()[0]);
+      EXPECT_EQ(text(*above.values()[0]), "v") << size << " mask " << mask;
+    }
+  }
+  for (const auto size : std::initializer_list<uint8_t>{2, 3, 4}) {
+    const auto set = first(size);
+    const auto need = size / 2 + size % 2;
+    const auto self = node(size);
+    Acceptors acceptors;
+    acceptors.founders = set;
+    ASSERT_EQ(written(acceptors, set, node(2), ballot(1, 2), put("v")).phase(), Attempt::Phase::committed) << size;
+    wipe(acceptors, self);
+    auto read = catching(set, ballot(5, size), self);
+    const auto others = read.recipients();
+    std::optional<Accept> accept;
+    for (const auto& at : some(others, need))
+      if (auto next = read.on_prepare(at, acceptors.prepare(at, self, read.prepare()))) accept = next;
+    ASSERT_TRUE(accept) << size;
+    // A competitor above the read promised between its prepare and its accept, by every other (the catching-up node
+    // refuses to vote): the read's accept is refused, and the competitor commits, as the others decide.
+    Attempt competitor(set, slot, ballot(7, 2), {bytes("k")}, put("w"), {}, set);
+    drive(acceptors, competitor, node(2), others, others);
+    for (auto due = read.due(); !due.empty(); due = read.due())
+      for (const auto& at : due) read.on_accept(at, acceptors.accept(at, self, *accept));
+    EXPECT_EQ(read.phase(), Attempt::Phase::refused) << size;
+    EXPECT_EQ(competitor.phase(), Attempt::Phase::committed) << size;
+    auto again = catching(set, ballot(9, size), self);
+    drive(acceptors, again, self, some(others, need), some(others, need));
+    ASSERT_EQ(again.phase(), Attempt::Phase::committed) << size;
+    ASSERT_TRUE(again.values()[0]);
+    EXPECT_EQ(text(*again.values()[0]), "w") << size;
+  }
+}
+
+// A store that kept its promises across the restart (one that syncs later) catches up too. It is still asked nothing:
+// the others it reads from meet every majority whether or not this node is in it, so what it kept counts for nothing,
+// and the install keeps its higher promise rather than lowering it.
+TEST(CatchUp, ANodeThatKeptItsPromisesIsNotCountedAndKeepsThem) {
+  const auto set = first(3);
+  Acceptors acceptors;
+  acceptors.founders = set;
+  ASSERT_EQ(written(acceptors, set, node(2), ballot(1, 2), put("v")).phase(), Attempt::Phase::committed);
+  // Before the restart: an attempt accepted at this node alone, never chosen; then a later one's prepare reached it.
+  Attempt lost(set, slot, ballot(6, 3), {bytes("k")}, put("x"), {}, set);
+  drive(acceptors, lost, node(3), {node(1), node(2), node(3)}, {node(1)});
+  ASSERT_NE(lost.phase(), Attempt::Phase::committed);
+  Attempt later(set, slot, ballot(8, 3), {bytes("k")}, identity_change(), {}, set);
+  ASSERT_FALSE(later.on_prepare(node(1), acceptors.prepare(node(1), node(3), later.prepare())));
+  // The read below that promise commits on the two others, and the promise stays.
+  auto read = catching(set, ballot(7, 1), node(1));
+  drive(acceptors, read, node(1));
+  ASSERT_EQ(read.phase(), Attempt::Phase::committed);
+  ASSERT_TRUE(read.values()[0]);
+  EXPECT_EQ(text(*read.values()[0]), "v");
+  EXPECT_EQ(read.accepted().size(), 2u);
+  install(acceptors, node(1), read);
+  EXPECT_EQ(acceptors.held[node(1)][Acceptors::key(bytes("k"))].promised, ballot(8, 3));
+  // The later attempt goes on: its accept is taken here, and it carries what was read, never what was lost.
+  auto accept = later.on_prepare(node(2), acceptors.prepare(node(2), node(3), later.prepare()));
+  ASSERT_TRUE(accept);
+  for (auto due = later.due(); !due.empty(); due = later.due())
+    for (const auto& at : due)
+      if (at != node(3)) later.on_accept(at, acceptors.accept(at, node(3), *accept));
+  ASSERT_EQ(later.phase(), Attempt::Phase::committed);
+  ASSERT_TRUE(later.values()[0]);
+  EXPECT_EQ(text(*later.values()[0]), "v");
+}
+
+TEST(CatchUp, OnlyAPlainAttemptOfAMemberWithOthersCatchesUp) {
+  EXPECT_THROW(catching(ReplicaSet::of({node(1)}, 0), ballot(1, 1), node(1)), std::invalid_argument) << "no other to read from";
+  EXPECT_THROW(catching(first(2), ballot(1, 1), node(1)), std::invalid_argument) << "the first of two decides by itself";
+  Attempt outside(first(3), slot, ballot(1, 1), {bytes("k")}, identity_change(), {}, first(3));
+  EXPECT_THROW(outside.catching_up(node(9)), std::invalid_argument);
+  auto transfer = Attempt::transfer(first(2), ReplicaSet::of({node(1), node(2), node(3)}, 1), slot, ballot(1, 1));
+  EXPECT_THROW(transfer.catching_up(node(1)), std::invalid_argument);
+  Acceptors acceptors;
+  auto answered = catching(three, ballot(2, 1), node(1));
+  answered.on_prepare(node(2), acceptors.prepare(node(2), node(1), answered.prepare()));
+  EXPECT_THROW(answered.catching_up(node(1)), std::invalid_argument) << "set before the first answer";
+}
+
 TEST(AgreementWire, ABallotsBytesOrderAsItDoes) {
   EXPECT_LT(encode_ballot(ballot(1, 9)), encode_ballot(ballot(2, 1)));
   EXPECT_LT(encode_ballot(ballot(2, 1)), encode_ballot(ballot(2, 2)));

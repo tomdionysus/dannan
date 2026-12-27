@@ -427,6 +427,9 @@ inline constexpr std::chrono::milliseconds promise_life{10000};
 /// before its restart is past promise_life; a tenth more, for clocks that do not run at one rate.
 /// Whoever recovers by catch_up() alone owes the same wait, from the restart.
 inline constexpr std::chrono::milliseconds recovery_wait = promise_life + promise_life / 10;
+/// The deadline to give Agreement::recover() for reads that each take up to `step`: recovery_wait, then
+/// `step`. Derived here so that no caller's deadline falls within the wait, where recover() refuses it.
+constexpr std::chrono::milliseconds recovery_deadline(std::chrono::milliseconds step) { return recovery_wait + step; }
 
 /// The runtime's pacing and bounds (0.13.0, the audit: the caller's, these defaults as before).
 /// None of it is on the wire, so nodes of one cluster may differ.
@@ -571,6 +574,14 @@ struct DANNAN_API TxnOutcome {
   std::vector<identity::NodeId> refused{};
   /// Those asked that had not answered when it was decided; as `accepted` says.
   std::vector<identity::NodeId> silent{};
+};
+
+/// A recovery's caller's choices (Agreement::recover).
+struct DANNAN_API RecoverOptions {
+  /// The caller states that no other node can have counted a promise of this one: a cluster of one that lost its
+  /// store, founded again by this act. Refused where the genesis set or a slot advert heard names another node. Off,
+  /// a recovery that hears from no other node fails, saying so; it is never taken for alone.
+  bool alone = false;
 };
 
 /// Leaderless per-key agreement over the cluster, as Context::agreement().
@@ -907,8 +918,11 @@ class DANNAN_API Agreement {
   void forget(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
               std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// For a store that restarted without its state (the design's restart rule): a strict read of
-  /// `names` at a majority of the other replicas, installed into this node's store for `space` at the
-  /// committing ballot, with the slot recorded as served by `replicas`. The store says ready() once
+  /// `names` at enough of the other replicas to decide without this one, installed into this node's store for `space`
+  /// at the committing ballot, with the slot recorded as served by `replicas`. Those others meet every deciding half of
+  /// the set, so nothing decided is missed (Attempt::catching_up()); the second of two so recovers from the first
+  /// (0.16.0). A node that may decide by itself, the first of two or one alone, is refused at once: what it decided so,
+  /// no other can tell. The store says ready() once
   /// every name it serves has caught up, by this or by its own transfer.
   ///
   /// The store must not be voting on `names` while the call runs, as one catching up is not: the
@@ -1189,7 +1203,7 @@ class DANNAN_API Agreement {
   /// deadline for the whole; an Agreement destroyed meanwhile ends it, not committed.
   /// @throws std::invalid_argument for a space this node does not serve.
   void recover(std::string space, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Recovered on_register,
-               std::function<void(Outcome)> done);
+               std::function<void(Outcome)> done, RecoverOptions options = {});
 
   /// A peer's agreement request (prepare, accept, purge or settle), answered through `answer`, later.
   /// The node routes them here.
