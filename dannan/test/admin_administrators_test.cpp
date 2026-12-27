@@ -351,8 +351,12 @@ TEST_F(AdminJudge, ARemovalStopsTheSettingOfThatNameWhateverItsRecordHolds) {
 TEST_F(AdminJudge, ANameAddedAgainInTheClusterSignsInThoughItsSettingIsStopped) {
   holds(id('a'), user("alice"));
   holds(records::stopped_key_of(sha3, user("alice")), records::stopped_value(1));
-  const auto out = judge(held, {}, {}, sha3);
+  const auto out = judge(held, {setting("alice")}, {}, sha3);
   ASSERT_EQ(out.users.size(), 1u);
+  EXPECT_EQ(out.users[0].stored, user("alice").stored);
+  // The record is why the setting does not grant, not the removal before it.
+  const std::vector<JudgedSetting> expected{{AdministratorKind::user, "alice", Standing::held}};
+  EXPECT_EQ(out.settings, expected);
 }
 
 // A list either reload() refuses would leave the last one in force, a removed administrator in it.
