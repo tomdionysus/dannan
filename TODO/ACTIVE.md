@@ -36,6 +36,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
+- **DEVELOP IS RED on hosted CI at 3e5fd5e6, clang (x86-64), and d1c79a57 holds the same lines. Nothing else lands on develop until
+  the mend is in and its hosted run green (the coordinating session).** The administrators' file shadowed a name, and read guarded
+  members through a local reference that hid their lock; it now reads them by their own names under it (daccafa0, not pushed).
+  That file compiles with clang; 450 of 450 named tests. NEXT: the whole tree with clang (build/clang-develop.log), push, follow
+  the hosted run, report its end.
+- **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
+  that is how this one got through. The chain, the clock and the deciding half have not been.
 - **History rewrite: DONE on GitHub (COMPLETED.md).** The forge gets nothing of this repository until the coordinating session gives
   the word. Two closed pull requests still reach old commits on GitHub, which no push can change: the maintainer's to settle. Commit
   ids quoted in TODO are the new ones. Dagda's history was rewritten too: any of its commit ids quoted here is old.
@@ -95,7 +102,8 @@ everything below.
     still ran. It now counts only the two stopped.
   Joined with step 1 and develop, docs target green, and four compiler warnings in its tests mended (a8aca699, pushed; none of it
   joined with the reserved shares yet). Its whole suite is running (build/chain-whole-run.log,
-  remote tree wt-chain3), ten red so far, 3423 passed.
+  remote tree wt-chain3): ended, 3700 of 3710 passed, ten red.
+  Queued: those and the `Cluster*` tests, mended, with the joiner and then without it (build/chain-relay-run.log and -break.log).
   Seven are `LevelZero` tests of relayed circuits (reach_paths_test.cpp 963, 1590, 1776, 1820, 1860), all alike: one circuit, or one end,
   more than expected, still there at the end. LIKELY CAUSE, NOT PROVEN: a node with no founding asks its peers which they hold, every
   heartbeat (cluster/join.cpp, `round`), so two nodes that meet only through a relay now have a control circuit of their own. TO SETTLE
@@ -120,7 +128,8 @@ everything below.
   The refusal is reworded at the coordinating session's asking, "the space is not yet founded: its replica set has no member, so no node
   serves slot N" (c1f09ed2): the old words read as a comparison and left it open whether the space was founded.
   Run: 147 of 147, and with the words taken out exactly the three tests that ask for them red (build/clock-said-run.log and
-  -break.log). Joined with the reserved shares (81e1deec, pushed), docs target green; the named tests of the join are running
+  -break.log). Joined with the reserved shares (81e1deec, pushed), docs target green; the named tests of the join run again
+  after a stop for develop's mend
   (build/clock-joined-run.log). NEXT: read them, two squashes, their two hosts told through the coordinating session.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
