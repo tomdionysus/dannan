@@ -4,6 +4,15 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The roster keeper's lost reasons (2026-12-27)
+
+7075ae8b (code in 3a1b90f9). Hosted run 52140788617 of 357414ac: 10 of 15 jobs green, the five x86-64 test jobs red on
+`Node.AnUnfoundedNodeSaysWhyItsRosterWaits`, green on arm64. Cause, in the product: `roster_keeper.cpp` built a failure's words from
+`outcome.why` in the same call that moved `outcome`; gcc makes the last argument first on x86-64. Five messages ended at the colon;
+only words were lost. Mend: `failed` takes the outcome by rvalue reference. Red on arm64 too: clang-tidy names exactly the five calls
+in the old file and none in the mended. Gate: 195 of 195 (`Node.*:Roster*:Served*`), clang compile 0, docs green. The hosted run of the
+mend, 52153804385, was in progress when this was written.
+
 ## The acceptor's clock and the unfounded node's words, (c1) and (u1) (2026-12-27)
 
 Two squashes onto develop from feature/acceptor-clock. 14f3e5f0: agreement.h states that an acceptor's votes never depend on its

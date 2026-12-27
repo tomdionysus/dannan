@@ -36,11 +36,18 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-- **Develop is RED at 357414ac (run 52140788617): 10 of 15 jobs green, the five x86-64 test jobs fail on one test,
-  Node.AnUnfoundedNodeSaysWhyItsRosterWaits.** CAUSE, in the product: `roster_keeper.cpp` built a failure's words from
-  `outcome.why` in the same call that moved `outcome`; gcc makes the last argument first on x86-64, the first first on arm64,
-  so the Pis cannot show it. Five calls, one mend: `failed` takes the outcome by rvalue reference. The hosted x86-64 run is the
-  proof, red and green. Nothing else lands before it is green; then report to the coordinating session.
+- **Develop was red at 357414ac on x86-64 alone; the mend is 7075ae8b, its hosted run 52153804385 IN PROGRESS** (build/ci-7075ae8b.log).
+  Cause and gates in COMPLETED.md. NOTHING ELSE LANDS BEFORE IT IS GREEN; its end is reported to the coordinating session.
+- **The use-after-move gate (build/wt-tidy, feature/use-after-move, 9920983b, local, NOT BUILT; plan accepted by the coordinating
+  session, 2026-12-27):** one change of its own, after develop is green: the places clang-tidy names are rewritten so a move and its use
+  are plainly on separate paths (no suppression), and hosted CI gets a job for `bugprone-use-after-move` alone, starting at zero.
+  - Whole tree running on one core (claim tidy-whole, build/tidy-whole.log; remote log /root/dannan-tidy/tidy-whole.log). At 227 of 328 sources
+    eight hits beyond the roster keeper, each read, none a fault: cluster_administrators.cpp:213, sign_on.cpp:395 and :396,
+    agreement.cpp:478, file_store.cpp:191, scheduler.cpp:285, paths.cpp:1565, command.cpp:305. All eight are rewritten in 9920983b.
+  - LEFT: read the run's later hits, report them and rewrite them; `encoding/case_fold.cpp` was not checked (the tidy tree lacks its generated
+    table: build that target first, in the CI step too); a `tidy` step in tools/ci.sh and a job in ci.yml (packages clang-tidy); its cost
+    hosted is not measured (about 85 minutes on one Pi core; if too long, split over jobs or changed files, the whole tree at
+    least on main); tidy at zero; the tests of each file touched, clang compile, docs; land.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
 - **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
@@ -80,25 +87,17 @@ everything below.
 - **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop as said at the top.
 - **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole:** the chain, the found act, joining, silence, standing down, the
   operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and CHANGELOG.
-  bf539867, pushed: develop is merged in to a4af5fb3 (the reserved shares, the clang mend, (c1) and (u1)). THAT TREE HAS NOT RUN. The last whole
-  suite, at a8aca699: 3700 of 3710, ten red, all explained:
-  - Two were faults in the tests, mended and since green.
-  - Eight were `LevelZero` tests of relayed circuits. A joiner, or a founded member's driver, asks its peers every heartbeat, so two
-    nodes that meet only through a relay have a CONTROL circuit of their own; without the joiner the family passed
-    (build/chain-relay-break.log). The tests count DATA circuits and ends alone now; that is not run with the joiner.
-  - One was a fault in the code: a member that lost its disk never acknowledges the version, and no step is sent before a deciding half
-    has, so it was never asked for the vote it would have refused, and the change ended without naming it. `note_vote` in the chain
-    driver reads it from the member's standing; the step's own refusal still counts. Three tests, a member that may vote again among them.
-  STILL OPEN: 763045 bytes on that control circuit in about 22 s in one test, heartbeat 100 ms. The question itself is small; the
+  45a5cbd5, pushed, develop merged in to a4af5fb3. The last WHOLE suite, at a8aca699: 3700 of 3710; its ten red are mended since, and
+  named tests at 45a5cbd5 (the driver, join, leaving, silence and `LevelZero`) are 167 of 167. Without `note_vote` exactly
+  its three tests are red (build/chain-vote2-run.log, -break.log).
+  STILL OPEN: 763045 bytes on the relay's control circuit in about 22 s in one test, heartbeat 100 ms. The question itself is small; the
   signed member records are a guess, not shown. Measure before landing (one relay test with each request's type and size logged on
   the remote copy, in `RequestScheduler`'s run of a job); if they are the asking's, it costs too much.
-  RUNNING: the driver, join, leaving and silence tests, then the same without `note_vote`, queued for two cores
-  (build/chain-vote-run.log, -break.log; claim chain-vote).
-  NEXT, in order: read that run; the `LevelZero` family with the measurement; build/chain-breaks.sh, no round of which has run, though
-  all 144 patterns match the code (build/breaks-check.py; dr3 and dr4 are the vote's, ma1 to ma14 the lost disk's); the two tests that must be seen red
-  (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`, rounds fa1; `ClusterJoin.BetweenTwoFoundings...`, rounds jo3 and jo4); the clang
-  compile; docs target; the whole suite; the coordinating session told of the join's, the coming back's, the lost disk's and the
-  may-not-vote decisions; land.
+  RUNNING: every round of build/chain-breaks.sh on two cores (claim chain-breaks; build/chain-breaks-out.log, red names in
+  build/chain-red.txt). fa1 is read: exactly its five, `WhereTheTimePassesWhilePeersAreAskedNothingIsFounded` among them.
+  NEXT, in order: read the rounds against what each is meant to red (the script says it), `ClusterJoin.BetweenTwoFoundings...` in jo3 and jo4
+  above all; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
+  told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
@@ -1739,6 +1738,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **clang-tidy's `bugprone-use-after-move` becomes a hosted gate, and starts at zero without suppressions (2026-12-27, the coordinating session).**
+  Reason: it finds the fault below on either architecture (five of five in the old file on arm64, none in the mended), where no
+  test on our build machines can.
 
 - **A helper that is given words made from a value and the value itself takes the value by rvalue reference (2026-12-27).** Reason: the
   order of a call's arguments is the compiler's, and a by-value parameter empties the value before the words are read. Only
