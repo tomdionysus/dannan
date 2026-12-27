@@ -52,6 +52,12 @@
   else prepared those names. A replica that answers that it is behind now sends the next change of those names the full
   way, which brings it up, and the one after is one round again. A replica that is merely down, or takes no votes,
   costs nothing. Nothing committed was lost. Nothing in the API or on the wire changes.
+- API: `dannan::Ports` has a last member, `boot_time`, a clock that counts the time the machine was suspended, and
+  `contract::BootTimeSource` is it. No default: each program that makes its own ports names it.
+- The cluster list's fence (the design's 4.6): each member keeps a lease on the list, renewed by the members' answers and
+  ended within the fence time of any record that ends its seat, whether or not it has heard of it. The node logs when it
+  gains the lease and when it loses it. A founding sets the fence time to a third of `cluster.dead_after_ms` and the guard to twice
+  that, and the members ask one another at least four times in a fence time. Nothing is decided under the lease yet.
 - The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
   values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
   record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can
