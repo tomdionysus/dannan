@@ -113,6 +113,12 @@ everything below.
   `BootTimeSource::wake_within` out of line; the header rebuilds the tree) and rounds ft1 and ft2, the boot clock's two tests, never seen red;
   merge step 2's later changes; clang; docs target; whole suite; `settings_unfit` into the design's list of reasons when it lands.
   For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
+  The coordinating session has the join's, the coming back's, the lost disk's and the may-not-vote decisions and agrees to all four (2026-12-27).
+  Its two conditions before step 2 lands: (1) a node taken for one of an earlier version (it lost `state/cluster/` alone, or was just upgraded)
+  says so itself: today `Joiner` asks nobody and logs nothing (`ports.older()`, two places in cluster/join.cpp). It is to give
+  the one remedy that applies (Decisions, the mark that a list was held), with tests seen red, and the guide's "A disk that was lost" the same.
+  Being written in build/wt-lost, feature/lost-list, off feature/list-chain, to join it when no round uses wt-chain. (2) The control circuit's bytes a
+  heartbeat explained by figures, and capped if the list's own asking is the cause.
 - **Step 2's NEXT:**
   the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
@@ -1757,6 +1763,11 @@ once they are on apt.
 
 ## Decisions
 
+- **A node keeps a mark, outside `cluster/`, that it has held a list (2026-12-27; asked for by the coordinating session).** Written durably before
+  the first record of a list is kept, with the founding. A node with old stores and no list then says one thing: with the mark, that it lost its
+  list and is to have its whole state removed to join as a new node; without it, that it is of an earlier version, that nothing is to be removed,
+  and to follow upgrading.md. Reason: the only trace of a list was in what is lost, and the served-spaces record is written by 0.15 too; advice to
+  delete beside advice to delete nothing is one wrong reading from a lost node. Where the mark is lost as well the node gives the harmless one.
 - **A break round proves a test only by that test's own failure (2026-12-27).** A round whose program crashed or did not compile counts as not
   run, and `build/rounds-check.py` says so; every test a branch adds is held against the list of those seen red. Reason: fm4 crashed and looked like a
   break that changed nothing, and three of the fence's 36 new tests had been in no round's red list.
