@@ -1754,7 +1754,7 @@ once they are on apt.
 
 ## Decisions
 
-- **A member that lost its state takes a new seat before it votes (2026-12-27, not yet written; to be told to the coordinating session with
+- **A member that lost its state takes a new seat before it votes (2026-12-27, written in build/wt-chain, not yet built; to be told to the coordinating session with
   step 2).** The hole: a node that kept nothing, or lost `state/cluster/`, asks to join under incarnation 1, is answered `member` where the
   list shows it so, fetches the chain and votes, having forgotten its votes. The design's 4.8 wants `incarnation(node, n+1)`, decided without
   its vote. The mend:
@@ -1763,7 +1763,15 @@ once they are on apt.
     crashed half-way through fetching its chain.
   - The founding's first members, `joined` and the node's own `incarnation` record carry the mark, and the list shows it on the seat.
   - Asked by a node it shows under the same mark, a member answers `member` (a repeat whose answer was lost). Under another mark it has
-    `incarnation(node, held + 1)` decided first.
+    the node's `incarnation` decided first, and only under a number above the one held: the asker reads it in the chain it fetches, and names
+    it. Reason: an ask left over from an earlier life must not take the seat from the disk that has it now; it names a number already used.
+  - The mark is `ChainLog::mark()`, given fresh by `open(fresh)` with no default (production draws it; a silent default would be a hazard).
+    `ChainView::seated` says the seat shows it. Not seated, a node gives no vote or acknowledgement, begins and completes no step, marks
+    nobody silent, and cannot leave; it still asks, learns and is heard.
+  - A process that was seated and then sees another mark in its seat stops asking and says that another machine runs under its id. Reason:
+    otherwise two machines of one id would take the seat from each other for ever. A restart asks again.
+  - LIMIT: a node that lost only `state/cluster/` and still names agreed spaces is taken for one of an earlier version (`older`): it asks
+    nobody and stays out. Safe; removing its whole state is the way back. For the guide.
   - A node votes and acknowledges on the list only where its seat shows its own mark. Reason: that needs no timing and holds over a crash.
   - A lone node, or the first of a pair, that lost its state has nobody who may decide it: that is founding again (4.9, step 9).
 
