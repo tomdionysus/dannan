@@ -81,7 +81,7 @@ class ClusterJoin : public testing::Test {
       desk.reset();
       driver.reset();
       member.reset();
-      log = std::make_unique<ChainLog>(disk, "/state/chain");
+      log = std::make_unique<ChainLog>(disk, "/state/chain", "/state/held");
       EXPECT_TRUE(log->open(mark).ok());
       member = std::make_unique<ChainMember>(*log, of.time, self, 1, id_of(static_cast<uint8_t>(100 + last)), true);
       driver = std::make_unique<ChainDriver>(ChainDriver::Ports{.executor = of.io.get_executor(),
@@ -168,7 +168,8 @@ class ClusterJoin : public testing::Test {
                       .call = caller(9),
                       .self = [this] { return FoundedChange::First{.node = id_of(9), .incarnation = 1, .systems = {}, .mark = seat(9).log->mark()}; },
                       .peers = [this] { return peers; },
-                      .older = [this] { return older; },
+                      .older = [this] { return older ? std::vector<std::string>{"an old store"} : std::vector<std::string>{}; },
+                      .lost = of.log->lost(),
                       .held_up = [this](const std::string& why) { said.push_back(why); },
                       .every = heartbeat,
                       .within = within});
@@ -488,6 +489,10 @@ TEST_F(ClusterJoin, ANodeOfAnEarlierVersionAsksNobody) {
   run(plenty);
   EXPECT_EQ(sent, before);
   EXPECT_FALSE(joiner->asked());
+  ASSERT_EQ(said.size(), 1u);
+  EXPECT_NE(said[0].find("an old store"), std::string::npos) << said[0];
+  EXPECT_NE(said[0].find("Remove nothing"), std::string::npos) << said[0];
+  EXPECT_EQ(said[0].find("whole state path"), std::string::npos) << said[0];
 }
 
 TEST_F(ClusterJoin, AnEarlierVersionsStoreMadeSinceTheStartIsSeenBeforeItAsks) {
@@ -499,6 +504,8 @@ TEST_F(ClusterJoin, AnEarlierVersionsStoreMadeSinceTheStartIsSeenBeforeItAsks) {
   run(plenty);
   EXPECT_FALSE(joiner->asked());
   EXPECT_TRUE(asked.empty());
+  ASSERT_EQ(said.size(), 1u);
+  EXPECT_NE(said[0].find("Remove nothing"), std::string::npos) << said[0];
 }
 
 TEST_F(ClusterJoin, ANodeFoundedMeanwhileStopsAsking) {
@@ -621,6 +628,55 @@ TEST_F(ClusterJoin, AFounderThatLostItsDiskIsGivenItsNextIncarnationToo) {
   run(plenty);
   EXPECT_EQ(incarnation(1), 2u);
   EXPECT_EQ(incarnation(9), 2u);
+  EXPECT_TRUE(seat(9).member->view()->seated);
+}
+
+// Its other stores stay, so it looks like a node of an earlier version. Only what its disk proves has it told
+// to remove them.
+TEST_F(ClusterJoin, AMemberThatLostItsListAloneIsToldToRemoveTheRest) {
+  const RecordHash founding = found({1, 2, 9});
+  older = true;
+  restart_emptied(71);
+  run(plenty);
+  EXPECT_TRUE(asked.empty());
+  EXPECT_EQ(incarnation(1), 1u);
+  ASSERT_EQ(said.size(), 1u);
+  EXPECT_NE(said[0].find(identity::hex(founding)), std::string::npos) << said[0];
+  EXPECT_NE(said[0].find("an old store"), std::string::npos) << said[0];
+  EXPECT_NE(said[0].find("whole state path"), std::string::npos) << said[0];
+  EXPECT_EQ(said[0].find("Remove nothing"), std::string::npos) << said[0];
+}
+
+// Taken for a node of an earlier version, it has still forgotten its votes: it gives none under its old seat.
+TEST_F(ClusterJoin, OneThatLostTheProofTooIsToldToRemoveNothingAndHasNoVote) {
+  found({1, 2, 9});
+  older = true;
+  ASSERT_TRUE(seat(9).disk.remove("/state/held").ok());
+  restart_emptied(71);
+  run(plenty);
+  ASSERT_EQ(said.size(), 1u);
+  EXPECT_NE(said[0].find("Remove nothing"), std::string::npos) << said[0];
+  EXPECT_EQ(said[0].find("whole state path"), std::string::npos) << said[0];
+  EXPECT_TRUE(asked.empty());
+
+  // It is even handed the list, which shows its old seat. With node 2 down, node 1 would need its vote.
+  down = {2};
+  seat(9).driver->fetch(id_of(1), seat(1).member->view()->founding, io.get_executor(), [](std::optional<Learnt>) {});
+  run(plenty);
+  ASSERT_TRUE(shows(9, 9));
+  EXPECT_FALSE(seat(9).member->view()->seated);
+  std::vector<ChangeCame> came;
+  seat(1).driver->change([](const ChainView&) { return StampedChange{.stamp = {}, .change = LeavingChange{id_of(1)}}; }, plenty, io.get_executor(),
+                         [&came](const ChangeCame& how) { came.push_back(how); });
+  run(plenty * 2);
+  ASSERT_EQ(came.size(), 1u);
+  EXPECT_NE(came[0].how, ChangeCame::How::chosen) << "decided by a vote of one that forgot what it voted";
+  EXPECT_EQ(version(1), 1u);
+
+  // The others can decide its next incarnation without it, and only then does it vote.
+  down.clear();
+  run(plenty);
+  EXPECT_EQ(incarnation(1), 2u);
   EXPECT_TRUE(seat(9).member->view()->seated);
 }
 
