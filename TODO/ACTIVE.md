@@ -104,7 +104,9 @@ everything below.
   (build/wt-chain): both are given `Node::after`; the three tests are mended in the tests (one change came while an unanswered
   question was still out; five changes alike in every byte are one record; a pair's first member decides alone, so three are
   founded). The run is build/chain-mend-run.log. Standing down is WRITTEN with
-  its node wiring, 14 tests (`ClusterLeaving.*`), guide and break rounds le1 to le4; never built, not committed. No commit is
+  its node wiring, 14 tests (`ClusterLeaving.*`), guide and break rounds le1 to le4; never built, not committed. The operator's `join`
+  is WRITTEN too (`join_act`, `found_answer`, `Joiner::join`, the tool's `join`, 8 tests in `ClusterJoin.*`, guide, man page), never
+  built; its break rounds are still to be written into build/chain-breaks.sh. No commit is
   made in the old worktrees before they move to the rewritten history: each would have to be replayed.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
@@ -1769,6 +1771,12 @@ once they are on apt.
 
 ## Decisions
 
+- **The operator's `join` (2026-12-27, to be told to the coordinating session with step 2).** It names a peer in reach by its address and
+  makes the joiner ask that peer's founding, in place of any asked before, with a warning that names the one asked before. Reason: the
+  joiner waits "until told which", and a second asker beside it could ask two foundings at once. A join that ends well answers
+  `already_founded`, cause `joined`. Reason: a setup step goes on only where the answer is `founded`, and never where it joined. Where the
+  time passes it is `not_known` and the node goes on asking. A node of another founding is refused `already_founded`, a retired one
+  `retired`, and `leave_first` is refused: leaving one founding for another comes with step 9's former members.
 - **The one 192.168.0.1 in reach_upnp_test.cpp stays (the coordinating session, 2026-12-27).** Reason: it is a generic
   router address that names nothing of ours, like the other test addresses left in place.
 
