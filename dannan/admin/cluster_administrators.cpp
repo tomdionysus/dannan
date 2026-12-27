@@ -282,9 +282,9 @@ struct ClusterAdministrators::State : std::enable_shared_from_this<ClusterAdmini
     }
     auto [writes, count] = seeds(from, judged, now);
     writes.push_back(UserWrite::put_new(std::string(records::seeded_key), records::seeded_value(wall.unix_ms())));
-    change(std::string(records::seeded_key), std::move(writes), deadline, std::move(to), [judged, count = count, done = std::move(done)](Changed out) {
+    change(std::string(records::seeded_key), std::move(writes), deadline, std::move(to), [judged, administrators = count, done = std::move(done)](Changed out) {
       if (!out.ok()) return done(Seeded::failure(out.fault, std::move(out.message), {judged, 0, out.value.spread, false}));
-      done(Seeded::success({judged, count, out.value.spread, false}));
+      done(Seeded::success({judged, administrators, out.value.spread, false}));
     });
   }
 
@@ -454,9 +454,8 @@ void ClusterAdministrators::remove(std::string key, contract::Deadline deadline,
     contract::Lock lock(_state->mutex);
     read = _state->held.has_value();
     if (read) removed = std::find(_state->held->removed.begin(), _state->held->removed.end(), key) != _state->held->removed.end();
-    const auto& in_force = _state->in_force;
-    unreadable = std::find(in_force.unreadable.begin(), in_force.unreadable.end(), key) != in_force.unreadable.end();
-    for (const auto& one : in_force.administrators)
+    unreadable = std::find(_state->in_force.unreadable.begin(), _state->in_force.unreadable.end(), key) != _state->in_force.unreadable.end();
+    for (const auto& one : _state->in_force.administrators)
       if (one.key == key) who = one.who;
   }
   if (!read) return answer(Changed::failure(Fault::unavailable, "the administrators have not been read on this node yet", {key, {}, false}));
