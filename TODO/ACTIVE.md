@@ -45,7 +45,7 @@ everything below.
 - **Pushed:** develop and the six live feature branches match on both remotes, main and the tags too. The older
   branches are below.
 - **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
-  release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
+  release with the whole line. The reserved shares it waited for have landed; it still waits for steps 1 to 9 and the gate.
 - **The order, accepted by the coordinating session:**
   1. Step 1, the deciding half (feature/deciding-half): joined with (p1) in 15b6537d, 3358 PASSED and one failed,
      `Node.AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer`. CAUSE: the test's ids are random, and where the node that
@@ -57,10 +57,7 @@ everything below.
   2. (g6), the slow heal after a short split: LANDED, d812f818 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, 52085748 and 0650a806, with their gate
      in COMPLETED.md. Hosted CI is green to 96bd7fc8, mend (c) included.
-  4. (g5), the reserved shares (build/wt-shares, feature/fair-shares, 71e28ffe): written. All 18 rounds of breaks came out
-     red (build/shares-break-<round>.log, 42 names in build/shares-red.txt). All 42 owed are among them.
-     Joined with develop (88fd3762, pushed); docs target green. Its whole suite is running (build/shares-whole-run.log).
-     NEXT: one squash; the coordinating session told that its two conditions' tests ran.
+  4. (g5), the reserved shares: LANDED, d1c79a57 (COMPLETED.md).
   4b. Lone-genesis recovery, (p1): LANDED, f84d4f5f (COMPLETED.md); Dagda told. Joined with step 1's rule in 15b6537d
      (Decisions, "A catching-up read under the deciding half"). FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided
      write may be on one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
@@ -85,8 +82,8 @@ everything below.
   feature/deciding-half (de9c4e1c), where the test now runs forty seeds, half with two replicas and half with three; its run
   there is the running suite above. The rest of step 1's
   mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
-- **Hosted CI:** last green on develop before the rewrite; the runs of the rewritten develop (3e5fd5e6, the first with the served
-  gate and the administrators together) and main (80c2d952) are going. Follow both to the end.
+- **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop green to 4ada31b8. The runs of 3e5fd5e6 (the first with the
+  served gate and the administrators together) and d1c79a57 (the reserved shares) are to be followed to the end.
 - **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole (0e3241a0):** the chain, the found act, joining, silence, standing
   down, the operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and
   CHANGELOG. An earlier state of it ran (build/chain-mend-run.log): 449 PASSED, 5 FAILED, all five explained:
@@ -96,17 +93,20 @@ everything below.
     feature/deciding-half, with the mended test, is merged in.
   - `ClusterSilence.AfterAStopNothingIsAskedAnsweredOrProposed`: the test counted the questions of the third node, whose own watch
     still ran. It now counts only the two stopped.
-  Joined with step 1 and develop (d2b03556, pushed); docs target green. Its whole suite is running (build/chain-whole-run.log,
-  remote tree wt-chain3). NEXT, in order: read it and mend; build/chain-breaks.sh, no round of which has run (ma1 to ma14 are the
+  Joined with step 1 and develop, docs target green, and four compiler warnings in its tests mended (a8aca699, pushed; none of it
+  joined with the reserved shares yet). Its whole suite is running (build/chain-whole-run.log,
+  remote tree wt-chain3). NEXT, in order: read it and mend; build/chain-breaks.sh, no round of which has run, though every pattern matches the code
+  (build/breaks-check.py asks that; ma1 to ma14 are the
   lost disk's); the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
   `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's
   decisions.
 - **(u1), the unfounded node's retry lines, and (c1), the acceptor's clock:** develop already says each wait once, and again when
   its reason changes, and names the unfounded state (`Shared::unserved`), with tests of its own; so feature/unfounded-quiet is
-  superseded and not merged. What it had beyond develop, one simulation test and the founding guide's paragraphs (what an unfounded
-  node logs; two cut sides can each be founded), is on feature/unfounded-said, from develop. feature/acceptor-clock holds that and
-  (c1), joined with develop. Its named tests are running (build/clock-said-run.log, remote tree wt-c1). NEXT: the docs target, two
-  squashes, their two hosts told through the coordinating session.
+  superseded and not merged (it stays on GitHub: no remote branch is deleted without the maintainer's yes). What is left of it, the
+  founding guide's paragraphs (what an unfounded node logs; two cut sides can each be founded) and a test, is with (c1) on
+  feature/acceptor-clock (692c3e4d, pushed). Named tests 72 of 73, docs target green; the one red was that new test, which asked
+  a simulated node, and that starts no roster driver. It asks a real node now (`Node.AnUnfoundedNodeSaysWhyItsRosterWaits`), NOT RUN.
+  NEXT: that test (remote tree wt-c1), two squashes, their two hosts told through the coordinating session.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
