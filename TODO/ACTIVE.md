@@ -104,7 +104,9 @@ everything below.
   Decisions). Its seven break rounds are all red where meant (build/served-break-*.log). Unbroken, 148 of 149 PASSED; the one,
   `Node.ARestoreRecoversASpaceItsRecordNamesFromItsPeer`, was the test's own fault: neither node advertised the space's
   capability, so the peer refused to serve its names. Mended, and it PASSED on 2026-12-27 (build/served2.log). The changelog
-  is written. NEXT: the docs target (build/docs-on.sh) again, for a new sentence in founding.md; the whole suite; one squash.
+  is written. The whole suite is
+  RUNNING since 02:47Z (build/served3-run.sh, build/served3-suite.log). NEXT: the docs target (build/docs-on.sh) again, for a
+  new sentence in founding.md, when build_c has a core; one squash.
   Hosted CI on 5c3ff092 ended with its docs job alone red (a link in founding.md), mended in 922f97b7; the run on 13fc7162,
   which holds the mend, is being followed.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
@@ -196,9 +198,12 @@ everything below.
   WRITTEN too (feature/list-chain ebe42dd8, pushed): the operator's route and its opening by the node, the reading of its key
   and port from a state directory (`operator_files`), and the tool `dannan-operator` (found-here, acts, run) with its man page
   and tests. The third build failed in one file, operator_caller.cpp: its alias `Came` met the list's enum of that name;
-  mended. BUILDING since 02:42Z: build/chain4-run.sh, build/named-chain4.log. NEXT, in order: read that build; break rounds for
-  the route's files, `operator_files`, the tool and the node's wiring added to build/chain-breaks.sh, then all its rounds; the
-  guide (the operator is whoever can read the key); CHANGELOG; the operator's `join`.
+  mended. BUILDING since 02:42Z: build/chain4-run.sh, build/named-chain4.log. The rounds for the route's
+  files, `operator_files`, the tool and the node's wiring are written in build/chain-breaks.sh (de7, ac1, ca1 to ca6, ro1, fi1,
+  fi2, to1, nd1), not run. The guide (founding.md, "The cluster's list, and its operator"), the changelog and the upgrade note
+  are written. NEXT, in order: read that build; every break round, under a claim of two cores, on tree wt-chain2, each round's
+  red names against the ones it means; the docs target; the operator's `join`, standing down, and a memory-only node's lost
+  promises.
   The found act, joining, silence and operator route decisions are ALL ACCEPTED (the coordinating session, 2026-12-27),
   with these conditions, OWED before step 2 lands:
   - the two tests asked for are written, each to be seen red: `ClusterFoundAct.WhereTheTimePassesWhilePeersAreAskedNothingIsFounded`
@@ -206,7 +211,8 @@ everything below.
     run: `build/chain-breaks.sh <ip> <tree>`, each round with the tests it is meant to redden; run it once the build is green;
   - the notice time equal to `dead_after` stays the default only if THE GATE measures it on the build machines under load (a paused
     node, a loaded node) with no false retire; the figure is recorded;
-  - the operator docs say that the operator is whoever can read the 0600 key in the state directory, where there is no custody.
+  - the operator docs say that the operator is whoever can read the 0600 key in the state directory, where there is no custody:
+    WRITTEN (founding.md, the man page, the upgrade note).
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **Next, in order:** the model, contract 2 and step 1, as above; `UserStore`'s extension, whose docs say that a
