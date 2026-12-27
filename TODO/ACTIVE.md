@@ -140,7 +140,10 @@ everything below.
   `lost()`, `Joiner::Ports::older` naming the stores, `lost`, the two messages; guide and CHANGELOG. Build 0, 71 of 71 of
   `ClusterChainLog.*:ClusterJoin.*:SimClusterList.*`, the five new tests among them. BREAK ROUNDS (build/lost-breaks-out.log): ll1 to ll7 each red
   on the test meant (ll2 and ll7 on others of the same rule too), the no-vote test the coordinating session asked for among them, and so is ll8: all eight.
-  RUNNING, claim clang-develop: a clang compile of this tree (build/clang-lost-out.log; "whole build 0" is green). By the code, such a node does not come
+  CLANG, first compile: RED, two thread-safety errors in step 2's code (chain_member.cpp `paced()`, chain_driver.cpp `expire()`): no race, both hold
+  the lock; clang cannot see that through `may_decide`. Mended by counting from a local set (1435186e, pushed). RUNNING: the compile again (claim
+  clang-develop, build/clang-lost-out2.log; "whole build 0" is green) and `Cluster*:SimClusterList.*` (claim lost-mend, build/lost-mend-run.log).
+  feature/fence has the same two places: it takes the mend with step 2's merge. By the code, such a node does not come
   back by itself: it asks nobody, and records come only in answer to a question that names the founding. So the message and
   the guide stand. LEFT: squash it into feature/list-chain once no round uses wt-chain, and tell the coordinating session. (2) The control
   circuit's bytes explained by figures: DONE, as above.
