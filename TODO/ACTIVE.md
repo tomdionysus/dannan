@@ -101,11 +101,12 @@ everything below.
   lost disk's); the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
   `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's
   decisions.
-- **(u1), the unfounded node's retry lines:** develop already says each wait once, and again when its reason changes, and names the
-  unfounded state (`Shared::unserved`), with tests of its own. So the branch is not merged whole. What it has beyond develop is one
-  simulation test (sim_founding_test.cpp) and a paragraph of docs/guide/founding.md: carry those two onto develop, then tell its host.
-- **(c1), the acceptor's clock:** joined with develop on feature/acceptor-clock, not built since. NEXT: `RegistersTxn.*`, the docs
-  target, one squash, its host told.
+- **(u1), the unfounded node's retry lines, and (c1), the acceptor's clock:** develop already says each wait once, and again when
+  its reason changes, and names the unfounded state (`Shared::unserved`), with tests of its own; so feature/unfounded-quiet is
+  superseded and not merged. What it had beyond develop, one simulation test and the founding guide's paragraphs (what an unfounded
+  node logs; two cut sides can each be founded), is on feature/unfounded-said, from develop. feature/acceptor-clock holds that and
+  (c1), joined with develop. Its named tests are running (build/clock-said-run.log, remote tree wt-c1). NEXT: the docs target, two
+  squashes, their two hosts told through the coordinating session.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
@@ -360,9 +361,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - (c1), feature/acceptor-clock: agreement.h says an acceptor's votes never depend on its node's clocks, with
     `RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes` (states what is so; expected green); ~Agreement's contract on the
     completions it posts (Kvasir's case). No debug check, as ruled. Then Mimir and the coordinating session are told.
-  - (u1), feature/unfounded-quiet, "Fix in 0.16.0" (the maintainer, 2026-12-25, for Louhi): the roster driver and the served
-    gate say a reason once and again only when it changes, a slot with no member is named, and an unfounded node says so.
-    Reds b784dd0a, fix 9a58f72b; also the founding guide's two-clusters sentence. Run `RosterDriver.*:ServedGate.*:SimFounding.*`.
+  - (u1), "Fix in 0.16.0" (the maintainer, 2026-12-25, for Louhi): see "Resume here"; feature/unfounded-quiet is superseded.
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
