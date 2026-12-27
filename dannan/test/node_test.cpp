@@ -3667,52 +3667,82 @@ TEST(Node, AClusterUpgradedTogetherFromBeforeTheRosterMarkFoundsItsRoster) {
   a.stop();
 }
 
-// A kept id that lost its roster directory in a cluster of two (0.16.0): held back while it recovers from its peer,
-// with no statement needed, then votes again; the roster is as it was.
-TEST(Node, AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer) {
+// A cluster of two, A and B, that founded its roster together; B then stopped, and its roster directory was lost.
+struct RosterLost {
   Io io;
   test::TempDir dir;
-  const auto key = cluster_key(dir.path());
-  auto a_config = config(dir.path() / "a", key);
-  auto b_config = config(dir.path() / "b", key);
-  a_config.agreement_genesis = {Node(io.context, io.root.ports(), a_config).context().identity().id(),
-                                Node(io.context, io.root.ports(), b_config).context().identity().id()};
-  b_config.agreement_genesis = a_config.agreement_genesis;
-  Node a(io.context, io.root.ports(), a_config);
-  a.start();
-  b_config.bootstrap = {{"127.0.0.1", a.port()}};
+  NodeConfig b_config;
+  std::unique_ptr<Node> a;
   std::optional<placement::Roster> first;
-  {
-    Node b(io.context, io.root.ports(), b_config);
-    b.start();
-    ASSERT_TRUE(eventually([&] { return a.context().diagnostics().roster_step == "done" && b.context().diagnostics().roster_step == "done"; }, 30s))
-        << a.context().diagnostics().roster_why << "; " << b.context().diagnostics().roster_why;
-    first = roster_of(a, io).roster;
-    ASSERT_TRUE(first);
-    b.stop();
+
+  // Ids are random, so which of the two is the set's first member is chosen here: B, or A.
+  explicit RosterLost(bool b_is_first) {
+    const auto key = cluster_key(dir.path());
+    auto a_config = config(dir.path() / "a", key);
+    b_config = config(dir.path() / "b", key);
+    auto a_id = Node(io.context, io.root.ports(), a_config).context().identity().id();
+    auto b_id = Node(io.context, io.root.ports(), b_config).context().identity().id();
+    if ((b_id < a_id) != b_is_first) {
+      std::filesystem::rename(dir.path() / "a", dir.path() / "swap");
+      std::filesystem::rename(dir.path() / "b", dir.path() / "a");
+      std::filesystem::rename(dir.path() / "swap", dir.path() / "b");
+      std::swap(a_id, b_id);
+    }
+    a_config.agreement_genesis = {a_id, b_id};
+    b_config.agreement_genesis = a_config.agreement_genesis;
+    a = std::make_unique<Node>(io.context, io.root.ports(), a_config);
+    a->start();
+    b_config.bootstrap = {{"127.0.0.1", a->port()}};
+    {
+      Node b(io.context, io.root.ports(), b_config);
+      b.start();
+      EXPECT_TRUE(eventually([&] { return a->context().diagnostics().roster_step == "done" && b.context().diagnostics().roster_step == "done"; }, 30s))
+          << a->context().diagnostics().roster_why << "; " << b.context().diagnostics().roster_why;
+      first = roster_of(*a, io).roster;
+      EXPECT_TRUE(first);
+      b.stop();
+    }
+    std::filesystem::remove_all(dir.path() / "b" / "agreement" / "roster");
   }
-  std::filesystem::remove_all(dir.path() / "b" / "agreement" / "roster");
-  Node b(io.context, io.root.ports(), b_config);
+  ~RosterLost() { a->stop(); }
+
+  // Why the roster's space is held back at `node`; none where it is not.
+  static std::optional<std::string> held(const Node& node) {
+    for (const auto& space : node.context().diagnostics().held_spaces)
+      if (space.space == placement::roster_space) return space.why;
+    return std::nullopt;
+  }
+  static bool votes(const Node& node) {
+    const auto& adverts = node.context().nodes().self().adverts;
+    return adverts.contains(placement::roster_space) && !adverts.contains(placement::roster_recovering_advert) && !held(node);
+  }
+};
+
+// A kept id that lost its roster directory in a cluster of two (0.16.0), the other being the set's first member: held
+// back while it recovers from its peer, with no statement needed, then votes again; the roster is as it was.
+TEST(Node, AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer) {
+  RosterLost lost(false);
+  Node b(lost.io.context, lost.io.root.ports(), lost.b_config);
   b.start();
-  ASSERT_TRUE(eventually(
-      [&] {
-        const auto held = b.context().diagnostics().held_spaces;
-        const auto& adverts = b.context().nodes().self().adverts;
-        return adverts.contains(placement::roster_space) && !adverts.contains(placement::roster_recovering_advert) &&
-               std::none_of(held.begin(), held.end(), [](const auto& space) { return space.space == placement::roster_space; });
-      },
-      30s))
-      << [&] {
-           std::string out;
-           for (const auto& space : b.context().diagnostics().held_spaces) out += space.space + ": " + space.why + "; ";
-           return out;
-         }();
+  ASSERT_TRUE(eventually([&] { return RosterLost::votes(b); }, 30s)) << RosterLost::held(b).value_or("not held");
   EXPECT_TRUE(b.context().diagnostics().recovered_alone.empty());
-  const auto read = roster_of(b, io);
+  const auto read = roster_of(b, lost.io);
   ASSERT_TRUE(read.done) << read.why;
-  EXPECT_EQ(read.roster, first);
+  EXPECT_EQ(read.roster, lost.first);
   b.stop();
-  a.stop();
+}
+
+// The first of two decides alone (0.16.0), so what it lost its peer may never have held: it does not recover from the
+// peer, and stays held back, saying why.
+TEST(Node, TheFirstOfTwoThatLostItsRosterDirectoryIsHeldBackAndSaysWhy) {
+  RosterLost lost(true);
+  Node b(lost.io.context, lost.io.root.ports(), lost.b_config);
+  b.start();
+  const auto said = [&] { return RosterLost::held(b).value_or("").find("may have decided alone what no other replica holds") != std::string::npos; };
+  ASSERT_TRUE(eventually(said, 30s)) << RosterLost::held(b).value_or("not held");
+  EXPECT_FALSE(RosterLost::votes(b));
+  EXPECT_TRUE(b.context().diagnostics().recovered_alone.empty());
+  b.stop();
 }
 
 // Agreement across the cluster (0.9.0): founded on A alone, the genesis, and grown to A and
