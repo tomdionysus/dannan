@@ -39,6 +39,7 @@ add_executable(dannan_tests
   cluster_contract_test.cpp
   cluster_chain_log_test.cpp
   cluster_chain_driver_test.cpp
+  cluster_fence_test.cpp
   cluster_found_act_test.cpp
   cluster_join_test.cpp
   cluster_operator_desk_test.cpp
@@ -175,6 +176,7 @@ add_executable(dannan_tests
   sched_class_waits_test.cpp
   status_readiness_test.cpp
   status_thread_cpu_test.cpp
+  contract_time_source_test.cpp
   contract_time_wait_test.cpp
   examples_test.cpp
   contract_wall_clock_test.cpp

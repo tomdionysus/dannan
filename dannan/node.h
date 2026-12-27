@@ -404,7 +404,7 @@ DANNAN_API void fit_memory_limit(NodeConfig& config, std::vector<sched::MemoryPa
 /// config.key = dannan::identity::load_cluster_key(files, key_file, hash, kdf, dannan::identity::cluster_key_v2);
 /// config.bootstrap = {{"127.0.0.1", 7437}};
 /// dannan::crypto::openssl::StandardSuite crypto;  // the root's, kept while the node lives
-/// dannan::Ports ports{steady, wall, environment, files, log, crypto.suite()};  // the root's adapters
+/// dannan::Ports ports{steady, wall, environment, files, log, crypto.suite(), boot};  // the root's adapters
 /// dannan::Node node(io, ports, config);
 /// node.context().routes().add(my_registration, my_handler);  // before start
 /// node.start();
@@ -692,6 +692,7 @@ class DANNAN_API Node final : public Context {
   const crypto::Suite& _suite;
   storage::FileSystem& _files;
   const contract::TimeSource* const _steady;
+  const contract::TimeSource* const _boot_time;
   const contract::WallClock* const _wall;
   const config::Environment& _environment;
   // The Ports' sink, shared without ownership with the components that keep a shared one.

@@ -8,7 +8,7 @@
 #pragma once
 
 /// @file
-/// The two clocks every component is given: steady time to decide by, and wall time to record.
+/// The clocks every component is given: steady time to decide by, and wall time to record.
 
 #include <algorithm>
 #include <chrono>
@@ -87,6 +87,17 @@ class DANNAN_API SteadyTimeSource final : public TimeSource {
   /// The steady clock's reading.
   TimePoint now() const noexcept override { return Clock::now(); }
   /// Exactly `remaining`: the real clock's time passes on its own.
+  std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override { return remaining; }
+};
+
+/// Steady time that goes on while the machine is suspended, for what holds only so long whether or not
+/// this machine was awake: the lease on the list. Its points are on a clock of their own: none may be
+/// compared with SteadyTimeSource's. Stateless; a root makes one.
+class DANNAN_API BootTimeSource final : public TimeSource {
+ public:
+  /// CLOCK_BOOTTIME on Linux; elsewhere CLOCK_MONOTONIC_RAW, which on macOS counts sleep.
+  TimePoint now() const noexcept override;
+  /// Exactly `remaining`. A timer does not run while the machine is suspended, so a wait may end late.
   std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override { return remaining; }
 };
 

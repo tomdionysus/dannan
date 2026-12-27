@@ -21,6 +21,7 @@ add_library(dannan SHARED
   contract/hlc.cpp
   contract/names.cpp
   contract/thread_safety.cpp
+  contract/time_source.cpp
   contract/time_wait.cpp
   crypto/openssl/adapters.cpp
   crypto/ports.cpp
@@ -72,6 +73,7 @@ add_library(dannan SHARED
   agree/founding.cpp
   cluster/chain_log.cpp
   cluster/chain_driver.cpp
+  cluster/fence.cpp
   cluster/found_act.cpp
   cluster/found_answer.cpp
   cluster/join_act.cpp

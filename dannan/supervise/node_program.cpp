@@ -319,6 +319,7 @@ void add_program_settings(config::Reader& reader, const std::string& prefix) {
 int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramSpec spec, std::function<void(Program&)> host) {
   // The program's adapters: this is its root.
   const contract::SteadyTimeSource steady;
+  const contract::BootTimeSource boot;
   const contract::SystemWallClock wall;
   storage::PosixFileSystem files;
   const config::ProcessEnvironment environment;
@@ -443,7 +444,7 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
 
   int code = 0;
   try {
-    const Ports ports{steady, wall, environment, files, *log, suite};
+    const Ports ports{steady, wall, environment, files, *log, suite, boot};
     Node node(io, ports, config);
     // Declared after the node, so it runs before the node is destroyed: what prepare built on the node's Context
     // is the host's to drop while that Context exists, and until `host` is called no on_stop step can say so.

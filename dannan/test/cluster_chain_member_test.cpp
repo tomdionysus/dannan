@@ -24,6 +24,7 @@ using test::sim::Disk;
 using test::sim::Random;
 
 constexpr milliseconds heartbeat{100};
+constexpr milliseconds fence{1000};
 
 NodeId id_of(uint8_t last) {
   NodeId id;
@@ -40,10 +41,11 @@ class HandTime final : public contract::TimeSource {
   contract::TimePoint _now{};
 };
 
-Bytes founding_record(std::vector<uint8_t> nodes, uint8_t random = 1) {
+Bytes founding_record(std::vector<uint8_t> nodes, uint8_t random = 1, milliseconds of_fence = milliseconds(0)) {
   FoundedChange change;
   change.random.fill(random);
   change.settings.heartbeat = heartbeat;
+  change.settings.fence = of_fence;
   for (const uint8_t each : nodes) change.members.push_back({.node = id_of(each), .incarnation = 1, .systems = {}});
   return link_record({.version = 1, .previous = {}}, encode_change({.stamp = {}, .change = change}));
 }
@@ -82,10 +84,10 @@ struct Node {
 class ClusterChainMember : public testing::Test {
  protected:
   // Nodes 1 to `count`, all holding one founding of them all.
-  void found(uint8_t count) {
+  void found(uint8_t count, milliseconds of_fence = milliseconds(0)) {
     std::vector<uint8_t> ids;
     for (uint8_t each = 1; each <= count; ++each) ids.push_back(each);
-    const std::vector<Bytes> first{founding_record(ids)};
+    const std::vector<Bytes> first{founding_record(ids, 1, of_fence)};
     founding = hash_record(first[0]);
     for (const uint8_t each : ids) {
       nodes.push_back(std::make_unique<Node>(each, time));
@@ -105,10 +107,28 @@ class ClusterChainMember : public testing::Test {
   // One heartbeat's question from one node to another, and its answer.
   Learnt ask(size_t from, size_t to) {
     const ChainQuestion question = member(from).question();
-    return member(from).heard(nodes[to]->self, question, member(to).stand(nodes[from]->self, question));
+    return member(from).heard(nodes[to]->self, question, time.now(), member(to).stand(nodes[from]->self, question));
   }
   void all_acknowledge(size_t to) {
     for (size_t from = 0; from < nodes.size(); ++from) ask(to, from);
+  }
+
+  // How long the node's lease holds from now with nothing more heard.
+  std::optional<milliseconds> leased(size_t place) const {
+    const auto until = nodes[place]->member->leased_until();
+    if (!until) return std::nullopt;
+    return std::chrono::duration_cast<milliseconds>(*until - time.now());
+  }
+  // Node 3's change, promised by nodes 1 and 3 and sent to nobody yet to be accepted.
+  StepAttempt half_done() {
+    time.pass(heartbeat);
+    all_acknowledge(2);
+    auto attempt = member(2).propose({.stamp = {}, .change = LeavingChange{id_of(2)}});
+    EXPECT_TRUE(attempt.has_value());
+    const StepAsk ask = attempt->ask();
+    for (const size_t place : {0u, 2u}) attempt->take(nodes[place]->self, StepAttempt::Phase::promising, member(place).answer(ask));
+    EXPECT_EQ(attempt->phase(), StepAttempt::Phase::accepting);
+    return std::move(*attempt);
   }
 
   HandTime time;
@@ -206,10 +226,10 @@ TEST_F(ClusterChainMember, ANewStepWaitsAHeartbeatAndADecidingHalf) {
   EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged) << "half, without the first member";
   const ChainQuestion question = member(1).question();
   ChainStanding other = member(2).stand(id_of(2), question);
-  member(1).heard(id_of(9), question, other);
+  member(1).heard(id_of(9), question, time.now(), other);
   EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged) << "no member";
   other.acknowledges = false;
-  member(1).heard(id_of(4), question, other);
+  member(1).heard(id_of(4), question, time.now(), other);
   EXPECT_EQ(member(1).may_begin(), MayBegin::not_acknowledged) << "an answer that acknowledges nothing";
   EXPECT_FALSE(member(1).propose(node_two_leaves).has_value());
   ask(1, 3);
@@ -391,13 +411,13 @@ TEST_F(ClusterChainMember, ANodeThatJoinsIsGivenTheChainOfTheFoundingItNames) {
   Node joiner(5, time);
   const auto ask_as_joiner = [&](const RecordHash& named) {
     const ChainQuestion question = joiner.member->question(named);
-    return joiner.member->heard(id_of(1), question, member(0).stand(id_of(5), question));
+    return joiner.member->heard(id_of(1), question, time.now(), member(0).stand(id_of(5), question));
   };
   EXPECT_EQ(ask_as_joiner({}), Learnt::other_founding);
   EXPECT_EQ(ask_as_joiner(hash_record(founding_record({1}, 2))), Learnt::other_founding);
   EXPECT_EQ(joiner.version(), 0u);
   const ChainQuestion of_nothing = member(0).question();
-  EXPECT_EQ(member(0).heard(id_of(5), of_nothing, joiner.member->stand(id_of(1), of_nothing)), Learnt::other_founding);
+  EXPECT_EQ(member(0).heard(id_of(5), of_nothing, time.now(), joiner.member->stand(id_of(1), of_nothing)), Learnt::other_founding);
   EXPECT_EQ(ask_as_joiner(founding), Learnt::learnt);
   EXPECT_EQ(joiner.member->view()->hash, member(0).view()->hash);
   EXPECT_EQ(joiner.member->question(RecordHash{}).founding, founding) << "it asks about its own from now on";
@@ -422,6 +442,115 @@ TEST_F(ClusterChainMember, TwoChainsOfOneFoundingAreToldApartWhicheverIsLonger) 
   EXPECT_EQ(nodes[1]->version(), 3u);
 }
 
+TEST_F(ClusterChainMember, AnAnswerRenewsTheLeaseFromWhenItsQuestionWasSent) {
+  found(3, fence);
+  EXPECT_EQ(leased(0), std::nullopt) << "one of three";
+  const ChainQuestion question = member(0).question();
+  const contract::TimePoint sent = time.now();
+  time.pass(milliseconds(300));
+  member(0).heard(id_of(2), question, sent, member(1).stand(id_of(1), question));
+  EXPECT_EQ(leased(0), milliseconds(700));
+  time.pass(milliseconds(700));
+  EXPECT_EQ(leased(0), milliseconds(0));
+  time.pass(milliseconds(1));
+  EXPECT_EQ(leased(0), std::nullopt);
+  ask(0, 2);
+  EXPECT_EQ(leased(0), fence) << "and any deciding half gives it again";
+}
+
+TEST_F(ClusterChainMember, ItsOwnVoteOutOfAVersionEndsItsPartInTheLease) {
+  found(3, fence);
+  const StepAttempt attempt = half_done();
+  ask(0, 1);
+  EXPECT_EQ(leased(0), fence) << "a promise takes nothing away";
+  time.pass(milliseconds(200));
+  ASSERT_EQ(member(0).answer(attempt.ask()).said, StepSaid::accepted);
+  time.pass(milliseconds(300));
+  ask(0, 1);
+  EXPECT_EQ(leased(0), milliseconds(700)) << "from its own vote on, one other is not enough";
+  ask(0, 2);
+  EXPECT_EQ(leased(0), fence) << "two others are";
+}
+
+TEST_F(ClusterChainMember, AVoteThatWasNotKeptLeavesTheLease) {
+  found(3, fence);
+  const StepAttempt attempt = half_done();
+  nodes[0]->disk.fail_syncs_one_in(1);
+  ASSERT_EQ(member(0).answer(attempt.ask()).said, StepSaid::may_not_vote);
+  time.pass(milliseconds(300));
+  ask(0, 1);
+  EXPECT_EQ(leased(0), fence);
+}
+
+TEST_F(ClusterChainMember, ANodeStartedAgainHoldsNoLeaseUntilItIsAcknowledgedAndCountsNoVoteItGave) {
+  found(3, fence);
+  const StepAttempt attempt = half_done();
+  ask(0, 1);
+  nodes[0]->start();
+  EXPECT_EQ(leased(0), std::nullopt) << "what was said to the process before it";
+  ask(0, 1);
+  EXPECT_EQ(leased(0), fence);
+
+  ASSERT_EQ(member(0).answer(attempt.ask()).said, StepSaid::accepted);
+  nodes[0]->start();
+  ask(0, 1);
+  EXPECT_EQ(leased(0), std::nullopt) << "it voted out of this version before the restart, and cannot say when";
+}
+
+TEST_F(ClusterChainMember, OnlyTheSeatTheListShowsIsLeased) {
+  found(3, fence);
+  all_acknowledge(2);
+  EXPECT_EQ(leased(2), fence);
+  const std::vector<Bytes> first = nodes[0]->log->chain().above(0);
+  nodes[2]->lose(77);
+  ASSERT_EQ(member(2).learn(first, founding), Learnt::learnt);
+  ASSERT_TRUE(member(0).stand(id_of(3), member(2).question()).acknowledges) << "the others cannot tell";
+  all_acknowledge(2);
+  EXPECT_EQ(leased(2), std::nullopt) << "the disk that was seated is lost";
+
+  all_acknowledge(1);
+  EXPECT_EQ(leased(1), fence);
+  const Bytes retired = link_record({.version = 2, .previous = founding}, encode_change({.stamp = {}, .change = RetiredChange{.node = id_of(2)}}));
+  ASSERT_EQ(member(1).learn(std::vector<Bytes>{retired}, founding), Learnt::learnt);
+  EXPECT_EQ(leased(1), std::nullopt) << "at once, on learning that it is retired";
+}
+
+TEST_F(ClusterChainMember, ANodeThatMayNotVoteIsLeasedByTheOthersAlone) {
+  found(3, fence);
+  member(1).set_may_vote(false);
+  ask(1, 0);
+  EXPECT_EQ(leased(1), std::nullopt);
+  ask(1, 2);
+  EXPECT_EQ(leased(1), fence);
+}
+
+TEST_F(ClusterChainMember, TheLeaseOfTheVersionBeforeRunsOutUnlessTheNewOneIsAcknowledged) {
+  found(3, fence);
+  ask(0, 1);
+  time.pass(milliseconds(300));
+  const std::vector<Bytes> second{link_record({.version = 2, .previous = founding}, encode_change(node_two_leaves))};
+  ASSERT_EQ(member(0).learn(second, founding), Learnt::learnt);
+  EXPECT_EQ(leased(0), milliseconds(700)) << "learning a version costs no lease";
+  time.pass(milliseconds(300));
+  ASSERT_EQ(member(1).learn(second, founding), Learnt::learnt);
+  ask(0, 1);
+  EXPECT_EQ(leased(0), fence);
+}
+
+TEST_F(ClusterChainMember, ARecordItCannotReadLetsTheLeaseRunOut) {
+  found(1, fence);
+  time.pass(fence * 5);
+  EXPECT_EQ(leased(0), fence) << "alone, it is its own deciding half";
+  Bytes later = encode_change(node_two_leaves);
+  later[0] = 200;  // a kind of a later build
+  ASSERT_EQ(member(0).learn(std::vector<Bytes>{link_record({.version = 2, .previous = founding}, later)}, founding), Learnt::learnt);
+  EXPECT_EQ(leased(0), fence);
+  time.pass(fence);
+  EXPECT_EQ(leased(0), milliseconds(0));
+  time.pass(milliseconds(1));
+  EXPECT_EQ(leased(0), std::nullopt);
+}
+
 TEST_F(ClusterChainMember, ALongChainIsGivenAPartAtATime) {
   found(1);
   // Three of these are more than one answer carries.
@@ -436,7 +565,7 @@ TEST_F(ClusterChainMember, ALongChainIsGivenAPartAtATime) {
   std::vector<uint64_t> versions;
   while (joiner.version() < nodes[0]->version()) {
     const ChainQuestion question = joiner.member->question(founding);
-    ASSERT_EQ(joiner.member->heard(id_of(1), question, member(0).stand(id_of(5), question)), Learnt::learnt);
+    ASSERT_EQ(joiner.member->heard(id_of(1), question, time.now(), member(0).stand(id_of(5), question)), Learnt::learnt);
     versions.push_back(joiner.version());
   }
   EXPECT_EQ(versions, (std::vector<uint64_t>{3, 5, 6}));

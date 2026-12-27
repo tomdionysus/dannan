@@ -129,6 +129,10 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     }
   }
 
+  // How long a heartbeat's question waits for its answer: a lost one leaves time for another before the
+  // lease runs out.
+  milliseconds patience() const DANNAN_REQUIRES(_gate) { return std::min(ports.round, std::max(heartbeat(), _view->list.settings.fence / 2)); }
+
   // One question at a time to each node; one wanted meanwhile is asked when the answer is in.
   void ask(const NodeId& node) DANNAN_REQUIRES(_gate) {
     const auto [asking, begun] = _asking.try_emplace(node, false);
@@ -137,9 +141,11 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
       return;
     }
     const ChainQuestion question = ports.member->question();
-    ports.call(node, net::message::chain_question, encode_question(question), ports.round,
-               [self = shared_from_this(), node, question](std::optional<Bytes> payload, const std::string&) {
-                 self->post([node, question, payload = std::move(payload)](Core& core) DANNAN_REQUIRES(core._gate) { core.answered(node, question, payload); });
+    const contract::TimePoint sent = ports.member->now();
+    ports.call(node, net::message::chain_question, encode_question(question), patience(),
+               [self = shared_from_this(), node, question, sent](std::optional<Bytes> payload, const std::string&) {
+                 self->post([node, question, sent, payload = std::move(payload)](Core& core)
+                                DANNAN_REQUIRES(core._gate) { core.answered(node, question, sent, payload); });
                });
   }
 
@@ -152,7 +158,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     }
   }
 
-  void answered(const NodeId& node, const ChainQuestion& question, const std::optional<Bytes>& payload) DANNAN_REQUIRES(_gate) {
+  void answered(const NodeId& node, const ChainQuestion& question, contract::TimePoint sent, const std::optional<Bytes>& payload) DANNAN_REQUIRES(_gate) {
     const auto asking = _asking.find(node);
     const bool again = asking->second;
     _asking.erase(asking);
@@ -161,7 +167,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     bool more = false;
     if (standing) {
       tell_heard(node);
-      const Learnt came = ports.member->heard(node, question, *standing);
+      const Learnt came = ports.member->heard(node, question, sent, *standing);
       if (came == Learnt::chains_differ) tell_differs(node);
       more = came == Learnt::learnt && standing->holds > ports.member->view()->version;
       look(!more);
@@ -438,17 +444,19 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
 
   void fetch(const std::shared_ptr<const Fetch>& fetching) DANNAN_REQUIRES(_gate) {
     const ChainQuestion question = ports.member->question(fetching->founding);
+    const contract::TimePoint sent = ports.member->now();
     ports.call(fetching->node, net::message::chain_question, encode_question(question), ports.round,
-               [self = shared_from_this(), fetching, question](std::optional<Bytes> payload, const std::string&) {
-                 self->post([fetching, question, payload = std::move(payload)](Core& core)
-                                DANNAN_REQUIRES(core._gate) { core.fetched(fetching, question, payload); },
+               [self = shared_from_this(), fetching, question, sent](std::optional<Bytes> payload, const std::string&) {
+                 self->post([fetching, question, sent, payload = std::move(payload)](Core& core)
+                                DANNAN_REQUIRES(core._gate) { core.fetched(fetching, question, sent, payload); },
                             [fetching] { fetching->end(std::nullopt); });
                });
   }
-  void fetched(const std::shared_ptr<const Fetch>& fetching, const ChainQuestion& question, const std::optional<Bytes>& payload) DANNAN_REQUIRES(_gate) {
+  void fetched(const std::shared_ptr<const Fetch>& fetching, const ChainQuestion& question, contract::TimePoint sent, const std::optional<Bytes>& payload)
+      DANNAN_REQUIRES(_gate) {
     const std::optional<ChainStanding> standing = standing_in(payload);
     if (!standing) return fetching->end(std::nullopt);
-    const Learnt came = ports.member->heard(fetching->node, question, *standing);
+    const Learnt came = ports.member->heard(fetching->node, question, sent, *standing);
     const bool more = came == Learnt::learnt && standing->holds > ports.member->view()->version;
     look(!more);
     if (more) return fetch(fetching);

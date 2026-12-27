@@ -38,6 +38,9 @@ struct DANNAN_API Ports {
   status::LogSink& log;
   /// Cryptography and random bytes.
   const crypto::Suite& crypto;
+  /// Steady time that counts the time the machine was suspended, for the lease on the list
+  /// (contract::BootTimeSource).
+  const contract::TimeSource& boot_time;
 };
 
 }  // namespace dannan

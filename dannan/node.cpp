@@ -726,6 +726,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _suite(ports.crypto),
       _files(ports.files),
       _steady(&ports.time),
+      _boot_time(&ports.boot_time),
       _wall(&ports.wall),
       _environment(ports.environment),
       _log(std::shared_ptr<void>(), &ports.log),
@@ -1299,7 +1300,7 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   _chain_log->open(fresh).or_throw();
   // Its own list says which incarnation it has since; a node that holds none begins at 1.
   constexpr uint64_t incarnation = 1;
-  _chain_member = std::make_unique<cluster::ChainMember>(*_chain_log, *_steady, _identity.id, incarnation, _identity.durability_epoch, true);
+  _chain_member = std::make_unique<cluster::ChainMember>(*_chain_log, *_boot_time, _identity.id, incarnation, _identity.durability_epoch, true);
 
   const contract::Schedule schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { return after(wait, std::move(task)); };
   cluster::ChainDriver::Ports driver;

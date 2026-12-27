@@ -36,10 +36,14 @@ const Retired* ChainView::retired(const NodeId& node) const {
 }
 
 ChainMember::ChainMember(ChainLog& log, const contract::TimeSource& time, const NodeId& self, uint64_t incarnation, const NodeId& epoch, bool may_vote)
-    : _time(time), _self(self), _incarnation(incarnation), _epoch(epoch), _log(log), _may_vote(may_vote), _learnt_at(time.now()) {
+    : _time(time), _self(self), _incarnation(incarnation), _epoch(epoch), _log(log), _may_vote(may_vote), _learnt_at(time.now()), _fence(self) {
   contract::Lock lock(_mutex);
   for (const Bytes& record : _log.chain().above(0)) _reader.take(record);
-  show();
+  {
+    contract::Lock view(_view_mutex);
+    _fence.set_may_vote(may_vote);
+  }
+  show(_learnt_at);
 }
 
 std::shared_ptr<const ChainView> ChainMember::view() const {
@@ -47,7 +51,17 @@ std::shared_ptr<const ChainView> ChainMember::view() const {
   return _view;
 }
 
-void ChainMember::show() {
+std::optional<contract::TimePoint> ChainMember::leased_until() const {
+  contract::Lock lock(_view_mutex);
+  return _fence.until(_time.now());
+}
+
+bool ChainMember::voted() const {
+  const StepState& step = _log.step();
+  return step.out_of == _log.chain().version() && step.accepted.has_value();
+}
+
+void ChainMember::show(contract::TimePoint now) {
   const Chain& chain = _log.chain();
   auto view = std::make_shared<ChainView>();
   view->founding = chain.founding().value_or(RecordHash{});
@@ -59,7 +73,17 @@ void ChainMember::show() {
   view->incarnation = _incarnation;
   if (const Member* const seat = view->list.find(_self)) view->incarnation = std::max(_incarnation, seat->incarnation);
   if (const Retired* const last = view->retired(_self)) view->incarnation = std::max(_incarnation, last->incarnation);
+  std::optional<Fence::Seat> held;
+  if (const Member* const seat = view->list.find(_self); view->seated && seat->incarnation == view->incarnation)
+    held = Fence::Seat{.version = view->version, .incarnation = seat->incarnation, .voters = voters_of(view->list), .fence = view->list.settings.fence};
+  const bool out = voted();
   contract::Lock lock(_view_mutex);
+  if (view->unread)
+    _fence.superseded(now);
+  else if (held)
+    _fence.seated(std::move(*held), out, now);
+  else
+    _fence.unseated();
   _view = std::move(view);
 }
 
@@ -78,11 +102,17 @@ StepAnswer ChainMember::answer(const StepAsk& ask) {
   StepState next = _log.step();
   StepAnswer answer = answer_step(_log.chain(), next, ask, _may_vote && seated());
   _counter = std::max(_counter, ask.ballot.counter);
-  if (answer.keep && !_log.keep(next).ok()) {
+  if (!answer.keep) return answer;
+  const contract::TimePoint before = _time.now();
+  if (!_log.keep(next).ok()) {
     StepAnswer none;
     none.said = StepSaid::may_not_vote;
     none.holds = answer.holds;
     return none;
+  }
+  if (voted()) {
+    contract::Lock view(_view_mutex);
+    _fence.voted_out(_log.chain().version(), before);
   }
   return answer;
 }
@@ -90,6 +120,8 @@ StepAnswer ChainMember::answer(const StepAsk& ask) {
 void ChainMember::set_may_vote(bool may_vote) {
   contract::Lock lock(_mutex);
   _may_vote = may_vote;
+  contract::Lock view(_view_mutex);
+  _fence.set_may_vote(may_vote);
 }
 
 Learnt ChainMember::learn(std::span<const Bytes> records, const RecordHash& founding) {
@@ -142,7 +174,7 @@ Learnt ChainMember::take_records(std::span<const Bytes> records, const RecordHas
   if (_log.chain().version() != before) {
     _learnt_at = _time.now();
     _acknowledged.clear();
-    show();
+    show(_learnt_at);
     // What was held already, after what was new, does not make it less.
     if (came == Learnt::nothing_new) came = Learnt::learnt;
   }
@@ -163,8 +195,7 @@ ChainStanding ChainMember::stand(const NodeId& from, const ChainQuestion& questi
   standing.holds = chain.version();
   standing.hash = *chain.hash_at(chain.version());
   if (standing.founding != question.founding) return standing;
-  const StepState& step = _log.step();
-  standing.voted = step.out_of == chain.version() && step.accepted.has_value();
+  standing.voted = voted();
   const Member* seat = _reader.unread() ? nullptr : _reader.list().find(from);
   standing.acknowledges = !standing.voted && _may_vote && seated() && seat != nullptr && seat->incarnation == question.incarnation;
   // Above the newest here there is nothing to hold against the asker's.
@@ -174,14 +205,17 @@ ChainStanding ChainMember::stand(const NodeId& from, const ChainQuestion& questi
   return standing;
 }
 
-Learnt ChainMember::heard(const NodeId& from, const ChainQuestion& asked, const ChainStanding& standing) {
+Learnt ChainMember::heard(const NodeId& from, const ChainQuestion& asked, contract::TimePoint sent, const ChainStanding& standing) {
   contract::Lock lock(_mutex);
   if (standing.founding != asked.founding) return Learnt::other_founding;
   if (standing.differs) return Learnt::chains_differ;
   const Learnt came = take_records(standing.records, asked.founding);
   const Chain& chain = _log.chain();
   if (const auto held = chain.hash_at(standing.holds); held && *held != standing.hash) return Learnt::chains_differ;
-  if (standing.acknowledges && standing.holds == chain.version()) _acknowledged.insert(from);
+  if (!standing.acknowledges) return came;
+  if (standing.holds == chain.version()) _acknowledged.insert(from);
+  contract::Lock view(_view_mutex);
+  _fence.acknowledged(from, standing.holds, asked.incarnation, sent);
   return came;
 }
 
