@@ -463,6 +463,74 @@ TEST(ServedGate, ASpaceNewToARestoredNodeIsNamedOnlyOnceTheRestIsBack) {
   EXPECT_TRUE(dagda->ready());
 }
 
+// A node restored from a copy whose record names hearth and dagda, serving hearth alone when it took the agreed
+// sequence back. What it promised in every other space is lost all the same.
+struct Adopted : Fakes {
+  Adopted() {
+    kept = record_of(1, {"hearth", "dagda"});
+    ServedGate gate(ports());
+    const auto hearth = gate.wrap("hearth", store_of(*this));
+    gate.start();
+    settle();
+    read(done_with(3));
+    recovered("hearth", committed());
+    EXPECT_TRUE(hearth->ready());
+  }
+  // Serves `space` on a gate that has read its sequence, and expects it held until it has recovered.
+  void recovers_first(ServedGate& gate, const std::string& space) {
+    EXPECT_FALSE(gate.fresh(space)) << "it may have been served here since the copy was made";
+    const auto store = gate.wrap(space, store_of(*this));
+    settle();
+    EXPECT_FALSE(store->ready()) << "it votes against promises it has forgotten";
+    ASSERT_EQ(recoveries.size(), 1u);
+    EXPECT_TRUE(raises.empty()) << "it was named before it recovered";
+    recovered(space, committed());
+    if (!raises.empty()) raise(done_with(raises.front().first));
+    EXPECT_TRUE(store->ready());
+  }
+};
+
+TEST(ServedGate, ASpaceServedAfterTheRestoreWasTakenBackRecoversBeforeItVotes) {
+  Fakes fakes;
+  fakes.kept = record_of(1, {"hearth", "dagda"});
+  ServedGate gate(fakes.ports());
+  const auto hearth = gate.wrap("hearth", store_of(fakes));
+  gate.start();
+  fakes.settle();
+  fakes.read(done_with(3));
+  fakes.recovered("hearth", committed());
+  ASSERT_TRUE(hearth->ready());
+  const auto dagda = gate.wrap("dagda", store_of(fakes));
+  fakes.settle();
+  EXPECT_FALSE(dagda->ready()) << "it votes against promises it has forgotten";
+  ASSERT_EQ(fakes.recoveries.size(), 1u);
+  EXPECT_TRUE(hearth->ready());
+  fakes.recovered("dagda", committed());
+  if (!fakes.raises.empty()) fakes.raise(done_with(fakes.raises.front().first));
+  EXPECT_TRUE(dagda->ready());
+}
+
+TEST(ServedGate, ARestartDoesNotForgetWhichSpacesTheRestoreLeftBehind) {
+  Adopted fakes;
+  ServedGate gate(fakes.ports());
+  const auto hearth = gate.wrap("hearth", store_of(fakes));
+  gate.start();
+  fakes.settle();
+  fakes.read(done_with(3));
+  EXPECT_TRUE(hearth->ready()) << "it recovered before the restart";
+  fakes.recovers_first(gate, "dagda");
+}
+
+// Served here after the copy was made, so the restored record does not name it.
+TEST(ServedGate, ASpaceTheRestoredRecordLacksIsNotTakenForANewOne) {
+  Adopted fakes;
+  ServedGate gate(fakes.ports());
+  gate.start();
+  fakes.settle();
+  fakes.read(done_with(3));
+  fakes.recovers_first(gate, "mimir");
+}
+
 TEST(ServedGate, WithNoRecordNothingIsHeldBack) {
   Fakes fakes;
   ServedGate gate(fakes.ports());
