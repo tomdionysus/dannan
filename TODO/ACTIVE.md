@@ -44,11 +44,10 @@ everything below.
 - **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
   release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
 - **The order, accepted by the coordinating session:**
-  1. Step 1, the deciding half (feature/deciding-half): its two breaks and the recovery rule's break were red where meant
-     (4b has the rule); named run 32 of 32. Its whole suite: 3302 passed, 1 failed (build/decidingall-suite.log), the fast path's
-     red test, whose mend (c) that branch lacked. Develop is merged in since (d007122c, pushed), and the whole suite is RUNNING on it
-     (build/deciding-run.sh, claim deciding3, build/deciding3-suite.log). It does not land before the
-     founding that keeps older nodes out (item 6).
+  1. Step 1, the deciding half (feature/deciding-half): its breaks were red where meant, and its whole suite was GREEN with
+     (g6) and mend (c), 3334 of 3334 at d007122c (build/deciding3-suite.log). Develop with (p1) is merged in since (6622fa87,
+     pushed; 4b), NOT BUILT: next its named tests (`CatchUp.*:Recovery.*:DecidingHalf.*`), their red, and the whole suite. It
+     does not land before the founding that keeps older nodes out (item 6).
   2. (g6), the slow heal after a short split: LANDED, 5c3ff092 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. Hosted CI is green to b4975e3c, mend (c) included.
@@ -65,22 +64,9 @@ everything below.
      `NodeSettings.BackgroundWorksShares*`, `AdminDannanRoutes.SharesSay*`, `Registers.AReadTravels*`, that node test, and
      `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`; then the whole suite, develop as one squash, and
      the coordinating session told that its two conditions' tests ran, the flood's red included.
-  4b. Lone-genesis recovery, (p1): LANDED, bd474f1c (COMPLETED.md); Dagda told. OWED TO STEP 1, before it lands: `Attempt::needed()` for a node
-     catching up assumes a majority decides. Where half of an even set with its first member decides, a wiped
-     first member of two cannot learn from its peer what it decided alone. RULE ACCEPTED (the coordinating session, as
-     reviewer, 2026-12-26; it tells the maintainer as information, and says before step 1 lands if he wants it otherwise): a recovery finishes only when the members that have not answered, itself
-     included, could not be a deciding half: `!deciding_half(set, set less those that answered)`. So the first of two never
-     finishes by itself and says why, the second recovers from the first, the first of four needs all three, another of four
-     needs the first and one more, odd sets are unchanged. WRITTEN on `feature/deciding-half` (565bb0fd the two tests
-     `DecidingHalf.TheFirstOfTwoNeverRecoversByItself` and `DecidingHalf.TheSecondOfTwoRecoversFromTheFirst`, then the
-     rule in `SlotPager::enough()`, the header, the changelog's NOTICE and docs/upgrading.md); its first run: 32 of 32 named
-     PASSED, and the break failed exactly `TheFirstOfTwoNeverRecoversByItself` (31 of 32), as meant. Its whole suite is item 1's. DEVELOP NOW HOLDS (p1): when it is merged in,
-     the loss would turn silent unless: the catching-up read (`Attempt::needed()`, `catching_up()`, which count by majority)
-     commits on `may_block(the others that answered)`; `SlotPager::enough()` keeps this branch's rule; `CatchUp.*`
-     are restated by that rule; and (p1)'s tests of a wiped node of two wipe the SECOND member. Look also at
-     `RecoverOptions{.alone}` in a set whose only member is this node. Later the design's new incarnation, re-formed set
-     and loss mark (4.7, 4.8) take its place. FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided write may be on
-     one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
+  4b. Lone-genesis recovery, (p1): LANDED, bd474f1c (COMPLETED.md); Dagda told. Joined with step 1's rule in 6622fa87
+     (Decisions, "A catching-up read under the deciding half"). FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided
+     write may be on one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
   5. The administrators kept by the cluster: `UserStore`, records and `judge()`, `ClusterAdministrators`, the seed, break-glass
      and the routes. Worktree build/wt-users, feature/user-store. ALL WRITTEN, documented (73e41ddd: docs/guide/admin.md, "The
      cluster's administrators"; docs/upgrading.md; the changelog). WHOLE SUITE GREEN with develop merged in, 3416 of 3416
@@ -206,12 +192,12 @@ everything below.
   (`SimClusterList.*`, in the queued run); the act's operator's route;
   see the joining build and its tests red by breaks (the act's `joining` port is the joiner's now, so a route may call the act);
   silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27): WRITTEN, 49ad89fe, three tests, not yet compiled.
-  IN HAND: the operator's loopback route (Decisions). Written with its tests, and the node opens it (feature/list-chain 28224a2d;
-  `node_operator_test.cpp`, suite `NodeOperator.*`: a real node founded over its loopback port by whoever reads its key); of these
-  only the desk is in the RUNNING build (build/chain-run.sh, build/named-chain2.log). Next, in order: the library's reading of
-  the key and port from a state directory (one place for the file names, used by the node, the tool and a host's command); the
-  tool `dannan-operator` (acts, found-here, run a host's act) with its man page; the operator's `join`; the guide; CHANGELOG;
-  then the build, and break rounds for the route's files added to build/chain-breaks.sh.
+  WRITTEN too, not compiled (feature/list-chain 44138a12, pushed): the operator's route and its opening by the node, the
+  reading of its key and port from a state directory (`operator_files`), and the tool `dannan-operator` (found-here, acts,
+  run). The second build of the branch (build/named-chain2.log, before these) stopped on nine compile faults, all in the test
+  files. NEXT, in order: mend those; the tool's man page (its build rule names it already) and its resolver, which must
+  not need a name server; build with `NodeOperator.*` and the IoC check named; the tool's and `operator_files`' tests; break rounds for the
+  route's files added to build/chain-breaks.sh; the guide; CHANGELOG; the operator's `join`.
   The found act, joining, silence and operator route decisions are ALL ACCEPTED (the coordinating session, 2026-12-27),
   with these conditions, OWED before step 2 lands:
   - the two tests asked for are written, each to be seen red: `ClusterFoundAct.WhereTheTimePassesWhilePeersAreAskedNothingIsFounded`
@@ -1776,6 +1762,17 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A catching-up read under the deciding half (2026-12-27, the maintainer's rule R1 to R6 applied; the recovery rule itself
+  accepted by the coordinating session 2026-12-26).** The read commits once the OTHERS that answered may decide without the
+  node that is catching up. Reason: any two parts that may decide share a member, so those others meet every part that
+  decided, whether or not the node was in it. So the second of two recovers from the first, the first of four needs all three
+  others, another of four the first and one more, and odd sets are unchanged. A node that may decide by itself, the first of
+  two or one alone, is refused at once, as no other can tell what it decided; `Attempt::needed()` is gone.
+- **The operator's command is a program of its own, `dannan-operator` (2026-12-27).** `dannan-admin` writes configuration and
+  `dannan-custody` works on a stopped node; this one alone speaks to a running one. An act once sent whose answer is
+  missing, unreadable or unproven is `timed_out`, never a refusal: a program that took the port must not be able to say that
+  nothing happened. Exits: 0 done, 1 refused or could not be asked, 2 usage, 3 the end not known.
 
 - **A restored node's record says so for good (2026-12-27, mine, accepted by the coordinating session):** `restored` in
   `identity::ServedSpaces`, set when the node takes back the agreed sequence, when the record keeps only the names that
