@@ -48,9 +48,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
     has a route is placed at once, with the lock let go). Told to the coordinating session.
   - The first ten's parts: 965 of 965 on one Pi core. With all fourteen, the WHOLE suite runs now (claim tidy-suite; build/tidy-suite-run.log).
   - RUNNING: that suite (claim tidy-suite, one core), and the clang compile (claim clang-develop, from 19:27Z; build/clang-tidy-tree.log).
-  - LEFT: those two; the new tree at zero, `encoding/case_fold.cpp` included (its table is generated first, as the step does; build/tidy-run.sh);
-    the step seen red with the roster keeper's old signature; docs target; land as one squash commit; read the hosted job's time (the job's
-    limit is 60 on four hosted cores; split it if it does not fit, the whole tree at least on main).
+  - WAITS for two cores on any machine (claim tidy-step; build/tidy-step-run.log): `tools/ci.sh tidy` itself, whole tree, twice: as it is (zero,
+    `encoding/case_fold.cpp` included), then with the roster keeper's old signature put in on the remote copy (red; the coordinating session's
+    condition for landing, 2026-12-27).
+  - LEFT: those three; docs target; land as one squash commit; read the hosted job's time (the job's limit is 60 on four hosted cores; split it
+    if it does not fit, the whole tree at least on main).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
 - **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
