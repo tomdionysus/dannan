@@ -76,6 +76,14 @@ everything below.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
   by a retire, as now). Its 5's rest needs our 4; its 8 our 2 and 6; its 9 our 2 and 9; its 10 our 5 and 6; its 11 our 2
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
+- **Dagda's two asks on the memory ledger (2026-12-27), read against the code, not begun:** (1) A REAL FAULT, by reading, no test yet:
+  `RetainedMemoryLedger::ceiling()` counts only the floors, so durable loader or speculative bytes above what `available_locked()` ever allows them
+  (outside control's and foreground's reserves, and for speculative loader's too) wait to the deadline, or for ever without one, though the header
+  promises an empty answer at once; `try_acquire_or_notify()` keeps its retry in the same way. The mend: the ceiling says what
+  `available_locked()` says (the larger of that budget and the class's own floor; reassembly and reclaimable bytes, idle buffers excepted, as now),
+  red first, for each class and owner. After step 2. A reason of its own, a count of refusals and a ceiling to read are new API: asked of
+  the coordinating session, for the maintainer. (2) NOT A HOLE: a cancel wakes the wait already (set the flag, then `Budget::wake()`), and it counts once;
+  a host checks its largest unit at start with `Budget::declare()`. Only the three ends counted apart would be new: asked with the rest.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), now in the text of
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop as said at the top.
