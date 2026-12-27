@@ -133,17 +133,19 @@ void Answer::abandon() noexcept {
 }
 
 RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, const contract::TimeSource* time,
-                                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads)
+                                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads,
+                                   const sched::Shares* shares)
     : RequestScheduler(
           std::move(routes), limits,
           [handler = std::move(handler)](const membership::NodeRecord& peer, sched::FrameType frame, Message request, Answer&) {
             return handler(peer, frame, request);
           },
-          time, std::move(log), memory, threads) {}
+          time, std::move(log), memory, threads, shares) {}
 
 RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, const contract::TimeSource* time,
-                                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads)
-    : _routes(std::move(routes)), _limits(limits), _handler(std::move(handler)), _memory(memory), _time(time), _log(std::move(log), "net") {
+                                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads,
+                                   const sched::Shares* shares)
+    : _routes(std::move(routes)), _limits(limits), _handler(std::move(handler)), _memory(memory), _time(time), _log(std::move(log), "net"), _shares(shares) {
   if (_limits.foreground_data_reserve >= _limits.data_workers) throw std::invalid_argument("the foreground reserve must leave DATA workers for other work");
   for (size_t i = 0; i < _limits.fast_control_workers; ++i)
     _workers.emplace_back(
@@ -447,6 +449,21 @@ void RequestScheduler::ordered_loop(std::stop_token) {
 
 bool RequestScheduler::data_ready_locked() const { return !_foreground.empty() || !_read_ahead.empty() || !_loader.empty() || !_speculative.empty(); }
 
+RequestScheduler::Queue RequestScheduler::choose_data(bool lower_may_run) {
+  const sched::FairTurns::Waiting waiting{0, _foreground.empty() && _read_ahead.empty() ? 0u : 1u, _loader.empty() ? 0u : 1u, _speculative.empty() ? 0u : 1u};
+  const auto due = lower_may_run ? _turns.next(waiting) : std::nullopt;
+  const auto which = due                    ? queue_for(sched::frame_for(*due))
+                     : !_foreground.empty() ? Queue::foreground
+                     : !_read_ahead.empty() ? Queue::read_ahead
+                     : !_loader.empty()     ? Queue::loader
+                                            : Queue::speculative;
+  const auto work = which == Queue::loader        ? sched::WorkClass::loader
+                    : which == Queue::speculative ? sched::WorkClass::speculative
+                                                  : sched::WorkClass::foreground;
+  _turns.spent(work, 1, waiting, sched::shares_now(_shares));
+  return which;
+}
+
 void RequestScheduler::data_loop(std::stop_token) {
   status::ThreadCpuReporter cpu("net-rpc-data-worker", _limits.cpu_report_every, _log, *_time, status::thread_cpu_ns, _limits.thread_cpu);
   const auto lower_limit = _limits.data_workers - _limits.foreground_data_reserve;
@@ -460,11 +477,8 @@ void RequestScheduler::data_loop(std::stop_token) {
         return _nonforeground_active < lower_limit && (!_read_ahead.empty() || !_loader.empty() || !_speculative.empty());
       });
       if (_stopping) return;
-      Queue which;
-      if (!_foreground.empty()) {
-        which = Queue::foreground;
-      } else {
-        which = !_read_ahead.empty() ? Queue::read_ahead : !_loader.empty() ? Queue::loader : Queue::speculative;
+      const auto which = choose_data(_nonforeground_active < lower_limit);
+      if (which != Queue::foreground) {
         ++_nonforeground_active;
         nonforeground = true;
       }

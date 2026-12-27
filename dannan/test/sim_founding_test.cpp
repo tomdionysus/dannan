@@ -308,7 +308,7 @@ struct Holders {
     out.self = self;
     out.slots = slots;
     out.call = [this](const identity::NodeId& to, net::MessageType type, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
-                      std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
+                      sched::WorkClass, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
       asked.push_back(to);
       const auto answer = answers.find(to);
       if (type != net::message::found_fetch || answer == answers.end()) return world.after(1, [done] { done(std::nullopt, "no answer"); });

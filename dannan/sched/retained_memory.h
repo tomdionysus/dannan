@@ -25,6 +25,7 @@
 #include "dannan/contract/thread_safety.h"
 #include "dannan/export.h"
 #include "dannan/sched/class_waits.h"
+#include "dannan/sched/shares.h"
 #include "dannan/sched/work.h"
 
 namespace dannan::sched {
@@ -67,6 +68,10 @@ struct DANNAN_API RetainedMemoryStats {
   uint64_t loader_reserve_bytes = 0;
   /// Inbound reassembly's own reserve.
   uint64_t reassembly_reserve_bytes = 0;
+  /// Kept for loader now, as set_floors() last had it (0.16.0): the floor in force, after any lowering.
+  uint64_t loader_floor_bytes = 0;
+  /// Kept for speculative work now, likewise (0.16.0).
+  uint64_t speculative_floor_bytes = 0;
   /// Held now.
   uint64_t used_bytes = 0;
   /// The most held at once since the ledger was made.
@@ -117,7 +122,9 @@ struct DANNAN_API RetainedMemoryStats {
 /// reserve both, so bulk transfers can never leave the control lane without room to read its
 /// heads, leases and calls (law 1).
 /// Reclaimable memory may borrow idle headroom only with a shed callback, which a higher class that
-/// would otherwise wait calls before waiting. Thread-safe.
+/// would otherwise wait calls before waiting. The buffer pool's idle buffers (reclaimable, as
+/// MemoryOwner::transfer_buffers) are shed for a waiter of any class, and keep out of foreground's and
+/// loader's reserves as durable bytes do (0.16.0). Thread-safe.
 class DANNAN_API RetainedMemoryLedger {
   /// @cond internal
   struct Anchor;
@@ -202,9 +209,32 @@ class DANNAN_API RetainedMemoryLedger {
   /// Never waits and never blocks a thread (0.14.0): a lease if `bytes` may be held now and no
   /// waiter ahead holds it back; if not, `retry` is kept and called once, after the next release,
   /// when a waiter leaves, or when the ledger stops, on that thread and outside the ledger's lock. It must not block: post the
-  /// retry to the holder's own executor. Refused at once, keeping nothing, for what could never
+  /// retry to the holder's own executor. Before the retry is kept, what may be shed for this class is (0.16.0): those
+  /// callbacks run here, on the caller's thread, so call this under no lock that a shed callback takes. Refused at once, keeping nothing, for what could never
   /// be held.
   Attempt try_acquire_or_notify(WorkClass, MemoryOwner, uint64_t bytes, std::function<void()> retry);
+  /// Sets the bytes kept for loader and for speculative work (0.16.0, law 2's reserved share): foreground
+  /// stops short of what either has not yet taken of its floor, and each may hold up to its floor while
+  /// foreground is full or waits. Reclaimable bytes do not count towards a floor, and one admission larger
+  /// than what is left of it waits as any other does. A data lane's reassembly (MemoryOwner::bulk_frame) still
+  /// leaves the reassembly reserve first (law 1). 0 and 0, as a ledger begins: none kept. Waiters look again.
+  /// @throws std::invalid_argument unless both fit beside the control, foreground and reassembly reserves.
+  void set_floors(uint64_t loader_bytes, uint64_t speculative_bytes);
+  /// A floor in bytes for each background class.
+  struct Floors {
+    /// Loader's.
+    uint64_t loader = 0;
+    /// Speculative's.
+    uint64_t speculative = 0;
+  };
+  /// The floors `shares` come to: each its share of what the control, foreground and reassembly reserves leave,
+  /// both made smaller in proportion where they would leave foreground no room for `foreground_least` bytes at
+  /// once, so that no rise in a share has a large message refused for good. A ledger that could not hold that
+  /// much anyway gives it no heed. Never waits.
+  /// @throws std::invalid_argument for shares of more than the whole.
+  Floors floors(const BackgroundShares& shares, uint64_t foreground_least = 0) const;
+  /// set_floors() from floors() (0.16.0, a node's Shares).
+  void set_shares(const BackgroundShares& shares, uint64_t foreground_least = 0);
   /// Ownership of work already acknowledged, reconstructed at recovery. Never refused; an overcommit
   /// blocks new admissions until it drains.
   Lease restore(WorkClass, MemoryOwner, uint64_t bytes);
@@ -236,8 +266,14 @@ class DANNAN_API RetainedMemoryLedger {
   };
 
   static constexpr size_t index(WorkClass work) noexcept { return static_cast<size_t>(work); }
-  // The most `owner` may ever hold in `work`.
-  uint64_t ceiling(WorkClass, MemoryOwner) const noexcept;
+  // What `owner`'s bytes outside control may fill, every class's together.
+  uint64_t room(MemoryOwner) const noexcept;
+  // The most `owner` may ever hold in `work`, at the floors as they are.
+  uint64_t ceiling(WorkClass, MemoryOwner) const noexcept DANNAN_REQUIRES(_mutex);
+  // Whether `bytes` more stay within `work`'s own floor.
+  bool within_floor_locked(WorkClass, uint64_t bytes) const noexcept DANNAN_REQUIRES(_mutex);
+  // What the lower classes other than `work` have not yet taken of their floors.
+  uint64_t kept_from_locked(WorkClass, bool reclaimable) const noexcept DANNAN_REQUIRES(_mutex);
   // Takes the retries waiting on a release, to call outside the lock.
   std::vector<std::function<void()>> take_retries_locked() DANNAN_REQUIRES(_mutex);
   static void run(std::vector<std::function<void()>>& retries) noexcept;
@@ -260,8 +296,12 @@ class DANNAN_API RetainedMemoryLedger {
   uint64_t _next_id DANNAN_GUARDED_BY(_mutex) = 1;
   uint64_t _used DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _reclaimable DANNAN_GUARDED_BY(_mutex) = 0;
+  // Of the reclaimable, the buffer pool's idle buffers.
+  uint64_t _idle_buffers DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _lower_durable DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _speculative_durable DANNAN_GUARDED_BY(_mutex) = 0;
+  uint64_t _loader_floor DANNAN_GUARDED_BY(_mutex) = 0;
+  uint64_t _speculative_floor DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _peak DANNAN_GUARDED_BY(_mutex) = 0;
   std::map<MemoryOwner, uint64_t> _owner_bytes DANNAN_GUARDED_BY(_mutex);
   contract::NameTable _owner_names DANNAN_GUARDED_BY(_mutex);

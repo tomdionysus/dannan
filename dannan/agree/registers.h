@@ -213,8 +213,10 @@ class DANNAN_API Registers {
   /// @throws std::invalid_argument for a facade without a separator or a prefix that does not hold it, whose names may be in
   ///   several slots, and for a prefix longer than a name may be.
   void read_prefix(Bytes prefix, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
-  /// A strict read of `name`: only what a majority holds; a minority side is refused.
-  void read(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+  /// A strict read of `name`: only what a majority holds; a minority side is refused. `as` (0.16.0): the class its calls
+  /// travel and are answered in; a sweep's reads go as loader or speculative.
+  void read(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+            sched::WorkClass as = sched::WorkClass::control);
   /// Deletes `name` (Agreement::forget).
   void forget(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// Deletes `name` only if it holds no value (0.16.0): a name cleared, and written again by another before
