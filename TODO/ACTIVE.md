@@ -118,7 +118,7 @@ everything below.
   Three red tests WRITTEN, not built, on feature/served-recover-deadline (0486b06e), beside (s1):
   `ServedGate.ASpaceServedAfterTheRestoreWasTakenBackRecoversBeforeItVotes`, `.ARestartDoesNotForgetWhichSpacesTheRestoreLeftBehind`,
   `.ASpaceTheRestoredRecordLacksIsNotTakenForANewOne`. MEND WRITTEN there (ACCEPTED by the coordinating session, red first;
-  decision under Decisions). RUNNING: build/served-run.sh, seven breaks then green (build/served-break-*.log, served-green.log).
+  decision under Decisions). RUNNING since 02:07Z: build/served-run.sh, seven breaks then green (build/served-break-*.log, served-green.log).
   NEXT: whole suite, one squash. Hosted CI on 5c3ff092 was red in its docs job alone (a link in founding.md), mended in 922f97b7;
   tell the coordinating session how that run ends. The docs target (build/docs-on.sh) runs before any landing that touches docs.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
@@ -215,8 +215,9 @@ everything below.
   (build/chain-run.sh, build/named-chain2.log), after two compile errors in the desk, mended (a shadowing alias, a byte-vector key).
   The found act, joining, silence and operator route decisions are ALL ACCEPTED (the coordinating session, 2026-12-27),
   with these conditions, OWED before step 2 lands:
-  - a test that a deadline passed while the found act asks its peers never writes afterwards, and one that a joiner whose peers hold
-    two foundings logs both by name;
+  - the two tests asked for are written, each to be seen red: `ClusterFoundAct.WhereTheTimePassesWhilePeersAreAskedNothingIsFounded`
+    and `ClusterJoin.BetweenTwoFoundingsItChoosesNeitherAndNamesBothOnce`. The break rounds for all of step 2 are written, not
+    run: `build/chain-breaks.sh <ip> <tree>`, each round with the tests it is meant to redden; run it once the build is green;
   - the notice time equal to `dead_after` stays the default only if THE GATE measures it on the build machines under load (a paused
     node, a loaded node) with no false retire; the figure is recorded;
   - the operator docs say that the operator is whoever can read the 0600 key in the state directory, where there is no custody.
@@ -1796,6 +1797,11 @@ once they are on apt.
     directory, mode 0600. Both are of the Suite's identity algorithm (ML-DSA-65 as shipped), not Ed25519 as the design's 3.12
     says: one path, and post-quantum is not weakened for brevity. The design's words are corrected with this. Either way the
     operator is whoever can read the node's key.
+  - Still to be written, as decided 2026-12-27: `cluster/operator_route.{h,cpp}`, the HTTP adapter (a GET gives the challenge, a POST
+    runs an act; the bodies are the desk's wire forms, and every answer the desk gives goes out as 200, since its fault is
+    inside what is signed); `cluster/operator_caller.{h,cpp}`, `cluster::Operator` over `http::Requester`, with the wire forms of
+    `Found` and `Acted`. The caller believes no answer whose signature does not verify: once an act was sent, that is `timed_out`
+    (its end is not known), never a refusal. Reason: a process that took the port must not be able to say "nothing happened".
   - Dannan's own acts and the hosts' are registered alike; `acts` lists them, to the operator only. Those acts of
     `cluster::Operator` that later steps build answer `not_found` by name until then; no release falls between.
 - **The founding at each start, for a kind that keeps nothing on disk (2026-12-27, this session's; written).** R27's
