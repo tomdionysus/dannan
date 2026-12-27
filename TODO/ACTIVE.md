@@ -38,16 +38,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **Develop was red at 357414ac on x86-64 alone; the mend is 7075ae8b, its hosted run 52153804385 IN PROGRESS** (build/ci-7075ae8b.log).
   Cause and gates in COMPLETED.md. NOTHING ELSE LANDS BEFORE IT IS GREEN; its end is reported to the coordinating session.
-- **The use-after-move gate (build/wt-tidy, feature/use-after-move, 9920983b, local, NOT BUILT; plan accepted by the coordinating
-  session, 2026-12-27):** one change of its own, after develop is green: the places clang-tidy names are rewritten so a move and its use
-  are plainly on separate paths (no suppression), and hosted CI gets a job for `bugprone-use-after-move` alone, starting at zero.
-  - Whole tree running on one core (claim tidy-whole, build/tidy-whole.log; remote log /root/dannan-tidy/tidy-whole.log). At 227 of 328 sources
-    eight hits beyond the roster keeper, each read, none a fault: cluster_administrators.cpp:213, sign_on.cpp:395 and :396,
-    agreement.cpp:478, file_store.cpp:191, scheduler.cpp:285, paths.cpp:1565, command.cpp:305. All eight are rewritten in 9920983b.
-  - LEFT: read the run's later hits, report them and rewrite them; `encoding/case_fold.cpp` was not checked (the tidy tree lacks its generated
-    table: build that target first, in the CI step too); a `tidy` step in tools/ci.sh and a job in ci.yml (packages clang-tidy); its cost
-    hosted is not measured (about 85 minutes on one Pi core; if too long, split over jobs or changed files, the whole tree at
-    least on main); tidy at zero; the tests of each file touched, clang compile, docs; land.
+- **The use-after-move gate (build/wt-tidy, feature/use-after-move, ebb66d9f, pushed; plan accepted by the coordinating session,
+  2026-12-27):** one change of its own, after develop is green. WRITTEN: the places clang-tidy names, rewritten so a move and its use are plainly
+  on separate paths; the `tidy` step in tools/ci.sh (any hit fails it) and its job in ci.yml; docs/building.md; CHANGELOG.
+  - The tree as it was, 263 of 328 sources read: ten hits beyond the roster keeper, none a fault, all rewritten. Eight are in
+    cluster_administrators.cpp, sign_on.cpp (two), agreement.cpp, file_store.cpp, scheduler.cpp, paths.cpp and command.cpp; two are in
+    net_session_test.cpp, which reads a refused call's payload on purpose. Still running (claim tidy-whole, build/tidy-whole.log).
+  - Tests of the touched parts running on one core (claim use-after-move, build/use-after-move-run.log).
+  - LEFT: later hits; the new tree at zero, `encoding/case_fold.cpp` included (its table is generated first, as the step does); the step seen
+    red with the roster keeper's old signature; clang compile; docs; land; read the hosted job's time (one Pi core: about 85 minutes; the
+    job's limit is 60 on four hosted cores; split it if it does not fit, the whole tree at least on main).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
 - **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
@@ -93,10 +93,15 @@ everything below.
   STILL OPEN: 763045 bytes on the relay's control circuit in about 22 s in one test, heartbeat 100 ms. The question itself is small; the
   signed member records are a guess, not shown. Measure before landing (one relay test with each request's type and size logged on
   the remote copy, in `RequestScheduler`'s run of a job); if they are the asking's, it costs too much.
-  RUNNING: every round of build/chain-breaks.sh on two cores (claim chain-breaks; build/chain-breaks-out.log, red names in
-  build/chain-red.txt). fa1 is read: exactly its five, `WhereTheTimePassesWhilePeersAreAskedNothingIsFounded` among them.
-  NEXT, in order: read the rounds against what each is meant to red (the script says it), `ClusterJoin.BetweenTwoFoundings...` in jo3 and jo4
-  above all; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
+  RUNNING: every round of build/chain-breaks.sh on two cores (claim chain-breaks; build/chain-breaks-out.log). `python3 build/rounds-check.py`
+  holds each round against its meant tests. Read as far as ba2: both tests that had to be seen red have been (fa1; jo3 and jo4). Owed after
+  the run, in rounds of their own, as the break and not the code was wrong:
+  - si4, ja1 and le3 did not compile (a name left unused): give the name a use.
+  - `FewerThanADecidingHalfMarkNobody` and `OfAPairTheSecondDoesNothing...` are held by two rules, the watch's and the chain's: break
+    `may_decide` itself (deciding.h). `ANodeFoundedMeanwhileStopsAsking` likewise: break `ended()` and `wanted()` in join.cpp together.
+  - `AFirstMemberThatSlept...` stays green without the rule that a node's own absence is not the others' silence. Likely reason, not shown: the
+    second's answer comes before the mark is judged again. A test where the second answers late is owed, red without the rule.
+  NEXT, in order: the rounds' end and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
