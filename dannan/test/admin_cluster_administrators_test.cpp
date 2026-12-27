@@ -430,7 +430,8 @@ TEST_F(AdminCluster, AnEditOfOneChangedMeanwhileElsewhereIsAConflictAndIsReadAga
   const auto held = node->now().in_force.administrators.at(0);
   auto edited = user("alice");
   edited.subject = "by another node";
-  // It has reached the store, and this node has not read it yet.
+  // It has reached the store, and this node has not been told: only the change that fails can have it read again.
+  store.quiet = true;
   store.arrive({UserWrite::put(held.key, admin::records::value_of(edited))});
   admin::AdministratorEdit change;
   change.subject = "by this node";

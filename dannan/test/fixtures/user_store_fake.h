@@ -32,6 +32,8 @@ class HeldUserStore final : public admin::UserStore {
   std::optional<contract::Fault> broken;
   // When set, every read fails with it, and changes are made all the same.
   std::optional<contract::Fault> unread;
+  // When set, the copy changes and its watchers are not told.
+  bool quiet = false;
   int reads = 0;
   int changes = 0;
 
@@ -139,6 +141,7 @@ class HeldUserStore final : public admin::UserStore {
   }
 
   void tell() {
+    if (quiet) return;
     for (const auto& watcher : _watchers)
       boost::asio::post(watcher.executor, [live = watcher.live, changed = watcher.changed] {
         if (*live) changed();
