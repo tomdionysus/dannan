@@ -59,7 +59,8 @@ everything below.
      in COMPLETED.md. Hosted CI is green to 96bd7fc8, mend (c) included.
   4. (g5), the reserved shares (build/wt-shares, feature/fair-shares, 71e28ffe): written. All 18 rounds of breaks came out
      red (build/shares-break-<round>.log, 42 names in build/shares-red.txt). All 42 owed are among them.
-     NEXT: develop merged in (13 files changed on both sides); the whole suite; one squash; the coordinating session told that its two conditions' tests ran.
+     Joined with develop (88fd3762, pushed); docs target green. Its whole suite is running (build/shares-whole-run.log).
+     NEXT: one squash; the coordinating session told that its two conditions' tests ran.
   4b. Lone-genesis recovery, (p1): LANDED, f84d4f5f (COMPLETED.md); Dagda told. Joined with step 1's rule in 15b6537d
      (Decisions, "A catching-up read under the deciding half"). FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided
      write may be on one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
@@ -88,20 +89,23 @@ everything below.
   gate and the administrators together) and main (80c2d952) are going. Follow both to the end.
 - **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole (0e3241a0):** the chain, the found act, joining, silence, standing
   down, the operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and
-  CHANGELOG. An earlier state of it ran (build/chain-mend-run.log): 449 PASSED, 5 FAILED. Causes:
-  - `SimClusterList`, three tests: `Node::start` returns early on a supplied schedule (the simulation), before it starts the chain
-    driver, the joiner, the silence watch and the leaving, or founds at start. The fault is in the node. Mend: one helper that
-    starts the list's parts, called on both paths.
-  - `Node.AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability`: not a fault. The branch carries step 1's rule,
-    under which the first of two commits alone, and an older copy of the test. The mended test is on feature/deciding-half:
-    merge that branch in.
-  - `ClusterSilence.AfterAStopNothingIsAskedAnsweredOrProposed`: not settled. The test stops two of three watches; the third
-    may be what still asks.
-  The whole of it is building (build/chain-back-run.log, remote tree wt-chain3), without these mends: the three simulation
-  failures will show there again. NEXT, in order: the mends above, and a run with them; build/chain-breaks.sh, no round of which
-  has run (ma1 to ma14 are the lost disk's); the docs target; the two tests that must be seen red
-  (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`, `ClusterJoin.BetweenTwoFoundings...`); develop merged in; the
-  coordinating session told of the join's, the coming back's and the lost disk's decisions.
+  CHANGELOG. An earlier state of it ran (build/chain-mend-run.log): 449 PASSED, 5 FAILED, all five explained:
+  - `SimClusterList`, three tests: a fault in the node. On a supplied schedule (the simulation) `Node::start` returned before it
+    started the chain driver, the joiner, the silence watch and the leaving. Mended: `Node::start_list()`, called on both paths.
+  - `Node.AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability`: an older copy of the test beside step 1's rule.
+    feature/deciding-half, with the mended test, is merged in.
+  - `ClusterSilence.AfterAStopNothingIsAskedAnsweredOrProposed`: the test counted the questions of the third node, whose own watch
+    still ran. It now counts only the two stopped.
+  Joined with step 1 and develop (d2b03556, pushed); docs target green. Its whole suite is running (build/chain-whole-run.log,
+  remote tree wt-chain3). NEXT, in order: read it and mend; build/chain-breaks.sh, no round of which has run (ma1 to ma14 are the
+  lost disk's); the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
+  `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's
+  decisions.
+- **(u1), the unfounded node's retry lines:** develop already says each wait once, and again when its reason changes, and names the
+  unfounded state (`Shared::unserved`), with tests of its own. So the branch is not merged whole. What it has beyond develop is one
+  simulation test (sim_founding_test.cpp) and a paragraph of docs/guide/founding.md: carry those two onto develop, then tell its host.
+- **(c1), the acceptor's clock:** joined with develop on feature/acceptor-clock, not built since. NEXT: `RegistersTxn.*`, the docs
+  target, one squash, its host told.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
