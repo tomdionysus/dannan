@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "dannan/export.h"
@@ -297,6 +298,10 @@ struct DANNAN_API Accept {
   /// otherwise taken, and the floor raised to it. A plain change's only, and carried with raise_stamp.
   std::optional<uint64_t> stamp{};
 };
+
+/// Why a fast accept is refused where its last ballot is not the last held: that acceptor missed a commit, or another
+/// proposer has been there. The proposer knows it by this text and goes the full way next (0.16.0).
+inline constexpr std::string_view fast_path_behind = "the fast path's last ballot is not the last here";
 
 // Refused; or, for an accept whose deltas this acceptor could not take (its state not at a
 // delta's base, or the store's own check), the names it needs whole, by their index in the

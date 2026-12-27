@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <boost/asio/post.hpp>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <memory>
@@ -436,6 +437,30 @@ TEST(SimNodes, ACleanSplitIsSeenFromBothSidesAndHealed) {
     const auto heal_at = world.now_ms() + 1000;
     world.after(1000, [&] { nodes.network().heal(); });
     ASSERT_TRUE(world.run_until([&] { return world.now_ms() >= heal_at && everyone_knows_everyone(nodes); }, 2'000'000));
+  }
+}
+
+// (g6), Ilmarinen's report: a split longer than dead_after but far shorter than the exchange budget,
+// then a heal. Exchanges sent into the split are lost, never failed; that must not hold the cluster
+// apart for the budget. Once healed, every node knows every other within dead_after.
+TEST(SimNodes, ASplitShorterThanTheExchangeBudgetHealsWithinDeadAfter) {
+  for (uint64_t seed = 1; seed <= 10; ++seed) {
+    SCOPED_TRACE("seed " + std::to_string(seed));
+
+    World world(seed);
+    SimNodes nodes(world, 3);
+    ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
+    const auto settled = world.now_ms() + 1000;
+    ASSERT_TRUE(world.run_until([&] { return world.now_ms() >= settled; }, 2'000'000));
+    nodes.network().partition({{0}, {1, 2}});
+    const auto heal_at = world.now_ms() + 2700;
+    world.after(2700, [&] { nodes.network().heal(); });
+    ASSERT_TRUE(world.run_until([&] { return world.now_ms() >= heal_at; }, 2'000'000));
+    ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
+    const auto took = world.now_ms() - heal_at;
+    std::printf("split-heal seed %llu: everyone knew everyone %llu ms after the heal\n", static_cast<unsigned long long>(seed),
+                static_cast<unsigned long long>(took));
+    EXPECT_LE(took, nodes.network().dead_after_ms);
   }
 }
 

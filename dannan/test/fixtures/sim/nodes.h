@@ -162,6 +162,17 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
   bool _serving = false;
   bool _calling = true;
   std::set<identity::NodeId> _routes;
+  // A call waiting on a peer's route: closing the route fails it, as a session's close does.
+  struct Waiting {
+    std::shared_ptr<bool> over;
+    std::function<void(const std::string&)> end;
+  };
+  std::map<identity::NodeId, std::vector<Waiting>> _waiting;
+  void wait_on(const identity::NodeId& peer, Waiting call) {
+    auto& calls = _waiting[peer];
+    std::erase_if(calls, [](const Waiting& each) { return *each.over; });
+    calls.push_back(std::move(call));
+  }
   // When each peer was last heard from, in the world's time: a route closes only on silence.
   std::map<identity::NodeId, uint64_t> _heard_at;
   // This node's record per peer, as each session's handshake carried it (sent_as()).
@@ -185,6 +196,9 @@ class SimNetwork {
   // How long a ping may go unanswered before its route is closed, as the real client's health pass
   // closes a route whose probe misses its deadline: the nodes' dead_after.
   uint64_t dead_after_ms = 2000;
+  // A call to a peer with no route dials first: a dial that has not connected by then fails its call, as the real client's
+  // connect_timeout does (the nodes').
+  uint64_t connect_timeout_ms = 1000;
   // Every link's byte rate: a message's leg takes its size over this rate on top of its drawn delay, and a call's no-progress
   // watch starts once its request is sent, as the real client counts idleness from the last byte moved. Zero: no rate, a
   // message of any size takes only its delay, and a seed replays as before. Links share nothing: two messages on one link
@@ -425,13 +439,31 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
   };
   // Unknown, or lost on the way: its no-progress deadline ends it, or the caller's.
   if (!to) return handle;
+  const auto peer = network.id_at(*to);
+  const Waiting waiting{once, [once, executor, done](const std::string& why) {
+                          if (*once) return;
+                          *once = true;
+                          boost::asio::post(executor, [done, why] { done({std::nullopt, why, {}}); });
+                        }};
+  auto connected = std::make_shared<bool>(_routes.contains(peer));
+  if (*connected)
+    wait_on(peer, waiting);
+  else
+    network.world().after(network.connect_timeout_ms, [connected, waiting] {
+      if (!*connected) waiting.end("connect timed out");
+    });
   // The session's record is taken when a message first arrives, as a handshake is made on connecting: one lost on the way makes no session.
   const auto sent = local();
   const int copies = network.copies();
   for (int copy = 0; copy < copies; ++copy) {
-    std::function<void()> arrive = [&network, from, to = *to, sent, type, payload, frame, executor, done, once, self, progress, moving] {
+    std::function<void()> arrive = [&network, from, to = *to, sent, type, payload, frame, executor, done, once, self, progress, moving, connected, waiting,
+                                    peer] {
       const auto server = network.at(to);
       if (!server || !server->serving()) return;
+      if (!*connected && !network.blocked(to, from)) {
+        *connected = true;
+        if (const auto dialler = self.lock()) dialler->wait_on(peer, waiting);
+      }
       // Its bytes went out, as the real client counts them.
       moving.note();
       const auto origin = self.lock();
@@ -543,8 +575,13 @@ inline size_t SimTransport::broadcast_notify(const net::Message& message, sched:
   return sent;
 }
 
-inline void SimTransport::close_route(const identity::NodeId& peer, net::Lane, const std::string&) {
+inline void SimTransport::close_route(const identity::NodeId& peer, net::Lane, const std::string& why) {
   _routes.erase(peer);
+  if (const auto found = _waiting.find(peer); found != _waiting.end()) {
+    const auto calls = std::move(found->second);
+    _waiting.erase(found);
+    for (const auto& call : calls) call.end("peer channel closed: " + why);
+  }
   if (const auto index = _network.index_of(peer)) _sent_as.erase(*index);
 }
 

@@ -3718,7 +3718,9 @@ TEST(CatchUp, ItCommitsOnSizeLessAMajorityPlusOneOfTheOthersAndOddSetsAreUnchang
   for (const auto& [size, need] : needed) {
     const auto set = first(size);
     // A set of odd size needs a majority of the set from the others, as before 0.16.0.
-    if (size % 2) EXPECT_EQ(need, set.majority()) << size;
+    if (size % 2) {
+      EXPECT_EQ(need, set.majority()) << size;
+    }
     Acceptors acceptors;
     acceptors.founders = set;
     ASSERT_EQ(written(acceptors, set, node(2), ballot(1, 2), put("v")).phase(), Attempt::Phase::committed) << size;
@@ -3738,7 +3740,7 @@ TEST(CatchUp, ItCommitsOnSizeLessAMajorityPlusOneOfTheOthersAndOddSetsAreUnchang
 }
 
 TEST(CatchUp, MoreOthersRefusingThanItCanSpareEndsIt) {
-  for (const uint8_t size : {2, 4}) {
+  for (const auto size : std::initializer_list<uint8_t>{2, 4}) {
     const auto set = first(size);
     Acceptors acceptors;
     acceptors.founders = set;
@@ -3757,7 +3759,7 @@ TEST(CatchUp, MoreOthersRefusingThanItCanSpareEndsIt) {
 }
 
 TEST(CatchUp, ACompetitorBelowIsRefusedAboveSeesTheReadAndAboveDuringItWins) {
-  for (const uint8_t size : {2, 3, 4}) {
+  for (const auto size : std::initializer_list<uint8_t>{2, 3, 4}) {
     const auto set = first(size);
     const auto need = size - set.majority() + 1u;
     Acceptors acceptors;
@@ -3785,7 +3787,7 @@ TEST(CatchUp, ACompetitorBelowIsRefusedAboveSeesTheReadAndAboveDuringItWins) {
       EXPECT_EQ(text(*above.values()[0]), "v") << size << " mask " << mask;
     }
   }
-  for (const uint8_t size : {2, 3, 4}) {
+  for (const auto size : std::initializer_list<uint8_t>{2, 3, 4}) {
     const auto set = first(size);
     const auto need = size - set.majority() + 1u;
     Acceptors acceptors;

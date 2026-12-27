@@ -4,6 +4,34 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A restored node recovers by those that answer, a lone one on its operator's word (2026-12-27)
+
+One squash onto develop, bd474f1c, from feature/lone-genesis-recover (ca07fe60). Its message holds the invariant.
+- What: a node whose agreement store was lost never counts itself in its catching-up read, so a set of two recovers from its
+  one peer; a node with nobody to ask recovers only on `RecoverOptions{.alone}` or `cluster.agree.recover_alone`; the mark
+  `state/roster-kept`, durable before the roster store's first keep, tells a lost store from a new one; a recovering node's
+  proposal is marked, founding passes over it, and it founds nothing.
+- Gate: whole suite 3336 of 3336 with develop merged in (build/lone-merged.log), 3335 of 3335 before; reds seen, and three
+  breaks red where meant.
+
+## The simulated network ends the calls of a route closed on silence (2026-12-27)
+
+One squash onto develop, 5c3ff092, from feature/split-heal-time (a87c7fd8). Tests only.
+- What: the slow heal after a short split, (g6), was the simulator's: it left the calls waiting on a closed route to hang for
+  the 30 s exchange budget. The real client ends them at once, and has a test for it now.
+- Gate: whole suite 3315 of 3315 (build/g6-suite.log) before develop was merged in, then the simulator tests 197 of 197
+  (build/g6-merged.log). Heals: 27.3 to 27.5 s without the mend, 567 to 594 ms with it, at ten seeds.
+- Not done: no whole suite was run here on this and the recovery together; hosted CI on 5c3ff092 is the first.
+
+## A replica the fast path left behind is brought up (2026-12-27)
+
+One squash onto develop, 665f64b3, from feature/fast-path-behind (673185cf).
+- What: a replica that refuses a fast accept because it is behind sends the next change of those names the full way.
+- How old: the test is red on develop without the mend at every seed with three replicas, so the fault is not of the
+  deciding half. It is a known fault of the 0.15 line, and has no 0.15 patch: the next release carries the mend.
+- Gate: whole suite 3314 of 3314 (build/behindall-suite.log); 102 of 102 named; three breaks, each red on that test.
+
+
 ## The admin kit's short spread, and a page under a base (2026-12-26)
 
 Two squashes onto develop, a9d56ab1 from feature/admin-spread (73838a4d) and 3a79792a from feature/page-base (0e07cb2c).

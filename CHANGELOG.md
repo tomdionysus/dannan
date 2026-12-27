@@ -1,5 +1,11 @@
 # Unreleased
 
+- FIX, a replica that missed a commit was left behind by the fast path. A node that changes the same names again and
+  again goes one round, on the base its last commit left; a replica that had missed one commit refused every such base
+  while the others committed without it, so it stayed at its old value, and its set one replica short, until something
+  else prepared those names. A replica that answers that it is behind now sends the next change of those names the full
+  way, which brings it up, and the one after is one round again. A replica that is merely down, or takes no votes,
+  costs nothing. Nothing committed was lost. Nothing in the API or on the wire changes.
 - The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
   values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
   record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can
