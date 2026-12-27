@@ -47,8 +47,6 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 **THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
 exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
 everything below.
-- **Pushed:** develop and the six live feature branches match on both remotes, main and the tags too. The older
-  branches are below.
 - **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
   release with the whole line. The reserved shares it waited for have landed; it still waits for steps 1 to 9 and the gate.
 - **The order, accepted by the coordinating session:**
@@ -59,15 +57,10 @@ everything below.
      is the other order. Both orders green, 15 of 15 (build/roster-order-run.log); with the wrong order
      forced that test alone fails, 14 of 15 (roster-order-break.log). Its breaks are red where meant (eight). It lands only after the founding that keeps
      older nodes out (item 6).
-  2. (g6), the slow heal after a short split: LANDED, d812f818 (COMPLETED.md); Ilmarinen told the cause.
-  3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, 52085748 and 0650a806, with their gate
-     in COMPLETED.md. Hosted CI is green to 96bd7fc8, mend (c) included.
-  4. (g5), the reserved shares: LANDED, d1c79a57 (COMPLETED.md).
-  4b. Lone-genesis recovery, (p1): LANDED, f84d4f5f (COMPLETED.md); Dagda told. Joined with step 1's rule in 15b6537d
-     (Decisions, "A catching-up read under the deciding half"). FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided
-     write may be on one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
-  5. The administrators kept by the cluster: LANDED, 0b4bde6e (COMPLETED.md). Starting a seed by name is the operator's loopback route,
-     with step 2.
+  2 to 5. LANDED, each in COMPLETED.md: (g6), the admin spread and page base, (g5), (p1), the administrators kept by the cluster, (c1)
+     and (u1). Starting a seed by name is the operator's loopback route, with step 2.
+     FOR THE UPGRADE NOTES, with step 1: against 0.15, with two nodes a decided write may be on one disk until the second has
+     it; a host that must have both asks for a spread of two (R7, R9).
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were
@@ -81,39 +74,28 @@ everything below.
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), now in the text of
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
-- **A replica the fast path left behind:** LANDED on develop, 34bf882b (COMPLETED.md). Merged into
-  feature/deciding-half (de9c4e1c), where the test now runs forty seeds, half with two replicas and half with three; its run
-  there is the running suite above. The rest of step 1's
-  mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
 - **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop as said at the top.
-- **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole (0e3241a0):** the chain, the found act, joining, silence, standing
-  down, the operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and
-  CHANGELOG. An earlier state of it ran (build/chain-mend-run.log): 449 PASSED, 5 FAILED, all five explained:
-  - `SimClusterList`, three tests: a fault in the node. On a supplied schedule (the simulation) `Node::start` returned before it
-    started the chain driver, the joiner, the silence watch and the leaving. Mended: `Node::start_list()`, called on both paths.
-  - `Node.AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability`: an older copy of the test beside step 1's rule.
-    feature/deciding-half, with the mended test, is merged in.
-  - `ClusterSilence.AfterAStopNothingIsAskedAnsweredOrProposed`: the test counted the questions of the third node, whose own watch
-    still ran. It now counts only the two stopped.
-  Joined with step 1 and develop, docs target green, and four compiler warnings in its tests mended (a8aca699; none of it joined with
-  the reserved shares or develop's clang mend yet). Its whole suite: 3700 of 3710, ten red. 1645c9c4 holds the mends, pushed, NOT RUN:
+- **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole:** the chain, the found act, joining, silence, standing down, the
+  operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and CHANGELOG.
+  bf539867, pushed: develop is merged in to a4af5fb3 (the reserved shares, the clang mend, (c1) and (u1)). THAT TREE HAS NOT RUN. The last whole
+  suite, at a8aca699: 3700 of 3710, ten red, all explained:
   - Two were faults in the tests, mended and since green.
-  - Eight are `LevelZero` tests of relayed circuits (seven then, another in the next run). CAUSE: the joiner. It asks its peers'
-    foundings every heartbeat, so two nodes that meet only through a relay have a CONTROL circuit of their own; with the joiner not
-    started, all of the family passed (build/chain-relay-break.log). A founded member asks the others too, so such a circuit is
-    normal from this step on: the tests now count DATA circuits and DATA ends alone (`data_circuits`, `data_ends`).
-    STILL OPEN: 763045 bytes on that circuit in about 22 s in one test. Measure what they are before landing; if they are the
-    asking's, it costs too much.
-  - One is a fault in the code, whose first mend (118fb2af) did not hold, two tests red (build/chain-relay-run.log): a member that lost
-    its disk never acknowledges the version, no step is sent before a deciding half has, so it was never asked for the vote it would
-    have refused. `note_vote` in the chain driver now reads it from the member's standing, `ChainStanding::acknowledges` and `voted`; the step's own
-    refusal still counts, with a test of its own. The named tests wait for cores (build/chain-vote-run.log, then -break.log without
-    `note_vote`).
-  NEXT, in order: read that run; the `LevelZero` family again; build/chain-breaks.sh, no round of which has run, though every pattern matches the code
-  (build/breaks-check.py asks that; ma1 to ma14 are the
-  lost disk's); the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
-  `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's
-  decisions.
+  - Eight were `LevelZero` tests of relayed circuits. A joiner, or a founded member's driver, asks its peers every heartbeat, so two
+    nodes that meet only through a relay have a CONTROL circuit of their own; without the joiner the family passed
+    (build/chain-relay-break.log). The tests count DATA circuits and ends alone now; that is not run with the joiner.
+  - One was a fault in the code: a member that lost its disk never acknowledges the version, and no step is sent before a deciding half
+    has, so it was never asked for the vote it would have refused, and the change ended without naming it. `note_vote` in the chain
+    driver reads it from the member's standing; the step's own refusal still counts. Three tests, a member that may vote again among them.
+  STILL OPEN: 763045 bytes on that control circuit in about 22 s in one test, heartbeat 100 ms. The question itself is small; the
+  signed member records are a guess, not shown. Measure before landing (one relay test with each request's type and size logged on
+  the remote copy, in `RequestScheduler`'s run of a job); if they are the asking's, it costs too much.
+  RUNNING: the driver, join, leaving and silence tests, then the same without `note_vote`, queued for two cores
+  (build/chain-vote-run.log, -break.log; claim chain-vote).
+  NEXT, in order: read that run; the `LevelZero` family with the measurement; build/chain-breaks.sh, no round of which has run, though
+  all 144 patterns match the code (build/breaks-check.py; dr3 and dr4 are the vote's, ma1 to ma14 the lost disk's); the two tests that must be seen red
+  (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`, rounds fa1; `ClusterJoin.BetweenTwoFoundings...`, rounds jo3 and jo4); the clang
+  compile; docs target; the whole suite; the coordinating session told of the join's, the coming back's, the lost disk's and the
+  may-not-vote decisions; land.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
@@ -1754,6 +1736,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A member that answers but may not vote is named among the silent (2026-12-27, on feature/list-chain; to be told with step 2).** Read from its
+  standing: same founding, same version, neither acknowledging nor voted. Reason: no step is sent before a deciding half has
+  acknowledged, so its refusal of a step would never be heard, and a change would end `timed_out` with nobody named. A member that
+  acknowledges again is taken off.
 
 - **Every branch is compiled whole with clang and the warning gate on a Pi before it lands (2026-12-27).** Reason: gcc has neither
   the thread-safety analysis nor clang's -Wshadow check of structured bindings and captures, so two faults reached develop with a green gcc
