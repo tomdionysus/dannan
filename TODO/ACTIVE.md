@@ -55,15 +55,16 @@ everything below.
   1. Step 1, the deciding half (feature/deciding-half): joined with (p1) in 15b6537d, 3358 PASSED and ONE FAILED,
      `Node.AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer` (timed out at 30 s). LIKELY CAUSE, by reading, not
      yet proven: the test's ids are random, and when the node that lost its directory is the first of the two the new rule
-     rightly refuses its recovery from its peer. NEXT: fix the order in that test (the lower id to A), add the other order as
-     a test of its own (held back, saying why), each shown by a forced order. Its breaks are red where meant (eight). It does not land before that is green for a reason that can be named, nor before
+     rightly refuses its recovery from its peer. WRITTEN, not committed (build/wt-deciding):
+     the order is fixed in that test, and `Node.TheFirstOfTwoThatLostItsRosterDirectoryIsHeldBackAndSaysWhy` is the other
+     order. Running with the forced wrong order after it (build/roster-order-run.log, roster-order-break.log). Its breaks are red where meant (eight). It does not land before that is green for a reason that can be named, nor before
      the founding that keeps older nodes out (item 6).
   2. (g6), the slow heal after a short split: LANDED, d812f818 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, 52085748 and 0650a806, with their gate
      in COMPLETED.md. Hosted CI is green to 96bd7fc8, mend (c) included.
   4. (g5), the reserved shares (build/wt-shares, feature/fair-shares, 71e28ffe): written. All 18 rounds of breaks came out
-     red (build/shares-break-<round>.log, 42 names in build/shares-red.txt). NEXT: compare those names with the tests owed a
-     red; develop merged in; the whole suite; one squash; the coordinating session told that its two conditions' tests ran.
+     red (build/shares-break-<round>.log, 42 names in build/shares-red.txt). All 42 owed are among them.
+     NEXT: develop merged in (13 files changed on both sides); the whole suite; one squash; the coordinating session told that its two conditions' tests ran.
   4b. Lone-genesis recovery, (p1): LANDED, f84d4f5f (COMPLETED.md); Dagda told. Joined with step 1's rule in 15b6537d
      (Decisions, "A catching-up read under the deciding half"). FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided
      write may be on one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
@@ -99,8 +100,10 @@ everything below.
   `ClusterChainDriver.AMemberBehindIsBroughtUpByBeingAsked`, `ClusterChainDriver.ANodeThatHoldsNothingFetchesTheChainPartAfterPart`,
   `ClusterJoin.AfterARestartItAsksTheFoundingItAskedBefore` (perhaps the test: the first of a pair can now decide alone), and
   `NodeOperator.WhoeverReadsTheNodesKeyFoundsItOverItsLoopbackPort` calls an empty `std::function`. LIKELY CAUSE of the last, by reading:
-  `NodeConfig::schedule` is empty on an ordinary node, and `open_chain` and `open_operator_desk` hand it on; they are to be
-  given `Node::after`, as the gate and the roster driver are. Standing down is begun, not built.
+  `NodeConfig::schedule` is empty on an ordinary node, and `open_chain` and `open_operator_desk` handed it on. WRITTEN, not committed
+  (build/wt-chain): both are given `Node::after`; the three tests are mended in the tests (one change came while an unanswered
+  question was still out; five changes alike in every byte are one record; a pair's first member decides alone, so three are
+  founded). The run is build/chain-mend-run.log. Standing down is begun, not built.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
