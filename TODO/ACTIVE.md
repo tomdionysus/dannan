@@ -46,8 +46,8 @@ everything below.
 - **The order, accepted by the coordinating session:**
   1. Step 1, the deciding half (feature/deciding-half): its breaks were red where meant, and its whole suite was GREEN with
      (g6) and mend (c), 3334 of 3334 at d007122c (build/deciding3-suite.log). Develop with (p1) is merged in since (6622fa87,
-     pushed; 4b), NOT BUILT: next its named tests (`CatchUp.*:Recovery.*:DecidingHalf.*`), their red, and the whole suite. It
-     does not land before the founding that keeps older nodes out (item 6).
+     pushed; 4b), its whole suite and then the read's rule broken RUNNING
+     since 02:35Z (build/deciding4-run.sh, build/deciding4-suite.log and -break.log). It does not land before the founding that keeps older nodes out (item 6).
   2. (g6), the slow heal after a short split: LANDED, 5c3ff092 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. Hosted CI is green to b4975e3c, mend (c) included.
@@ -192,12 +192,12 @@ everything below.
   (`SimClusterList.*`, in the queued run); the act's operator's route;
   see the joining build and its tests red by breaks (the act's `joining` port is the joiner's now, so a route may call the act);
   silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27): WRITTEN, 49ad89fe, three tests, not yet compiled.
-  WRITTEN too, not compiled (feature/list-chain 44138a12, pushed): the operator's route and its opening by the node, the
-  reading of its key and port from a state directory (`operator_files`), and the tool `dannan-operator` (found-here, acts,
-  run). The second build of the branch (build/named-chain2.log, before these) stopped on nine compile faults, all in the test
-  files. NEXT, in order: mend those; the tool's man page (its build rule names it already) and its resolver, which must
-  not need a name server; build with `NodeOperator.*` and the IoC check named; the tool's and `operator_files`' tests; break rounds for the
-  route's files added to build/chain-breaks.sh; the guide; CHANGELOG; the operator's `join`.
+  WRITTEN too, BUILDING since 02:45Z (feature/list-chain 65efdb40, pushed; build/chain-run.sh, build/named-chain3.log): the
+  operator's route and its opening by the node, the reading of its key and port from a state directory (`operator_files`),
+  the tool `dannan-operator` (found-here, acts, run) with its man page and tests, and the mends of nine compile faults that
+  stopped the build before it, all in the test files. NEXT, in order: read that build; break rounds for the route's files,
+  `operator_files` and the tool added to build/chain-breaks.sh, then all its rounds; the guide (the operator is whoever can
+  read the key); CHANGELOG; the operator's `join`.
   The found act, joining, silence and operator route decisions are ALL ACCEPTED (the coordinating session, 2026-12-27),
   with these conditions, OWED before step 2 lands:
   - the two tests asked for are written, each to be seen red: `ClusterFoundAct.WhereTheTimePassesWhilePeersAreAskedNothingIsFounded`
