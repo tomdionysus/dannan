@@ -44,6 +44,8 @@ struct DANNAN_API ChangeCame {
     may_not_propose,
     /// The change wanted would not read back from its record (encode_change): nothing was made.
     not_a_change,
+    /// With this setting a lease could outlast the guard (Settings::fence_holds): nothing was made.
+    breaks_the_fence,
     /// The driver was stopped.
     stopped,
   };

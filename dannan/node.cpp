@@ -1347,6 +1347,7 @@ void Node::open_chain(const agree::Agreement::Call& call) {
     // Long enough for a host to place its hold first.
     settings.notice = _config.dead_after;
     settings.automatic_retire = true;
+    cluster::set_fence_defaults(settings);
     return settings;
   };
   act.joining = [this] { return _joiner->asked().has_value(); };

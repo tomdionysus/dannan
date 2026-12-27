@@ -444,6 +444,47 @@ TEST_F(ClusterChainDriver, AChangeThatWouldNotReadBackIsRefusedAndTheNextGoesOn)
   EXPECT_EQ((*good)->version, 2u);
 }
 
+TEST_F(ClusterChainDriver, ASettingThatWouldLetALeaseOutlastTheGuardIsRefusedAndTheNextGoesOn) {
+  found(1);
+  start();
+  const auto too_long = change(0, SettingChange{SettingName::fence, 100});
+  const auto guard = change(0, SettingChange{SettingName::guard, 300});
+  world.run(heartbeat * 3);
+  ASSERT_TRUE(too_long->has_value() && guard->has_value());
+  EXPECT_EQ((*too_long)->how, How::breaks_the_fence);
+  EXPECT_EQ((*too_long)->version, 1u);
+  EXPECT_FALSE((*too_long)->may_yet_be);
+  EXPECT_EQ((*guard)->how, How::chosen);
+  const auto dead = change(0, SettingChange{SettingName::dead_after, 1000});
+  world.run(heartbeat * 3);
+  const auto fits = change(0, SettingChange{SettingName::fence, 100});
+  world.run(heartbeat * 3);
+  ASSERT_TRUE(dead->has_value() && fits->has_value());
+  EXPECT_EQ((*fits)->how, How::chosen);
+  EXPECT_EQ(view(0).list.settings.fence, milliseconds(100));
+  // The other side of the rule: what stands is judged with it.
+  const auto shorter = change(0, SettingChange{SettingName::guard, 100});
+  world.run(heartbeat * 3);
+  ASSERT_TRUE(shorter->has_value());
+  EXPECT_EQ((*shorter)->how, How::breaks_the_fence);
+}
+
+// Else a list founded with such figures could never be mended a setting at a time.
+TEST_F(ClusterChainDriver, AListWhoseFenceDoesNotHoldMayBeMendedASettingAtATime) {
+  fence = heartbeat;
+  found(1);
+  ASSERT_FALSE(view(0).list.settings.fence_holds());
+  start();
+  const auto guard = change(0, SettingChange{SettingName::guard, 300});
+  world.run(heartbeat * 3);
+  const auto dead = change(0, SettingChange{SettingName::dead_after, 1000});
+  world.run(heartbeat * 3);
+  ASSERT_TRUE(guard->has_value() && dead->has_value());
+  EXPECT_EQ((*guard)->how, How::chosen);
+  EXPECT_EQ((*dead)->how, How::chosen);
+  EXPECT_TRUE(view(0).list.settings.fence_holds());
+}
+
 TEST_F(ClusterChainDriver, ANodeThatHoldsNothingFetchesTheChainPartAfterPart) {
   found(1, 1);
   start();

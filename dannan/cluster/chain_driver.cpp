@@ -258,6 +258,15 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     _jobs.erase(job);
   }
 
+  // The proposer's rule alone: such a record already accepted somewhere is completed like any other.
+  bool breaks_the_fence(const ListChange& change) const DANNAN_REQUIRES(_gate) {
+    const auto* setting = std::get_if<SettingChange>(&change);
+    if (setting == nullptr) return false;
+    Settings settings = _view->list.settings;
+    const bool held = settings.fence_holds();
+    return put_setting(settings, *setting) && held && !settings.fence_holds();
+  }
+
   // Begins the next attempt, where one is wanted and may begin. Called whenever either may have changed.
   void turn() DANNAN_REQUIRES(_gate) {
     if (_active || _jobs.empty()) return;
@@ -272,8 +281,11 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
         job.change = job.wanted(*_view);
         job.judged = _view->version;
       }
-      if (job.change) return false;
-      finish(job, {.how = ChangeCame::How::not_called_for, .version = _view->version, .may_yet_be = false, .silent = {}});
+      const bool breaks = job.change && breaks_the_fence(job.change->change);
+      if (job.change && !breaks) return false;
+      finish(
+          job,
+          {.how = breaks ? ChangeCame::How::breaks_the_fence : ChangeCame::How::not_called_for, .version = _view->version, .may_yet_be = false, .silent = {}});
       return true;
     });
     if (_jobs.empty() || _resting != 0) return;
