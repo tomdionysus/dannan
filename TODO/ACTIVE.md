@@ -104,7 +104,8 @@ everything below.
   accounted for: 3232 messages of one pair, 565078 bytes of payload and 60 a message of framing. The member exchange 51.7 per cent (a
   reply of 913 bytes each beat), telemetry 20.5, THE LIST'S ASKING 14.3, revocations 7.2, pings 6.3. Step 2 added only the asking: about 558
   bytes a beat for a pair, both ways together, so about 220 bytes a second at the fence's founding heartbeat of 2.5 s. Not the cause: no cap.
-  Measured with three nodes only.
+  Measured with three nodes only. The coordinating session (2026-12-27): the condition is met, no larger measurement before step 2 lands; THE 0.16.0
+  GATE MEASURES IT: five nodes at the 2.5 s heartbeat, the figure recorded beside the notice time's.
   THE BREAK ROUNDS si1 to ca5 are read: every meant test red but those owed. RUNNING, on one core of the machine with a free one, straight after
   the fence's rounds (claim chain-breaks; `build/chain-mars.sh`; output build/chain-breaks-out2.log): the built tree copied Pi to Pi; ca6, ro1,
   fi1, fi2, to1, nd1 to nd4, ma1 to ma14; then `build/edit-late.py` once (build/edit-late.done marks it: a second that answers late after the
