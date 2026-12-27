@@ -96,25 +96,21 @@ everything below.
     feature/deciding-half, with the mended test, is merged in.
   - `ClusterSilence.AfterAStopNothingIsAskedAnsweredOrProposed`: the test counted the questions of the third node, whose own watch
     still ran. It now counts only the two stopped.
-  Joined with step 1 and develop, docs target green, and four compiler warnings in its tests mended (a8aca699, pushed; none of it
-  joined with the reserved shares yet). Its whole suite is running (build/chain-whole-run.log,
-  remote tree wt-chain3): ended, 3700 of 3710 passed, ten red.
-  Those and the `Cluster*` tests again on 118fb2af, 313 passed and three red (build/chain-relay-run.log); the same without the joiner is
-  running (-break.log). All seven below PASSED, and another of their family was red, `AFarEndsBoundOnItsLastChunksIsTheNodesTime`, so
-  the cause depends on timing. The mend of the lost disk DOES NOT HOLD YET:
-  `ClusterChainDriver.MembersThatAnswerButMayNotVoteAreNoDecidingHalf` and
-  `ClusterJoin.TheFirstOfTwoThatLostItsDiskIsNotTakenBackAndSaysWhy` are red.
-  Seven are `LevelZero` tests of relayed circuits (reach_paths_test.cpp 963, 1590, 1776, 1820, 1860), all alike: one circuit, or one end,
-  more than expected, still there at the end. LIKELY CAUSE, NOT PROVEN: a node with no founding asks its peers which they hold, every
-  heartbeat (cluster/join.cpp, `round`), so two nodes that meet only through a relay now have a control circuit of their own. TO SETTLE
-  before any test is changed: that the added circuit is that one (the same tests with the joiner not started); why the first test counts
-  three circuits, not two (both ends asking at once may make two); and whether 763045 bytes on that control circuit in one test is
-  what the asking costs, which would be too much. If the asking is right, those tests count the data circuits only.
-  The other three: two were faults in the tests (`ClusterChainMember.ARetiredNodeAndOneThatCannotReadTheListBeginNothing`,
-  `ClusterJoin.WhereAnotherMachineTookItsSeatItAsksNoMoreAndSaysSoOnce`). One was a fault in the code: a member that answers but may
-  not vote (its disk lost the chain) counted towards a deciding half, so a change ended `timed_out`, not `no_majority`, and the first of
-  two that lost its disk never said why it was not taken back. The two tests' mends hold; the code's does not yet (above).
-  NEXT, in order: mend both; build/chain-breaks.sh, no round of which has run, though every pattern matches the code
+  Joined with step 1 and develop, docs target green, and four compiler warnings in its tests mended (a8aca699; none of it joined with
+  the reserved shares or develop's clang mend yet). Its whole suite: 3700 of 3710, ten red. 1645c9c4 holds the mends, pushed, NOT RUN:
+  - Two were faults in the tests, mended and since green.
+  - Eight are `LevelZero` tests of relayed circuits (seven then, another in the next run). CAUSE: the joiner. It asks its peers'
+    foundings every heartbeat, so two nodes that meet only through a relay have a CONTROL circuit of their own; with the joiner not
+    started, all of the family passed (build/chain-relay-break.log). A founded member asks the others too, so such a circuit is
+    normal from this step on: the tests now count DATA circuits and DATA ends alone (`data_circuits`, `data_ends`).
+    STILL OPEN: 763045 bytes on that circuit in about 22 s in one test. Measure what they are before landing; if they are the
+    asking's, it costs too much.
+  - One is a fault in the code, whose first mend (118fb2af) did not hold, two tests red (build/chain-relay-run.log): a member that lost
+    its disk never acknowledges the version, no step is sent before a deciding half has, so it was never asked for the vote it would
+    have refused. `note_vote` in the chain driver now reads it from the member's standing, `ChainStanding::acknowledges` and `voted`; the step's own
+    refusal still counts, with a test of its own. The named tests wait for cores (build/chain-vote-run.log, then -break.log without
+    `note_vote`).
+  NEXT, in order: read that run; the `LevelZero` family again; build/chain-breaks.sh, no round of which has run, though every pattern matches the code
   (build/breaks-check.py asks that; ma1 to ma14 are the
   lost disk's); the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
   `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's
