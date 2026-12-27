@@ -44,7 +44,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   - The tree as it was, 263 of 328 sources read: ten hits beyond the roster keeper, none a fault, all rewritten. Eight are in
     cluster_administrators.cpp, sign_on.cpp (two), agreement.cpp, file_store.cpp, scheduler.cpp, paths.cpp and command.cpp; two are in
     net_session_test.cpp, which reads a refused call's payload on purpose. Still running (claim tidy-whole, build/tidy-whole.log).
-  - Tests of the touched parts running on one core (claim use-after-move, build/use-after-move-run.log).
+  - The touched parts' tests: 965 of 965 on one Pi core.
   - LEFT: later hits; the new tree at zero, `encoding/case_fold.cpp` included (its table is generated first, as the step does); the step seen
     red with the roster keeper's old signature; clang compile; docs; land; read the hosted job's time (one Pi core: about 85 minutes; the
     job's limit is 60 on four hosted cores; split it if it does not fit, the whole tree at least on main).
@@ -94,13 +94,13 @@ everything below.
   signed member records are a guess, not shown. Measure before landing (one relay test with each request's type and size logged on
   the remote copy, in `RequestScheduler`'s run of a job); if they are the asking's, it costs too much.
   RUNNING: every round of build/chain-breaks.sh on two cores (claim chain-breaks; build/chain-breaks-out.log). `python3 build/rounds-check.py`
-  holds each round against its meant tests. Read as far as ba2: both tests that had to be seen red have been (fa1; jo3 and jo4). Owed after
-  the run, in rounds of their own, as the break and not the code was wrong:
-  - si4, ja1 and le3 did not compile (a name left unused): give the name a use.
-  - `FewerThanADecidingHalfMarkNobody` and `OfAPairTheSecondDoesNothing...` are held by two rules, the watch's and the chain's: break
-    `may_decide` itself (deciding.h). `ANodeFoundedMeanwhileStopsAsking` likewise: break `ended()` and `wanted()` in join.cpp together.
-  - `AFirstMemberThatSlept...` stays green without the rule that a node's own absence is not the others' silence. Likely reason, not shown: the
-    second's answer comes before the mark is judged again. A test where the second answers late is owed, red without the rule.
+  holds each round against its meant tests. Read as far as de6: both tests that had to be seen red have been (fa1; jo3 and jo4).
+  WRITTEN, to run when it ends (wt-chain must not change before: each round copies it): `python3 build/edit-late.py`, once, adds a second
+  that answers late after the first slept (cluster_silence_test.cpp) and makes the desk's test compare the texts' kinds alone; then
+  `build/chain-breaks-owed.sh <ip> <tree>` under a claim of two cores: si4, ja1, le3, ba4 (did not compile), si6 (the late second), si7 (the
+  watch's rule and the chain's both broken), jo7 (`ended()` and `wanted()` both), de8 and de6 (the break, and the test, proved nothing).
+  A test that still stays green is mended or its break is, never explained away (the coordinating session, 2026-12-27).
+- **Step 3, the fence (build/wt-fence, feature/fence, off feature/list-chain; begun 2026-12-27, no code yet).** The design is under Decisions.
   NEXT, in order: the rounds' end and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
@@ -1743,6 +1743,20 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **How the fence is built (Dannan, 2026-12-27; design 4.6):**
+  - The lease is kept in `ChainMember`, where every vote and record passes, under its view's lock, so reading it never waits for the disk.
+  - For each version held at a view: its voters in order, its own F, this seat's incarnation, and the latest SENDING time of a question each
+    member acknowledged it to. `heard` is given the time its question was sent. A version is dropped once its F has passed since a newer was learnt.
+  - This node counts itself for a version as of now, until it votes out of it or learns the next, and from then on as of that moment.
+    The design's words end it at the vote; as of the vote is as safe (the acknowledgement is older than the vote, which is all 4.6's proof uses)
+    and does not drop the lease for a round trip at every step. 4.6's wording is owed.
+  - Another incarnation of this seat, a seat the list no longer shows, or another disk's mark: no lease, and what was acknowledged is forgotten.
+    A record this build cannot read adds no version, so the lease runs out by itself.
+  - The clock counts time suspended: CLOCK_BOOTTIME on Linux, CLOCK_MONOTONIC_RAW on macOS, an adapter of `TimeSource` made at the root.
+  - A question's deadline is the lesser of the round and the greater of the heartbeat and F/2, so one lost answer does not cost the lease.
+  - Step 3 holds the lease, shows it in the standing and tells its loss. The data sets' votes check it from steps 4 and 5, when sets are chosen
+    from the list: before that a node not in the list would stop deciding.
 
 - **clang-tidy's `bugprone-use-after-move` becomes a hosted gate, and starts at zero without suppressions (2026-12-27, the coordinating session).**
   Reason: it finds the fault below on either architecture (five of five in the old file on arm64, none in the mended), where no
