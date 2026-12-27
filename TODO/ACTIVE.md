@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-26. 0.15.0 is released (COMPLETED.md); what follows is after it.
+Last updated: 2026-12-27. 0.15.0 is released (COMPLETED.md); what follows is after it.
 
 **Forced tests and named orders (the first work after 0.15.0; the maintainer, relayed 2026-12-11: "bullshit brute force 1000 run
 testing is poor engineering and will not be tolerated"; "No, do some actual engineering please").** A race is found by reading and shown
@@ -46,45 +46,70 @@ everything below.
 - **The order, accepted by the coordinating session:**
   1. Step 1: mended tests 137 of 138 (the red below). Break one, "any half decides": 13 tests red, the pair and half-set
      ones among them, as meant (build/red-deciding-anyhalf.log). Break two, "no half decides":
-     9 red, every one about the deciding half, as meant (build/red-deciding-nohalf.log). Both breaks DONE. Running: the
-     diagnostic for the red (build/diag-64m*.log; it releases the claim "deciding"):
-     build/wt-deciding holds an UNCOMMITTED print in `Run::accepted` (dannan/agree/agreement.cpp, marked DIAGNOSTIC) of
-     each acceptor's answer. Run `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` with it, then take it out.
-  2. (g6), the slow heal after a short split: its red on develop (feature/split-heal-time cc7e4116, develop merged in) and
-     on 0.14.2: DONE. Develop fails at all ten seeds; 0.14.2 heals at all ten, 65 to 96 ms after the split ends
-     (build/g6-develop.log, g6-0142-tests.log). Probably NOT a regression of the library but the simulated network: the
-     consumer's report was on it too. 0.14.2's `fixtures/sim/nodes.h` never closes a silent route, so its pings revive
-     everyone at the heal. Develop's closes it (f68838ce) but leaves the calls waiting on it to hang for the exchange budget,
-     30 s. The real client closes a silent route (client.cpp:1874), which fails every waiting call at once
-     (session.cpp:545), and a dial ends at `connect_timeout`. Two runs decide it, each changing the fixture alone, both edits
-     UNCOMMITTED: flip B, develop with a closed route failing its calls and dials bounded (build/wt-g6, `SimNodes.*`,
-     green expected, build/g6-flip-b.log), then flip A, 0.14.2 closing silent routes (build/wt-g6-0142, red expected,
-     build/g6-flip-a.log). Flip A DONE, RED as expected: with its fixture alone changed to close silent routes, 0.14.2 heals
-     27.3 to 27.5 s after the split ends at every seed read (it was 65 to 96 ms), so the library's change is not the cause.
-     Flip B RUNNING after it, with `Health.*` (build/g6-flip-b.log), under the claim "g6a", which the job releases itself. The claim board keeps ONE wait per session: a second replaces the first. Then: both results to the coordinating session BEFORE a mend. If as expected, flip B is the
-     mend, with one test in net_client_test.cpp of the REAL client (the coordinating session's condition): b holds a call
-     and answers no ping, the route closes on the liveness budget, and the waiting call fails at once with "peer channel
-     closed: liveness failure". WRITTEN, neither compiled nor committed: `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt` in build/wt-g6; see it red by a
-     break in `Session::mark_closed`. No test joined the two before (`Health.APeerThatStopsAnsweringLosesItsRoute` has the first
-     half, `Session.ClosingFromAnotherThreadMidTransferIsSafe` the second). Then the whole suite.
+     9 red, every one about the deciding half, as meant (build/red-deciding-nohalf.log). Both breaks DONE. The red
+     is explained (below, "Step 1's mended tests"); next its two tests.
+     The recovery rule under the deciding half (feature/deciding-half): named run green, 32 of 32; with it broken
+     exactly `DecidingHalf.TheFirstOfTwoNeverRecoversByItself` red, 31 passed. Next its whole suite.
+  2. (g6), the slow heal after a short split: the cause is the simulated network, not the library (two runs changing the
+     fixture alone decided it: build/g6-flip-a.log red, g6-flip-b.log green, heals in 567 to 594 ms at ten seeds). A silent
+     route was closed and the calls waiting on it left to hang for the 30 s exchange budget; the real client fails them at
+     once. The mend is ACCEPTED (Decisions) and committed, 50fd1642 on feature/split-heal-time, with
+     `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt` for the real client, seen green (24 of 24) and red by a break in
+     `Session::mark_closed`. Its whole suite is RUNNING (build/g6-suite.sh, g6-suite.log). Then develop as one
+     squash, Ilmarinen told the cause; build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
-     in COMPLETED.md. Follow their hosted CI: develop's own cluster headers and the kit were first built together there.
-  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares
-     (66900aca). Reds written, NONE yet run:
-     `Scheduler.BackgroundWorkHasItsTenthUnderASteadyForeground` (all queued as one run, claim "shares", build/shares-wait.log, then
-     build/red-shares.log), `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`,
-     `Outbound.BackgroundWorkHasItsTenthOfTheLinkUnderASteadyForeground`, `Outbound.TheShareOfTheLinkIsCountedInBytes`,
-     `RetainedMemory.ForegroundLeavesTheBackgroundFloors`. `RetainedMemoryLedger::set_floors` stores the floors and
-     applies nothing yet. Still to write: agreement reads by class (two), then the code.
-  5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
-     Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
-     kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. Written
-     (eed84493), Dagda agrees and its five points are in; the commit before those points passed 367 of 367 named
-     tests (build/named-users.log); eed84493 itself is not compiled yet. On it, 7a09c1a1, not compiled either: the kit's
-     records, `dannan/admin/administrators.h` with 14 tests `AdminRecords.*` (written with the code, so each owes a red
-     by a break). Dagda needs only `user_store.h`. Next there: the part that reads the store, keeps the copy, adds,
-     edits and removes (a removal writes the stopped setting in the same change), the seed, the break-glass check in
-     `PasswordSignOn` and `TokenVerifier`, the routes, the guide and the changelog.
+     in COMPLETED.md. The hosted CI run of 937efde0 ended in success.
+  4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares c234364d.
+     Seen: the five first reds (build/red-shares.log); the first build, 150 PASSED, 3 FAILED (build/shares-first.log), two of
+     them the class tests' red, as meant. The third, `WorkerPool.BackgroundWorkHasItsTenthUnderASteadyForeground`, is
+     explained from the code: `DutyShare::finished()` counted every burst as at least 1 ms, so a 10 microsecond task at 95 to 5
+     rested 19 ms and the pool's turns never got a say. Mended (Decisions). WRITTEN SINCE, NOT COMPILED: `Shares`, `Demand`,
+     `ShareConfig`; the gates', the ledger's, the queues' and the pool's use of them; `NodeConfig::shares`;
+     `Context::shares()`; the class an agreement read travels in; tests `Shares.*` (12), four `DutyShare.*`, two `Node.Floors*`;
+     `Node.TheGatesRunOnTheirOwnTime` restated for the tenth (90 ms, was 190). Next: build and run them; a red by a break for
+     each test written with its code (`FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, `DutyShare.*`,
+     `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`); then a test of the node's wiring and of
+     `budget().declare` with the floors. Written since too, not compiled: that test
+     (`Node.AUnitDeclaredFitsHoweverHighTheSharesAreRaised`); the settings `cluster.shares.loader`, `.speculative` and
+     `.bound`; the buffer pool's idle buffers reclaimable (Decisions), with three `BufferPool.*` tests; `GET
+     /api/v1/dannan/shares` on the admin kit (shares, demands and memory floors in force), so `DannanRoutes` takes the shares
+     and the budget's figures; `Registers::read`'s class; docs and the NOTICE. NOTHING LEFT TO WRITE. The first run's
+     filter gains `BufferPool.*:NodeSettings.*:Config*:AdminDannanRoutes.*:Registers.*`; then the reds by breaks, the whole
+     suite, develop as one squash. `/health` carries no figures: it is open to anyone, so they are behind `<service>:read`.
+  4b. **Lone-genesis recovery, ahead of the rest since 2026-12-26 22:55Z (the coordinating session asked: Dagda's founding
+     suite waits on it).** `feature/lone-genesis-recover`, develop merged in. The first build since
+     (2026-12-27) failed on four strict warnings in agree_caspaxos_test.cpp alone, mended on the branch. RUNNING:
+     `build/lone-run3.sh` (lone3-red.log, lone3-green.log). The suite before it: 3334 PASSED, 1 FAILED, and all three
+     breaks red where meant. The one was `Node.ARestoredStateDirectoryRecoversBeforeItsSpacesVote`, a race in the test: it served its
+     space after the start, and where that beat the gate's read the space had to recover, which a cluster of one now does
+     only on its operator's statement. The test serves before the start and states it; its red is the same without the statement. Green: squash onto develop with `build/p1-invariant.txt` in the message,
+     tell Dagda and the coordinating session the commit. OWED TO STEP 1, before it lands: `Attempt::needed()` for a node
+     catching up assumes a majority decides. Where half of an even set with its first member decides, a wiped
+     first member of two cannot learn from its peer what it decided alone. RULE ACCEPTED (the coordinating session, as
+     reviewer, 2026-12-26; it tells the maintainer as information, and says before step 1 lands if he wants it otherwise): a recovery finishes only when the members that have not answered, itself
+     included, could not be a deciding half: `!deciding_half(set, set less those that answered)`. So the first of two never
+     finishes by itself and says why, the second recovers from the first, the first of four needs all three, another of four
+     needs the first and one more, odd sets are unchanged. WRITTEN on `feature/deciding-half` (565bb0fd the two tests
+     `DecidingHalf.TheFirstOfTwoNeverRecoversByItself` and `DecidingHalf.TheSecondOfTwoRecoversFromTheFirst`, then the
+     rule in `SlotPager::enough()`, the header, the changelog's NOTICE and docs/upgrading.md); its first run: 32 of 32 named
+     PASSED, and the break failed exactly `TheFirstOfTwoNeverRecoversByItself` (31 of 32), as meant. NEXT its whole suite. WHEN DEVELOP WITH (p1) IS MERGED IN,
+     the loss would turn silent unless: the catching-up read (`Attempt::needed()`, `catching_up()`, which count by majority)
+     commits on `may_block(the others that answered)`; `SlotPager::enough()` keeps this branch's rule; `CatchUp.*`
+     are restated by that rule; and (p1)'s tests of a wiped node of two wipe the SECOND member. Look also at
+     `RecoverOptions{.alone}` in a set whose only member is this node. Later the design's new incarnation, re-formed set
+     and loss mark (4.7, 4.8) take its place. FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided write may be on
+     one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
+  5. The administrators kept by the cluster: `UserStore`, records and `judge()`, `ClusterAdministrators`, the seed, break-glass
+     and the routes. Worktree build/wt-users, feature/user-store. ALL WRITTEN, documented (73e41ddd: docs/guide/admin.md, "The
+     cluster's administrators"; docs/upgrading.md; the changelog), and GREEN, 462 of 462 named (build/named-users5.log). The branch
+     lands whole, as Dagda's adapter comes after its step 7. RUNNING: build/users6-run.sh, the break rounds a2, a5, c1, c2, c3
+     and r1 again: the runner had cut its list of failed tests at 30 lines, so the first count of reds (49 of 91) was too
+     low, two breaks did not compile, and a5 turned nothing red. a5 was a real gap: the test of a name added again gave no
+     setting; it does now (f6b5f1b4). It ends by printing the tests never seen red (build/users-all.txt less build/users-red.txt):
+     write a break for each. `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a deadlock for its red. No test can see
+     the kit wiping a request's body (api.cpp, `append_wiped`, `wipe`), nor covers the IPv4-mapped loopback in `plain()`: a
+     reading is their check. Next: the whole suite, the `docs` target, develop as one squash, then Dagda and the
+     coordinating session told the commit. Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were
@@ -100,11 +125,17 @@ everything below.
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Pushes:** all done (COMPLETED.md). Open, the maintainer's call: whether to delete the nine older versions that are only
   on the forge, beside their `<name>-local-20261226` copies.
-- **Step 1's mended tests:** 137 of 138 passed. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` fails: A commits alone,
-  as the first of two, and B holds neither the 8 MiB nor the 64 MiB value within 20 s of each. Not explained yet. The
-  reading to prove, by B's own answers to the accepts: A's next change reaches B before the transfer that makes B a
-  member, B refuses it, and a refusal after the commit is never sent again (`Run::accepted` returns once finished). No
-  mend and no change to the test before that.
+- **A replica the fast path left behind:** LANDED on develop, 665f64b3 (COMPLETED.md). Owed: develop merged into
+  feature/deciding-half, whose own version of `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` has a case for
+  two replicas: keep both cases. Not before its whole suite ends (build/decidingall-suite.log). The rest of step 1's
+  mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
+- **FAULT FOUND BY READING 2026-12-27, no test yet, unreleased (the served-spaces gate is 0.16.0's), on develop too:** a restored
+  node's space served after the gate has adopted the agreed sequence votes without recovering.
+  `ServedGate::Shared::adopt_if_recovered()` (dannan/placement/served_gate.cpp) waits for the spaces registered by then; with
+  none, or with one served later, `_restoring` is already false and `wrap()` goes straight to `advance()`. The header says
+  every space is refused until each has recovered. What was adopted is on disk, so a restart forgets it as well. Next, with
+  (s1): a red unit test beside `ServedGate.ARestoreRefusesEverySpaceUntilEachHasRecovered`, then a mend for the coordinating
+  session to judge, since the record must then keep which spaces have recovered since the restore.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
 - **The stop.** The maintainer stopped all development on 2026-12-25 ("I'm worried that dannan/dagda are becoming a
@@ -359,7 +390,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   behaviour already there, so the test is expected green, not red: its build waits for cores after (p1). NEXT for
   (c1): build and run RegistersTxn.*, tell Mimir and the coordinating session, gate, land. (s1) WRITTEN, NOT YET
   BUILT on feature/served-recover-deadline (build/wt-served, pushed): 616915f1 the unit red, 4965f6d9 the fix
-  (derived once in ServedGate::recover_space), 663a70b3 the header line, the node red 6f1b6048; build after (p1).
+  (derived once in ServedGate::recover_space), 663a70b3 the header line, the node red 6f1b6048; (p1)'s branch at 5e7d93ae merged in on
+  2026-12-26; build after (p1).
   **(u1) ADDED, the maintainer 2026-12-25 ("Fix in 0.16.0"), from Louhi:** an unfounded node logs two INFO
   lines every retry (placement/roster_driver.cpp:83, placement/served_gate.cpp:132), each ending in an empty reason
   (agree/registers.cpp:363, no member asked), and neither says "not founded". Fix: each line once and again only
@@ -606,7 +638,37 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   The first is written, not compiled (`Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` and
   `RouteTable.AgreementsRoundsTravelInAnyClassOnControlAlone`; the parameter is there and applied nowhere). The second
   waits for the class to be carried: until then the read goes as control and is served whatever the shares do.
-  NEXT: the five share reds' run (build/red-shares.log), then these two; code after (g6)'s report.
+  The five share reds are read (build/red-shares.log, 2026-12-26 22:30Z): exactly those five FAILED, 109 PASSED. The code for
+  the turns, the link and the ledger is WRITTEN on feature/fair-shares, not compiled, with `FairTurns.*` (9) and five more
+  `RetainedMemory.*`. NEXT: build and run `FairTurns.*:Scheduler.*:WorkerPool.*:Outbound*:RetainedMemory.*:ClassWaits.*`,
+  see the new tests red by breaks, then the class reds, then the node-wide API below. (g6)'s cause was reported 22:25Z.
+  Changed from the outline while writing: foreground waits on the floors as SHARED, not own, so that small foreground work
+  cannot starve a large waiter; a floor's own work is `Fit::reserved_in_turn` (only its own class ahead holds it back);
+  control's wait still comes before a floor (law 1); a release also wakes the first loader and first speculative waiter,
+  since only the head was woken and it may be a foreground waiter that still does not fit; `set_floors` refuses floors that
+  do not fit beside control's, foreground's and reassembly's reserves; reclaimable bytes do not count towards a floor; a
+  data lane's reassembly leaves the reassembly reserve first, floor or not. THE SHARES' CODE, as outlined:
+  - One pure class in dannan/sched/shares.h, used by `OutboundQueue::next`, `WorkerPool::pick` and
+    `RequestScheduler::data_loop` (net/scheduler.cpp:450). Shares in thousandths and integers, 100 each by default. On
+    every spend outside control, each background class with work waiting is credited its share of the cost; its own
+    spend is taken off. It is due when owed at least half its next piece, so it stays within half a piece of its share.
+    Half, not any: `Outbound.TheMostUrgentClassLeavesFirst` must stay green, and the tests' ten in a hundred must hold.
+  - A class with nothing waiting is owed nothing. Debt stops at half a piece, so what loader took of an idle node is not
+    repaid under foreground. Credit stops at one spend's share plus one piece, so a class resting on its gate banks no burst.
+  - Order: control first, then a due class that may run, then the order of today. Read-ahead counts as foreground.
+    A turn costs 1 in the pool and the scheduler, the fragment's bytes on the link.
+  - Memory: bytes held per class; foreground stops short of the unmet floors (`wait_own`); loader and speculative each
+    leave the other's unmet floor; within its own floor a class is admitted as `Fit::reserved`; `ceiling()` and
+    `acquire`'s own bound (read before the lock today) take the floors off, so an impossible ask is refused at once.
+  - One test to loosen before it can be green: `Outbound.BackgroundWorkHasItsTenthOfTheLinkUnderASteadyForeground`
+    wants exactly a tenth, and a first fragment carries 8 bytes less: allow one fragment, as its neighbour does.
+  - The node-wide API: `Shares(ShareConfig, changed)`, `now()` without a lock, `demand(WorkClass, name)`, `asked()` for the
+    figures; written in dannan/sched/shares.h and shares.cpp. Loader's share is settled first, speculative keeps at least its
+    configured one. The queues PULL (`const sched::Shares*`, null for the defaults): `OutboundQueue` through
+    `SessionOptions`, the client and the server; `RequestScheduler`; `WorkerPool`. The gates and the ledger are PUSHED from
+    `changed`. The floors give way so that foreground can always hold `max_message_bytes`
+    (Decisions), and `BudgetNoun::declare` holds the floors back at the bound.
+  - Then the node's wiring and config, `Context::shares()`, the buffer pool's lease, the figures, docs, the NOTICE.
   (g6) RED WRITTEN, feature/split-heal-time 856ab583 (build/wt-g6): SimNodes.ASplitShorterThanTheExchangeBudget
   HealsWithinDeadAfter, 3 nodes, {0} cut off 2.7 s, then everyone knows everyone within dead_after (2 s), seeds 1
   to 10, each seed's figure printed. The same test on 0.14.2 in build/wt-g6-0142 (uncommitted, the bar). To run
@@ -1897,6 +1959,51 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-26, the administrators' routes (this session's, writing them).** All at `<service>:admin`: list, one, add, edit,
+  remove. The version is the store's own bytes, so its tag is their hex; `If-Held` guards a change (412
+  `<service>.not_held`), never `If-Match`, since the data is merged. The version is taken before the password is hashed, so
+  a change meanwhile is a conflict and is not written over. A record this version cannot read is 409 `<service>.unreadable`.
+  A removal this node has not read back answers 200 with `in_force_here` false, not 204, which would say it is over here.
+  `refuse_plain` is checked before the body is read, so a password that will not be taken is never in memory. Hashes at once
+  are bounded by the hashing executor's threads, with no second bound. Step-up is a host's option, off by default, and
+  nothing refuses removing the last administrator or oneself: no nanny code.
+- **2026-12-26, no new event for a member's reach (answered to the coordinating session, for Dagda and a host).**
+  `Nodes::watch` already tells `joined` and `left`, heard of within `dead_after` directly or by gossip. Losing only the direct
+  route is `directly_reachable()`, a read; an event for it waits for a host's real case. "Back and caught up" is Dagda's.
+- **2026-12-26, the buffer pool's idle buffers are reclaimable, and shed for a waiter of any class (this session's, writing
+  (g5)).** As durable speculative bytes they filled speculative's floor with nothing in use. They keep out of foreground's and
+  loader's reserves as before, since a caller that never waits never has them shed. `try_acquire_or_notify()` now asks for
+  shedding before it keeps a retry, so idle buffers cannot hold up a session's reassembly; the cost, in the NOTICE, is that
+  shed callbacks run on its caller's thread, so it is called under no lock that one of them takes.
+- **2026-12-26, a gate charges the time a burst used, to the nanosecond (this session's, writing (g5)).** It charged at least
+  1 ms, so short background tasks had about 0.05% of the time under foreground, not their share. No test pinned the 1 ms.
+  ACCEPTED by the coordinating session, on condition that a flood of bursts too short to measure still leaves foreground its
+  share, tested both ways. So a burst is charged at least 1 microsecond, about what taking a turn costs. The flood test's red
+  is owed, by a break that takes the least charge away.
+- **2026-12-26, the memory floors give way to foreground's largest message (this session's, writing (g5)).** Foreground may
+  never hold what the floors keep, so a rise to the bound could have a large message refused for good. Both floors are made
+  smaller in proportion until `session_limits.max_message_bytes` fits; a ledger too small for that message anyway gives it no
+  heed. Chosen over refusing the configuration, which would stop nodes that start today. `Budget::declare` judges a unit
+  against the floors at the bound, so a unit accepted at the start fits whatever is asked for later. ACCEPTED by the
+  coordinating session, on condition that it is never silent: a warning at the start names the configured and the effective
+  floors, at the configured shares and at the bound, and the effective ones show wherever the configuration can be read.
+- **2026-12-26, how the shares reach what divides by them (this session's, writing (g5)).** Shares are thousandths; neither
+  may be 0, and the bound is under 1000, since at the whole foreground would stop. `changed` is called under the shares' own
+  lock, so two changes are never told out of order. A gate keeps its configured weights while they give a class more than its
+  share; the default 95 to 5 is under the tenth, so by default the gates' background time doubles: said in the NOTICE.
+- **2026-12-26, the three projects carry on until nothing is left (the maintainer, relayed by the coordinating session: "No
+  need for CLEAR. Dannan, Dagda and Ilmarinen are to continue until there is no work to do.").** Each step is committed,
+  merged and pushed as it lands, and the next begins without asking. A tag still needs his fresh yes.
+- **2026-12-26, agents may commit, merge and push (the maintainer, relayed by the coordinating session: "No. Agents may
+  commit, merge and push.").** Work lands on develop and goes to both remotes as it is ready, after the review steps already
+  agreed: the cause to the coordinating session before a mend, the gate before develop. A tag still needs his fresh yes.
+- **2026-12-26, a replica that answers that it is behind gets the full round next time (the coordinating session's word).**
+  The fast path left a replica that missed one commit behind for ever: it refuses each later base and nothing falls back
+  (shown for two and three replicas). When a replica answers a fast-path accept with that refusal, a late answer included,
+  the proposer forgets its kept entry, so its next change to those names goes the full way. A replica merely down costs
+  nothing. No 0.15 fix: nothing committed is lost, and the one release carries it. A KNOWN FAULT of the 0.15 line until then.
+- **2026-12-26, (g6) is mended in the simulated network alone** (the coordinating session's word): flip B and the real-client
+  test, no library change. Ilmarinen is told the cause when it lands.
 - **2026-12-26, agreement's prepare, accept, fetch and their replies may travel in any class, from wire 4.** (g5)'s accepted
   design lets a read or a catch-up be named background work, and said no wire step was needed as every message carries its
   class. A receiver refuses those messages in any class but control, so the rule is opened in wire 4, which has not shipped;
@@ -1962,12 +2069,34 @@ once they are on apt.
   answers `lost`, not `aborted`. Reason: the lost record may have said committed, and undoing one half of a committed
   transaction is worse than leaving it; the engine resolves nothing there and the host decides.
 
+- **2026-12-26, a node's setting beside the cluster's administrators (this session's).** Where the cluster holds an administrator
+  of a setting's name or token, the record signs in and the setting does not, so an old password in a file never outlives a
+  change made in the cluster; break-glass takes a name of its own. A setting that cannot be used, or repeats another, is
+  passed over and named, never thrown on: both `reload()`s keep their last list when they throw, which would keep a removed
+  administrator in force.
+
 - **2026-12-26, what the kit writes in the administrators' space (this session's).** An administrator under
   `administrator/<128 random bits>`; a stopped setting under a key of the kind and the name or token's hash alone, which stops
   whatever its value, so a value from a newer version stops too; the seed's judgement and "seeded" under two fixed keys.
   Values are JSON with a version: an unknown field is passed over and kept by an edit, an unknown version grants nothing.
   Reason: nodes of two versions share the space, and a field that takes a right away must never be ignored.
 
+- **2026-12-26, break-glass is told to the cluster by an advert (this session's).** Each node advertises, for each hosted
+  system by name, whom its own settings sign in, and withdraws it when they sign in nobody. Reason: adverts already reach
+  every node, last as long as the node's record, and need no store, which is what may be broken when break-glass is used. It
+  holds names only, no secret, counts what does not fit in 1 KiB, and an advert this version cannot read is shown as such.
+  The host sets it, from `ClusterAdministrators`' `changed`: the kit's object is not handed the node for one line.
+- **2026-12-26, how `ClusterAdministrators::seed` works (this session's, from the design's 3.8).** Two changes: the judgement
+  first, then the administrators and the "seeded" mark together, so a run cut short goes on by the judgement it wrote and
+  never judges again. An old state whose administrators were all removed counts as one that held them, since a seed from
+  settings would not know which names were stopped. The caller says what the old state held, and answers for running it only on
+  the node that ran the founding act: the kit cannot tell a restored node, so it says so and does not refuse.
+- **2026-12-26, what `ClusterAdministrators` refuses (this session's).** An edit cannot change a username or a token: once no
+  record had the old name, a node's own setting of it would grant again, so a new name is one added and the old one removed.
+  An administrator whose record this version cannot read is neither edited nor removed: an edit would lose what the record
+  holds, and a removal could not say which setting to stop, against the maintainer's "Removal stops it". Nobody signs in before
+  the store's first read, a node's own settings included, since one of them may have been stopped; a store that fails later
+  leaves the last copy in force and is asked again each second.
 - **2026-12-26, `UserStore` is a port over entries, and today's synchronous port becomes `ConfiguredUsers` (this session's).**
   `UserStore` (`dannan/admin/user_store.h`) reads this node's whole copy, makes one change of several writes whole, and
   says when the copy changed; entries are a key and bytes, which the kit makes and reads. A remove of a key this node
