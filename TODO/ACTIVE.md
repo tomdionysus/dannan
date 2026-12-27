@@ -105,8 +105,8 @@ everything below.
   question was still out; five changes alike in every byte are one record; a pair's first member decides alone, so three are
   founded). The run is build/chain-mend-run.log. Standing down is WRITTEN with
   its node wiring, 14 tests (`ClusterLeaving.*`), guide and break rounds le1 to le4; never built, not committed. The operator's `join`
-  is WRITTEN too (`join_act`, `found_answer`, `Joiner::join`, the tool's `join`, 8 tests in `ClusterJoin.*`, guide, man page), never
-  built; its break rounds are still to be written into build/chain-breaks.sh. No commit is
+  is WRITTEN too (`join_act`, `found_answer`, `Joiner::join`, the tool's `join`, 9 tests in `ClusterJoin.*`, guide, man page), never
+  built; its break rounds ja1 and ja2 are in build/chain-breaks.sh, not run. No commit is
   made in the old worktrees before they move to the rewritten history: each would have to be replayed.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
