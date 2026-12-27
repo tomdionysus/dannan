@@ -151,7 +151,7 @@ struct Joiner::Core : std::enable_shared_from_this<Joiner::Core> {
       if (!self->_stopped) task(*self);
     });
   }
-  void again() const {
+  void again() {
     ports.schedule(ports.every, [weak = weak_from_this()] {
       if (const auto self = weak.lock()) self->post([](Core& core) { core.round(); });
     });
