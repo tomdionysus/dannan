@@ -170,8 +170,8 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
     });
     {
       std::lock_guard lock(completion->_cancel_mutex);
-      // Answered while the schedule booked it: taken back here, outside the lock.
-      if (!completion->_answered.load()) completion->_cancel = std::move(cancel);
+      // Answered while the schedule booked it: kept here, and taken back outside the lock.
+      if (!completion->_answered.load()) completion->_cancel.swap(cancel);
     }
     if (cancel) cancel();
     return completion;
