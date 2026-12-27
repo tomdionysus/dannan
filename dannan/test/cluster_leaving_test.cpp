@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <boost/asio/io_context.hpp>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -212,7 +213,7 @@ TEST_F(ClusterLeaving, AMemberThatLeavesIsMarkedThenRetiredAndIsToldOnce) {
   const Left came = leave(3);
   EXPECT_TRUE(came.ok()) << came.message;
   EXPECT_EQ(came.value.version, 2u);
-  for (const uint8_t each : {1, 2, 3}) {
+  for (const uint8_t each : std::initializer_list<uint8_t>{1, 2, 3}) {
     EXPECT_TRUE(stood_down(each, 3)) << int(each);
     EXPECT_EQ(version(each), 3u) << int(each);
   }

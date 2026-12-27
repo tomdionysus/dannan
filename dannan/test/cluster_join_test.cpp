@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <boost/asio/io_context.hpp>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -141,7 +142,9 @@ class ClusterJoin : public testing::Test {
     joiner.reset();
     Seat& of = seat(9);
     EXPECT_TRUE(of.disk.remove("/state/chain").ok());
-    if (storage::read_whole(of.disk, "/state/joining").ok()) EXPECT_TRUE(of.disk.remove("/state/joining").ok());
+    if (storage::read_whole(of.disk, "/state/joining").ok()) {
+      EXPECT_TRUE(of.disk.remove("/state/joining").ok());
+    }
     of.mark = id_of(mark);
     of.boot(*this, 9);
     return begin();
@@ -600,7 +603,7 @@ TEST_F(ClusterJoin, AMemberThatLostItsDiskIsGivenItsNextIncarnation) {
   restart_emptied(71);
   EXPECT_FALSE(seat(9).member->view()->seated);
   run(plenty);
-  for (const uint8_t each : {1, 9}) EXPECT_EQ(incarnation(each), 2u) << int{each};
+  for (const uint8_t each : std::initializer_list<uint8_t>{1, 9}) EXPECT_EQ(incarnation(each), 2u) << int{each};
   EXPECT_EQ(seat(1).member->view()->list.find(id_of(9))->mark, id_of(71));
   EXPECT_EQ(seat(9).member->view()->founding, founding);
   EXPECT_TRUE(seat(9).member->view()->seated);

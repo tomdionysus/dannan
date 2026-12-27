@@ -142,15 +142,15 @@ class NodeOperator : public testing::Test {
   }
   std::filesystem::path state() const { return dir.path() / "state"; }
   crypto::Secret kept_key() { return crypto::Secret(storage::read_whole(real_files, state() / "cluster" / "operator-key").or_throw()); }
-  // Asks this node, proved by its own key, with `key` signing the ask.
-  Outcome<cluster::Found> found_here(const crypto::Secret& key) {
+  // Asks this node, proved by its own key, with `signing` signing the ask.
+  Outcome<cluster::Found> found_here(const crypto::Secret& signing) {
     const crypto::Suite& suite = standard.suite();
     cluster::OperatorCaller caller({.http = client.get(),
                                     .time = &real_time,
                                     .verifier = &suite.verifier,
                                     .url = cluster::read_operator_url(real_files, state()),
                                     .public_key = suite.identity.public_key(kept_key()),
-                                    .sign = [&](std::span<const uint8_t> message) { return suite.identity.sign(key, message); }});
+                                    .sign = [&](std::span<const uint8_t> message) { return suite.identity.sign(signing, message); }});
     std::promise<Outcome<cluster::Found>> came;
     caller.found_here(10s, io.get_executor(), [&](Outcome<cluster::Found> out) { came.set_value(std::move(out)); });
     return came.get_future().get();
