@@ -143,8 +143,10 @@ everything below.
   replica holds 1 where the others hold 4, two changes after it votes again. So the three-replica case is a fault of
   the engine's fast path, not of step 1's rule. `Simulation.TheFastPath*` pass. The mend (Decisions) is
   written on feature/fast-path-behind (673185cf, off develop); its test alone, on plain develop
-  with three replicas, is RED (2026-12-27, build/behind-red.log), so the fault is older than step 1. RUNNING:
-  build/behind-run.sh, green with the mend (build/behind-green.log), then red by three breaks. Next: the
+  with three replicas, is RED (2026-12-27, build/behind-red.log), so the fault is older than step 1. With the mend 102 of 102
+  named PASSED (build/behind-green.log), and each of three breaks turns the test red where it should: forgetting late, keeping
+  the memory early (the replica stays behind), and any refusal counted (a replica that takes no votes costs the others their
+  fast path). Its whole suite is RUNNING (build/behindall-suite.log), and step 1's (build/decidingall-suite.log). Next: the
   whole suite, develop as one squash, then develop merged into feature/deciding-half, both versions of the test kept.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
