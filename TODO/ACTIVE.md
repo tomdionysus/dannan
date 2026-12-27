@@ -81,9 +81,10 @@ everything below.
   (outside control's and foreground's reserves, and for speculative loader's too) wait to the deadline, or for ever without one, though the header
   promises an empty answer at once; `try_acquire_or_notify()` keeps its retry in the same way. The mend: the ceiling says what
   `available_locked()` says (the larger of that budget and the class's own floor; reassembly and reclaimable bytes, idle buffers excepted, as now),
-  red first, for each class and owner. After step 2. A reason of its own, a count of refusals and a ceiling to read are new API: asked of
-  the coordinating session, for the maintainer. (2) NOT A HOLE: a cancel wakes the wait already (set the flag, then `Budget::wake()`), and it counts once;
-  a host checks its largest unit at start with `Budget::declare()`. Only the three ends counted apart would be new: asked with the rest.
+  red first, for each class and owner. After step 2, in 0.16.0, with the new API
+  (Decisions): a reason and a count for that refusal, and a wait's three ends counted apart. For the hosts' relay when built. (2) NOT A HOLE: a cancel wakes the wait already (set the flag, then `Budget::wake()`), and it counts once;
+  a host checks its largest unit at start with `Budget::declare()`. Dagda never called wake() and mends that itself; the cause of its
+  300 s read is open until it sends that node's extent size, capacity and reserves.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), now in the text of
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop as said at the top.
@@ -115,9 +116,9 @@ everything below.
   fe2 now breaks both lines of the rule, fe2b is the old break; fe7 and fe7b, the incarnation's two rules apart; fe8, fe8b and fe8c, the version
   before dropped, forgotten at once, never forgotten (`AVersionLongSupersededIsForgotten` had never been red); fe10, a seat's ending; fm4 had
   CRASHED (139: the seat is null where the list has none), and fm4b breaks a rule that had no test: `ASeatOfAnEarlierIncarnationIsNotLeasedToALaterOne`
-  is written in cluster_chain_member_test.cpp, NOT YET COMMITTED. RUNNING on one core (claim fence-breaks; `build/fence-rounds2.sh`; the tests on the
-  whole tree in build/fence-fourth-run.log, the rounds in build/fence-breaks-out2.log).
-  LEFT, in order: read those; commit the test; `python3 build/edit-fence-bootwait.py` once from build/wt-fence (moves
+  is written and committed (ff934aaf, local only). Second pass (build/fence-breaks-out2.log): fe2, fe2b, fe7, fe7b, fe8, fe8b, fe8c and fe9 red as
+  meant; the whole tree with the test, build 0, tests 0, 40 of 40 (build/fence-fourth-run.log). RUNNING, claim fence-breaks: fe10, fm4, fm4b.
+  LEFT, in order: read those three; `python3 build/edit-fence-bootwait.py` once from build/wt-fence (moves
   `BootTimeSource::wake_within` out of line; the header rebuilds the tree) and rounds ft1 and ft2, the boot clock's two tests, never seen red;
   merge step 2's later changes; clang; docs target; whole suite; `settings_unfit` into the design's list of reasons when it lands.
   For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
@@ -125,14 +126,16 @@ everything below.
   Its two conditions before step 2 lands: (1) a node taken for one of an earlier version (it lost `state/cluster/` alone, or was just upgraded)
   says so itself: today `Joiner` asks nobody and logs nothing (`ports.older()`, two places in cluster/join.cpp). It is to give
   the one remedy that applies (Decisions, the mark that a list was held), with tests seen red, and the guide's "A disk that was lost" the same.
-  WRITTEN, NOT BUILT: feature/lost-list (build/wt-lost, off 45a5cbd5): `ChainLog`'s third path (`list-held` in the state path) and `lost()`,
+  WRITTEN, BUILDING: feature/lost-list (09aee6ed, pushed; build/wt-lost, off 45a5cbd5): `ChainLog`'s third path (`list-held` in the state path) and `lost()`,
   `Joiner::Ports::older` naming the stores, `lost`, the two messages; new tests in cluster_chain_log_test.cpp (3) and cluster_join_test.cpp (2: told
   to remove the rest; the proof lost too, told to remove nothing, and no vote under its old seat, which the coordinating session asked for), more
-  asserted in two others and in sim_cluster_list_test.cpp; guide and CHANGELOG. NEXT: build and run `ClusterChainLog.*:ClusterJoin.*:SimClusterList.*`
-  (tree `wt-lost`, copied from the built `wt-chain3`); a break round for each new test; ONE THING TO READ in the run: members push a new record to
+  asserted in two others and in sim_cluster_list_test.cpp; guide and CHANGELOG. RUNNING, claim lost-list: `ClusterChainLog.*:ClusterJoin.*:SimClusterList.*`
+  (build/lost-out.log, build/lost-run.log), in remote tree `wt-chain3` on another machine than step 2's own: a built tree works only at its own
+  path, and a copy under another name built the old source. Then the break rounds ll1 to ll8 (`build/lost-breaks.sh <ip> wt-chain3`). ONE THING TO READ in the run: members push a new record to
   every listed node, so such a node may be handed the list and rejoin by itself; if it does, the message and the guide say so. Then squash it into
   feature/list-chain once no round uses wt-chain, and tell the coordinating session. (2) The control circuit's bytes a
-  heartbeat explained by figures, and capped if the list's own asking is the cause.
+  heartbeat explained by figures, and capped if the list's own asking is the cause:
+  `build/measure-bytes.sh` waits for the lost-list run (build/measure-bytes-out.log).
 - **Step 2's NEXT:**
   the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
@@ -1777,6 +1780,9 @@ once they are on apt.
 
 ## Decisions
 
+- **0.16.0 says why the memory ledger refused (2026-12-27, the coordinating session's).** A refusal at once for what a class could never hold has
+  a reason of its own and a count; cancelled, deadline passed and stopped are counted apart. Reason: one counter mixes the three and none counts
+  a refusal, so an operator cannot tell a full node from a wrong setting. No readable ceiling: `Budget::declare()` checks a host's unit at start.
 - **A node keeps a mark, outside `cluster/`, that it has held a list (2026-12-27; asked for by the coordinating session).** Written once
   the first record of a list is durable, with the founding, and never before it: a crash between the two on a node being upgraded would else leave
   proof of a list it never held. A disk that refuses it is asked again at the next record and start; the record is kept all the same. A node with old stores and no list then says one thing: with the mark, that it lost its
