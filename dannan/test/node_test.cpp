@@ -115,14 +115,24 @@ struct Pair {
   std::unique_ptr<Node> a;
   std::unique_ptr<Node> b;
   // `setup_a` runs before A starts: a hosted system registers its routes then. With
-  // `genesis_on_a`, A alone is the agreement genesis set of both. `b_ports` gives B its own
-  // sink, time or wall.
+  // `genesis_on_a`, A alone is the agreement genesis set of both, and A's id is the lower, so A is
+  // the first member of a set of the two and decides for it alone. `b_ports` gives B its own sink,
+  // time or wall.
   explicit Pair(const std::function<void(NodeConfig&)>& tune_b = {}, const std::function<void(Node&)>& setup_a = {}, bool genesis_on_a = false,
                 test::RootPorts::With b_ports = {}) {
     auto a_config = config(dir.path() / "a", key);
     if (genesis_on_a) {
-      // A's id is made with its state; a node built and dropped unstarted leaves it there.
-      a_config.agreement_genesis = {Node(io.context, io.root.ports(), a_config).context().identity().id()};
+      // An id is made with its state; a node built and dropped unstarted leaves it there. Both are
+      // made here, and the state with the lower id becomes A's.
+      auto lower = Node(io.context, io.root.ports(), a_config).context().identity().id();
+      const auto other = Node(io.context, io.root.ports(), config(dir.path() / "b", key)).context().identity().id();
+      if (other < lower) {
+        std::filesystem::rename(dir.path() / "a", dir.path() / "swap");
+        std::filesystem::rename(dir.path() / "b", dir.path() / "a");
+        std::filesystem::rename(dir.path() / "swap", dir.path() / "b");
+        lower = other;
+      }
+      a_config.agreement_genesis = {lower};
     }
     a = std::make_unique<Node>(io.context, io.root.ports(), a_config);
     if (setup_a) setup_a(*a);
@@ -3429,7 +3439,9 @@ TEST(Node, AServedSpaceIsNamedAndAcknowledgedBeforeItVotes) {
 
 // A state directory restored from before a space was named (0.16.0, part 1): its record's sequence is lower than the
 // one agreed for the node, so the gate holds the space back until it has recovered, takes the agreed sequence back,
-// and only then names the space again under a higher sequence. Nothing it says before then is a vote.
+// and only then names the space again under a higher sequence. Nothing it says before then is a vote. The space is
+// served before the start, so the gate always finds it there to recover; and the node is a cluster of one, which
+// recovers only as its operator states (RecoverOptions::alone).
 TEST(Node, ARestoredStateDirectoryRecoversBeforeItsSpacesVote) {
   Io io;
   test::TempDir dir;
@@ -3450,14 +3462,15 @@ TEST(Node, ARestoredStateDirectoryRecoversBeforeItsSpacesVote) {
   }
   // The record as it was before the space was named: what a restore from an older copy brings back.
   identity::store_served_spaces(dir.path() / "n", *before, fs);
+  cfg.agreement_recover_alone = true;
   Node again(io.context, io.root.ports(), cfg);
-  again.start();
   again.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+  again.start();
   // Recovered, the agreed sequence (1) taken back, then the space named again: 2.
   EXPECT_TRUE(eventually([&] {
     const auto record = identity::load_served_spaces(dir.path() / "n", fs);
     return record && record->names("test") && record->sequence == 2 && again.context().diagnostics().held_spaces.empty();
-  }));
+  })) << (again.context().diagnostics().held_spaces.empty() ? std::string("not held") : again.context().diagnostics().held_spaces.front().why);
   again.stop();
 }
 
@@ -3524,10 +3537,218 @@ TEST(Node, ARestartedNodeKeepsTheRosterAsItWas) {
   again.stop();
 }
 
+// The roster mark (0.16.0, the lone-genesis mend): a node built and never started, as an id made before the first
+// start is (init-custody, a 0.15.0 node upgraded), answered nothing and leaves no mark; its first start votes at once
+// and founds, and the mark is on disk once it has kept anything.
+TEST(Node, ANodeNeverStartedLeavesNoRosterMarkAndItsFirstStartVotesAtOnce) {
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  EXPECT_FALSE(std::filesystem::exists(dir.path() / "n" / "roster-kept")) << "a node that answered nothing is marked";
+  Node node(io.context, io.root.ports(), cfg);
+  node.start();
+  ASSERT_TRUE(eventually([&] { return node.context().diagnostics().roster_step == "done"; }, 30s)) << node.context().diagnostics().roster_why;
+  EXPECT_TRUE(std::filesystem::exists(dir.path() / "n" / "roster-kept"));
+  EXPECT_TRUE(node.context().diagnostics().recovered_alone.empty());
+  node.stop();
+}
+
+// A kept id whose roster directory was lost (0.16.0): the store under it answered before, so it must not vote from
+// nothing. It is held back, saying why, and its record carries the recovering mark beside its roster proposal (the
+// (p1) ruling, M2: the proposal stays so its peers serve it the space; the mark keeps it from being counted for the
+// founding); alone in its genesis set it hears nobody, and without the operator's statement it waits.
+TEST(Node, AKeptIdThatLostItsRosterDirectoryIsHeldBackAndNotCounted) {
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    ASSERT_TRUE(eventually([&] { return node.context().diagnostics().roster_step == "done"; }, 30s)) << node.context().diagnostics().roster_why;
+    node.stop();
+  }
+  std::filesystem::remove_all(dir.path() / "n" / "agreement" / "roster");
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  const auto held = [&] {
+    for (const auto& space : again.context().diagnostics().held_spaces)
+      if (space.space == placement::roster_space) return space.why;
+    return std::string{};
+  };
+  ASSERT_TRUE(eventually([&] { return held().find("RecoverOptions::alone") != std::string::npos; }, 30s)) << held();
+  EXPECT_TRUE(again.context().nodes().self().adverts.contains(placement::roster_recovering_advert)) << "a node recovering is counted for the founding";
+  EXPECT_TRUE(again.context().nodes().self().adverts.contains(placement::roster_space)) << "a node recovering is refused the space by its peers";
+  EXPECT_NE(again.context().diagnostics().roster_step, "done");
+  EXPECT_TRUE(again.context().diagnostics().recovered_alone.empty());
+  again.stop();
+}
+
+// The same, with the operator's statement (cluster.agree.recover_alone): the cluster of one is founded again by that
+// act. It recovers, votes, advertises its proposal and founds the roster; Status shows the statement.
+TEST(Node, AKeptIdThatLostItsRosterDirectoryRecoversAloneOnTheOperatorsStatement) {
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    ASSERT_TRUE(eventually([&] { return node.context().diagnostics().roster_step == "done"; }, 30s)) << node.context().diagnostics().roster_why;
+    node.stop();
+  }
+  std::filesystem::remove_all(dir.path() / "n" / "agreement" / "roster");
+  cfg.agreement_recover_alone = true;
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  ASSERT_TRUE(eventually([&] { return again.context().diagnostics().roster_step == "done"; }, 30s)) << again.context().diagnostics().roster_why;
+  EXPECT_TRUE(again.context().nodes().self().adverts.contains(placement::roster_space));
+  EXPECT_FALSE(again.context().nodes().self().adverts.contains(placement::roster_recovering_advert));
+  EXPECT_NE(again.context().diagnostics().recovered_alone.find("no other node can have counted its promises"), std::string::npos)
+      << again.context().diagnostics().recovered_alone;
+  for (const auto& space : again.context().diagnostics().held_spaces) EXPECT_NE(space.space, placement::roster_space) << space.why;
+  again.stop();
+}
+
+// A crash after the mark and before the first vote: the mark is there and the store empty, so it recovers, and a lone
+// node holds until its operator states it is alone.
+TEST(Node, ACrashAfterTheRosterMarkAndBeforeTheFirstVoteRecovers) {
+  Io io;
+  test::TempDir dir;
+  storage::PosixFileSystem fs;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  identity::mark_roster_kept(dir.path() / "n", fs);
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    const auto held = [&] {
+      for (const auto& space : node.context().diagnostics().held_spaces)
+        if (space.space == placement::roster_space) return true;
+      return false;
+    };
+    ASSERT_TRUE(eventually(held, 30s));
+    EXPECT_NE(node.context().diagnostics().roster_step, "done");
+    node.stop();
+  }
+  cfg.agreement_recover_alone = true;
+  Node again(io.context, io.root.ports(), cfg);
+  again.start();
+  ASSERT_TRUE(eventually([&] { return again.context().diagnostics().roster_step == "done"; }, 30s)) << again.context().diagnostics().roster_why;
+  again.stop();
+}
+
+// A 0.15.0 cluster upgraded together (0.16.0, the lone-genesis mend): each node's id is there and its roster
+// directory and mark are not, so neither may be held for recovery: both vote at once and found the roster together.
+TEST(Node, AClusterUpgradedTogetherFromBeforeTheRosterMarkFoundsItsRoster) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  auto a_config = config(dir.path() / "a", key);
+  auto b_config = config(dir.path() / "b", key);
+  a_config.agreement_genesis = {Node(io.context, io.root.ports(), a_config).context().identity().id(),
+                                Node(io.context, io.root.ports(), b_config).context().identity().id()};
+  b_config.agreement_genesis = a_config.agreement_genesis;
+  Node a(io.context, io.root.ports(), a_config);
+  a.start();
+  b_config.bootstrap = {{"127.0.0.1", a.port()}};
+  Node b(io.context, io.root.ports(), b_config);
+  b.start();
+  ASSERT_TRUE(eventually([&] { return a.context().diagnostics().roster_step == "done" && b.context().diagnostics().roster_step == "done"; }, 30s))
+      << a.context().diagnostics().roster_why << "; " << b.context().diagnostics().roster_why;
+  const auto read = roster_of(a, io);
+  ASSERT_TRUE(read.done && read.roster) << read.why;
+  EXPECT_TRUE(read.roster->find(a_config.agreement_genesis[0]));
+  EXPECT_TRUE(read.roster->find(a_config.agreement_genesis[1]));
+  EXPECT_TRUE(std::filesystem::exists(dir.path() / "a" / "roster-kept"));
+  EXPECT_TRUE(std::filesystem::exists(dir.path() / "b" / "roster-kept"));
+  b.stop();
+  a.stop();
+}
+
+// A cluster of two, A and B, that founded its roster together; B then stopped, and its roster directory was lost.
+struct RosterLost {
+  Io io;
+  test::TempDir dir;
+  NodeConfig b_config;
+  std::unique_ptr<Node> a;
+  std::optional<placement::Roster> first;
+
+  // Ids are random, so which of the two is the set's first member is chosen here: B, or A.
+  explicit RosterLost(bool b_is_first) {
+    const auto key = cluster_key(dir.path());
+    auto a_config = config(dir.path() / "a", key);
+    b_config = config(dir.path() / "b", key);
+    auto a_id = Node(io.context, io.root.ports(), a_config).context().identity().id();
+    auto b_id = Node(io.context, io.root.ports(), b_config).context().identity().id();
+    if ((b_id < a_id) != b_is_first) {
+      std::filesystem::rename(dir.path() / "a", dir.path() / "swap");
+      std::filesystem::rename(dir.path() / "b", dir.path() / "a");
+      std::filesystem::rename(dir.path() / "swap", dir.path() / "b");
+      std::swap(a_id, b_id);
+    }
+    a_config.agreement_genesis = {a_id, b_id};
+    b_config.agreement_genesis = a_config.agreement_genesis;
+    a = std::make_unique<Node>(io.context, io.root.ports(), a_config);
+    a->start();
+    b_config.bootstrap = {{"127.0.0.1", a->port()}};
+    {
+      Node b(io.context, io.root.ports(), b_config);
+      b.start();
+      EXPECT_TRUE(eventually([&] { return a->context().diagnostics().roster_step == "done" && b.context().diagnostics().roster_step == "done"; }, 30s))
+          << a->context().diagnostics().roster_why << "; " << b.context().diagnostics().roster_why;
+      first = roster_of(*a, io).roster;
+      EXPECT_TRUE(first);
+      b.stop();
+    }
+    std::filesystem::remove_all(dir.path() / "b" / "agreement" / "roster");
+  }
+  ~RosterLost() { a->stop(); }
+
+  // Why the roster's space is held back at `node`; none where it is not.
+  static std::optional<std::string> held(const Node& node) {
+    for (const auto& space : node.context().diagnostics().held_spaces)
+      if (space.space == placement::roster_space) return space.why;
+    return std::nullopt;
+  }
+  static bool votes(const Node& node) {
+    const auto& adverts = node.context().nodes().self().adverts;
+    return adverts.contains(placement::roster_space) && !adverts.contains(placement::roster_recovering_advert) && !held(node);
+  }
+};
+
+// A kept id that lost its roster directory in a cluster of two (0.16.0), the other being the set's first member: held
+// back while it recovers from its peer, with no statement needed, then votes again; the roster is as it was.
+TEST(Node, AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer) {
+  RosterLost lost(false);
+  Node b(lost.io.context, lost.io.root.ports(), lost.b_config);
+  b.start();
+  ASSERT_TRUE(eventually([&] { return RosterLost::votes(b); }, 30s)) << RosterLost::held(b).value_or("not held");
+  EXPECT_TRUE(b.context().diagnostics().recovered_alone.empty());
+  const auto read = roster_of(b, lost.io);
+  ASSERT_TRUE(read.done) << read.why;
+  EXPECT_EQ(read.roster, lost.first);
+  b.stop();
+}
+
+// The first of two decides alone (0.16.0), so what it lost its peer may never have held: it does not recover from the
+// peer, and stays held back, saying why.
+TEST(Node, TheFirstOfTwoThatLostItsRosterDirectoryIsHeldBackAndSaysWhy) {
+  RosterLost lost(true);
+  Node b(lost.io.context, lost.io.root.ports(), lost.b_config);
+  b.start();
+  const auto said = [&] { return RosterLost::held(b).value_or("").find("may have decided alone what no other replica holds") != std::string::npos; };
+  ASSERT_TRUE(eventually(said, 30s)) << RosterLost::held(b).value_or("not held");
+  EXPECT_FALSE(RosterLost::votes(b));
+  EXPECT_TRUE(b.context().diagnostics().recovered_alone.empty());
+  b.stop();
+}
+
 // Agreement across the cluster (0.9.0): founded on A alone, the genesis, and grown to A and
 // B by a transfer; a change on both nodes' acceptors commits on both, and the other node's
 // strict read sees it; a node that does not advertise the space's capability is refused by
-// the others, so it cannot make a majority.
+// the others, so it cannot decide.
 TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) {
   Pair pair({}, {}, true);
   pair.b->start();
@@ -3535,7 +3756,8 @@ TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) 
   const auto b = pair.b->context().identity().id();
   ASSERT_TRUE(eventually([&] { return knows(*pair.a, b) && knows(*pair.b, a); }));
   pair.a->context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
-  pair.b->context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+  auto kept = std::make_shared<MemoryStore>();
+  pair.b->context().agreement().serve("test", "test", kept);
   pair.a->context().nodes().advertise("test", {});
   pair.b->context().nodes().advertise("test", {});
   const auto advertising = [](Node& node, const identity::NodeId& id) {
@@ -3563,7 +3785,8 @@ TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) 
 
   const auto written = agree_now(*pair.a, {a, b}, 1, put("agreed"), 10s, pair.io);
   ASSERT_TRUE(written.committed) << written.why;
-  EXPECT_GE(written.accepted.size(), 2u);
+  // A, the set's first member, decides for the two; B is sent the change all the same, and keeps it.
+  EXPECT_TRUE(eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(6); }));
   EXPECT_EQ(written.result, (agree::Bytes{'o', 'k'}));
 
   const auto read = told_within([&](auto done) {
@@ -3574,7 +3797,7 @@ TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) 
   EXPECT_EQ(std::string(read.values[0]->begin(), read.values[0]->end()), "agreed");
   EXPECT_EQ(read.changed_at[0], written.changed_at[0]);
 
-  // B no longer advertises the capability: A refuses it, and alone it is no majority.
+  // B no longer advertises the capability: A refuses it, and B, half of the two without the first, does not decide.
   pair.b->context().nodes().withdraw("test");
   ASSERT_TRUE(eventually([&] { return !advertising(*pair.a, b); }));
   const auto refused = agree_now(*pair.b, {a, b}, 1, put("stranger"), 500ms, pair.io);
@@ -3630,7 +3853,7 @@ TEST(Node, AnAcceptAPeerRefusesAsTooLargeEndsTheChangeWithItsReason) {
     std::lock_guard lock(*mutex);
     *refusing = a;
   }
-  // Of two replicas, A refusing for good leaves no majority. The reason is the peer's, which a
+  // Of two replicas, A, the first, refusing for good leaves nothing that decides. The reason is the peer's, which a
   // deadline's end would not carry. (B's own accept may be carried on by a later proposer, so
   // the outcome may say unknown.)
   const auto refused = agree_now(*pair.b, {a, b}, 1, put, 20s, pair.io);
@@ -3666,6 +3889,8 @@ TEST(Node, ASixtyFourMebibyteValueCommitsOnMimirsBudget) {
     return false;
   };
   ASSERT_TRUE(eventually([&] { return advertising(*pair.a, b) && advertising(*pair.b, a); }));
+  // A decides for the two without B, so B must vote before the first write or it is not sent that one again.
+  ASSERT_TRUE(eventually([&] { return pair.a->diagnostics().held_spaces.empty() && pair.b->diagnostics().held_spaces.empty(); }));
   const auto founded = told_within([&](auto done) { pair.a->context().agreement().found("test", 10s, pair.io.context.get_executor(), std::move(done)); });
   ASSERT_TRUE(founded.committed) << founded.why;
   const auto grown = told_within(
@@ -3680,8 +3905,8 @@ TEST(Node, ASixtyFourMebibyteValueCommitsOnMimirsBudget) {
   for (const size_t bytes : {size_t{8} << 20, size_t{64} << 20}) {
     const auto written = agree_now(*pair.a, {a, b}, 1, put_of(bytes), 20s, pair.io);
     ASSERT_TRUE(written.committed) << bytes << " bytes: " << written.why;
-    EXPECT_GE(written.accepted.size(), 2u);
-    EXPECT_EQ(kept->value_size(k_slot, "k"), std::optional<size_t>(bytes));
+    // A decides for the two; what is tested is that B takes the accept, whose answer is not waited for.
+    EXPECT_TRUE(eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(bytes); }, 20s)) << bytes << " bytes never reached B";
   }
 }
 

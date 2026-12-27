@@ -269,8 +269,8 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
     // Still the reservation the last commit made, and nothing accepted since.
     for (size_t i = 0; i < names && untouched; ++i) untouched = held.states[i].promised == request.ballot && held.states[i].accepted == last;
     if (!untouched) {
-      out.answer.refused = Refusal{"the fast path's last ballot is not the last here",
-                                   std::max({highest_of(held, names), held.floor, held.slot.promised, held.slot.forget_floor}), std::nullopt, std::nullopt};
+      out.answer.refused = Refusal{std::string(fast_path_behind), std::max({highest_of(held, names), held.floor, held.slot.promised, held.slot.forget_floor}),
+                                   std::nullopt, std::nullopt};
       return out;
     }
   }
@@ -757,6 +757,15 @@ bool Attempt::counted(const identity::NodeId& from) {
   return true;
 }
 
+void Attempt::catching_up(const identity::NodeId& self) {
+  if (_prepare.to) throw std::invalid_argument("a transfer is no catching-up read");
+  if (!_prepare.set.contains(self)) throw std::invalid_argument("a catching-up node is one of the set");
+  if (_prepare.set.may_decide({self})) throw std::invalid_argument("a catching-up node that may decide by itself cannot learn from the others what it decided");
+  if (!_heard.empty() || _accept) throw std::invalid_argument("an attempt catches up from before its first answer");
+  _catching_up = self;
+  std::erase(_recipients, self);
+}
+
 bool Attempt::enough(const std::vector<identity::NodeId>& nodes) const {
   return _prepare.set.may_decide(nodes) && (!_prepare.to || _prepare.to->may_decide(nodes));
 }
@@ -787,8 +796,10 @@ void Attempt::refuse(const identity::NodeId& from, const Refusal& refusal) {
       return;
     }
   }
-  // Too many refusals for either set to decide.
-  if (_prepare.set.may_block(_refusers) || (_prepare.to && _prepare.to->may_block(_refusers))) {
+  // Too many refusals for either set to decide; a catching-up node, which is not asked, gives no more than one that refused.
+  auto lost = _refusers;
+  if (_catching_up) lost.push_back(*_catching_up);
+  if (_prepare.set.may_block(lost) || (_prepare.to && _prepare.to->may_block(lost))) {
     if (_pending_elsewhere && _pending_count == _refusers.size()) _serving = _pending_elsewhere;
     _phase = Phase::refused;
   }

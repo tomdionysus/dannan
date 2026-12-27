@@ -42,6 +42,11 @@ struct DANNAN_API FileStoreOptions {
   uint64_t snapshot_after = 4u * 1024 * 1024;
   /// MemoryStore's codec: how a value is summarised and a delta applied.
   MemoryStore::Codec codec{};
+  /// Called once in the store's life, under its lock, before the first record it appends is written: so the caller
+  /// marks, durably, that the store has answered before any answer can be given (the roster's mark, beside the node's
+  /// id, node.cpp). A throw fails that keep, not kept, and the store votes no more, as a failed append does. None: no
+  /// call.
+  std::function<void()> before_first_keep;
 };
 
 /// An AcceptorStore kept on disk: every load answered from memory, every keep durable before it is answered.
@@ -109,6 +114,8 @@ class DANNAN_API FileStore final : public AcceptorStore {
   uint64_t _journal_bytes DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _sequence DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _snapshots DANNAN_GUARDED_BY(_mutex) = 0;
+  // Whether before_first_keep has been called and returned.
+  bool _marked DANNAN_GUARDED_BY(_mutex) = false;
 };
 
 }  // namespace dannan::agree

@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -318,6 +319,10 @@ struct DANNAN_API Accept {
   std::optional<uint64_t> stamp{};
 };
 
+/// Why a fast accept is refused where its last ballot is not the last held: that acceptor missed a commit, or another
+/// proposer has been there. The proposer knows it by this text and goes the full way next (0.16.0).
+inline constexpr std::string_view fast_path_behind = "the fast path's last ballot is not the last here";
+
 // Refused; or, for an accept whose deltas this acceptor could not take (its state not at a
 // delta's base, or the store's own check), the names it needs whole, by their index in the
 // accept, and nothing kept. Otherwise accepted.
@@ -600,6 +605,16 @@ class DANNAN_API Attempt {
   static Attempt fast_deltas(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name> names, DeltaChange change, Ballot last,
                              const std::vector<Bytes>& summaries, const std::vector<Ballot>& changed_at, bool local, identity::NodeId self,
                              const std::vector<std::vector<Ballot>>& ancestry = {});
+  /// A catching-up node's read (0.16.0). `self`'s store refuses to vote while it catches up, so `self` is asked
+  /// nothing, and the attempt commits once the others that answered may decide without it. Safety: any two groups
+  /// that may decide share a member (cluster/deciding.h), so the others that answered meet every deciding half,
+  /// whether or not `self` is in it. Each value committed is therefore seen, and once they have promised at this
+  /// ballot no ballot below it commits; any two catching-up nodes' reads meet in the same way. `self`'s own state,
+  /// wiped or kept, is never counted, so a store that kept its promises across a restart catches up by the same rule.
+  /// The second of two so recovers from the first. Throws std::invalid_argument for a transfer, a `self` outside the
+  /// set or that may decide by itself (the first of two, or one alone: what it decided so, no other can tell), or
+  /// once answered.
+  void catching_up(const identity::NodeId& self);
   // Whether this attempt is on the fast path.
   bool is_fast() const noexcept { return _accept && _accept->fast_from.has_value(); }
   // A value-less change: whether the owner declined; the acceptors that needed a name whole;
@@ -789,6 +804,8 @@ class DANNAN_API Attempt {
 
   Prepare _prepare;
   std::vector<identity::NodeId> _recipients;
+  // catching_up()'s node, asked nothing and never counted.
+  std::optional<identity::NodeId> _catching_up;
   Change _change;
   Reduce _reduce;
   ReplicaSet _genesis;

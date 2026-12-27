@@ -4,7 +4,9 @@
   has the set's first member. A set of two goes on with its first member alone, and never with its second alone. Sets
   of odd size are as they were. The rule is `cluster::may_decide()` (`dannan/cluster/deciding.h`), asked through
   `ReplicaSet::may_decide()` and `may_block()`; `ReplicaSet::majority()` is removed, and `agree::merge()` over prefix
-  answers takes who gave each answer and the set. See docs/upgrading.md.
+  answers takes who gave each answer and the set. See docs/upgrading.md. With two nodes, a decided write may be on
+  one disk until the second has it. So `Agreement::recover()` on the first of two, its state lost, ends not committed
+  and says why once the second has answered, and its store does not vote.
 - Added: the cluster's list, as a chain of records each decided by the members before it (`dannan/cluster/`), kept
   under `cluster/` in the state path. An operator founds it once on one node, the others join by themselves, and a
   member nobody hears is marked silent, then retired, and joins again by itself when it is back. One whose disk lost the
@@ -15,16 +17,38 @@
   custody's, or without custody `cluster/operator-key`, mode 0600, which the node makes. See
   docs/guide/founding.md.
 - Added: `NodeConfig::found_at_each_start`, for a node that keeps nothing on disk and has no configured peer.
+- FIX, a replica that missed a commit was left behind by the fast path. A node that changes the same names again and
+  again goes one round, on the base its last commit left; a replica that had missed one commit refused every such base
+  while the others committed without it, so it stayed at its old value, and its set one replica short, until something
+  else prepared those names. A replica that answers that it is behind now sends the next change of those names the full
+  way, which brings it up, and the one after is one round again. A replica that is merely down, or takes no votes,
+  costs nothing. Nothing committed was lost. Nothing in the API or on the wire changes.
 - The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
   values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
   record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can
   write its ports and fakes against them. Nothing in Dannan answers with them yet, and a name or a shape may still
   be corrected until the second version works. An addition: nothing that built before changes.
+- An admin page and its routes under a base of the operator's choosing (tir-admin's admin-base.md). Additions, each off
+  unless asked for: `admin::ApiOptions::base` puts every route, the OpenAPI document's paths and `admin::Common`'s module
+  under `/name/`, while `/health`, `/ready` and any route with `admin::RouteOptions::at_root` stay at the listener's root;
+  `http::StaticSiteOptions::page` (`http::SitePage`: `base`, `placeholder`, `reserved`, `missing`) answers one page for every
+  path under the base that no route takes, a dotted deep link included, with a 307 from the base without its last slash;
+  `http::Router::add_last` is the place it takes; `http::RouteOptions::accept` limits a route to requests that name its
+  media type, with `Vary: Accept` on every answer there; `dot_names`, on both `RouteOptions`, reads the names `~`, `~.` and
+  `~..` as the empty name, `.` and `..`. A base that is not one throws at the start. A site with `spa_fallback` and no
+  `page` is as before. See docs/guide/admin.md.
 - The admin kit guards a change of a merged object: `admin::Call::if_held(held)`, beside `if_match`. A request
   without `If-Held` goes on; one whose `If-Held` names another version than the node holds is answered 412
-  `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. A preflight's
+  `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. An `If-Match`
+  that names a tag is refused there, 400 `invalid`, with a message that names `If-Held`: a merged object cannot keep
+  what it asks. A preflight's
   `Access-Control-Allow-Headers` is now `Authorization, Content-Type, If-Match, If-Held`. An addition: nothing
   that built before changes.
+- The admin kit answers a merged write that fewer members hold than it sought: `admin::Call::respond_spread(status,
+  body, spread)`, with `admin::Spread{held, sought}`. The write succeeded; the answer says how far it has gone in the
+  header `Tir-Spread: held=<n>, sought=<m>`, which CORS exposes, and in a body field `"spread": {"held", "sought"}`.
+  A route that answers 204 answers 200 when short, since a 204 has no body. Held by all it sought, a write is
+  answered as before, with neither. An addition: a route that does not call it is unchanged but for the exposed header.
 - NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
   A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
   `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and
@@ -47,6 +71,32 @@
   The completion is posted while the `Agreement` is being destroyed and runs on the caller's executor, so it can
   run inside the owner's own teardown: whatever it touches (a captured reference, an object it writes) must
   outlive the `Agreement`. A test declares a callback's target before the node or fixture that owns the agreement.
+- Changed, as the coordinating session ruled on Dagda's finding: a node that lost its agreement state no longer
+  votes from nothing. Before, `Agreement::recover` that heard from no other node, or found no slot advert, took
+  the node for a cluster of one and finished, so a wiped node alone in its genesis set inside a larger cluster
+  voted from an empty store; and a node that kept its id and lost `state/agreement/roster` served the roster space
+  ready at once. Now a recovery that can ask no other node fails, naming why, and a cluster of one that lost its
+  store is founded again only by the explicit act: `Agreement::recover(..., RecoverOptions{.alone = true})`, which
+  a node makes when its operator sets the new `cluster.agree.recover_alone` (`NodeConfig::agreement_recover_alone`).
+  It is refused where the genesis set or a slot advert heard names another node, and the refusal names that node.
+  Used, it is logged at WARN naming the node and the operator's statement, and Status shows it
+  (`Diagnostics::recovered_alone`). A node marks `state/roster-kept`, durably, before its roster store's first
+  keep. With the mark present and the roster store empty, the node holds the roster space back (listed in
+  `Diagnostics::held_spaces`), recovers it, and only then votes. Its roster proposal stays advertised, so its peers
+  serve it the space, with the mark `dannan.roster.recovering` beside it while it recovers: the roster's founding
+  passes over a node so marked, naming it, and a marked node founds nothing. With no mark (a new id, an id made by `init-custody` before
+  its first start, a node upgraded from 0.15.0) an empty roster store votes at once, as before. The mark is a file
+  of its own because a 0.15.0 node reads `node-id` as the id alone, so a rollback still starts. Test setup: the
+  test `Recovery.AClusterOfOneRecoversAtOnce` now passes the option, and a new test beside it asserts the refusal
+  without it. New: `agree::RecoverOptions`, `agree::recovery_deadline(step)` (the deadline to give a recovery:
+  `recovery_wait`, then the step, so that none falls within the wait, where `recover` refuses it at once),
+  `FileStoreOptions::before_first_keep`, `identity::roster_kept` and `identity::mark_roster_kept`. See
+  docs/guide/founding.md, "Losing state, and recovering alone".
+- Fixed: the second node of two that lost its store can recover from the first. The catching-up read of
+  `Agreement::catch_up` and `Agreement::recover` counted the node that is catching up among those it needs, and that
+  node cannot answer, so with two nodes it never committed. It now asks the others alone and commits once those that
+  answered may decide without it, so they meet every part of the set that may decide. For an odd size that is the
+  number it was. The first of two, which may decide alone, is refused.
 - Changed: `Identity::derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`, announced as
   going in 0.16.0, stay through 0.16.x, so a hosted store can still open state sealed under them until it has
   re-sealed. They are for reading existing state only.

@@ -17,6 +17,7 @@
 #include "dannan/http/caching.h"
 #include "dannan/http/conditional.h"
 #include "dannan/http/gzip_form.h"
+#include "dannan/http/head.h"
 #include "dannan/http/representation.h"
 #include "dannan/identity/crypto.h"
 
@@ -68,11 +69,14 @@ struct StaticSite::Shared {
   Shared(StaticSiteOptions o, storage::FileSystem& f) : options(std::move(o)), files(f) {
     types = built_in_types();
     for (const auto& [extension, type] : options.types) types[lowered(extension)] = type;
+    if (options.page) base = detail::base_segments(options.page->base);
   }
 
   const StaticSiteOptions options;
   storage::FileSystem& files;
   std::map<std::string, std::string> types;
+  // The names of the page's base.
+  std::vector<std::string> base;
 
   struct Cached {
     uint64_t size = 0;
@@ -139,6 +143,36 @@ struct StaticSite::Shared {
     if (options.spa_fallback && std::filesystem::path(clean).extension().empty())
       if (const auto found = listed.find("/" + options.index); found != listed.end()) return *found;
     return std::nullopt;
+  }
+
+  // The bytes of a file, whole; none when it cannot be read.
+  std::shared_ptr<const std::string> read_whole(const std::filesystem::path& path, const storage::Entry& entry) const {
+    auto opened = files.open(path, storage::OpenMode::reading());
+    if (!opened) return nullptr;
+    std::string body(static_cast<size_t>(entry.size), '\0');
+    size_t at = 0;
+    while (at < body.size()) {
+      const auto read = opened.value()->read_at(at, std::span(reinterpret_cast<uint8_t*>(body.data() + at), body.size() - at));
+      if (!read || read.value() == 0) return nullptr;
+      at += read.value();
+    }
+    return std::make_shared<const std::string>(std::move(body));
+  }
+
+  // The page with its placeholders filled; none when its file cannot be read.
+  std::shared_ptr<const std::string> page(const std::filesystem::path& path, const storage::Entry& entry) {
+    // Every file's name begins with "/", so no file has this one.
+    const std::string name = "page";
+    if (auto held = cached(name, entry)) return held;
+    const auto read = read_whole(path, entry);
+    if (!read) return nullptr;
+    auto filled = *read;
+    if (const auto& mark = options.page->placeholder; !mark.empty())
+      for (auto at = filled.find(mark); at != std::string::npos; at = filled.find(mark, at + options.page->base.size()))
+        filled.replace(at, mark.size(), options.page->base);
+    auto out = std::make_shared<const std::string>(std::move(filled));
+    keep(name, entry, out);
+    return out;
   }
 
   std::shared_ptr<const std::string> cached(const std::string& path, const storage::Entry& entry) {
@@ -270,16 +304,8 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
       if (auto made = shared.cached(gzip_name, entry)) return serve_gzip(std::move(made));
     auto body = shared.cached(name, entry);
     if (!body) {
-      auto opened = shared.files.open(file_path, storage::OpenMode::reading());
-      if (!opened) return respond(plain(Status::internal_server_error, "the file cannot be read\n"));
-      std::string read_body(static_cast<size_t>(entry.size), '\0');
-      size_t at = 0;
-      while (at < read_body.size()) {
-        const auto read = opened.value()->read_at(at, std::span(reinterpret_cast<uint8_t*>(read_body.data() + at), read_body.size() - at));
-        if (!read || read.value() == 0) return respond(plain(Status::internal_server_error, "the file cannot be read\n"));
-        at += read.value();
-      }
-      body = std::make_shared<const std::string>(std::move(read_body));
+      body = shared.read_whole(file_path, entry);
+      if (!body) return respond(plain(Status::internal_server_error, "the file cannot be read\n"));
       shared.keep(name, entry, body);
     }
     if (form == detail::Form::gzip) {
@@ -297,10 +323,65 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
   serve(std::make_shared<FileSource>(std::move(opened.value()), entry.size, shared.options.blocking));
 }
 
+void StaticSite::answer_page(const std::shared_ptr<Exchange>& exchange) const {
+  auto& shared = *_shared;
+  const auto& page = *shared.options.page;
+  const std::string_view target = exchange->head().target();
+  // The route's own capture joins the names with "/", so one holding "%2F" would look like two.
+  const auto segments = detail::parse_target(target).segments;
+  const auto depth = shared.base.size();
+  const auto method = exchange->head().method();
+  const bool read = method == Verb::get || method == Verb::head;
+  const auto missing = [&] { return page.missing ? page.missing(exchange) : exchange->respond(plain(Status::not_found, "nothing is here\n")); };
+  if (segments.size() > depth && std::find(page.reserved.begin(), page.reserved.end(), segments[depth]) != page.reserved.end()) {
+    std::string path;
+    for (size_t i = depth; i < segments.size(); ++i) {
+      if (segments[i].find('/') != std::string::npos) return missing();
+      path += "/" + segments[i];
+    }
+    // A file by its own name, and never a directory's index.
+    if (shared.current()->types.count(path) == 0) return missing();
+    return answer(exchange, path);
+  }
+  if (!read) {
+    auto refused = plain(Status::method_not_allowed, "the method is not allowed here\n");
+    refused.headers.set(bhttp::field::allow, "GET, HEAD");
+    return exchange->respond(std::move(refused));
+  }
+  if (segments.size() == depth) {
+    // Not a permanent one: a base is configuration, and may change.
+    auto moved = plain(Status::temporary_redirect, "the site is at " + page.base + "\n");
+    const auto query = target.find('?');
+    moved.headers.set(bhttp::field::location, page.base + (query == std::string_view::npos ? std::string() : std::string(target.substr(query))));
+    return exchange->respond(std::move(moved));
+  }
+  const auto file_path = shared.options.root / shared.options.index;
+  const auto stat = shared.files.stat(file_path);
+  if (!stat && stat.error().kind == storage::ErrorClass::absent) return exchange->respond(plain(Status::not_found, "nothing is here\n"));
+  if (!stat || stat.value().type != storage::EntryType::file) return exchange->respond(plain(Status::internal_server_error, "the file cannot be read\n"));
+  auto body = shared.page(file_path, stat.value());
+  if (!body) return exchange->respond(plain(Status::internal_server_error, "the file cannot be read\n"));
+  Representation what;
+  const auto digest = identity::sha256(std::span(reinterpret_cast<const uint8_t*>(body->data()), body->size()));
+  what.validators.etag = "\"" + identity::hex(digest).substr(0, 32) + "\"";
+  what.media_type = "text/html; charset=utf-8";
+  what.headers.set(bhttp::field::cache_control, "no-cache");
+  what.source = std::make_shared<detail::HeldSource>(std::move(body));
+  ServeOptions options;
+  options.piece_bytes = shared.options.piece_bytes;
+  options.compress = shared.options.compress;
+  exchange->serve(std::move(what), std::move(options));
+}
+
 void StaticSite::add_routes(Router& router, const std::string& mount) const {
   auto base = mount.empty() ? std::string("/") : mount;
-  if (base.back() == '/') base.pop_back();
   auto site = std::make_shared<StaticSite>(*this);
+  if (const auto& page = _shared->options.page) {
+    if (base != "/") throw std::invalid_argument("a site with a page stands at its base, not at " + mount);
+    // The tail fits the base without its last slash too.
+    return router.add_last(page->base + "{path...}", [site](std::shared_ptr<Exchange> exchange) { site->answer_page(exchange); });
+  }
+  if (base.back() == '/') base.pop_back();
   const auto handler = [site](std::shared_ptr<Exchange> exchange) {
     const auto found = exchange->parameters().find("path");
     site->answer(exchange, "/" + (found == exchange->parameters().end() ? std::string() : found->second));

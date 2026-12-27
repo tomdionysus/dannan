@@ -650,7 +650,7 @@ TEST(AdminSignOnCors, AnAllowedOriginIsAnsweredWithItsCorsFields) {
   const auto answer = ask(served, signing_on("ada", password, console_origin));
   ASSERT_EQ(answer.result(), http::Status::ok) << answer.body();
   EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
-  EXPECT_EQ(answer[bhttp::field::access_control_expose_headers], "ETag, WWW-Authenticate");
+  EXPECT_EQ(answer[bhttp::field::access_control_expose_headers], "ETag, WWW-Authenticate, Tir-Spread");
   EXPECT_EQ(answer[bhttp::field::vary], "Origin");
   // The token goes in a header the page sets, never a cookie: no credentials are allowed for.
   EXPECT_EQ(answer.count(bhttp::field::access_control_allow_credentials), 0u);
@@ -663,7 +663,7 @@ TEST(AdminSignOnCors, ARefusalToAnAllowedOriginCarriesItsCorsFieldsToo) {
   ASSERT_EQ(answer.result(), http::Status::unauthorized);
   ASSERT_EQ(answer[bhttp::field::www_authenticate], "Bearer realm=\"lir\"");
   EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
-  EXPECT_EQ(answer[bhttp::field::access_control_expose_headers], "ETag, WWW-Authenticate");
+  EXPECT_EQ(answer[bhttp::field::access_control_expose_headers], "ETag, WWW-Authenticate, Tir-Spread");
 }
 
 TEST(AdminSignOnCors, AnotherOriginIsGivenNoCorsField) {
