@@ -85,10 +85,9 @@ everything below.
      and the routes. Worktree build/wt-users, feature/user-store. ALL WRITTEN, documented (73e41ddd: docs/guide/admin.md, "The
      cluster's administrators"; docs/upgrading.md; the changelog). WHOLE SUITE GREEN with develop merged in, 3416 of 3416
      (build/users-suite.log, before the test-only c364d4b0). The branch lands whole, as Dagda's adapter comes after its step 7.
-     Seen red: 89 of 91. The two left: `ATokensSeededKeyIsOfItsHash` (its round gave no result, to be run again), and
-     `AChangeWaitingForItsReadIsAnsweredByAStop`, which did not test what it names; mended in c364d4b0, with a second case for
-     a change waiting behind a read in flight. RUNNING since 02:13Z on build_b: build/users8-run.sh (rounds a6, c6, c7, c8, the group green, the
-     `docs` target), when a core is free where that tree is. `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a
+     Seen red: every one of its tests (the last three on 2026-12-27; the group green, 446).
+     RUNNING since 02:16Z on build_b: develop merged in again (c8c1f30c), the whole suite (build/users-merged.log). The `docs` target is
+     not in that tree: run build/docs-on.sh for it. `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a
      deadlock for its red. No test can see the kit wiping a request's body (api.cpp, `append_wiped`, `wipe`), nor covers the
      IPv4-mapped loopback in `plain()`: a reading is their check. Next: develop as one squash, then Dagda and the
      coordinating session told the commit. Starting a seed by name is the operator's loopback route, with step 2.
@@ -1797,13 +1796,12 @@ once they are on apt.
     directory, mode 0600. Both are of the Suite's identity algorithm (ML-DSA-65 as shipped), not Ed25519 as the design's 3.12
     says: one path, and post-quantum is not weakened for brevity. The design's words are corrected with this. Either way the
     operator is whoever can read the node's key.
-  - Written, uncompiled and untested (2026-12-27): `cluster/operator_acts` (the acts' names and wire forms), `cluster/operator_route` (a
+  - Written with its tests, all uncompiled (2026-12-27, `cluster_operator_route_test.cpp`): `cluster/operator_acts` (the acts' names and wire forms), `cluster/operator_route` (a
     GET gives the challenge, a POST runs an act; the bodies are the desk's wire forms, and every answer the desk gives goes out as
     200, since its fault is inside what is signed), `cluster/operator_caller` (`cluster::Operator` over `http::Requester`). The
     caller believes no answer whose signature does not verify: once an act was sent, that is `timed_out` (its end is not known),
     never a refusal. Reason: a process that took the port must not be able to say "nothing happened".
-  - Next: their tests (codecs' round trips and bad bytes; the caller against the desk through a fake `Requester`, each tampering;
-    one exchange over a real server and client), then in `node.cpp` the loopback server, `cluster/operator-port`, the fallback key
+  - Next: in `node.cpp` the loopback server, `cluster/operator-port`, the fallback key
     file (0600), `found-here` registered (its act given a little less than the deadline, so its own word comes before the desk's),
     then `join`, the tool, docs and CHANGELOG.
   - Dannan's own acts and the hosts' are registered alike; `acts` lists them, to the operator only. Those acts of
@@ -1872,10 +1870,9 @@ once they are on apt.
     and two acts at once are put in order there.
   - A node its list does not show is told `joined`, not `founded`: a setup step goes on only where this node founded.
 
-- **`no_space_named`, a new refusal reason, Dagda's half alone (2026-12-27, asked by Dagda):** last in `dannan/cluster/reason.h`. Reason:
-  the coordinating session ruled that an object put which neither names the heads space it is for nor says that it is kept for the
-  grace time only is refused by name. Written, its test first, on feature/no-space-named (bef1620a), pushed, not built; it lands as its
-  own commit and Dagda is told the commit. RUNNING: build/nospace-run.sh, red then green (build/nospace-red.log, nospace-green.log).
+- **`no_space_named`, a new refusal reason, Dagda's half alone (2026-12-27, asked by Dagda):** last in `dannan/cluster/reason.h`; landed,
+  13fc7162. Reason: the coordinating session ruled that an object put which neither names the heads space it is for nor says that
+  it is kept for the grace time only is refused by name.
 
 - **2026-12-26, the administrators' routes (this session's, writing them).** All at `<service>:admin`: list, one, add, edit,
   remove. The version is the store's own bytes, so its tag is their hex; `If-Held` guards a change (412
