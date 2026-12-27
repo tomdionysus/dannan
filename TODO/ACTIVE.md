@@ -47,11 +47,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
     moved-from std::function's state is not specified; both libraries leave it empty, so nothing went wrong), net/client.cpp (two: a call that
     has a route is placed at once, with the lock let go). Told to the coordinating session.
   - The first ten's parts: 965 of 965 on one Pi core. With all fourteen, the WHOLE suite runs now (claim tidy-suite; build/tidy-suite-run.log).
-  - RUNNING: that suite (claim tidy-suite, one core), and the clang compile (claim clang-develop, from 19:27Z; build/clang-tidy-tree.log).
-  - WAITS for two cores on any machine (claim tidy-step; build/tidy-step-run.log): `tools/ci.sh tidy` itself, whole tree, twice: as it is (zero,
-    `encoding/case_fold.cpp` included), then with the roster keeper's old signature put in on the remote copy (red; the coordinating session's
-    condition for landing, 2026-12-27).
-  - LEFT: those three; docs target; land as one squash commit; read the hosted job's time (the job's limit is 60 on four hosted cores; split it
+  - Clang compile GREEN (whole build 0; build/clang-tidy-tree.log). RUNNING: that suite (claim tidy-suite, one core).
+  - RUNNING (claim tidy-step, from 19:47Z; build/tidy-step-run.log): `tools/ci.sh tidy` itself. On roster_keeper.cpp alone with the old signature
+    it named the uses; on that file as mended, nothing; the whole tree, `encoding/case_fold.cpp` included, is under way and must be at zero.
+  - LEFT: those two; docs target; land as one squash commit; read the hosted job's time (the job's limit is 60 on four hosted cores; split it
     if it does not fit, the whole tree at least on main).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
@@ -110,9 +109,9 @@ everything below.
   value (`cluster/fence.h`), the member's lease, the driver's question deadline, `Ports::boot_time`, the settings' rule and the founding's figures, the
   lease told when gained and lost, the founding's refusal `settings_unfit`, tests for each; README, CHANGELOG, upgrading.md, the guide's clocks and
   founding pages (the list's times, the shortened heartbeat, the refusal). The `cut_off` state of contract 2 is step 7's.
-  RUNNING (from 19:12Z): its first build and named tests on one core (claim fence-first; build/fence-first-run.log). It holds the tree as of
-  "the fence's docs": the refusal (9ca32020) and all after it are NOT in it and have never been compiled.
-  LEFT, in order: that build and what it shows; a second build of the tree as it stands, with `ClusterFoundAct.*` and `ClusterReason.*`; the break rounds
+  FIRST BUILD (one core, 19:12Z to 19:45Z): the library compiled; three examples and the node program named no boot clock, now they do, and the
+  bench with them. RUNNING: the second build, of the tree as it stands, and its named tests (claim fence-second; build/fence-second-run.log).
+  LEFT, in order: that build and what it shows; the break rounds
   (build/fence-breaks.sh <ip> <remote tree>, under a two-core claim; patterns checked by build/fence-breaks-check.py; red names go to
   build/fence-red.txt); merge step 2's later changes; clang; docs target; whole suite. Both builds and the rounds are reported to the
   coordinating session. For the hosts' relay (it has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
