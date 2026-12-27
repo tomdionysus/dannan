@@ -117,8 +117,10 @@ everything below.
   after it `wrap()` goes straight to `advance()`, and a space the record lacks is taken for new. A restart keeps the fault.
   Three red tests WRITTEN, not built, on feature/served-recover-deadline (0486b06e), beside (s1):
   `ServedGate.ASpaceServedAfterTheRestoreWasTakenBackRecoversBeforeItVotes`, `.ARestartDoesNotForgetWhichSpacesTheRestoreLeftBehind`,
-  `.ASpaceTheRestoredRecordLacksIsNotTakenForANewOne`. MEND BEING WRITTEN there (put to the coordinating session, no
-  objection; decision under Decisions); develop is merged in. NEXT: build it red then green, whole suite, one squash.
+  `.ASpaceTheRestoredRecordLacksIsNotTakenForANewOne`. MEND WRITTEN there (ACCEPTED by the coordinating session, red first;
+  decision under Decisions). RUNNING: build/served-run.sh, seven breaks then green (build/served-break-*.log, served-green.log).
+  NEXT: whole suite, one squash. Hosted CI on 5c3ff092 was red in its docs job alone (a link in founding.md), mended in 922f97b7;
+  tell the coordinating session how that run ends. The docs target (build/docs-on.sh) runs before any landing that touches docs.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
@@ -209,9 +211,15 @@ everything below.
   `cluster/operator_desk.{h,cpp}`, class `OperatorDesk`, with its tests. Still to write: the wire forms of `Found` and `Acted`;
   the HTTP adapter on the node's loopback listener and the port file; the node's own key for a node without custody; the
   asking half (`cluster::Operator` over `http::Requester`); the wiring in node.cpp (`found_here`, `operator_acts`); the
-  operator's `join`; the tool's command. QUEUED: the build of all of this
-  (build/chain-run.sh, build/named-chain2.log); the build before it stopped at one const slip in join.cpp, mended, 25 of 146
-  steps in, so most of it is still uncompiled.
+  operator's `join`; the tool's command. RUNNING: the build of all of this
+  (build/chain-run.sh, build/named-chain2.log), after two compile errors in the desk, mended (a shadowing alias, a byte-vector key).
+  The found act, joining, silence and operator route decisions are ALL ACCEPTED (the coordinating session, 2026-12-27),
+  with these conditions, OWED before step 2 lands:
+  - a test that a deadline passed while the found act asks its peers never writes afterwards, and one that a joiner whose peers hold
+    two foundings logs both by name;
+  - the notice time equal to `dead_after` stays the default only if THE GATE measures it on the build machines under load (a paused
+    node, a loaded node) with no false retire; the figure is recorded;
+  - the operator docs say that the operator is whoever can read the 0600 key in the state directory, where there is no custody.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **Next, in order:** the model, contract 2 and step 1, as above; `UserStore`'s extension, whose docs say that a
@@ -1769,13 +1777,13 @@ once they are on apt.
 
 ## Decisions
 
-- **A restored node's record says so for good (2026-12-27, mine, put to the coordinating session, no objection):** `restored` in
+- **A restored node's record says so for good (2026-12-27, mine, accepted by the coordinating session):** `restored` in
   `identity::ServedSpaces`, set when the node takes back the agreed sequence, when the record keeps only the names that
   have recovered. While it is set, a space the record does not name recovers before it is named and votes, and is never
   `fresh()`. Reason: what was served between the copy and the restore cannot be known, so no unnamed space may be taken
   for new; the names then mean exactly "may vote". Cost: such a node recovers each space on its first serving for the
   identity's life, and a cluster of one needs the operator's statement.
-- **The operator's loopback route (2026-12-27, this session's; its serving half written).** The design's 3.12 as built: a desk
+- **The operator's loopback route (2026-12-27, this session's, accepted by the coordinating session; its serving half written).** The design's 3.12 as built: a desk
   that knows no transport, and a thin HTTP adapter over it on the node's own listener on the loopback address, any port, the
   port written in the state directory (`cluster/operator-port`).
   - The caller signs, under a label of its own, the node's id, the challenge, the act's system and name, the request's bytes
@@ -1814,10 +1822,10 @@ once they are on apt.
     that has heard X since does not propose it". Reason: taken to the letter, the first of two that heard X once more, X then
     dying before it returned, could never retire it. A restart begins the notice time again.
   - `returned` is proposed by the member itself, whenever its own list shows it silent, and by no other.
-  - A cluster is founded with automatic retire on (R1-6) and a notice time equal to `dead_after`, until the settings are
-    measured; both are settings of the list, changed there.
+  - A cluster is founded with automatic retire on (R1-6) and a notice time equal to `dead_after`, kept only if the gate
+    measures no false retire under load; both are settings of the list, changed there.
   - Not in it: `leaving` and standing down (with the operator's route), a retired node's joining again, holds.
-- **Joining, a new node's half (2026-12-27, this session's, for the coordinating session's review; WRITTEN,
+- **Joining, a new node's half (2026-12-27, this session's, accepted by the coordinating session; WRITTEN,
   8b866da3 on feature/list-chain, not yet built).** Files
   `dannan/cluster/join.{h,cpp}`, tests `dannan/test/cluster_join_test.cpp`. One message, `chain_join` 41, reply
   `chain_join_reply` 128 (100 to 127 are taken; core types run on below the hosted ones). The ask: the contract version,
@@ -1834,8 +1842,8 @@ once they are on apt.
     nodes and the simulator's send nothing new.
   - `FoundAct`'s `joining` port is the joiner's `asked()`. The operator's `join` by address comes with the route; a founding
     made over the one asked, and former members, come with step 9; a retired node's joining again with retiring.
-- **What a node itself names as stores of an earlier version (2026-12-27, this session's, for the coordinating session's
-  review; written on feature/list-chain, not built).** `Node::open_chain`'s `stores` port names: the old founding record where one is held
+- **What a node itself names as stores of an earlier version (2026-12-27, this session's, accepted by the coordinating
+  session; written on feature/list-chain, not built).** `Node::open_chain`'s `stores` port names: the old founding record where one is held
   (`agree::Founding::record()`, kept under state/agreement/genesis); every space in the served-spaces record
   (`identity::load_served_spaces`), since a space is named there, durably, before this node's id first votes in it, hosts'
   spaces included; and an id with no served-spaces record at all, which comes from an older build and has an unknown past.
@@ -1844,7 +1852,7 @@ once they are on apt.
   and 7). Reason: the design refuses `holds_stores` for a store from an older version, bound or not, and these records
   are the only ones that outlive the store itself.
   The simulator writes an id and no record, so its nodes read as older ones: `SimClusterList.*` write the empty record first.
-- **How the found act answers (2026-12-27, this session's, writing it; for the coordinating session's review):**
+- **How the found act answers (2026-12-27, this session's, accepted by the coordinating session):**
   - A silent configured peer counts as not in reach and does not stop the act; a peer that holds any founding does, and is
     named. Reason: a first node is founded before its peers are up.
   - A deadline that passes while peers are asked answers `unavailable` and the act then never writes; once the record is
