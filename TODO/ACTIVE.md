@@ -1760,6 +1760,13 @@ once they are on apt.
 
 ## Decisions
 
+- **The boot clock's adapter is named in the IoC check (2026-12-27, feature/fence).** `contract/time_source.cpp` holds `BootTimeSource::now()`,
+  which reads the system's clock that counts the time suspended; the check's clock_gettime rule caught it, as it should, and the file is now
+  listed there as an adapter. Reason: it is the real adapter of a port, made only by a root; the std clocks' adapters in `time_source.h` are
+  listed the same way. Nothing else may read that clock.
+- **How the use-after-move step is shown to work (2026-12-27; the coordinating session's condition).** Before the gate lands, `tools/ci.sh tidy`
+  itself, unchanged, is run on roster_keeper.cpp alone with the old by-value signature and must fail naming the uses, then on the whole tree and
+  must be at zero. Reason: a gate never seen red proves nothing; the one file shows the wiring in minutes, where the whole tree takes 36.
 - **The fence's settings (2026-12-27, feature/fence).** Every version of the list keeps G / r_fast > F / r_slow and F < `dead_after`
   (`Settings::fence_holds`), and the proposer refuses a `setting` that would break what held (`ChangeCame::breaks_the_fence`). That is
   4.6's "against both the old and the new value of the others": one setting changes a step, and an opener waits the largest G since the
