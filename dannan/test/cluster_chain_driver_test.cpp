@@ -76,10 +76,11 @@ struct World {
   std::multimap<contract::TimePoint, std::function<void()>> events;
 };
 
-FoundedChange founding_of(uint8_t count) {
+FoundedChange founding_of(uint8_t count, milliseconds fence = milliseconds(0)) {
   FoundedChange change;
   change.random.fill(1);
   change.settings.heartbeat = heartbeat;
+  change.settings.fence = fence;
   for (uint8_t each = 1; each <= count; ++each) change.members.push_back({.node = id_of(each), .incarnation = 1, .systems = {}});
   return change;
 }
@@ -105,7 +106,7 @@ class ClusterChainDriver : public testing::Test {
  protected:
   // Nodes 1 to `count` founded together, with `more` that hold nothing.
   void found(uint8_t count, uint8_t more = 0) {
-    const std::vector<Bytes> first{link_record({.version = 1, .previous = {}}, encode_change({.stamp = {}, .change = founding_of(count)}))};
+    const std::vector<Bytes> first{link_record({.version = 1, .previous = {}}, encode_change({.stamp = {}, .change = founding_of(count, fence)}))};
     founding = hash_record(first[0]);
     record_one = first;
     for (uint8_t each = 1; each <= count + more; ++each) {
@@ -136,7 +137,7 @@ class ClusterChainDriver : public testing::Test {
         .random = [this](uint64_t below) { return below == 0 ? 0 : (seed = seed * 6364136223846793005u + 1442695040888963407u, (seed >> 33) % below); },
         .moved = [&node](const std::shared_ptr<const ChainView>& view) { node.moved.push_back(view->version); },
         .differs = [&node](const NodeId& other) { node.differs.insert(other); },
-        .round = milliseconds(50)});
+        .round = round});
   }
   void start() {
     for (const auto& node : nodes) node->driver->start();
@@ -147,6 +148,7 @@ class ClusterChainDriver : public testing::Test {
             std::function<void(std::optional<Bytes>, std::string)> done) {
     const auto place = static_cast<size_t>(to.bytes.back()) - 1;
     ++sent[type];
+    waits[type] = deadline;
     if (!passes(from, place)) {
       world.after(deadline, [done] { done(std::nullopt, "silent"); });
       return;
@@ -190,6 +192,12 @@ class ClusterChainDriver : public testing::Test {
     }
   }
 
+  bool leased(size_t place) const { return nodes[place]->member->leased_until().has_value(); }
+
+  // Set before found().
+  milliseconds fence{0};
+  milliseconds round{50};
+
   World world;
   std::vector<std::unique_ptr<Node>> nodes;
   RecordHash founding;
@@ -198,6 +206,7 @@ class ClusterChainDriver : public testing::Test {
   std::set<std::pair<size_t, size_t>> cut;
   std::set<std::pair<net::MessageType, size_t>> lost_answers;
   std::map<net::MessageType, int> sent;
+  std::map<net::MessageType, milliseconds> waits;
   uint64_t seed = 7;
   std::shared_ptr<const ChainView> held;
 };
@@ -543,6 +552,58 @@ TEST_F(ClusterChainDriver, ItTellsWhichNodesHoldAFounding) {
   nodes[2]->driver->foundings({}, world.io.get_executor(), note);
   world.settle();
   EXPECT_EQ(came, (std::map<NodeId, RecordHash>{}));
+}
+
+// Node 3 is away, so node 1 needs node 2's every answer. The one asked for at 200 is lost.
+TEST_F(ClusterChainDriver, OneLostAnswerDoesNotCostTheLease) {
+  fence = heartbeat * 4;
+  round = milliseconds(5000);
+  found(3);
+  down = {2};
+  start();
+  world.run(heartbeat + heartbeat / 2);
+  ASSERT_TRUE(leased(0));
+  EXPECT_EQ(waits[net::message::chain_question], fence / 2);
+  lost_answers = {{net::message::chain_question, 1}};
+  world.run(heartbeat);
+  lost_answers.clear();
+  for (int more = 0; more < 1000; ++more) {
+    ASSERT_TRUE(leased(0)) << more;
+    world.run(milliseconds(1));
+  }
+}
+
+TEST_F(ClusterChainDriver, ACutOffMembersLeaseEndsWithinTheFenceAndTheOthersKeepTheirs) {
+  fence = heartbeat * 4;
+  found(3);
+  start();
+  world.run(heartbeat * 2 + heartbeat / 2);
+  ASSERT_TRUE(leased(0));
+  EXPECT_EQ(waits[net::message::chain_question], round);
+  down = {0};
+  const auto came = change(1, RetiredChange{.node = id_of(1)});
+  for (milliseconds passed{0}; passed < fence * 3; passed += milliseconds(1)) {
+    ASSERT_TRUE(leased(1) && leased(2)) << passed.count();
+    if (passed > fence) {
+      ASSERT_FALSE(leased(0)) << passed.count();
+    }
+    world.run(milliseconds(1));
+  }
+  ASSERT_TRUE(came->has_value());
+  EXPECT_EQ((*came)->how, How::chosen);
+  EXPECT_EQ(view(0).version, 1u) << "it has not learnt that it is retired, and needs not to";
+}
+
+TEST_F(ClusterChainDriver, AQuestionWaitsAHeartbeatAtLeastAndAStepItsWholeRound) {
+  fence = heartbeat;
+  round = milliseconds(5000);
+  found(3);
+  start();
+  const auto came = change(0, LeavingChange{id_of(2)});
+  world.run(heartbeat * 2);
+  ASSERT_TRUE(came->has_value());
+  EXPECT_EQ(waits[net::message::chain_question], heartbeat);
+  EXPECT_EQ(waits[net::message::chain_step], round);
 }
 
 TEST_F(ClusterChainDriver, WhatItCannotReadIsNotAnswered) {
