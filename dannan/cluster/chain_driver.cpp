@@ -165,10 +165,21 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
       if (came == Learnt::chains_differ) tell_differs(node);
       more = came == Learnt::learnt && standing->holds > ports.member->view()->version;
       look(!more);
+      note_vote(node, *standing);
       if (standing->voted && standing->founding == _view->founding && standing->holds == _view->version) note_in_flight();
     }
     if (more || again) ask(node);
     turn();
+  }
+
+  // A member that holds the newest version here and neither acknowledges it nor has voted out of it has
+  // no vote. No step is sent before a deciding half has acknowledged, so its standing alone may say so.
+  void note_vote(const NodeId& node, const ChainStanding& standing) DANNAN_REQUIRES(_gate) {
+    if (standing.founding != _view->founding || standing.holds != _view->version) return;
+    if (standing.acknowledges || standing.voted)
+      _voteless.erase(node);
+    else
+      _voteless.insert(node);
   }
 
   // Some member has voted out of the newest version here. Whoever began that step is given a while to

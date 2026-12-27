@@ -299,6 +299,22 @@ TEST_F(ClusterChainDriver, MembersThatAnswerButMayNotVoteAreNoDecidingHalf) {
   EXPECT_FALSE((*came)->may_yet_be);
 }
 
+// They acknowledged the version while they could vote, so the step itself is what they refuse.
+TEST_F(ClusterChainDriver, MembersThatMayVoteNoLongerRefuseTheStepAndAreNoDecidingHalf) {
+  found(3);
+  start();
+  world.run(heartbeat + heartbeat / 4);
+  nodes[1]->member->set_may_vote(false);
+  nodes[2]->member->set_may_vote(false);
+  const auto came = change(0, notice_of(5), heartbeat / 4);
+  world.run(heartbeat / 4 + milliseconds(1));
+  ASSERT_TRUE(came->has_value());
+  EXPECT_GT(sent[net::message::chain_step], 0);
+  EXPECT_EQ((*came)->how, How::no_majority);
+  EXPECT_EQ((*came)->silent, (std::vector<NodeId>{id_of(2), id_of(3)}));
+  EXPECT_FALSE((*came)->may_yet_be);
+}
+
 TEST_F(ClusterChainDriver, TimeThatRanOutWithMembersAnsweringIsNotNoMajority) {
   found(3);
   start();
