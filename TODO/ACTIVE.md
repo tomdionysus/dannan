@@ -68,9 +68,10 @@ everything below.
      `Scheduler.AnAgreementReadNamedLoaderIsAnsweredUnderASteadyForeground`; then the whole suite, develop as one squash, and
      the coordinating session told that its two conditions' tests ran, the flood's red included.
   4b. **Lone-genesis recovery, ahead of the rest since 2026-12-26 22:55Z (the coordinating session asked: Dagda's founding
-     suite waits on it).** `feature/lone-genesis-recover`, develop merged in. RUNNING:
-     `build/lone-run3.sh`, now in its whole suite (lone3-green.log). The suite before it: 3334 PASSED, 1 FAILED, and all three
-     breaks red where meant. The one was `Node.ARestoredStateDirectoryRecoversBeforeItsSpacesVote`, a race in the test: it served its
+     suite waits on it).** `feature/lone-genesis-recover`. Whole suite before the merge: 3335 of 3335 PASSED
+     (build/lone3-green.log). Develop is merged in (ca07fe60, not yet pushed). RUNNING: the merged whole suite
+     (build/lone-merged.log); green, it lands as one squash. The suite before the mend had one failure, and all three
+     breaks were red where meant. The one was `Node.ARestoredStateDirectoryRecoversBeforeItsSpacesVote`, a race in the test: it served its
      space after the start, and where that beat the gate's read the space had to recover, which a cluster of one now does
      only on its operator's statement. The test serves before the start and states it; its red without the statement is SEEN, that test alone (build/lone3-red.log).
      Green: merge develop, the suite on the merged result, squash onto develop with `build/p1-invariant.txt` in the message,
@@ -1954,6 +1955,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **`no_space_named`, a new refusal reason, Dagda's half alone (2026-12-27, asked by Dagda):** last in `dannan/cluster/reason.h`. Reason:
+  the coordinating session ruled that an object put which neither names the heads space it is for nor says that it is kept for the
+  grace time only is refused by name. Written, its test first, on feature/no-space-named (bef1620a), pushed, not built; it lands as its
+  own commit and Dagda is told the commit.
 
 - **2026-12-26, the administrators' routes (this session's, writing them).** All at `<service>:admin`: list, one, add, edit,
   remove. The version is the store's own bytes, so its tag is their hex; `If-Held` guards a change (412
