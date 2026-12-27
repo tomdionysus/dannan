@@ -47,6 +47,8 @@ std::optional<Answer> judged(const ChainView& view, const NodeId& self) {
   if (view.version == 0) return refused(Reason::not_founded, {}, "this node is of no founding");
   const Member* const member = view.list.find(self);
   if (member == nullptr) return refused(Reason::not_a_member, identity::to_string(self), "the list does not show this node");
+  if (!view.seated)
+    return refused(Reason::not_a_member, identity::to_string(self), "this node's disk lost the list: it is no member until it has its next incarnation");
   if (member->leaving) return marked(view.version);
   if (view.list.members.size() == 1) return refused(Reason::no_majority, "list", "this node is the cluster's only member: nobody would be left");
   return std::nullopt;
@@ -84,31 +86,30 @@ struct Leaving::Core : std::enable_shared_from_this<Leaving::Core> {
   }
 
   // Whether the list and this node's own formations let it be retired.
-  bool may_go(const List& list) const {
-    const Member* const self = list.find(ports.self);
-    if (self == nullptr || !self->leaving || self->incarnation != ports.incarnation) return false;
-    const bool delayed = std::ranges::any_of(list.holds, [this](const Hold& hold) { return hold.delay && hold.member == ports.self; });
+  bool may_go(const ChainView& view) const {
+    const Member* const self = view.list.find(ports.self);
+    if (!view.seated || !self->leaving || self->incarnation != view.incarnation) return false;
+    const bool delayed = std::ranges::any_of(view.list.holds, [this](const Hold& hold) { return hold.delay && hold.member == ports.self; });
     return !delayed && ports.free();
   }
-  bool gone(const List& list) const {
-    return std::ranges::any_of(list.retired, [this](const Retired& retired) {
-      return retired.node == ports.self && retired.incarnation == ports.incarnation && retired.cause == RetiredFor::stood_down;
-    });
+  bool gone(const ChainView& view) const {
+    const Retired* const last = view.retired(ports.self);
+    return last != nullptr && last->incarnation == view.incarnation && last->cause == RetiredFor::stood_down;
   }
 
   void round() {
     const auto view = ports.member->view();
     contract::Lock lock(_mutex);
-    if (_stopped || _told) return;
+    if (_stopped) return;
     again();
-    if (_busy || (!may_go(view->list) && !gone(view->list))) return;
+    if (_busy || _told == view->incarnation || (!may_go(*view) && !gone(*view))) return;
     std::vector<NodeId> others;
     for (const Member& member : view->list.members)
       if (member.node != ports.self) others.push_back(member.node);
     if (others.empty()) return;
     _busy = true;
     const auto asking = std::make_shared<Asking>();
-    asking->question = {.founding = view->founding, .holds = view->version, .hash = view->hash, .incarnation = ports.incarnation};
+    asking->question = {.founding = view->founding, .holds = view->version, .hash = view->hash, .incarnation = view->incarnation};
     asking->left = others.size();
     // A member that lacks what is held here asks for it in its turn.
     for (const NodeId& other : others) {
@@ -140,10 +141,10 @@ struct Leaving::Core : std::enable_shared_from_this<Leaving::Core> {
     if (--asking->left != 0) return;
     _busy = false;
     if (_stopped || !enough(view->list, ports.self, asking->level)) return;
-    if (!gone(view->list)) return go(asking->level);
+    if (!gone(*view)) return go(asking->level);
     // What they hold is the list as it was asked about: the record may have come since.
     if (view->version != asking->question.holds) return;
-    _told = true;
+    _told = view->incarnation;
     if (ports.stood_down) asio::post(ports.executor, ports.stood_down);
   }
 
@@ -153,7 +154,7 @@ struct Leaving::Core : std::enable_shared_from_this<Leaving::Core> {
     ports.driver->change(
         [weak = weak_from_this(), level](const ChainView& view) -> std::optional<StampedChange> {
           const auto self = weak.lock();
-          if (!self || !self->may_go(view.list) || !enough(view.list, self->ports.self, level)) return std::nullopt;
+          if (!self || !self->may_go(view) || !enough(view.list, self->ports.self, level)) return std::nullopt;
           return StampedChange{.stamp = self->ports.stamp(), .change = RetiredChange{.node = self->ports.self, .cause = RetiredFor::stood_down}};
         },
         ports.within, ports.executor,
@@ -170,7 +171,8 @@ struct Leaving::Core : std::enable_shared_from_this<Leaving::Core> {
   contract::Mutex _mutex;
   bool _started DANNAN_GUARDED_BY(_mutex) = false;
   bool _stopped DANNAN_GUARDED_BY(_mutex) = false;
-  bool _told DANNAN_GUARDED_BY(_mutex) = false;
+  // The incarnation it was told for: a node may come back, and leave again.
+  std::optional<uint64_t> _told DANNAN_GUARDED_BY(_mutex);
   // A question, or the record, is in hand.
   bool _busy DANNAN_GUARDED_BY(_mutex) = false;
 };

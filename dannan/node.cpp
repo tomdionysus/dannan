@@ -1217,6 +1217,7 @@ void Node::start() {
   _chain_driver->start();
   _joiner->start();
   _silence->start();
+  _leaving->start();
   serve_operator();
   // The agreed sequence is read once the roster space answers: before the founding, each read fails and is tried again.
   _gate->start();
@@ -1235,15 +1236,14 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   const storage::Path directory = _config.state_path / "cluster";
   _files.make_directories(directory).or_throw();
   _chain_log = std::make_unique<cluster::ChainLog>(_files, directory / "chain");
-  _chain_log->open().or_throw();
-  // This node's incarnation is its seat's, as its own list has it; a node that holds none begins at 1.
-  cluster::ListReader kept;
-  for (const net::Bytes& record : _chain_log->chain().above(0)) kept.take(record);
-  const cluster::Member* seat = kept.list().find(_identity.id);
-  const uint64_t incarnation = seat == nullptr ? 1 : seat->incarnation;
+  identity::NodeId fresh;
+  _suite.entropy.fill(fresh.bytes);
+  _chain_log->open(fresh).or_throw();
+  // Its own list says which incarnation it has since; a node that holds none begins at 1.
+  constexpr uint64_t incarnation = 1;
   _chain_member = std::make_unique<cluster::ChainMember>(*_chain_log, *_steady, _identity.id, incarnation, _identity.durability_epoch, true);
 
-  const contract::Schedule schedule{_config.schedule};
+  const contract::Schedule schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { return after(wait, std::move(task)); };
   cluster::ChainDriver::Ports driver;
   driver.executor = _io.get_executor();
   driver.self = _identity.id;
@@ -1266,6 +1266,7 @@ void Node::open_chain(const agree::Agreement::Call& call) {
     log.warn("the list's chain of node " + identity::to_string(node) + " differs from this node's: one of them was put back from a copy, or damaged");
   };
   driver.heard = [this](const identity::NodeId& node) { _silence->heard(node); };
+  driver.moved = [this](const std::shared_ptr<const cluster::ChainView>&) { _joiner->moved(); };
   driver.round = _config.agreement_tuning.first_round;
   _chain_driver = std::make_unique<cluster::ChainDriver>(std::move(driver));
 
@@ -1276,7 +1277,9 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   act.driver = _chain_driver.get();
   act.entropy = &_suite.entropy;
   act.stamp = [this] { return _hlc->now(); };
-  const auto self = [id = _identity.id, incarnation] { return cluster::FoundedChange::First{.node = id, .incarnation = incarnation, .systems = {}}; };
+  const auto self = [id = _identity.id, mark = _chain_log->mark()] {
+    return cluster::FoundedChange::First{.node = id, .incarnation = incarnation, .systems = {}, .mark = mark};
+  };
   act.self = self;
   act.settings = [this] {
     cluster::Settings settings;
@@ -1334,6 +1337,22 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   joiner.every = _config.heartbeat;
   _joiner = std::make_unique<cluster::Joiner>(std::move(joiner));
 
+  cluster::JoinAct::Ports join;
+  join.executor = _io.get_executor();
+  join.schedule = schedule;
+  join.member = _chain_member.get();
+  join.driver = _chain_driver.get();
+  join.joiner = _joiner.get();
+  join.self = _identity.id;
+  join.find = [this](const std::string& address) -> std::optional<identity::NodeId> {
+    for (const auto& record : _members.active())
+      if (record.id != _identity.id && record.host + ":" + std::to_string(record.port) == address) return record.id;
+    return std::nullopt;
+  };
+  join.stores = stores;
+  join.every = _config.heartbeat;
+  _join_act = std::make_unique<cluster::JoinAct>(std::move(join));
+
   cluster::SilenceWatch::Ports silence;
   silence.executor = _io.get_executor();
   silence.self = _identity.id;
@@ -1346,6 +1365,23 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   silence.every = _config.heartbeat;
   silence.round = _config.agreement_tuning.first_round;
   _silence = std::make_unique<cluster::SilenceWatch>(std::move(silence));
+
+  cluster::Leaving::Ports leaving;
+  leaving.executor = _io.get_executor();
+  leaving.self = _identity.id;
+  leaving.member = _chain_member.get();
+  leaving.driver = _chain_driver.get();
+  leaving.schedule = schedule;
+  leaving.call = ask;
+  leaving.stamp = [this] { return _hlc->now(); };
+  // No set is formed over the list yet, so no formation is open.
+  leaving.free = [] { return true; };
+  leaving.stood_down = [log = status::ScopedLogger(_log, "list")] {
+    log.info("this node is retired from the list, and those that stay hold that: it may stop");
+  };
+  leaving.every = _config.heartbeat;
+  leaving.round = _config.agreement_tuning.first_round;
+  _leaving = std::make_unique<cluster::Leaving>(std::move(leaving));
   open_operator_desk();
 }
 
@@ -1360,7 +1396,7 @@ void Node::open_operator_desk() {
     desk.public_key = std::move(key.public_key);
     desk.sign = std::move(key.sign);
   }
-  desk.schedule = contract::Schedule{_config.schedule};
+  desk.schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { return after(wait, std::move(task)); };
   desk.time = _steady;
   desk.entropy = &_suite.entropy;
   desk.mac = &_suite.mac;
@@ -1377,7 +1413,19 @@ void Node::open_operator_desk() {
       done({.fault = came.fault, .message = came.message, .value = cluster::encode_found(came.value)});
     });
   };
-  _operator_acts = _operator_desk->add({}, {std::move(found_here)}, _io.get_executor());
+  cluster::OperatorAct join;
+  join.name = cluster::acts::join;
+  join.about = "Joins the founding of the member at an address.";
+  join.run = [this](const cluster::Bytes& request, contract::Deadline deadline, contract::Done<contract::Outcome<cluster::Bytes>> done) {
+    cluster::JoinTerms terms = cluster::decode_join_terms(request);
+    if (terms.leave_first)
+      return done(contract::Outcome<cluster::Bytes>::failure(contract::Fault::refused, "this version does not leave one founding for another"));
+    _join_act->run(std::move(terms.address), deadline - deadline / 10, _io.get_executor(),
+                   [done = std::move(done)](const contract::Outcome<cluster::Found>& came) {
+                     done({.fault = came.fault, .message = came.message, .value = cluster::encode_found(came.value)});
+                   });
+  };
+  _operator_acts = _operator_desk->add({}, {std::move(found_here), std::move(join)}, _io.get_executor());
 }
 
 void Node::serve_operator() {
@@ -1427,6 +1475,7 @@ void Node::stop() {
   if (_operator_listener) _operator_listener->stop();
   // A founding act in flight ends, unfounded; nothing more is answered.
   _founding->stop();
+  _leaving->stop();
   _silence->stop();
   _joiner->stop();
   _chain_driver->stop();

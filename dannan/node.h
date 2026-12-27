@@ -28,6 +28,8 @@
 #include "dannan/cluster/chain_member.h"
 #include "dannan/cluster/found_act.h"
 #include "dannan/cluster/join.h"
+#include "dannan/cluster/join_act.h"
+#include "dannan/cluster/leaving.h"
 #include "dannan/cluster/operator_desk.h"
 #include "dannan/cluster/silence.h"
 #include "dannan/context.h"
@@ -454,6 +456,8 @@ class DANNAN_API Node final : public Context {
   membership::Membership& membership() noexcept { return _members; }
   /// The act that founds a cluster with this node alone in it (the cluster design, 4.4).
   const cluster::FoundAct& found_act() const noexcept { return *_found_act; }
+  /// This member's own going from the list (the cluster design, 4.5). Not stop(), which changes no membership.
+  const cluster::Leaving& leaving() const noexcept { return *_leaving; }
   /// The list as this node holds it, and the chain it is read from.
   std::shared_ptr<const cluster::ChainView> chain_view() const { return _chain_member->view(); }
   /// Every member of the agreed roster with its vote (0.16.0, for the admin kit's members list): an
@@ -768,7 +772,9 @@ class DANNAN_API Node final : public Context {
   std::unique_ptr<cluster::FoundAct> _found_act;
   std::unique_ptr<cluster::JoinDesk> _join_desk;
   std::unique_ptr<cluster::Joiner> _joiner;
+  std::unique_ptr<cluster::JoinAct> _join_act;
   std::unique_ptr<cluster::SilenceWatch> _silence;
+  std::unique_ptr<cluster::Leaving> _leaving;
   // The operator's route (the cluster design, 3.12), after the acts it runs, so it goes first: the desk, what withdraws
   // Dannan's own acts from it, and the server on the loopback address, none in a simulated node.
   std::unique_ptr<cluster::OperatorDesk> _operator_desk;

@@ -84,11 +84,34 @@ founds as it starts; that is refused where a peer is configured (`NodeConfig::bo
 
 **Joining.** Every other node joins by itself. It asks its peers which founding they hold, writes the one it will
 ask on its disk, and asks a member of it. Where its peers hold two foundings it asks neither, and names both in a
-warning. A node that holds stores of an earlier version asks nobody.
+warning, until an operator says which, by the address of any member of it that the node can reach:
+
+    dannan-operator join --state /var/lib/my-service --address 192.0.2.1:7000
+
+The answer comes when the node is in that list: `already_founded`, with the founding. Exit 3 says that the time passed
+first; the node goes on asking, and its log says what holds it up. A node that holds stores of an earlier version asks
+nobody, and refuses the act. A node that has a founding does not leave it for another in this version.
 
 **Silence.** A member that nobody has heard for `dead_after` is marked silent, once enough members to decide agree
 that they have not heard it. It is retired when the notice time, equal to `dead_after`, has run too. A marked
-member that is heard again brings itself back. Of two members, the second does neither without the first.
+member that is heard again brings itself back. Of two members, the second does neither without the first. A node
+retired as silent that can reach a member again joins again by itself, under its id and its next incarnation, at once or
+when it is next started, even where it had been marked as leaving.
+
+**A disk that was lost.** The chain and the votes this node gave are one file, `cluster/chain` under its state path. A
+member that comes back without it gives no vote and decides nothing until the others have decided its next incarnation,
+which it asks for by itself; nobody has to act. It needs enough of the others to decide without it: the first of two
+members, or a cluster's only one, is not taken back this way, and its log says `no_majority`. Remove a node's whole state
+path or none of it: one that lost `cluster/` alone and still names the spaces it served is taken for a node of an
+earlier version, asks nobody, and stays out until the rest is removed too. Two machines that run under one id are told
+apart by the same means: the one that asked last has the seat, and the other takes no part and says so in its log.
+
+**Leaving.** A member goes for good by `dannan::cluster::Leaving::leave`, from `Node::leaving()`. The answer comes when
+the mark is decided. The member is retired after that, by itself, once those that stay can decide without it, and its
+log says when it may stop. A system's delay on it keeps it until the delay is ended. A cluster's only member is
+refused. `Node::stop` is not this: a node that only stops is silent, and is retired as such. A node that left does not
+come back by itself, whether it runs on or is started again: `dannan-operator join`, with the address of a member, has it
+join again. That word is not kept over a restart: run it again if the node stops before it is a member.
 
 **The operator is whoever can read the node's key.** The acts are asked over HTTP on a port of the loopback
 address alone, and each is signed. A node with key custody signs with the custody's key, so the tool needs the

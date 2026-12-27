@@ -149,8 +149,9 @@ struct SilenceWatch::Core : std::enable_shared_from_this<SilenceWatch::Core> {
     }
     _last_round = now;
     look(view->list);
+    // A node that lost its disk has nothing decided but its own next incarnation.
+    if (!view->seated) return;
     const Member* const self = view->list.find(ports.self);
-    if (self == nullptr) return;
     if (self->silent_since) come_back(self->incarnation);
     for (auto& [node, known] : _known) {
       if (known.busy || !called_for(view->list, node, known.incarnation, known.mark)) continue;

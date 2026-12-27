@@ -17,6 +17,7 @@
 
 #include "dannan/cluster/chain_wire.h"
 #include "dannan/cluster/join.h"
+#include "dannan/cluster/join_act.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/durable_file.h"
 #include "dannan/identity/node_id.h"
@@ -80,7 +81,7 @@ class ClusterJoin : public testing::Test {
       driver.reset();
       member.reset();
       log = std::make_unique<ChainLog>(disk, "/state/chain");
-      EXPECT_TRUE(log->open().ok());
+      EXPECT_TRUE(log->open(mark).ok());
       member = std::make_unique<ChainMember>(*log, of.time, self, 1, id_of(static_cast<uint8_t>(100 + last)), true);
       driver = std::make_unique<ChainDriver>(ChainDriver::Ports{.executor = of.io.get_executor(),
                                                                 .self = self,
@@ -88,7 +89,10 @@ class ClusterJoin : public testing::Test {
                                                                 .schedule = of.schedule(),
                                                                 .call = of.caller(last),
                                                                 .random = [](uint64_t) { return uint64_t{0}; },
-                                                                .moved = {},
+                                                                .moved =
+                                                                    [&of, last](const auto&) {
+                                                                      if (last == 9 && of.joiner) of.joiner->moved();
+                                                                    },
                                                                 .differs = {},
                                                                 .round = milliseconds(50)});
       desk = std::make_unique<JoinDesk>(JoinDesk::Ports{
@@ -96,6 +100,7 @@ class ClusterJoin : public testing::Test {
       driver->start();
     }
     NodeId self;
+    NodeId mark;  // what a chain file made at the next boot is given
     test::sim::Random random{1};
     test::sim::Disk disk{random};
     std::unique_ptr<ChainLog> log;
@@ -118,25 +123,72 @@ class ClusterJoin : public testing::Test {
     settle();
     return hash_record(first[0]);
   }
+  // Node 9 is retired by the others, and learns of it.
+  void retire(RetiredFor cause, uint8_t by = 1) {
+    change(by, RetiredChange{.node = id_of(9), .cause = cause});
+    seat(9).driver->fetch(id_of(by), seat(by).member->view()->founding, io.get_executor(), [](std::optional<Learnt>) {});
+    run(plenty);
+  }
+  // Node 9's process ends, and starts again from what its disk holds.
+  Joiner& restart() {
+    joiner.reset();
+    seat(9).disk.crash();
+    seat(9).boot(*this, 9);
+    return begin();
+  }
+  // The same, its disk having lost all it held: the chain file made in its place has another mark.
+  Joiner& restart_emptied(uint8_t mark) {
+    joiner.reset();
+    Seat& of = seat(9);
+    EXPECT_TRUE(of.disk.remove("/state/chain").ok());
+    if (storage::read_whole(of.disk, "/state/joining").ok()) EXPECT_TRUE(of.disk.remove("/state/joining").ok());
+    of.mark = id_of(mark);
+    of.boot(*this, 9);
+    return begin();
+  }
+  uint64_t incarnation(uint8_t node) {
+    const auto view = seat(node).member->view();
+    const Member* const seated = view->list.find(id_of(9));
+    return seated == nullptr ? 0 : seated->incarnation;
+  }
   // Node 9 begins to join.
   Joiner& begin() {
     Seat& of = seat(9);
     joiner.reset();
-    joiner = std::make_unique<Joiner>(Joiner::Ports{.executor = io.get_executor(),
-                                                    .schedule = schedule(),
-                                                    .member = of.member.get(),
-                                                    .driver = of.driver.get(),
-                                                    .files = &of.disk,
-                                                    .file = "/state/joining",
-                                                    .call = caller(9),
-                                                    .self = [] { return FoundedChange::First{.node = id_of(9), .incarnation = 1, .systems = {}}; },
-                                                    .peers = [this] { return peers; },
-                                                    .older = [this] { return older; },
-                                                    .held_up = [this](const std::string& why) { said.push_back(why); },
-                                                    .every = heartbeat,
-                                                    .within = within});
+    joiner = std::make_unique<Joiner>(
+        Joiner::Ports{.executor = io.get_executor(),
+                      .schedule = schedule(),
+                      .member = of.member.get(),
+                      .driver = of.driver.get(),
+                      .files = &of.disk,
+                      .file = "/state/joining",
+                      .call = caller(9),
+                      .self = [this] { return FoundedChange::First{.node = id_of(9), .incarnation = 1, .systems = {}, .mark = seat(9).log->mark()}; },
+                      .peers = [this] { return peers; },
+                      .older = [this] { return older; },
+                      .held_up = [this](const std::string& why) { said.push_back(why); },
+                      .every = heartbeat,
+                      .within = within});
     joiner->start();
     return *joiner;
+  }
+
+  // An operator makes node 9 join the founding of the node at `address`, "1" being node 1.
+  contract::Outcome<Found> told(const std::string& address, milliseconds deadline = plenty) {
+    const JoinAct act({.executor = io.get_executor(),
+                       .schedule = schedule(),
+                       .member = seat(9).member.get(),
+                       .driver = seat(9).driver.get(),
+                       .joiner = joiner.get(),
+                       .self = id_of(9),
+                       .find = [](const std::string& at) { return at == "nowhere" ? std::nullopt : std::optional(id_of(static_cast<uint8_t>(std::stoi(at)))); },
+                       .stores = [this] { return older ? std::vector<std::string>{"an old store"} : std::vector<std::string>{}; },
+                       .every = heartbeat});
+    std::vector<contract::Outcome<Found>> came;
+    act.run(address, deadline, io.get_executor(), [&came](contract::Outcome<Found> answer) { came.push_back(std::move(answer)); });
+    run(plenty);
+    EXPECT_EQ(came.size(), 1u);
+    return came.empty() ? contract::Outcome<Found>{} : came[0];
   }
 
   contract::Schedule schedule() {
@@ -161,7 +213,7 @@ class ClusterJoin : public testing::Test {
         schedule()(deadline, [done] { done(std::nullopt, "silent"); });
         return;
       }
-      schedule()(crossing, [this, from, node, type, payload = std::move(payload), done] {
+      schedule()(type == net::message::chain_join ? ask_crossing : crossing, [this, from, node, type, payload = std::move(payload), done] {
         auto back = [this, done](std::optional<Bytes> answer) { schedule()(crossing, [done, answer] { done(answer, "refused"); }); };
         if (type == net::message::chain_join)
           seat(node).desk->serve(id_of(from), payload, back);
@@ -213,6 +265,8 @@ class ClusterJoin : public testing::Test {
   std::vector<uint8_t> asked;
   bool kept_when_asked = false;
   std::set<uint8_t> down;
+  // How long an ask to join takes to cross.
+  milliseconds ask_crossing = crossing;
   int sent = 0;
 };
 
@@ -226,6 +280,7 @@ TEST_F(ClusterJoin, AnAskAndEachAnswerAreReadAsWritten) {
   dagda.stores_objects = true;
   dagda.capacity = 7;
   ask.joined.systems = {dagda};
+  ask.joined.mark = id_of(71);
   EXPECT_EQ(decode_join_ask(encode_join_ask(ask)), ask);
   const std::vector<JoinAnswer> answers{{.said = Said::member, .version = 8, .refusal = {}},
                                         {.said = Said::refused, .version = 0, .refusal = {.reason = Reason::no_majority, .names = "list", .time_left = {}}},
@@ -376,16 +431,16 @@ TEST_F(ClusterJoin, BetweenTwoFoundingsItChoosesNeitherAndNamesBothOnce) {
 }
 
 TEST_F(ClusterJoin, AfterARestartItAsksTheFoundingItAskedBefore) {
-  const RecordHash one = found({1, 3});
+  const RecordHash one = found({1, 3, 4});
   found({2});
   peers = {id_of(1), id_of(2)};
-  down = {2, 3};
+  down = {2, 3, 4};
   begin();
   run(heartbeat * 3);
   ASSERT_EQ(asked, std::vector<uint8_t>{1});
   ASSERT_FALSE(shows(1, 9)) << "node 1 cannot decide alone";
 
-  down = {1, 3};
+  down = {1, 3, 4};
   joiner.reset();
   seat(9).disk.crash();
   seat(9).boot(*this, 9);
@@ -467,6 +522,346 @@ TEST_F(ClusterJoin, NothingIsAskedAfterAStop) {
 TEST_F(ClusterJoin, ADamagedNoteOfWhatItAskedIsNotTakenForNone) {
   identity::durable_replace_file("/state/joining", "not a founding\n", seat(9).disk);
   EXPECT_THROW(begin(), std::runtime_error);
+}
+
+// Coming back after a retirement.
+
+TEST_F(ClusterJoin, OneRetiredAsSilentComesBackByItselfUnderTheNextIncarnation) {
+  found({1});
+  begin();
+  run(plenty);
+  ASSERT_EQ(incarnation(1), 1u);
+  retire(RetiredFor::silent);
+  EXPECT_EQ(incarnation(1), 2u);
+  EXPECT_EQ(incarnation(9), 2u);
+  EXPECT_EQ(seat(9).member->view()->incarnation, 2u);
+  retire(RetiredFor::silent);
+  EXPECT_EQ(incarnation(1), 3u);
+}
+
+TEST_F(ClusterJoin, OneRetiredWhileItWasDownComesBackAtItsStart) {
+  const RecordHash founding = found({1});
+  begin();
+  run(plenty);
+  joiner.reset();
+  retire(RetiredFor::silent);
+  ASSERT_FALSE(shows(9, 9));
+  restart();
+  run(plenty);
+  EXPECT_EQ(incarnation(1), 2u);
+  EXPECT_EQ(joiner->asked(), founding);
+}
+
+TEST_F(ClusterJoin, AFounderRetiredAsSilentComesBackThoughItNeverAsked) {
+  found({1, 9});
+  older = true;
+  begin();
+  run(plenty);
+  ASSERT_TRUE(asked.empty());
+  retire(RetiredFor::silent);
+  EXPECT_EQ(incarnation(1), 2u);
+  EXPECT_FALSE(joiner->asked());
+}
+
+TEST_F(ClusterJoin, OneThatStoodDownStaysOutOverARestartAndSaysWhy) {
+  const RecordHash founding = found({1});
+  begin();
+  run(plenty);
+  retire(RetiredFor::stood_down);
+  said.clear();
+  restart();
+  run(plenty);
+  EXPECT_FALSE(shows(1, 9));
+  EXPECT_EQ(asked, std::vector<uint8_t>{1});
+  ASSERT_EQ(said.size(), 1u);
+  EXPECT_NE(said[0].find(identity::hex(founding)), std::string::npos);
+  EXPECT_TRUE(told("1").ok());
+  EXPECT_EQ(incarnation(1), 2u);
+}
+
+TEST_F(ClusterJoin, OneThatLostItsDiskLearnsWhichIncarnationComesNext) {
+  const RecordHash founding = found({1});
+  ASSERT_EQ(served(1, 9, encode_join_ask(ask_of(9, founding, 4)))->said, Said::member);
+  change(1, RetiredChange{id_of(9)});
+  begin();
+  run(plenty);
+  EXPECT_EQ(incarnation(1), 5u);
+  EXPECT_EQ(incarnation(9), 5u);
+}
+
+// A disk that lost the chain lost the votes given with it: the node takes no part until the others have given
+// it its next incarnation, decided without it.
+
+TEST_F(ClusterJoin, AMemberThatLostItsDiskIsGivenItsNextIncarnation) {
+  const RecordHash founding = found({1, 2});
+  begin();
+  run(plenty);
+  ASSERT_EQ(incarnation(1), 1u);
+  restart_emptied(71);
+  EXPECT_FALSE(seat(9).member->view()->seated);
+  run(plenty);
+  for (const uint8_t each : {1, 9}) EXPECT_EQ(incarnation(each), 2u) << int{each};
+  EXPECT_EQ(seat(1).member->view()->list.find(id_of(9))->mark, id_of(71));
+  EXPECT_EQ(seat(9).member->view()->founding, founding);
+  EXPECT_TRUE(seat(9).member->view()->seated);
+  EXPECT_EQ(seat(9).member->view()->incarnation, 2u);
+
+  // Its vote counts under it: with one of the others down, nothing is decided without it.
+  down = {2};
+  change(1, LeavingChange{id_of(9)});
+  EXPECT_TRUE(seat(1).member->view()->list.find(id_of(9))->leaving);
+}
+
+TEST_F(ClusterJoin, AFounderThatLostItsDiskIsGivenItsNextIncarnationToo) {
+  found({1, 2, 9});
+  restart_emptied(71);
+  run(plenty);
+  EXPECT_EQ(incarnation(1), 2u);
+  EXPECT_EQ(incarnation(9), 2u);
+  EXPECT_TRUE(seat(9).member->view()->seated);
+}
+
+TEST_F(ClusterJoin, OneThatLosesItsDiskOverAndOverIsGivenANumberEachTime) {
+  found({1});
+  begin();
+  for (uint8_t life = 1; life <= 4; ++life) {
+    run(plenty);
+    ASSERT_EQ(incarnation(1), life);
+    ASSERT_EQ(incarnation(9), life);
+    restart_emptied(static_cast<uint8_t>(70 + life));
+  }
+}
+
+TEST_F(ClusterJoin, AnAskRepeatedByTheDiskThatHasTheSeatChangesNothing) {
+  const RecordHash founding = found({1});
+  JoinAsk ask = ask_of(9, founding);
+  ask.joined.mark = id_of(71);
+  ASSERT_EQ(served(1, 9, encode_join_ask(ask))->said, Said::member);
+  JoinAsk next = ask_of(9, founding, 2);
+  next.joined.mark = id_of(72);
+  for (int times = 0; times < 2; ++times) {
+    ASSERT_EQ(served(1, 9, encode_join_ask(next))->said, Said::member);
+    EXPECT_EQ(incarnation(1), 2u);
+    EXPECT_EQ(version(1), 3u);
+  }
+}
+
+TEST_F(ClusterJoin, AnAskLeftOverFromAnEarlierLifeDoesNotTakeTheSeat) {
+  const RecordHash founding = found({1});
+  JoinAsk earlier = ask_of(9, founding);
+  earlier.joined.mark = id_of(71);
+  JoinAsk present = ask_of(9, founding, 2);
+  present.joined.mark = id_of(72);
+  ASSERT_EQ(served(1, 9, encode_join_ask(earlier))->said, Said::member);
+  ASSERT_EQ(served(1, 9, encode_join_ask(present))->said, Said::member);
+  for (const uint64_t used : {1, 2}) {
+    earlier.joined.incarnation = used;
+    const auto answer = served(1, 9, encode_join_ask(earlier));
+    ASSERT_TRUE(answer);
+    EXPECT_EQ(answer->refusal.reason, Reason::not_a_member);
+    EXPECT_EQ(answer->refusal.names, identity::to_string(id_of(9)));
+  }
+  EXPECT_EQ(seat(1).member->view()->list.find(id_of(9))->mark, id_of(72));
+  EXPECT_EQ(version(1), 3u);
+}
+
+TEST_F(ClusterJoin, AMemberNotSeatedItselfGivesNobodyASeat) {
+  const RecordHash founding = found({1, 9});
+  restart_emptied(71);
+  down = {1};
+  joiner.reset();
+  seat(9).driver->found(founded_by({1, 9}), io.get_executor(), [](std::optional<Learnt>) {});
+  run(plenty);
+  ASSERT_NE(seat(9).member->view()->version, 0u);
+  ASSERT_FALSE(seat(9).member->view()->seated);
+  const auto answer = served(9, 3, encode_join_ask(ask_of(3, founding)));
+  ASSERT_TRUE(answer);
+  EXPECT_EQ(answer->refusal.reason, Reason::not_a_member);
+  EXPECT_EQ(answer->refusal.names, identity::to_string(id_of(9)));
+}
+
+// The second of two may not decide without the first, which may have decided alone what only its disk held.
+TEST_F(ClusterJoin, TheFirstOfTwoThatLostItsDiskIsNotTakenBackAndSaysWhy) {
+  found({9, 1});
+  restart_emptied(71);
+  run(plenty);
+  EXPECT_EQ(incarnation(1), 1u);
+  EXPECT_FALSE(seat(9).member->view()->seated);
+  ASSERT_FALSE(said.empty());
+  EXPECT_NE(said.back().find(reason_name(Reason::no_majority)), std::string::npos) << said.back();
+}
+
+TEST_F(ClusterJoin, WhereAnotherMachineTookItsSeatItAsksNoMoreAndSaysSoOnce) {
+  const RecordHash founding = found({1});
+  begin();
+  run(plenty);
+  ASSERT_TRUE(seat(9).member->view()->seated);
+  JoinAsk other = ask_of(9, founding, 2);
+  other.joined.mark = id_of(72);
+  ASSERT_EQ(served(1, 9, encode_join_ask(other))->said, Said::member);
+  asked.clear();
+  said.clear();
+  for (int times = 0; times < 2; ++times) {
+    seat(9).driver->fetch(id_of(1), founding, io.get_executor(), [](std::optional<Learnt>) {});
+    joiner->moved();
+    run(plenty);
+  }
+  EXPECT_FALSE(seat(9).member->view()->seated);
+  EXPECT_TRUE(asked.empty());
+  EXPECT_EQ(incarnation(1), 2u);
+  ASSERT_EQ(said.size(), 1u);
+  EXPECT_NE(said[0].find("another machine"), std::string::npos);
+
+  // Started again, it is the one an operator means to run.
+  restart();
+  run(plenty);
+  EXPECT_EQ(incarnation(1), 3u);
+  EXPECT_TRUE(seat(9).member->view()->seated);
+}
+
+// An operator's word.
+
+TEST_F(ClusterJoin, ToldWhichOfTwoFoundingsItJoinsThatOne) {
+  found({1});
+  const RecordHash two = found({2});
+  peers = {id_of(1), id_of(2)};
+  begin();
+  run(plenty);
+  ASSERT_TRUE(asked.empty());
+  const auto came = told("2");
+  EXPECT_TRUE(came.ok()) << came.message;
+  EXPECT_EQ(came.value.result, FoundResult::already_founded);
+  EXPECT_EQ(came.value.cause, MemberCause::joined);
+  EXPECT_TRUE(came.value.warnings.empty());
+  EXPECT_EQ(seat(9).member->view()->founding, two);
+  EXPECT_TRUE(shows(2, 9));
+  EXPECT_FALSE(shows(1, 9));
+  EXPECT_TRUE(kept_when_asked);
+  EXPECT_EQ(asked, std::vector<uint8_t>{2});
+}
+
+TEST_F(ClusterJoin, ToldAnotherThanItAskedItAsksThatOneAndSaysSo) {
+  const RecordHash one = found({1, 3, 4});
+  const RecordHash two = found({2});
+  down = {3, 4};
+  begin();
+  run(heartbeat * 3);
+  ASSERT_EQ(joiner->asked(), one);
+  peers = {id_of(1), id_of(2)};
+  const auto came = told("2");
+  EXPECT_TRUE(came.ok()) << came.message;
+  ASSERT_EQ(came.value.warnings.size(), 1u);
+  EXPECT_NE(came.value.warnings[0].find(identity::hex(one)), std::string::npos);
+  EXPECT_EQ(joiner->asked(), two);
+  EXPECT_EQ(seat(9).member->view()->founding, two);
+}
+
+TEST_F(ClusterJoin, WhereTheOneAskedBeforeTakesItInAfterAnotherIsNamedItDoesNotFollowIt) {
+  found({1});
+  const RecordHash two = found({2});
+  ask_crossing = heartbeat * 3;
+  begin();
+  run(heartbeat / 2);
+  ASSERT_EQ(asked, std::vector<uint8_t>{1});
+  ASSERT_FALSE(shows(1, 9));
+  peers = {id_of(1), id_of(2)};
+  EXPECT_TRUE(told("2").ok());
+  EXPECT_TRUE(shows(1, 9));
+  EXPECT_EQ(seat(9).member->view()->founding, two);
+}
+
+TEST_F(ClusterJoin, AJoinThatCannotBeginIsRefusedByNameAndAsksNothing) {
+  seat(1);
+  begin();
+  EXPECT_EQ(told("nowhere").fault, contract::Fault::unavailable);
+  const auto unfounded = told("1");
+  EXPECT_EQ(unfounded.value.refusal.reason, Reason::not_founded);
+  EXPECT_EQ(unfounded.value.refusal.names, identity::to_string(id_of(1)));
+  older = true;
+  found({1});
+  const auto stores = told("1");
+  EXPECT_EQ(stores.value.result, FoundResult::refused);
+  EXPECT_EQ(stores.value.refusal.reason, Reason::holds_stores);
+  EXPECT_EQ(stores.value.refusal.names, "an old store");
+  EXPECT_FALSE(joiner->asked());
+  EXPECT_TRUE(asked.empty());
+}
+
+TEST_F(ClusterJoin, AMemberIsAnsweredWithHowItCameAndLeavesForNoOther) {
+  const RecordHash own = found({9});
+  found({1});
+  begin();
+  const auto other = told("1");
+  EXPECT_EQ(other.value.refusal.reason, Reason::already_founded);
+  EXPECT_EQ(other.value.refusal.names, identity::hex(own));
+  EXPECT_FALSE(joiner->asked());
+  EXPECT_FALSE(shows(1, 9));
+}
+
+TEST_F(ClusterJoin, AJoinRunAgainChangesNothingAndOneThatStoodDownComesBackByIt) {
+  found({1});
+  begin();
+  run(plenty);
+  ASSERT_TRUE(shows(9, 9));
+  const auto again = told("1");
+  EXPECT_TRUE(again.ok());
+  EXPECT_EQ(again.value.cause, MemberCause::joined);
+  EXPECT_EQ(version(1), 2u);
+  retire(RetiredFor::stood_down);
+  ASSERT_FALSE(shows(9, 9));
+  EXPECT_EQ(asked, std::vector<uint8_t>{1}) << "it came back by itself";
+  // Its stores are of this founding: they keep it out of no other.
+  older = true;
+  const auto back = told("1");
+  EXPECT_TRUE(back.ok()) << back.message;
+  EXPECT_EQ(back.value.cause, MemberCause::joined);
+  EXPECT_TRUE(back.value.warnings.empty());
+  EXPECT_EQ(incarnation(1), 2u);
+  EXPECT_EQ(incarnation(9), 2u);
+  // The word was for that once.
+  retire(RetiredFor::stood_down);
+  EXPECT_FALSE(shows(1, 9));
+}
+
+TEST_F(ClusterJoin, WhereTheTimePassesTheJoinSaysWhetherItGoesOn) {
+  const RecordHash founding = found({1, 2, 3});
+  peers.clear();
+  begin();
+  down = {1};
+  const auto before = told("1", milliseconds(5));
+  EXPECT_EQ(before.fault, contract::Fault::unavailable);
+  EXPECT_FALSE(joiner->asked());
+  down = {2, 3};
+  peers = {id_of(1)};
+  const auto during = told("1", heartbeat * 5);
+  EXPECT_EQ(during.fault, contract::Fault::timed_out);
+  EXPECT_EQ(during.value.result, FoundResult::not_known);
+  EXPECT_EQ(joiner->asked(), founding);
+  down.clear();
+  run(plenty);
+  EXPECT_TRUE(shows(9, 9));
+}
+
+TEST_F(ClusterJoin, WhatTheDiskDidNotKeepOfAnOperatorsWordIsNotAsked) {
+  found({1});
+  peers.clear();
+  begin();
+  seat(9).disk.fail_syncs_one_in(1);
+  const auto came = told("1");
+  EXPECT_EQ(came.fault, contract::Fault::failed);
+  EXPECT_FALSE(joiner->asked());
+  EXPECT_TRUE(asked.empty());
+}
+
+TEST_F(ClusterJoin, AJoinerAtRestIsSetGoingByAnOperatorsWord) {
+  found({1});
+  older = true;
+  begin();
+  run(plenty);
+  ASSERT_TRUE(asked.empty());
+  older = false;
+  EXPECT_TRUE(told("1").ok());
+  EXPECT_EQ(asked, std::vector<uint8_t>{1});
 }
 
 }  // namespace

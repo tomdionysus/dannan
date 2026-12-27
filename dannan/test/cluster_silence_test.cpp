@@ -60,7 +60,7 @@ class ClusterSilence : public testing::Test {
       EXPECT_TRUE(disk.make_directories("/state").ok());
       EXPECT_TRUE(disk.sync_directory("/").ok());
       log = std::make_unique<ChainLog>(disk, "/state/chain");
-      EXPECT_TRUE(log->open().ok());
+      EXPECT_TRUE(log->open(of.marks[last]).ok());
       member = std::make_unique<ChainMember>(*log, of.time, self, 1, id_of(static_cast<uint8_t>(100 + last)), true);
       driver = std::make_unique<ChainDriver>(ChainDriver::Ports{.executor = of.io.get_executor(),
                                                                 .self = self,
@@ -197,6 +197,7 @@ class ClusterSilence : public testing::Test {
   std::vector<decltype(std::declval<ChainMember&>().view())> views;
   std::vector<std::function<void()>> waiting;
   std::set<uint8_t> down;
+  std::map<uint8_t, NodeId> marks;  // what the chain file of a seat made after this is given
   std::set<uint8_t> asleep;
   std::set<std::pair<uint8_t, uint8_t>> cut;
   std::vector<std::pair<uint8_t, uint8_t>> asked;
@@ -285,6 +286,19 @@ TEST_F(ClusterSilence, AMemberNobodyHearsIsMarkedOnceDeadAfterHasPassed) {
   EXPECT_LE(since, last_heard + 5) << "since when it was silent, not since it was marked";
   EXPECT_GE(since + 2 * static_cast<uint64_t>(heartbeat.count()), last_heard);
   EXPECT_FALSE(std::any_of(asked.begin(), asked.end(), [](const auto& each) { return each.second == 3; })) << "it was asked about itself";
+}
+
+// It asks about nobody, and has no vote to give the only other member left, so nobody is marked.
+TEST_F(ClusterSilence, AMemberWhoseDiskLostTheChainAsksAboutNobodyAndMarksNobody) {
+  marks[1] = id_of(71);
+  found({1, 2, 3});
+  down = {3};
+  asked.clear();
+  run(noticed);
+  ASSERT_FALSE(seat(1).member->view()->seated);
+  EXPECT_FALSE(std::any_of(asked.begin(), asked.end(), [](const auto& each) { return each.first == 1; }));
+  EXPECT_FALSE(marked(2, 3));
+  EXPECT_EQ(version(2), 1u);
 }
 
 TEST_F(ClusterSilence, AMemberAnotherStillHearsIsNotMarked) {

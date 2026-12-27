@@ -83,15 +83,27 @@ JoinAnswer refused(Reason reason, std::string names = {}) {
   return {.said = Said::refused, .version = 0, .refusal = {.reason = reason, .names = std::move(names), .time_left = {}}};
 }
 
+// What makes the asker a member: its joining, or its next incarnation where the list shows it already.
+ListChange record_for(const ChainView& view, const JoinedChange& joined) {
+  if (view.list.find(joined.node) == nullptr) return joined;
+  return IncarnationChange{.node = joined.node, .system = {}, .incarnation = joined.incarnation, .cause = "its disk lost the chain", .mark = joined.mark};
+}
+
 // The answer the list at hand gives by itself; none where the record is still to be made.
 std::optional<JoinAnswer> judged(const ChainView& view, const NodeId& self, const JoinAsk& ask) {
   if (view.version == 0) return refused(Reason::not_founded);
   if (view.founding != ask.founding) return refused(Reason::other_founding, identity::hex(view.founding));
-  if (const Member* const held = view.list.find(ask.joined.node); held != nullptr && held->incarnation == ask.joined.incarnation)
-    return JoinAnswer{.said = Said::member, .version = view.version, .refusal = {}};
-  if (view.list.find(self) == nullptr || view.unread) return refused(Reason::not_a_member, identity::to_string(self));
-  // Shown under another incarnation: that seat is not the asker's to take.
-  if (view.list.find(ask.joined.node) != nullptr) return refused(Reason::not_a_member, identity::to_string(ask.joined.node));
+  const Member* const held = view.list.find(ask.joined.node);
+  const bool same_disk = held != nullptr && held->mark == ask.joined.mark;
+  if (same_disk && ask.joined.incarnation <= held->incarnation) return JoinAnswer{.said = Said::member, .version = view.version, .refusal = {}};
+  if (!view.seated || view.unread) return refused(Reason::not_a_member, identity::to_string(self));
+  if (held != nullptr) {
+    // The seat goes to another disk only under a number above the one shown: an ask left over from an
+    // earlier life of the node names one already used. The same disk asks for more only of a member
+    // that has yet to learn it was retired.
+    if (same_disk || ask.joined.incarnation <= held->incarnation) return refused(Reason::not_a_member, identity::to_string(ask.joined.node));
+    return std::nullopt;
+  }
   const bool spent = std::ranges::any_of(
       view.list.retired, [&ask](const Retired& retired) { return retired.node == ask.joined.node && retired.incarnation >= ask.joined.incarnation; });
   if (spent) return refused(Reason::retired, identity::to_string(ask.joined.node));
@@ -114,7 +126,7 @@ void JoinDesk::serve(const NodeId& from, std::span<const uint8_t> payload, std::
   if (const auto now = judged(*_ports.member->view(), _ports.self, ask)) return answer(encode_join_answer(*now));
   auto wanted = [self = _ports.self, stamp = _ports.stamp, ask](const ChainView& view) -> std::optional<StampedChange> {
     if (judged(view, self, ask)) return std::nullopt;
-    return StampedChange{.stamp = stamp(), .change = ask.joined};
+    return StampedChange{.stamp = stamp(), .change = record_for(view, ask.joined)};
   };
   _ports.driver->change(std::move(wanted), std::clamp(ask.within, milliseconds(1), _ports.most), _ports.executor,
                         [member = _ports.member, self = _ports.self, ask, answer = std::move(answer)](const ChangeCame& came) {
@@ -153,7 +165,7 @@ struct Joiner::Core : std::enable_shared_from_this<Joiner::Core> {
   }
   void again() {
     ports.schedule(ports.every, [weak = weak_from_this()] {
-      if (const auto self = weak.lock()) self->post([](Core& core) { core.round(); });
+      if (const auto self = weak.lock()) self->post([](Core& core) DANNAN_REQUIRES(core._gate) { core.round(); });
     });
   }
   void held_up(const std::string& why) DANNAN_REQUIRES(_gate) {
@@ -166,25 +178,48 @@ struct Joiner::Core : std::enable_shared_from_this<Joiner::Core> {
     return _asked;
   }
 
-  // Whether nothing is left to do: the list this node holds shows it, or it is of another founding
-  // than the one it asked, having founded meanwhile.
-  bool ended() const {
+  // The founding to ask: that of the chain held, or else the one asked before.
+  std::optional<RecordHash> wanted() const {
     const auto view = ports.member->view();
-    return view->version != 0 && (view->list.find(ports.self().node) != nullptr || view->founding != asked());
+    return view->version != 0 ? view->founding : asked();
   }
 
-  void round() {
-    if (ended()) return;
+  // Whether nothing is left to do: the list this node holds shows it, by its disk's mark; or shows that
+  // another machine took its seat since; or that it stood down, with no operator's word since; or is of
+  // another founding than the one it asked, having founded meanwhile.
+  bool ended() DANNAN_REQUIRES(_gate) {
+    const auto view = ports.member->view();
+    if (view->version == 0) return false;
+    const NodeId self = ports.self().node;
+    if (view->seated) {
+      _told_back = false;
+      _was_seated = true;
+      return true;
+    }
+    if (view->list.find(self) != nullptr) {
+      // Asking again would only have the two take the seat from each other for ever.
+      if (_was_seated)
+        held_up("another machine runs under this node's id, and has taken its seat in the list: this one takes no part until it is started again");
+      return _was_seated;
+    }
+    if (const Retired* const last = view->retired(self)) return last->cause == RetiredFor::stood_down && !_told_back;
+    return view->founding != asked();
+  }
+
+  void round() DANNAN_REQUIRES(_gate) {
+    _idle = ended();
+    if (_idle) return;
     ports.driver->foundings(ports.peers(), strand, [self = shared_from_this()](std::map<NodeId, RecordHash> held) {
       self->post([held = std::move(held)](Core& core) DANNAN_REQUIRES(core._gate) { core.choose(held); });
     });
   }
 
   void choose(const std::map<NodeId, RecordHash>& held) DANNAN_REQUIRES(_gate) {
-    if (ended()) return;
+    _idle = ended();
+    if (_idle) return;
     std::set<RecordHash> foundings;
     for (const auto& [node, founding] : held) foundings.insert(founding);
-    auto wanted = asked();
+    auto wanted = this->wanted();
     if (!wanted) {
       if (foundings.empty()) return again();
       if (foundings.size() > 1) {
@@ -193,7 +228,8 @@ struct Joiner::Core : std::enable_shared_from_this<Joiner::Core> {
         held_up("this node's peers are of more than one founding (" + names + "): it joins none until told which");
         return again();
       }
-      if (ports.older()) return;
+      _idle = ports.older();
+      if (_idle) return;
       wanted = *foundings.begin();
       if (!keep(*wanted)) return again();
     }
@@ -221,9 +257,15 @@ struct Joiner::Core : std::enable_shared_from_this<Joiner::Core> {
 
   void ask(const NodeId& node, const RecordHash& founding) {
     const FoundedChange::First self = ports.self();
+    const auto view = ports.member->view();
+    const Member* const seat = view->list.find(self.node);
+    const Retired* const last = view->retired(self.node);
+    uint64_t incarnation = self.incarnation;
+    if (seat != nullptr) incarnation = std::max(incarnation, seat->incarnation + 1);
+    if (last != nullptr) incarnation = std::max(incarnation, last->incarnation + 1);
     JoinAsk ask;
     ask.founding = founding;
-    ask.joined = {.node = self.node, .incarnation = self.incarnation, .systems = self.systems, .former_of = {}};
+    ask.joined = {.node = self.node, .incarnation = incarnation, .systems = self.systems, .former_of = {}, .mark = self.mark};
     ask.within = ports.within;
     // The answer's way back is not the member's time.
     ports.call(
@@ -252,12 +294,21 @@ struct Joiner::Core : std::enable_shared_from_this<Joiner::Core> {
         const Refusal& refusal = answer.refusal;
         held_up(who + " refused this node's asking to join: " + std::string(reason_name(refusal.reason)) +
                 (refusal.names.empty() ? "" : " (" + refusal.names + ")"));
+        // This number is used, in a life this node's disk does not hold: the chain says which comes next.
+        if (refusal.reason == Reason::retired || refusal.reason == Reason::not_a_member) return fetch(node, founding);
       }
       return again();
     }
+    fetch(node, founding);
+  }
+
+  void fetch(const NodeId& node, const RecordHash& founding) DANNAN_REQUIRES(_gate) {
+    // An operator may have named another since.
+    if (founding != wanted()) return again();
     ports.driver->fetch(node, founding, strand, [self = shared_from_this()](std::optional<Learnt>) {
-      self->post([](Core& core) {
-        if (!core.ended()) core.again();
+      self->post([](Core& core) DANNAN_REQUIRES(core._gate) {
+        core._idle = core.ended();
+        if (!core._idle) core.again();
       });
     });
   }
@@ -273,6 +324,12 @@ struct Joiner::Core : std::enable_shared_from_this<Joiner::Core> {
   // Held by whatever runs on the strand, its disk waits included; taken before _asked_mutex.
   contract::IoMutex _gate;
   bool _stopped DANNAN_GUARDED_BY(_gate) = false;
+  // Whether no round is in hand or to come.
+  bool _idle DANNAN_GUARDED_BY(_gate) = true;
+  // An operator had this node come back after it stood down: good until the list shows it.
+  bool _told_back DANNAN_GUARDED_BY(_gate) = false;
+  // The list has shown this node, by its disk's mark, since the process began.
+  bool _was_seated DANNAN_GUARDED_BY(_gate) = false;
   // What held_up was last told.
   std::string _said DANNAN_GUARDED_BY(_gate);
   // Which member is asked next, of those that hold the founding.
@@ -286,10 +343,34 @@ Joiner::Joiner(Ports ports) : _core(std::make_shared<Core>(std::move(ports))) {}
 Joiner::~Joiner() { stop(); }
 
 void Joiner::start() {
-  _core->post([](Core& core) {
+  _core->post([](Core& core) DANNAN_REQUIRES(core._gate) {
+    // The list may have moved, or an operator spoken, before this ran.
+    if (!core._idle) return;
+    if (core.ended()) {
+      const auto view = core.ports.member->view();
+      if (view->retired(core.ports.self().node) != nullptr)
+        core.held_up("this node stood down from founding " + identity::hex(view->founding) + ": it comes back only when an operator has it join");
+      return;
+    }
     // An earlier version's node has nobody to ask, and is not to trouble its peers.
-    if (core.ended() || (!core.asked() && core.ports.older())) return;
+    if (!core.wanted() && core.ports.older()) return;
     core.round();
+  });
+}
+
+void Joiner::join(const RecordHash& founding, contract::Executor executor, std::function<void(bool kept)> done) {
+  _core->post([founding, executor = std::move(executor), done = std::move(done)](Core& core) DANNAN_REQUIRES(core._gate) {
+    const auto view = core.ports.member->view();
+    const bool kept = view->version != 0 || core.keep(founding);
+    if (kept && (view->version == 0 || view->founding == founding)) core._told_back = true;
+    asio::post(executor, [done, kept] { done(kept); });
+    if (kept && core._idle) core.round();
+  });
+}
+
+void Joiner::moved() {
+  _core->post([](Core& core) DANNAN_REQUIRES(core._gate) {
+    if (!core.ended() && core._idle) core.round();
   });
 }
 

@@ -11,6 +11,14 @@ dannan-operator \- run an operator's act on a running node
 .RB [ \-\-wait
 .IR SECONDS ]
 .br
+.B dannan-operator join \-\-state
+.I DIR
+.B \-\-address
+.I HOST:PORT
+.RI [ KEY ]
+.RB [ \-\-wait
+.IR SECONDS ]
+.br
 .B dannan-operator acts \-\-state
 .I DIR
 .RI [ KEY ]
@@ -53,6 +61,15 @@ or
 .BR already_founded ,
 and the founding's id. A node founded already is an answer, not a failure.
 .TP
+.B join
+Makes the node ask to join the founding of the member at
+.BR \-\-address ,
+whatever it asked before. A node joins by itself; this is for one whose peers
+hold more than one founding, and for one that left and is to come back. It prints
+.B already_founded
+and the founding's id once the node is a member. When the time passes first, the
+node goes on asking.
+.TP
 .B acts
 Prints every act the node will run, the hosted systems' own among them, one
 JSON object to a line.
@@ -60,6 +77,10 @@ JSON object to a line.
 .B run
 Runs one act of a hosted system and prints its answer's bytes as they are.
 .SH OPTIONS
+.TP
+.BI \-\-address " HOST:PORT"
+.RB ( join )
+The member, as this node knows its address; it must be in reach.
 .TP
 .BI \-\-state " DIR"
 The node's state directory.

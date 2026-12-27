@@ -14,41 +14,13 @@
 #include <optional>
 #include <utility>
 
+#include "dannan/cluster/found_answer.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/node_id.h"
 
 namespace dannan::cluster {
 
 using Answer = contract::Outcome<Found>;
-
-namespace {
-
-MemberCause cause_of(Came came) {
-  switch (came) {
-    case Came::founded:
-      return MemberCause::founded;
-    case Came::joined:
-      return MemberCause::joined;
-    case Came::former:
-      return MemberCause::joined_as_former;
-  }
-  return MemberCause::joined;
-}
-
-Answer refused(Reason reason, std::string names, std::string message) {
-  Found found;
-  found.result = FoundResult::refused;
-  found.refusal = {.reason = reason, .names = std::move(names), .time_left = {}};
-  return Answer::failure(fault_of(reason), std::move(message), std::move(found));
-}
-
-Answer not_known(std::string message) {
-  Found found;
-  found.result = FoundResult::not_known;
-  return Answer::failure(contract::Fault::timed_out, std::move(message), std::move(found));
-}
-
-}  // namespace
 
 struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
   // Which of the two came first: the record handed over to be kept, or the caller answered without it.
@@ -61,13 +33,7 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
   std::optional<Answer> already() const {
     const std::shared_ptr<const ChainView> view = ports.member->view();
     if (view->version == 0 && !ports.joining()) return std::nullopt;
-    Found found;
-    found.result = FoundResult::already_founded;
-    found.founding = view->list.founding;
-    // A node its list no longer shows founded nothing that it still has.
-    const Member* self = view->list.find(ports.self().node);
-    found.cause = self == nullptr ? MemberCause::joined : cause_of(self->came);
-    return Answer::success(std::move(found));
+    return Answer::success(already_founded(*view, ports.self().node));
   }
 
   void begin() {
@@ -77,7 +43,7 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
       std::string names;
       for (const std::string& store : stores) names += (names.empty() ? "" : ", ") + store;
       std::string message = "this node holds stores of an earlier founding or version (" + names + "): found again over them instead";
-      return completion->finish(refused(Reason::holds_stores, std::move(names), std::move(message)));
+      return completion->finish(refused_found(Reason::holds_stores, std::move(names), std::move(message)));
     }
     ports.driver->foundings(ports.peers(), ports.executor, [self = shared_from_this()](const std::map<NodeId, RecordHash>& held) { self->asked(held); });
   }
@@ -85,8 +51,8 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
   void asked(const std::map<NodeId, RecordHash>& held) {
     if (!held.empty()) {
       const std::string peer = identity::to_string(held.begin()->first);
-      return completion->finish(refused(Reason::already_founded, peer,
-                                        "the configured peer " + peer + " is of founding " + identity::hex(held.begin()->second) + ": join it instead"));
+      return completion->finish(refused_found(Reason::already_founded, peer,
+                                              "the configured peer " + peer + " is of founding " + identity::hex(held.begin()->second) + ": join it instead"));
     }
     // It may have begun to join while the peers were asked.
     if (auto answer = already()) return completion->finish(std::move(*answer));
@@ -109,7 +75,7 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
       return completion->finish(Answer::success(std::move(found)));
     }
     if (auto answer = already()) return completion->finish(std::move(*answer));
-    completion->finish(not_known("this node's disk did not keep the founding: its state says at the next start whether it is founded"));
+    completion->finish(not_known_found("this node's disk did not keep the founding: its state says at the next start whether it is founded"));
   }
 
   const Ports ports;
@@ -126,7 +92,7 @@ void FoundAct::run(contract::Deadline deadline, contract::Executor executor, con
     if (stage->compare_exchange_strong(expected, Run::Stage::given_up)) {
       return Answer::failure(contract::Fault::unavailable, "the time given passed before this node could found: nothing was begun");
     }
-    return not_known("the time given passed while this node was founding: its state says whether it is founded");
+    return not_known_found("the time given passed while this node was founding: its state says whether it is founded");
   };
   const auto run = std::make_shared<Run>(_ports, stage,
                                          contract::Completion<Answer>::start(deadline, std::move(executor), std::move(done), std::move(late), _ports.schedule));

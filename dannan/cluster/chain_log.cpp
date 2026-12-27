@@ -22,7 +22,7 @@ constexpr std::array<uint8_t, 8> file_mark{'D', 'N', 'C', 'H', 'A', 'I', 'N', '1
 // The body's length, the same with every bit turned, and the body's SHA-256. The length is checked
 // by itself, so a damaged one is never taken for an entry cut short.
 constexpr size_t head_size = 4 + 4 + 32;
-enum class EntryKind : uint8_t { record = 1, step = 2 };
+enum class EntryKind : uint8_t { record = 1, step = 2, mark = 3 };
 
 void put_ballot(net::Writer& out, const StepBallot& ballot) {
   out.u64(ballot.counter);
@@ -47,6 +47,13 @@ Bytes entry_of(net::Writer body) {
   out.fixed(identity::sha256(bytes).bytes);
   out.raw(bytes);
   return out.take();
+}
+
+Bytes mark_entry(const NodeId& mark) {
+  net::Writer body;
+  body.u8(static_cast<uint8_t>(EntryKind::mark));
+  body.fixed(mark.bytes);
+  return entry_of(std::move(body));
 }
 
 Bytes record_entry(std::span<const uint8_t> record) {
@@ -83,9 +90,9 @@ StepState take_step(net::Reader& in) {
   return step;
 }
 
-// Reads the file's entries into `chain` and `step`. An entry cut short ends it.
+// Reads the file's entries into `mark`, `chain` and `step`. An entry cut short ends it.
 // @throws net::DecodeError for anything that is damaged.
-void read_entries(std::span<const uint8_t> file, Chain& chain, StepState& step) {
+void read_entries(std::span<const uint8_t> file, std::optional<NodeId>& mark, Chain& chain, StepState& step) {
   net::Reader in(file);
   if (in.fixed<file_mark.size()>() != file_mark) throw net::DecodeError("not a chain file");
   while (in.remaining() >= head_size) {
@@ -101,6 +108,9 @@ void read_entries(std::span<const uint8_t> file, Chain& chain, StepState& step) 
       if (!chain.append(body.bytes())) throw net::DecodeError("a record that does not follow");
     } else if (kind == static_cast<uint8_t>(EntryKind::step)) {
       step = take_step(body);
+    } else if (kind == static_cast<uint8_t>(EntryKind::mark)) {
+      if (mark) throw net::DecodeError("a second mark");
+      mark = NodeId{.bytes = body.fixed<16>()};
     } else {
       throw net::DecodeError("an entry of no known kind");
     }
@@ -114,19 +124,21 @@ ChainLog::ChainLog(storage::FileSystem& files, storage::Path path) : _files(file
 
 storage::Error ChainLog::error(int code) const { return {.operation = "chain log", .path = _path, .code = code, .kind = storage::class_of(code)}; }
 
-storage::Result<void> ChainLog::open() {
+storage::Result<void> ChainLog::open(const NodeId& fresh) {
+  std::optional<NodeId> mark;
   Chain chain;
   StepState step;
   storage::Result<std::vector<uint8_t>> read = storage::read_whole(_files, _path);
   if (read.ok()) {
     try {
-      read_entries(read.value(), chain, step);
+      read_entries(read.value(), mark, chain, step);
     } catch (const net::DecodeError&) {
       return error(EBADMSG);
     }
   } else if (read.error().kind != storage::ErrorClass::absent) {
     return read.error();
   }
+  _mark = mark.value_or(fresh);
   _chain = std::move(chain);
   _step = std::move(step);
   return replace();
@@ -137,6 +149,7 @@ storage::Result<void> ChainLog::replace() {
   fresh += ".new";
   net::Writer all;
   all.fixed(file_mark);
+  all.raw(mark_entry(_mark));
   for (const Bytes& record : _chain.above(0)) all.raw(record_entry(record));
   if (_step != StepState{}) all.raw(step_entry(_step));
 

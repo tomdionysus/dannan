@@ -33,7 +33,8 @@ namespace dannan::cluster {
 struct DANNAN_API JoinAsk {
   uint32_t contract = contract_version;
   RecordHash founding;
-  /// The asker itself: a member asks for no other.
+  /// The asker itself: a member asks for no other. Where the list shows it with another mark, this asks
+  /// for that member's next incarnation, and must name one above the one shown.
   JoinedChange joined;
   /// How long the asker waits.
   std::chrono::milliseconds within{0};
@@ -90,6 +91,12 @@ class DANNAN_API JoinDesk {
 /// writes the one it will ask on its disk before it asks, so that a restart does not make it ask
 /// another; it asks a member of it, and fetches the chain. It never founds. Where its peers hold more
 /// than one founding it asks none of them: an operator says which.
+///
+/// A member that was retired as silent comes back in the same way, by itself, under the incarnation after
+/// the one it was retired with. One that stood down comes back only by an operator's word.
+///
+/// A member whose disk lost its chain finds itself in the list it fetches, under another disk's mark
+/// (ChainView::seated): it asks for the next incarnation, and takes no part until it has it.
 class DANNAN_API Joiner {
  public:
   struct Ports {
@@ -126,6 +133,13 @@ class DANNAN_API Joiner {
 
   /// Begins, where this node is not in a list it holds; it ends by itself when it is.
   void start();
+  /// Asks `founding` from here on, whatever was asked before or not chosen: an operator's word. `done` is
+  /// told, on `executor`, whether this node's disk kept it. A node that holds a chain keeps nothing new,
+  /// and is answered so: a member stays as it is, and one that stood down asks to come back, until it has
+  /// or this process ends. Not told after a stop.
+  void join(const RecordHash& founding, contract::Executor executor, std::function<void(bool kept)> done);
+  /// The list this node holds has changed: it may show this node retired. Never waits.
+  void moved();
   /// Asks nothing more. It waits for what runs on the strand, and is not to be called there.
   void stop();
 

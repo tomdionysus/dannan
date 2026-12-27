@@ -57,6 +57,7 @@ constexpr int not_known = 3;
 
 const char* const usage =
     "usage: dannan-operator found-here --state DIR [KEY] [--wait SECONDS]\n"
+    "       dannan-operator join --state DIR --address HOST:PORT [KEY] [--wait SECONDS]\n"
     "       dannan-operator acts --state DIR [KEY] [--wait SECONDS]\n"
     "       dannan-operator run --state DIR --system NAME --act NAME [--request TEXT | --request-file FILE] [KEY] [--wait SECONDS]\n"
     "KEY, for a node with key custody: --credential NAME [--credentials-dir DIR] | --passphrase-env VAR\n";
@@ -150,11 +151,14 @@ int main(int argc, char** argv) {
   std::string system;
   std::string act;
   std::string request;
+  std::string address;
   std::optional<std::string> request_file;
   try {
     std::set<std::string> known = {"state", "credential", "credentials-dir", "passphrase-env", "wait"};
     if (command == "run") {
       known.insert({"system", "act", "request", "request-file"});
+    } else if (command == "join") {
+      known.insert("address");
     } else if (command != "found-here" && command != "acts") {
       throw std::invalid_argument("unknown command " + command);
     }
@@ -162,6 +166,7 @@ int main(int argc, char** argv) {
     state = need(options, "state");
     source = source_of(options, environment);
     wait = wait_of(options);
+    if (command == "join") address = need(options, "address");
     if (command == "run") {
       system = need(options, "system");
       act = need(options, "act");
@@ -206,6 +211,7 @@ int main(int argc, char** argv) {
     };
     sent = true;
     if (command == "found-here") caller.found_here(wait, io.get_executor(), answered);
+    if (command == "join") caller.join(address, false, wait, io.get_executor(), answered);
     if (command == "acts") caller.list(wait, io.get_executor(), answered);
     if (command == "run") caller.run_host_act(system, act, std::move(asked), wait, io.get_executor(), answered);
     io.run();

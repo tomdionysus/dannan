@@ -164,6 +164,7 @@ void put(Writer& out, const FoundedChange& change) {
     put_node(to, first.node);
     to.u64(first.incarnation);
     put_all(to, first.systems, put_fields);
+    put_node(to, first.mark);
   });
   put_maybe(out, change.made_over, put_ancestor);
   put_all(out, change.ancestors, put_ancestor);
@@ -178,6 +179,7 @@ void put(Writer& out, const JoinedChange& change) {
   out.u64(change.incarnation);
   put_all(out, change.systems, put_fields);
   put_maybe(out, change.former_of, put_string);
+  put_node(out, change.mark);
 }
 void put(Writer& out, const SystemChange& change) {
   put_node(out, change.node);
@@ -188,6 +190,7 @@ void put(Writer& out, const IncarnationChange& change) {
   out.string(change.system);
   out.u64(change.incarnation);
   out.string(change.cause);
+  put_node(out, change.mark);
 }
 void put(Writer& out, const SilentChange& change) {
   put_node(out, change.node);
@@ -229,6 +232,7 @@ FoundedChange take_founded(Reader& in) {
     first.node = take_node(from);
     first.incarnation = from.u64();
     first.systems = take_all(from, take_fields);
+    first.mark = take_node(from);
     return first;
   });
   change.made_over = take_maybe(in, take_ancestor);
@@ -249,6 +253,7 @@ JoinedChange take_joined(Reader& in) {
   change.incarnation = in.u64();
   change.systems = take_all(in, take_fields);
   change.former_of = take_maybe(in, take_string);
+  change.mark = take_node(in);
   return change;
 }
 
@@ -265,6 +270,7 @@ IncarnationChange take_incarnation(Reader& in) {
   change.system = in.string();
   change.incarnation = in.u64();
   change.cause = in.string();
+  change.mark = take_node(in);
   return change;
 }
 
@@ -489,7 +495,8 @@ bool ListReader::apply(const FoundedChange& change) {
                              .since = _version,
                              .incarnation_since = _version,
                              .silent_since = {},
-                             .leaving = false});
+                             .leaving = false,
+                             .mark = first.mark});
   }
   return true;
 }
@@ -507,7 +514,8 @@ bool ListReader::apply(const JoinedChange& change) {
                            .since = _version,
                            .incarnation_since = _version,
                            .silent_since = {},
-                           .leaving = false});
+                           .leaving = false,
+                           .mark = change.mark});
   missing_no_longer(change.node);
   for (Hold& hold : _list.holds) std::erase(hold.ended_for, change.node);
   return true;
@@ -543,6 +551,7 @@ bool ListReader::apply(const IncarnationChange& change) {
   if (change.incarnation <= of->incarnation) return false;
   of->incarnation = change.incarnation;
   of->incarnation_since = _version;
+  of->mark = change.mark;
   return true;
 }
 

@@ -17,6 +17,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <iterator>
 #include <memory>
@@ -39,6 +40,7 @@
 #include "dannan/node.h"
 #include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/child_process.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/environment.h"
 #include "dannan/test/fixtures/root_ports.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -93,14 +95,19 @@ class NodeOperator : public testing::Test {
   }
   ~NodeOperator() override {
     if (node) node->stop();
+    if (peer) peer->stop();
     node.reset();
+    peer.reset();
     work.reset();
     io.stop();
     for (auto& thread : threads) thread.join();
   }
-  void start() {
+  void start() { node = started(state()); }
+  std::unique_ptr<Node> started(const std::filesystem::path& at) {
     NodeConfig config;
-    config.state_path = state();
+    config.state_path = at;
+    config.key = key;
+    if (peer) config.bootstrap = {{"127.0.0.1", peer->port()}};
     config.listen_host = "127.0.0.1";
     config.advertise_host = "127.0.0.1";
     config.port = 0;
@@ -109,8 +116,24 @@ class NodeOperator : public testing::Test {
     config.dead_after = 2s;
     config.version = "0.1.0-test";
     config.custody = custody;
-    node = std::make_unique<Node>(io, root.ports(), config);
-    node->start();
+    auto made = std::make_unique<Node>(io, root.ports(), config);
+    made->start();
+    return made;
+  }
+  // A second node, founded, that this one meets as it starts.
+  void start_beside_a_founded_node() {
+    key = test::write_cluster_key(dir.path() / "cluster.key", "node operator test");
+    peer = started(dir.path() / "peer");
+    std::promise<Outcome<cluster::Found>> came;
+    peer->found_act().run(10s, io.get_executor(), [&](Outcome<cluster::Found> out) { came.set_value(std::move(out)); });
+    const auto founded = came.get_future().get();
+    ASSERT_TRUE(founded.ok()) << founded.message;
+    start();
+  }
+  static bool eventually(const std::function<bool()>& condition) {
+    const auto until = std::chrono::steady_clock::now() + 30s;
+    while (!condition() && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(10ms);
+    return condition();
   }
   void restart() {
     node->stop();
@@ -135,6 +158,7 @@ class NodeOperator : public testing::Test {
 
   const test::GivenEnvironment environment{{{"PHRASE", "correct horse"}}};
   std::optional<identity::KeySource> custody;
+  std::optional<identity::ClusterKey> key;
   test::TempDir dir;
   crypto::openssl::StandardSuite standard;
   test::RootPorts root{standard.suite()};
@@ -143,6 +167,7 @@ class NodeOperator : public testing::Test {
   std::unique_ptr<dns::Resolver> resolver;
   std::unique_ptr<http::Client> client;
   std::vector<std::thread> threads;
+  std::unique_ptr<Node> peer;
   std::unique_ptr<Node> node;
 };
 
@@ -186,6 +211,31 @@ TEST_F(NodeOperator, TheToolFoundsTheNodeAndSaysSoAgainWhereItIsFounded) {
   const auto again = boost::json::parse(second.out).as_object();
   EXPECT_EQ(again.at("result").as_string(), "already_founded");
   EXPECT_EQ(again.at("founding"), founded.at("founding"));
+}
+
+// A node that left comes back by nothing else, so what brings it back here is the act.
+TEST_F(NodeOperator, TheToolBringsBackANodeThatLeft) {
+  start_beside_a_founded_node();
+  const auto members = [this] { return node->chain_view()->list.members.size(); };
+  ASSERT_TRUE(eventually([&] { return members() == 2; }));
+  std::promise<bool> marked;
+  node->leaving().leave(10s, io.get_executor(), [&](const auto& came) { marked.set_value(came.ok()); });
+  ASSERT_TRUE(marked.get_future().get());
+  ASSERT_TRUE(eventually([&] { return members() == 1; }));
+
+  const auto nobody = run({"join", "--state", state().string(), "--address", "127.0.0.1:1"});
+  EXPECT_EQ(nobody.status, 1);
+  EXPECT_TRUE(nobody.out.empty());
+  EXPECT_NE(nobody.err.find("127.0.0.1:1"), std::string::npos) << nobody.err;
+  EXPECT_EQ(members(), 1u);
+
+  const auto ran = run({"join", "--state", state().string(), "--address", "127.0.0.1:" + std::to_string(peer->port())});
+  ASSERT_EQ(ran.status, 0) << ran.err;
+  const auto joined = boost::json::parse(ran.out).as_object();
+  EXPECT_EQ(joined.at("result").as_string(), "already_founded");
+  EXPECT_FALSE(joined.at("founding").as_string().empty());
+  ASSERT_EQ(members(), 2u);
+  EXPECT_EQ(node->chain_view()->incarnation, 2u);
 }
 
 TEST_F(NodeOperator, TheToolListsTheActsOneToALine) {
@@ -237,6 +287,8 @@ TEST(OperatorTool, ACommandItCannotReadIsAUsageErrorAndSaysWhy) {
       {{"found-here", "--state", "/x", "--act", "a"}, "unknown option --act"},
       {{"found-here", "--state", "/x", "--wait", "0"}, "--wait is a whole number"},
       {{"found-here", "--state", "/x", "--wait", "2s"}, "--wait is a whole number"},
+      {{"join", "--state", "/x"}, "--address is required"},
+      {{"found-here", "--state", "/x", "--address", "h:1"}, "unknown option --address"},
       {{"acts", "--state", "/x", "--credentials-dir", "/c"}, "--credential is required"},
       {{"acts", "--state", "/x", "--credential", "c", "--passphrase-env", "P"}, "goes without --credential"},
       {{"run", "--state", "/x", "--system", "s"}, "--act is required"},

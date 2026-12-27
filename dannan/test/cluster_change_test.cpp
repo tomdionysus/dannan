@@ -94,10 +94,11 @@ std::vector<ListChange> one_of_each() {
   founded.made_over = Ancestor{.id = "ab", .generation = 3, .made_out_of = 70};
   founded.ancestors = {{.id = "cd", .generation = 2, .made_out_of = 9}, {.id = "ef", .generation = 1, .made_out_of = 8}};
   founded.former = {{.node = node(9), .of = "ab"}};
+  founded.members[1].mark = node(0x71);
   return {founded,
-          JoinedChange{.node = node(4), .incarnation = 2, .systems = {stores("dagda"), stores("lir")}, .former_of = "ab"},
+          JoinedChange{.node = node(4), .incarnation = 2, .systems = {stores("dagda"), stores("lir")}, .former_of = "ab", .mark = node(0x74)},
           SystemChange{.node = node(4), .fields = stores("lir", 7)},
-          IncarnationChange{.node = node(4), .system = "lir", .incarnation = 5, .cause = "disk lost"},
+          IncarnationChange{.node = node(4), .system = "lir", .incarnation = 5, .cause = "disk lost", .mark = node(0x75)},
           SilentChange{.node = node(4), .since = at_ms(900)},
           ReturnedChange{node(4)},
           LeavingChange{node(4)},
@@ -191,6 +192,23 @@ TEST(ClusterChange, ARecordIsDeliveredWithItsPlaceAndWhomItIsAbout) {
   EXPECT_EQ(told.tell(HoldChange{.member = node(1), .system = "lir", .spaces = {}, .reason = {}}).member, node(1));
   EXPECT_EQ(told.tell(HoldChange{.member = {}, .system = "lir", .spaces = {}, .reason = {}}).member, NodeId{});
   EXPECT_EQ(told.tell(SettingChange{}).system, "");
+}
+
+TEST(ClusterChange, AMemberIsShownWithTheMarkOfTheDiskItHasUnderItsIncarnation) {
+  FoundedChange founded = founding_of({1, 2});
+  founded.members[0].mark = node(0x71);
+  Told told(founded);
+  EXPECT_EQ(told.list().find(node(1))->mark, node(0x71));
+  EXPECT_EQ(told.list().find(node(2))->mark, NodeId{});
+  told.tell(JoinedChange{.node = node(3), .incarnation = 1, .systems = {}, .former_of = {}, .mark = node(0x73)});
+  EXPECT_EQ(told.list().find(node(3))->mark, node(0x73));
+
+  told.tell(IncarnationChange{.node = node(1), .system = "dagda", .incarnation = 2, .cause = {}, .mark = node(0x81)});
+  EXPECT_EQ(told.list().find(node(1))->mark, node(0x71)) << "a system's incarnation is not the node's";
+  told.tell(IncarnationChange{.node = node(1), .system = {}, .incarnation = 1, .cause = {}, .mark = node(0x82)});
+  EXPECT_EQ(told.list().find(node(1))->mark, node(0x71)) << "a number it has had already";
+  told.tell(IncarnationChange{.node = node(1), .system = {}, .incarnation = 2, .cause = {}, .mark = node(0x83)});
+  EXPECT_EQ(told.list().find(node(1))->mark, node(0x83));
 }
 
 TEST(ClusterChange, AJoinerComesLastAndAMemberDoesNotJoinTwice) {

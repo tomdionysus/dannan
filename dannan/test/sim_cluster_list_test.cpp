@@ -166,6 +166,72 @@ TEST(SimClusterList, AMemberThatIsGoneIsMarkedSilentThenRetired) {
   EXPECT_EQ(nodes.node(0).chain_view()->list.members.size(), 2u);
 }
 
+// 4.5: one that was cut off for longer than the notice did not choose to go, and joins again by itself.
+TEST(SimClusterList, AMemberRetiredWhileItWasCutOffComesBackByItself) {
+  World world(2710);
+  SimNodes nodes(world, 3, {}, 0, 0, false);
+  drawn_by_this_build(nodes);
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(0), nodes.id(2)); }, steps));
+  ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
+  const auto all = [&](size_t i) { return nodes.node(i).chain_view()->list.members.size() == 3; };
+  ASSERT_TRUE(world.run_until([&] { return all(0) && all(1) && all(2); }, steps));
+  const auto seat = [&](size_t i) { return nodes.node(i).chain_view()->list.find(nodes.id(2)); };
+  nodes.network().partition({{0, 1}, {2}});
+  ASSERT_TRUE(world.run_until([&] { return seat(0) == nullptr; }, steps));
+  ASSERT_NE(seat(2), nullptr) << "it cannot have heard of it";
+  nodes.network().heal();
+  ASSERT_TRUE(world.run_until([&] { return seat(0) != nullptr && seat(2) != nullptr && seat(2)->incarnation == 2; }, steps));
+  EXPECT_EQ(seat(0)->incarnation, 2u);
+}
+
+// 4.8: a disk that lost the chain lost the votes given with it. The others decide the node's next incarnation.
+TEST(SimClusterList, AMemberThatKeptNothingComesBackUnderItsNextIncarnation) {
+  World world(2712);
+  SimNodes nodes(world, 3, {}, 0, 0, false);
+  drawn_by_this_build(nodes);
+  nodes.configure = [record = nodes.configure, starts = std::make_shared<int>(0)](size_t i, NodeConfig& config) {
+    if (i == 2 && ++*starts == 2) std::filesystem::remove_all(config.state_path / "cluster");
+    record(i, config);
+  };
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(0), nodes.id(2)); }, steps));
+  ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
+  const auto all = [&](size_t i) { return nodes.node(i).chain_view()->list.members.size() == 3; };
+  ASSERT_TRUE(world.run_until([&] { return all(0) && all(1) && all(2); }, steps));
+  const cluster::NodeId before = nodes.node(0).chain_view()->list.find(nodes.id(2))->mark;
+  EXPECT_NE(before, cluster::NodeId{}) << "each node draws a mark of its own";
+
+  nodes.restart(2);
+  EXPECT_FALSE(nodes.node(2).chain_view()->seated);
+  ASSERT_TRUE(world.run_until([&] { return nodes.node(2).chain_view()->seated; }, steps));
+  EXPECT_EQ(nodes.node(2).chain_view()->incarnation, 2u);
+  const cluster::Member* const seat = nodes.node(0).chain_view()->list.find(nodes.id(2));
+  ASSERT_NE(seat, nullptr);
+  EXPECT_EQ(seat->incarnation, 2u);
+  EXPECT_NE(seat->mark, before);
+}
+
+// 4.5: one that left was told that it may stop for good. It stays out, running or started again.
+TEST(SimClusterList, AMemberThatLeftStaysOutOverARestart) {
+  World world(2711);
+  SimNodes nodes(world, 3, {}, 0, 0, false);
+  drawn_by_this_build(nodes);
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(0), nodes.id(2)); }, steps));
+  ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
+  const auto shows = [&](size_t i, size_t members) { return nodes.node(i).chain_view()->list.members.size() == members; };
+  ASSERT_TRUE(world.run_until([&] { return shows(0, 3) && shows(1, 3) && shows(2, 3); }, steps));
+  nodes.node(2).leaving().leave(10000ms, world.io.get_executor(), [](const auto& marked) { EXPECT_TRUE(marked.ok()) << marked.message; });
+  ASSERT_TRUE(world.run_until([&] { return shows(0, 2) && shows(2, 2); }, steps));
+  world.run_until([] { return false; }, 100'000);
+  EXPECT_TRUE(shows(0, 2));
+  nodes.restart(2);
+  world.run_until([] { return false; }, 100'000);
+  EXPECT_TRUE(shows(0, 2));
+  EXPECT_TRUE(shows(2, 2));
+}
+
 // 4.4: a node with stores from an older version is founded over, by another act that says so.
 TEST(SimClusterList, ANodeOfAnEarlierVersionIsNotFoundedByThisAct) {
   World world(2703);

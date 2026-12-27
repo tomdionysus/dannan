@@ -29,6 +29,10 @@ namespace dannan::cluster {
 /// that does not read back is refused whole: it may be a vote this member gave, and a member that has
 /// forgotten a vote must not vote.
 ///
+/// The file carries a mark, drawn when it is first made and the same for as long as it lasts. The
+/// list shows each member's, so a node whose file was lost is known by the new one's mark: what it
+/// voted before is forgotten, and it counts for nothing until the list shows it anew.
+///
 /// Waits: every call but the readers waits for the disk. Thread safety: none; one user at a time.
 class DANNAN_API ChainLog {
  public:
@@ -38,7 +42,12 @@ class DANNAN_API ChainLog {
   /// Reads what was kept, nothing when the file is absent, and writes it afresh in one replacement:
   /// that leaves out superseded votes, and makes durable what an earlier process could not be sure
   /// of. To be called once, and to succeed, before anything is kept.
-  storage::Result<void> open();
+  /// @param fresh  the mark of a file that holds none: random in anything but a test, never one that
+  /// an earlier file of this node could have carried.
+  storage::Result<void> open(const NodeId& fresh);
+
+  /// The file's mark; empty until it is open.
+  const NodeId& mark() const noexcept { return _mark; }
 
   /// The chain, as kept.
   const Chain& chain() const noexcept { return _chain; }
@@ -63,6 +72,7 @@ class DANNAN_API ChainLog {
   // Set by the first write or sync that fails: what the file holds is unknown from then on, and
   // nothing more is kept until it is opened anew.
   std::optional<storage::Error> _failed;
+  NodeId _mark;
   Chain _chain;
   StepState _step;
 };

@@ -63,7 +63,7 @@ class ClusterFoundAct : public testing::Test {
   ClusterFoundAct() {
     EXPECT_TRUE(disk.make_directories("/state").ok());
     EXPECT_TRUE(disk.sync_directory("/").ok());
-    EXPECT_TRUE(log.open().ok());
+    EXPECT_TRUE(log.open({}).ok());
     member = std::make_unique<ChainMember>(log, time, id_of(1), 4, id_of(101), true);
     settings.heartbeat = milliseconds(100);
     settings.dead_after = milliseconds(900);
@@ -189,7 +189,7 @@ TEST_F(ClusterFoundAct, TheFoundingOutlivesAPowerCut) {
   ASSERT_TRUE(answer.ok());
   disk.crash();
   ChainLog again(disk, "/state/chain");
-  ASSERT_TRUE(again.open().ok());
+  ASSERT_TRUE(again.open({}).ok());
   EXPECT_EQ(again.chain().founding(), hash_record(answer.value.record));
 }
 

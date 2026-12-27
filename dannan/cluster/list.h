@@ -77,6 +77,10 @@ struct Member {
   std::optional<contract::HlcStamp> silent_since;
   /// It has asked to go: placed in no new formation, granted no new seat or lease.
   bool leaving = false;
+  /// The mark of the disk's memory of the list it has under this incarnation. A node whose disk shows
+  /// another has forgotten what it voted: it neither votes nor counts until it has the next
+  /// incarnation.
+  NodeId mark{};
   bool operator==(const Member&) const = default;
 };
 

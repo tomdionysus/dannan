@@ -36,6 +36,15 @@ struct ChainView {
   /// At `version`, unless `unread` names a record this build cannot read: then at the one before it.
   List list;
   std::optional<uint64_t> unread;
+  /// This node's own: its seat's, or where it was retired the one it last had.
+  uint64_t incarnation = 0;
+  /// The list shows this node with its own disk's mark. Where it is a member and this is false, the
+  /// disk that voted under that seat is lost: it neither votes nor counts until it has the next
+  /// incarnation.
+  bool seated = false;
+
+  /// The newest retirement of `node`, where the list does not show it now; none where it never was in it.
+  DANNAN_API const Retired* retired(const NodeId& node) const;
 };
 
 /// What came of records given to learn.
@@ -60,7 +69,7 @@ enum class Learnt : uint8_t {
 /// Whether this node may begin a step now, and if not, why.
 enum class MayBegin : uint8_t {
   now = 1,
-  /// No chain is held, or the list read from it does not show this node.
+  /// No chain is held, or the list read from it does not show this node with its own disk's mark.
   not_a_member,
   /// The chain holds a record this build cannot read, so its voters are not known.
   unread,
@@ -75,7 +84,8 @@ class DANNAN_API ChainMember {
  public:
   /// `log` is open, and is used by nothing else from here on; it and `time` outlive this. `epoch` is
   /// drawn at random at every start of the process. `may_vote`: false where this node stands as
-  /// restored: it may have forgotten a vote. `incarnation` is this node's own.
+  /// restored: it may have forgotten a vote. `incarnation` is this node's own, unless the chain shows a
+  /// higher one of it.
   ChainMember(ChainLog& log, const contract::TimeSource& time, const NodeId& self, uint64_t incarnation, const NodeId& epoch, bool may_vote);
 
   /// The chain and the list, at the version held. Never waits for the disk.
@@ -85,7 +95,8 @@ class DANNAN_API ChainMember {
   std::optional<RecordHash> hash_at(uint64_t version) const;
 
   /// This node's answer to a proposer, its vote already durable. A vote the disk would not keep is
-  /// not given: the answer is then `may_not_vote`.
+  /// not given, nor one of a node that is not seated (ChainView::seated): the answer is then
+  /// `may_not_vote`.
   StepAnswer answer(const StepAsk& ask);
   void set_may_vote(bool may_vote);
 
@@ -119,6 +130,7 @@ class DANNAN_API ChainMember {
 
  private:
   Learnt take_records(std::span<const Bytes> records, const RecordHash& founding) DANNAN_REQUIRES(_mutex);
+  bool seated() const DANNAN_REQUIRES(_mutex);
   MayBegin can_count() const DANNAN_REQUIRES(_mutex);
   MayBegin paced() const DANNAN_REQUIRES(_mutex);
   StepAttempt attempt(std::optional<Bytes> own) DANNAN_REQUIRES(_mutex);

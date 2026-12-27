@@ -32,7 +32,6 @@ class DANNAN_API Leaving {
   struct Ports {
     boost::asio::any_io_executor executor;
     NodeId self;
-    uint64_t incarnation = 0;
     /// Both outlive this.
     const ChainMember* member = nullptr;
     ChainDriver* driver = nullptr;
@@ -42,7 +41,7 @@ class DANNAN_API Leaving {
     /// Whether this node sits in no open formation, which only it can know. Never waits; called on the
     /// driver's strand and on the executor.
     std::function<bool()> free;
-    /// Told once, on the executor: this node is retired, and those that stay hold the record. It may stop.
+    /// Told once for each time it goes, on the executor: this node is retired, and those that stay hold the record. It may stop.
     std::function<void()> stood_down;
     /// Between one look and the next.
     std::chrono::milliseconds every{1000};

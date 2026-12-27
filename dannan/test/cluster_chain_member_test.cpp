@@ -58,8 +58,14 @@ struct Node {
   void start(bool may_vote = true) {
     member.reset();
     log = std::make_unique<ChainLog>(disk, "/state/chain");
-    ASSERT_TRUE(log->open().ok());
+    ASSERT_TRUE(log->open(mark).ok());
     member = std::make_unique<ChainMember>(*log, time, self, 1, id_of(static_cast<uint8_t>(100 + ++starts)), may_vote);
+  }
+  // The disk loses the chain, and with it the votes given; the file made in its place has another mark.
+  void lose(uint8_t new_mark) {
+    ASSERT_TRUE(disk.remove("/state/chain").ok());
+    mark = id_of(new_mark);
+    start();
   }
   uint64_t version() const { return member->view()->version; }
 
@@ -67,6 +73,7 @@ struct Node {
   NodeId self;
   Random random{1};
   Disk disk{random};
+  NodeId mark;
   std::unique_ptr<ChainLog> log;
   std::unique_ptr<ChainMember> member;
   int starts = 0;
@@ -140,6 +147,52 @@ TEST_F(ClusterChainMember, AProposedChangeIsChosenLearntAndInTheList) {
   EXPECT_EQ(view->hash, hash_record(chosen[0]));
   EXPECT_EQ(view->list.version, 2u);
   EXPECT_TRUE(view->list.find(id_of(2))->leaving);
+}
+
+// It has forgotten what it voted, so it may not help to choose anything until the others have given it its
+// next incarnation, decided without its vote.
+TEST_F(ClusterChainMember, AMemberWhoseDiskLostTheChainTakesNoPartUntilItsNextIncarnation) {
+  found(3);
+  const std::vector<Bytes> first = nodes[0]->log->chain().above(0);
+  nodes[2]->lose(77);
+  EXPECT_FALSE(member(2).view()->seated);
+  ASSERT_EQ(member(2).learn(first, founding), Learnt::learnt);
+  for (int life = 0; life < 2; ++life) {  // the second, over a restart
+    SCOPED_TRACE(life);
+    EXPECT_NE(member(2).view()->list.find(id_of(3)), nullptr);
+    EXPECT_FALSE(member(2).view()->seated);
+    time.pass(heartbeat);
+    all_acknowledge(2);
+    EXPECT_EQ(member(2).may_begin(), MayBegin::not_a_member);
+    EXPECT_FALSE(member(2).propose(node_two_leaves).has_value());
+    EXPECT_FALSE(member(2).complete().has_value());
+    EXPECT_FALSE(member(2).stand(id_of(1), member(0).question()).acknowledges);
+    nodes[2]->start();
+  }
+  ask(0, 2);
+  EXPECT_EQ(member(0).may_begin(), MayBegin::not_acknowledged);
+  ask(0, 1);
+  auto alone = member(0).propose(node_two_leaves);
+  ASSERT_TRUE(alone.has_value());
+  EXPECT_NE(run(*alone, {0, 2}), StepAttempt::Phase::chosen) << "one of three, and one that gives no vote";
+
+  const IncarnationChange next{.node = id_of(3), .system = {}, .incarnation = 2, .cause = "its disk lost the chain", .mark = id_of(77)};
+  ask(1, 0);
+  member(1).outrun_by(alone->ask().ballot);
+  auto attempt = member(1).propose({.stamp = {}, .change = next});
+  ASSERT_TRUE(attempt.has_value());
+  ASSERT_EQ(run(*attempt, {0, 1}), StepAttempt::Phase::chosen);
+  for (size_t each = 0; each < 3; ++each) ASSERT_EQ(member(each).learn(std::vector<Bytes>{*attempt->record()}, founding), Learnt::learnt);
+
+  EXPECT_TRUE(member(2).view()->seated);
+  EXPECT_EQ(member(2).view()->incarnation, 2u);
+  EXPECT_TRUE(member(2).stand(id_of(1), member(0).question()).acknowledges);
+  time.pass(heartbeat);
+  ask(2, 1);
+  EXPECT_EQ(member(2).may_begin(), MayBegin::now);
+  auto own = member(2).propose(node_two_leaves);
+  ASSERT_TRUE(own.has_value());
+  EXPECT_EQ(run(*own, {1, 2}), StepAttempt::Phase::chosen) << "its vote counts again";
 }
 
 TEST_F(ClusterChainMember, ANewStepWaitsAHeartbeatAndADecidingHalf) {
@@ -402,6 +455,7 @@ TEST_F(ClusterChainMember, ARetiredNodeAndOneThatCannotReadTheListBeginNothing) 
 
   Bytes later = encode_change(node_two_leaves);
   later[0] = 200;  // a kind of a later build
+  EXPECT_EQ(member(1).view()->retired(id_of(2)), nullptr) << "another's, or none";
   const Bytes unreadable = link_record({.version = 3, .previous = hash_record(retired)}, later);
   ASSERT_EQ(member(0).learn(std::vector<Bytes>{unreadable}, founding), Learnt::learnt) << "it is kept all the same";
   time.pass(heartbeat);

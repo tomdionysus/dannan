@@ -88,7 +88,7 @@ struct Node {
   Node(uint8_t last, World& world) : self(id_of(last)), log(disk, "/state/chain") {
     EXPECT_TRUE(disk.make_directories("/state").ok());
     EXPECT_TRUE(disk.sync_directory("/").ok());
-    EXPECT_TRUE(log.open().ok());
+    EXPECT_TRUE(log.open({}).ok());
     member = std::make_unique<ChainMember>(log, world.time, self, 1, id_of(static_cast<uint8_t>(100 + last)), true);
   }
   NodeId self;
@@ -338,10 +338,12 @@ TEST_F(ClusterChainDriver, AMemberBehindIsBroughtUpByBeingAsked) {
   world.run(heartbeat * 3);
   ASSERT_EQ(view(0).version, 3u);
   ASSERT_EQ(view(2).version, 1u);
-  // Node 3 is needed now, and its own next question is a heartbeat away: it learns by asking back.
+  // Past the end of the question node 3 asked at the last heartbeat, which nobody answered.
+  world.run(milliseconds(55));
+  // Node 3 is needed now, and its own next question is most of a heartbeat away: it learns by asking back.
   down = {1};
   const auto came = change(0, notice_of(7));
-  world.run(heartbeat / 2);
+  world.run(milliseconds(40));
   ASSERT_TRUE(came->has_value());
   EXPECT_EQ((*came)->how, How::chosen);
   EXPECT_EQ(view(2).version, 4u);
@@ -386,7 +388,11 @@ TEST_F(ClusterChainDriver, ANodeThatHoldsNothingFetchesTheChainPartAfterPart) {
   start();
   HoldChange hold;
   hold.spaces.assign(6, std::string(60000, 's'));
-  for (int each = 0; each < 5; ++each) change(0, hold);
+  for (int each = 0; each < 5; ++each) {
+    // Changes alike in every byte would be one record, and one version.
+    hold.reason = std::to_string(each);
+    change(0, hold);
+  }
   world.run(plenty);
   ASSERT_EQ(view(0).version, 6u);
   std::optional<Learnt> came;

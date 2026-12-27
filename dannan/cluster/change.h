@@ -38,6 +38,8 @@ struct FoundedChange {
     NodeId node;
     uint64_t incarnation = 0;
     std::vector<SystemFields> systems;
+    /// The mark of its disk (Member::mark).
+    NodeId mark{};
     bool operator==(const First&) const = default;
   };
   std::vector<First> members;
@@ -56,6 +58,8 @@ struct JoinedChange {
   std::vector<SystemFields> systems;
   /// The founding it was last of, when it joins as a former member.
   std::optional<FoundingId> former_of;
+  /// The mark of its disk (Member::mark).
+  NodeId mark{};
   bool operator==(const JoinedChange&) const = default;
 };
 
@@ -74,6 +78,8 @@ struct IncarnationChange {
   System system;
   uint64_t incarnation = 0;
   std::string cause;
+  /// The mark of the node's disk (Member::mark). Counts only where `system` is empty.
+  NodeId mark{};
   bool operator==(const IncarnationChange&) const = default;
 };
 
