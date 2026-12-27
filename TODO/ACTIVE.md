@@ -38,10 +38,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **Develop was last GREEN at 7075ae8b** (hosted run 52153804385, 15 of 15); f3f1c866's run is below. Nothing else lands until it is green.
-- **The use-after-move gate LANDED on develop as f3f1c866** (one squash commit, pushed to both; COMPLETED.md). Hosted run 52171261270
-  RUNNING: follow it to its end, read the `tidy` job's time (limit 60 minutes on four hosted cores; split it only if it is too long),
-  report the run to the coordinating session. build/wt-tidy and its branch may be removed once the run is green.
+- **Develop is GREEN at f3f1c866** (hosted run 52171261270, 16 of 16, the use-after-move gate; COMPLETED.md).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
 - **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
@@ -105,6 +102,11 @@ everything below.
   STILL OPEN: 763045 bytes on the relay's control circuit in about 22 s in one test, heartbeat 100 ms. The question itself is small; the
   signed member records are a guess, not shown. Measure before landing (one relay test with each request's type and size logged on
   the remote copy, in `RequestScheduler`'s run of a job); if they are the asking's, it costs too much.
+  FIRST MEASURE (2026-12-27), a run that passed in 266 ms: 11 list exchanges of about 159 bytes, 19 member exchanges of about 957. Too short
+  to explain the figure, which came from a FAILING run that waited 20 s. Being measured again with the circuit held 20 s
+  (build/measure-held.sh, build/measure-held-out.log).
+  THE LOST LIST (feature/lost-list 09aee6ed): build 0, 71 of 71 named tests, its five new ones among them. Its break rounds
+  (build/lost-breaks-out.log) and a clang compile of its tree (build/clang-lost-out.log) are running.
   THE BREAK ROUNDS si1 to ca5 are read: every meant test red but those owed. RUNNING, on one core of the machine with a free one, straight after
   the fence's rounds (claim chain-breaks; `build/chain-mars.sh`; output build/chain-breaks-out2.log): the built tree copied Pi to Pi; ca6, ro1,
   fi1, fi2, to1, nd1 to nd4, ma1 to ma14; then `build/edit-late.py` once (build/edit-late.done marks it: a second that answers late after the

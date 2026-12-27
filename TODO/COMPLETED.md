@@ -12,6 +12,7 @@ are on separate paths (admin/api, cluster_administrators, sign_on; agree/agreeme
 scheduler; reach/paths; supervise/command). Gates, on the Pis: the step itself RED on roster_keeper.cpp alone with the old by-value
 signature (exit 1, its five uses named), green on that file as mended, and the whole tree at ZERO, 319 sources of 319, in 36 minutes
 on two cores; clang compile with the warning gate, whole build 0; docs target 0; whole suite 3499 of 3499 (build 0, tests 0).
+Hosted run 52171261270: 16 of 16 jobs green; the `tidy` job took 8 minutes of its 60.
 
 ## The roster keeper's lost reasons (2026-12-27)
 
