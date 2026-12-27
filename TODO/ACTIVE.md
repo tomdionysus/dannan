@@ -36,6 +36,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
+- **History rewrite, WAITS ON THE MAINTAINER (2026-12-27).** The coordinating session relays an order to take machine
+  names, private addresses and user paths out of every branch and tag, and to force-push the result to GitHub (the
+  forge later, on its word). This session's standing rule is never to force-push and never to move a tag outside a
+  release, and a relayed yes does not lift it: asked of the maintainer directly. Nothing is rewritten or force-pushed
+  until that answer. Until the coordinating session says so, push nothing of this repository to the forge. The order's
+  method and scrub list are in the coordinating session's build directory (history-rewrite-order.txt). From now on
+  tracked text says "build node A" to "F", "forge node 1" to "4", "<lab address>" and "<home>".
+
 **THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
 exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
 everything below.
@@ -104,8 +112,8 @@ everything below.
   Decisions). Its seven break rounds are all red where meant (build/served-break-*.log). Unbroken, 148 of 149 PASSED; the one,
   `Node.ARestoreRecoversASpaceItsRecordNamesFromItsPeer`, was the test's own fault: neither node advertised the space's
   capability, so the peer refused to serve its names. Mended, and it PASSED on 2026-12-27 (build/served2.log). The changelog
-  is written. The whole suite is
-  RUNNING since 02:47Z (build/served3-run.sh, build/served3-suite.log). NEXT: the docs target (build/docs-on.sh) again, for a
+  is written. The whole suite
+  PASSED, 3347 of 3347, on 2026-12-27 (build/served3-suite.log). NEXT: the docs target (build/docs-on.sh) again, for a
   new sentence in founding.md, when build_c has a core; one squash.
   Hosted CI on 5c3ff092 ended with its docs job alone red (a link in founding.md), mended in 922f97b7; the run on 13fc7162,
   which holds the mend, is being followed.
@@ -203,7 +211,9 @@ everything below.
   fi2, to1, nd1), not run. The guide (founding.md, "The cluster's list, and its operator"), the changelog and the upgrade note
   are written. NEXT, in order: read that build; every break round, under a claim of two cores, on tree wt-chain2, each round's
   red names against the ones it means; the docs target; the operator's `join`, standing down, and a memory-only node's lost
-  promises.
+  promises. Standing down is BEGUN at 6a21e339: `dannan/cluster/leaving.h` and `.cpp` (mark, `retired(stood_down)`,
+  the wait until a deciding half of those that stay holds the record). NOT built, not in CMakeLists.txt, not wired in
+  node.cpp, no tests: write `cluster_leaving_test.cpp` in the shape of `cluster_silence_test.cpp`.
   The found act, joining, silence and operator route decisions are ALL ACCEPTED (the coordinating session, 2026-12-27),
   with these conditions, OWED before step 2 lands:
   - the two tests asked for are written, each to be seen red: `ClusterFoundAct.WhereTheTimePassesWhilePeersAreAskedNothingIsFounded`
