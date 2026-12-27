@@ -65,6 +65,39 @@ it.
 The act travels as message types 31 to 33 (`found_prepare`, `found_accept`, `found_fetch`) with replies
 118 to 120, on the control lane.
 
+## The cluster's list, and its operator (0.16.0)
+
+Beside agreement's founding, each node keeps the cluster's list: the founding, the settings and the members, as a
+chain of records under `cluster/chain` in its state path. Each record is decided by the members the record before
+it shows, with more than half of them, or exactly half where that half has the first member. In this version
+nothing else reads the list: agreement still founds and places as the sections above say.
+
+**Founding.** A node never founds the list by itself. An operator runs the act once, on one node, and that node
+is then a cluster of one:
+
+    dannan-operator found-here --state /var/lib/my-service
+
+Run on a founded node it answers `already_founded`, with the founding, and changes nothing. It is refused, by
+name, on a node that holds stores of an earlier version, on one that is joining a founding, and where a peer in
+reach is founded already. A kind of node that keeps nothing on disk sets `NodeConfig::found_at_each_start` and
+founds as it starts; that is refused where a peer is configured (`NodeConfig::bootstrap`).
+
+**Joining.** Every other node joins by itself. It asks its peers which founding they hold, writes the one it will
+ask on its disk, and asks a member of it. Where its peers hold two foundings it asks neither, and names both in a
+warning. A node that holds stores of an earlier version asks nobody.
+
+**Silence.** A member that nobody has heard for `dead_after` is marked silent, once enough members to decide agree
+that they have not heard it. It is retired when the notice time, equal to `dead_after`, has run too. A marked
+member that is heard again brings itself back. Of two members, the second does neither without the first.
+
+**The operator is whoever can read the node's key.** The acts are asked over HTTP on a port of the loopback
+address alone, and each is signed. A node with key custody signs with the custody's key, so the tool needs the
+credential or the passphrase that opens it. A node without custody makes a key for this alone,
+`cluster/operator-key` under its state path, that only the file's owner can read (mode 0600): any process that
+runs as that user, or as root, is the operator, and so is anyone with a copy of the file. Keep it out of backups
+that others can read. The port is in `cluster/operator-port`. The man page dannan-operator(1) has the commands and
+what each exit status means; exit 3 says that the act was sent and that how it ended is not known.
+
 ## Where agreement's state is kept (0.16.0)
 
 An acceptor keeps what it promised and accepted in an `agree::AcceptorStore`. Two come with Dannan:

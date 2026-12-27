@@ -33,6 +33,10 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   ask `ReplicaSet::may_decide(nodes)` whether some nodes are enough, or `may_block(nodes)` whether every deciding part
   has one of them. `agree::merge()` over prefix answers takes who gave each answer and the set, not a count. The rule
   itself is `cluster::may_decide()` in `dannan/cluster/deciding.h`.
+- Each node keeps the cluster's list under `cluster/` in its state path, and listens for its operator on a port of
+  127.0.0.1 that the system picks, written to `cluster/operator-port`. Without key custody it makes a key there too,
+  `cluster/operator-key`, mode 0600: whoever can read it may run the operator's acts (docs/guide/founding.md, "The
+  cluster's list, and its operator"). Nothing need be founded for what worked before to work.
 - A schedule returns a `contract::Cancel` (`std::function<void()>`) that takes the task back. Changed:
   `contract::Schedule`, `agree::Agreement::Schedule`, `NodeConfig::schedule`, `sched::WorkerPoolConfig::schedule`
   and `dannan::Time::after`. A schedule or a `Time` of a program's own returns one: the provider's own cancel, or

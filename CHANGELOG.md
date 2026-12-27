@@ -5,6 +5,15 @@
   of odd size are as they were. The rule is `cluster::may_decide()` (`dannan/cluster/deciding.h`), asked through
   `ReplicaSet::may_decide()` and `may_block()`; `ReplicaSet::majority()` is removed, and `agree::merge()` over prefix
   answers takes who gave each answer and the set. See docs/upgrading.md.
+- Added: the cluster's list, as a chain of records each decided by the members before it (`dannan/cluster/`), kept
+  under `cluster/` in the state path. An operator founds it once on one node, the others join by themselves, and a
+  member nobody hears is marked silent, then retired. Nothing else in Dannan reads the list yet. New messages: 39
+  to 42, answered by 125, 126, 128 and 129.
+- Added: `dannan-operator`, the acts an operator runs on a running node (`found-here`, `acts`, `run`), over a signed
+  route on a loopback port that each node now opens. The operator is whoever can read the node's key: the
+  custody's, or without custody `cluster/operator-key`, mode 0600, which the node makes. See
+  docs/guide/founding.md.
+- Added: `NodeConfig::found_at_each_start`, for a node that keeps nothing on disk and has no configured peer.
 - The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
   values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
   record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can
