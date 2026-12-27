@@ -198,7 +198,7 @@ struct OperatorDesk::Core {
     const int64_t oldest = now_ns() - life_ns();
     contract::Lock lock(mutex);
     std::erase_if(used, [oldest](const auto& each) { return each.second < oldest; });
-    return used.emplace(challenge, given).second;
+    return used.emplace(std::string(challenge.begin(), challenge.end()), given).second;
   }
 
   Bytes list() DANNAN_EXCLUDES(mutex) {
@@ -230,7 +230,7 @@ struct OperatorDesk::Core {
   std::map<Name, Held> acts DANNAN_GUARDED_BY(mutex);
   uint64_t registrations DANNAN_GUARDED_BY(mutex) = 0;
   // The challenges used, and when each was given.
-  std::map<Bytes, int64_t> used DANNAN_GUARDED_BY(mutex);
+  std::map<std::string, int64_t> used DANNAN_GUARDED_BY(mutex);
 };
 
 OperatorDesk::OperatorDesk(Ports ports) : _core(std::make_shared<Core>(std::move(ports))) {}
@@ -238,7 +238,7 @@ OperatorDesk::OperatorDesk(Ports ports) : _core(std::make_shared<Core>(std::move
 OperatorGreeting OperatorDesk::greet() { return {.node = _core->ports.node, .challenge = _core->challenge()}; }
 
 void OperatorDesk::serve(OperatorAsk ask, contract::Executor executor, contract::Done<OperatorReply> done) {
-  using Came = contract::Outcome<Bytes>;
+  using Ran = contract::Outcome<Bytes>;
   const auto answer = [core = _core, challenge = ask.challenge, done = std::move(done)](OperatorReply reply) {
     reply.signature = core->ports.sign(operator_reply_text(core->ports.node, challenge, reply));
     done(std::move(reply));
@@ -250,16 +250,16 @@ void OperatorDesk::serve(OperatorAsk ask, contract::Executor executor, contract:
   }
   auto& held = std::get<Core::Held>(judged);
   const std::string name = named(ask.system, ask.act);
-  const auto completion = contract::Completion<Came>::start(
+  const auto completion = contract::Completion<Ran>::start(
       ask.deadline, executor,
-      [answer](Came came) { answer({.fault = came.fault, .message = std::move(came.message), .value = std::move(came.value), .signature = {}}); },
-      [name] { return Came::failure(Fault::timed_out, "the act " + name + " did not answer in time, and may yet happen"); }, _core->ports.schedule);
+      [answer](Ran came) { answer({.fault = came.fault, .message = std::move(came.message), .value = std::move(came.value), .signature = {}}); },
+      [name] { return Ran::failure(Fault::timed_out, "the act " + name + " did not answer in time, and may yet happen"); }, _core->ports.schedule);
   boost::asio::post(held.executor, [run = std::move(held.act.run), request = std::move(ask.request), deadline = ask.deadline, completion, name]() mutable {
     if (completion->answered()) return;
     try {
-      run(std::move(request), deadline, [completion](Came came) { completion->finish(std::move(came)); });
+      run(std::move(request), deadline, [completion](Ran came) { completion->finish(std::move(came)); });
     } catch (const std::exception& error) {
-      completion->finish(Came::failure(Fault::failed, "the act " + name + " failed: " + error.what()));
+      completion->finish(Ran::failure(Fault::failed, "the act " + name + " failed: " + error.what()));
     }
   });
 }
