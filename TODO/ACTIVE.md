@@ -104,15 +104,17 @@ everything below.
      `ClusterAdministrators` with add, edit, remove and seed, and the break-glass told to the cluster (`break_glass.h`): green
      at 11e53cc5, 438 of 438 named (build/named-users3.log). `UserStorePort.*` is the port's own; every other test was written
      with the code and owes its red: `build/users-breaks.sh`, rounds a1 to a5, c1 to c4, g1, r1 and r2, each several breaks in
-     one file (logs `build/users-break-<round>.log`, the tests seen red in `build/users-red.txt`). It starts by itself on the
-     same tree once the routes' run is green (build/users-breaks-run.sh). A test in no round's list still owes its red;
+     one file (logs `build/users-break-<round>.log`, the tests seen red in `build/users-red.txt`). It runs with the
+     routes' (below). A test in no round's list still owes its red;
      `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` is known to, since its break is a deadlock.
      The branch lands whole, not the port alone: Dagda's adapter comes after its step 7, so nothing waits on the port sooner.
-     The routes are written (6b038e93 on `feature/user-store`; first build RUNNING, build/users4-run.sh, named-users4.log):
-     `dannan/admin/administrators_routes.h`, whose comments hold their shape and rules, and `AdminAdministratorsRoutes.*` (20).
-     With them the admin kit wipes every request's body once it is read (api.cpp, `append_wiped`, `wipe`); no test can see
-     that, so a reading is its check. NOT COVERED: `refuse_plain` and the warning of a plain listener, since every test calls
-     from the loopback, which is never plain; it needs a test. Starting a seed by name is the operator's loopback route, with
+     The routes are written too (`dannan/admin/administrators_routes.h`, whose comments hold their shape and rules). First
+     build 2026-12-27: 457 PASSED, 1 FAILED (build/named-users4.log), the test's mistake: it wanted `spread` in the answer
+     to a change held as widely as sought, and Call::respond_spread says it only when it is short. Mended, with four tests
+     more, for a change short of its spread, one not read back here, and a secret from afar without TLS, warned of or
+     refused. RUNNING: build/users5-run.sh, green (named-users5.log), then every break round (r1 to r3 are the routes').
+     With the routes the admin kit wipes every request's body once it is read (api.cpp, `append_wiped`, `wipe`); no test can
+     see that, so a reading is its check. Starting a seed by name is the operator's loopback route, with
      step 2. Next: the reds; the whole suite; the guide (`docs/guide/admin.md`), `docs/upgrading.md` and the changelog; develop.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
