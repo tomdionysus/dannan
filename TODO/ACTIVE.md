@@ -99,14 +99,11 @@ everything below.
   45a5cbd5, pushed, develop merged in to a4af5fb3. The last WHOLE suite, at a8aca699: 3700 of 3710; its ten red are mended since, and
   named tests at 45a5cbd5 (the driver, join, leaving, silence and `LevelZero`) are 167 of 167. Without `note_vote` exactly
   its three tests are red (build/chain-vote2-run.log, -break.log).
-  STILL OPEN: 763045 bytes on the relay's control circuit in about 22 s in one test, heartbeat 100 ms. The question itself is small; the
-  signed member records are a guess, not shown. Measure before landing (one relay test with each request's type and size logged on
-  the remote copy, in `RequestScheduler`'s run of a job); if they are the asking's, it costs too much.
-  FIRST MEASURE (2026-12-27), a run that passed in 266 ms: 11 list exchanges of about 159 bytes, 19 member exchanges of about 957. Too short
-  to explain the figure, which came from a FAILING run that waited 20 s. Being measured again with the circuit held 20 s
-  (build/measure-held.sh, build/measure-held-out.log).
-  THE LOST LIST (feature/lost-list 09aee6ed): build 0, 71 of 71 named tests, its five new ones among them. Its break rounds
-  (build/lost-breaks-out.log) and a clang compile of its tree (build/clang-lost-out.log) are running.
+  STILL OPEN, a landing condition: 763045 bytes on the relay's control circuit in about 22 s, heartbeat 100 ms, from a FAILING run of
+  `LevelZero.AChunkLostWithTheSendersSessionEndsTheCircuitWithinTheBound` that waited 20 s. First measure (2026-12-27), a run that passed in
+  266 ms: 11 list exchanges of about 159 bytes, 19 member exchanges of about 957; too short to explain it. Being measured again on
+  one core with the circuit held 20 s (claim measure-held; `build/measure-held.sh`; build/measure-held-out.log; every
+  message by type, node and peer, and the circuit's own count at both ends of the hold). If the asking's, it is capped.
   THE BREAK ROUNDS si1 to ca5 are read: every meant test red but those owed. RUNNING, on one core of the machine with a free one, straight after
   the fence's rounds (claim chain-breaks; `build/chain-mars.sh`; output build/chain-breaks-out2.log): the built tree copied Pi to Pi; ca6, ro1,
   fi1, fi2, to1, nd1 to nd4, ma1 to ma14; then `build/edit-late.py` once (build/edit-late.done marks it: a second that answers late after the
@@ -137,17 +134,14 @@ everything below.
   Its two conditions before step 2 lands: (1) a node taken for one of an earlier version (it lost `state/cluster/` alone, or was just upgraded)
   says so itself: today `Joiner` asks nobody and logs nothing (`ports.older()`, two places in cluster/join.cpp). It is to give
   the one remedy that applies (Decisions, the mark that a list was held), with tests seen red, and the guide's "A disk that was lost" the same.
-  WRITTEN, BUILDING: feature/lost-list (09aee6ed, pushed; build/wt-lost, off 45a5cbd5): `ChainLog`'s third path (`list-held` in the state path) and `lost()`,
-  `Joiner::Ports::older` naming the stores, `lost`, the two messages; new tests in cluster_chain_log_test.cpp (3) and cluster_join_test.cpp (2: told
-  to remove the rest; the proof lost too, told to remove nothing, and no vote under its old seat, which the coordinating session asked for), more
-  asserted in two others and in sim_cluster_list_test.cpp; guide and CHANGELOG. RUNNING, claim lost-list: `ClusterChainLog.*:ClusterJoin.*:SimClusterList.*`
-  (build/lost-out.log, build/lost-run.log), in remote tree `wt-chain3` on another machine than step 2's own: a built tree works only at its own
-  path, and a copy under another name built the old source. Then the break rounds ll1 to ll8 (`build/lost-breaks.sh <ip> wt-chain3`). READ, by the code: such a node does not
-  come back by itself. Members only ask it what it holds; it answers that it holds nothing and asks nobody, and records come only in answer to a
-  question that names the founding, which it no longer has. So the message and the guide stand; the run is to agree. Then squash it into
-  feature/list-chain once no round uses wt-chain, and tell the coordinating session. (2) The control circuit's bytes a
-  heartbeat explained by figures, and capped if the list's own asking is the cause:
-  `build/measure-bytes.sh` waits for the lost-list run (build/measure-bytes-out.log).
+  WRITTEN AND GREEN: feature/lost-list (09aee6ed, pushed; build/wt-lost, off 45a5cbd5): `ChainLog`'s third path (`list-held` in the state path) and
+  `lost()`, `Joiner::Ports::older` naming the stores, `lost`, the two messages; guide and CHANGELOG. Build 0, 71 of 71 of
+  `ClusterChainLog.*:ClusterJoin.*:SimClusterList.*`, the five new tests among them. BREAK ROUNDS (build/lost-breaks-out.log): ll1 to ll7 each red
+  on the test meant (ll2 and ll7 on others of the same rule too), the no-vote test the coordinating session asked for among them; ll8 RUNNING.
+  RUNNING, claim clang-develop: a clang compile of this tree (build/clang-lost-out.log; "whole build 0" is green). By the code, such a node does not come
+  back by itself: it asks nobody, and records come only in answer to a question that names the founding. So the message and
+  the guide stand. LEFT: squash it into feature/list-chain once no round uses wt-chain, and tell the coordinating session. (2) The control
+  circuit's bytes a heartbeat explained by figures, and capped if the list's own asking is the cause: as above.
 - **Step 2's NEXT:**
   the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
