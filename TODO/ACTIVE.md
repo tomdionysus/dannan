@@ -219,7 +219,7 @@ everything below.
   `state/cluster/chain`, driver, both messages served, the act), which is written with two whole-node tests
   (`SimClusterList.*`, in the queued run); the act's operator's route;
   see the joining build and its tests red by breaks (the act's `joining` port is the joiner's now, so a route may call the act);
-  silent, returned and retired (IN HAND, its design in Decisions, 2026-12-27; no code yet); the memory-only founding at each start (R27).
+  silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27).
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **Next, in order:** the model, contract 2 and step 1, as above; `UserStore`'s extension, whose docs say that a
@@ -1968,7 +1968,7 @@ once they are on apt.
 
 ## Decisions
 
-- **Marking silent, returning and retiring (2026-12-27, this session's, for the coordinating session's review; NOT WRITTEN).**
+- **Marking silent, returning and retiring (2026-12-27, this session's, for the coordinating session's review; WRITTEN with 21 tests, never compiled).**
   The design's 4.5, steps 1 to 3. Files `dannan/cluster/silence.{h,cpp}`, tests `cluster_silence_test.cpp`, class `SilenceWatch`,
   built in `Node::open_chain` beside the joiner, started after the driver and stopped before it.
   - Heard: the driver tells a new port `heard(node)` of each question or step answered by a member or asked by it. Nothing
@@ -1986,8 +1986,8 @@ once they are on apt.
     that has heard X since does not propose it". Reason: taken to the letter, the first of two that heard X once more, X then
     dying before it returned, could never retire it. A restart begins the notice time again.
   - `returned` is proposed by the member itself, whenever its own list shows it silent, and by no other.
-  - To settle in the same work: `act.settings` in `Node::open_chain` sets neither the notice time nor automatic retire, so a
-    cluster founded now would never retire a member; the rulings (R1-6) want it on.
+  - A cluster is founded with automatic retire on (R1-6) and a notice time equal to `dead_after`, until the settings are
+    measured; both are settings of the list, changed there.
   - Not in it: `leaving` and standing down (with the operator's route), a retired node's joining again, holds.
 - **Joining, a new node's half (2026-12-27, this session's, for the coordinating session's review; WRITTEN,
   8b866da3 on feature/list-chain, not yet built).** Files
