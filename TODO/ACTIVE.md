@@ -112,8 +112,10 @@ everything below.
   named tests wait for two cores (claim fence; build/fence-run.log). The disk was full when it was written: `contract/time_source.cpp`
   had not been kept and is written again; the other files are whole.
   The driver's three lease tests are written too (a lost answer, a cut-off member, how long a question waits), not compiled.
-  The settings' rule and the founding's figures are written (Decisions), not compiled.
-  LEFT, in order: its loss told and shown;  4.6's wording; CHANGELOG, upgrading.md and the guide for `boot_time`; break rounds for every rule.
+  Also written, not compiled: the settings' rule and the founding's figures (Decisions); the lease told when gained and lost
+  (`ChainDriver::Ports::leased`; the node logs it; the `cut_off` state of contract 2's `Cluster` is step 7's); README, CHANGELOG,
+  upgrading.md and the guide's clocks; 4.6's wording of a node's own acknowledgement.
+  LEFT, in order: the first build and what it shows; a break round for every rule; merge step 2's later changes; clang; docs target; whole suite.
 - **Step 2's NEXT:**
   the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
