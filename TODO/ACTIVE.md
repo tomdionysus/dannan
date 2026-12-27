@@ -84,13 +84,24 @@ everything below.
   feature/deciding-half (de9c4e1c), where the test now runs forty seeds, half with two replicas and half with three; its run
   there is the running suite above. The rest of step 1's
   mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
-- **Hosted CI:** green on 130851d2.
+- **Hosted CI:** last green on develop before the rewrite; the runs of the rewritten develop (3e5fd5e6, the first with the served
+  gate and the administrators together) and main (80c2d952) are going. Follow both to the end.
 - **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole (0e3241a0):** the chain, the found act, joining, silence, standing
   down, the operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and
-  CHANGELOG. An earlier state of it is under test (build/chain-mend-run.log); the whole of it is building for the first time
-  (build/chain-back-run.log). The mended faults of the fourth build are in both. NEXT, in order: read both runs and mend; build/chain-breaks.sh, no round of which has run (the rounds are re-pointed to the text as it is, and ma1 to ma14
-  are the lost disk's); the docs target; the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
-  `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's decisions.
+  CHANGELOG. An earlier state of it ran (build/chain-mend-run.log): 449 PASSED, 5 FAILED. Causes:
+  - `SimClusterList`, three tests: `Node::start` returns early on a supplied schedule (the simulation), before it starts the chain
+    driver, the joiner, the silence watch and the leaving, or founds at start. The fault is in the node. Mend: one helper that
+    starts the list's parts, called on both paths.
+  - `Node.AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability`: not a fault. The branch carries step 1's rule,
+    under which the first of two commits alone, and an older copy of the test. The mended test is on feature/deciding-half:
+    merge that branch in.
+  - `ClusterSilence.AfterAStopNothingIsAskedAnsweredOrProposed`: not settled. The test stops two of three watches; the third
+    may be what still asks.
+  The whole of it is building (build/chain-back-run.log, remote tree wt-chain3), without these mends: the three simulation
+  failures will show there again. NEXT, in order: the mends above, and a run with them; build/chain-breaks.sh, no round of which
+  has run (ma1 to ma14 are the lost disk's); the docs target; the two tests that must be seen red
+  (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`, `ClusterJoin.BetweenTwoFoundings...`); develop merged in; the
+  coordinating session told of the join's, the coming back's and the lost disk's decisions.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
