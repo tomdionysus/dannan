@@ -257,8 +257,8 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
     // Still the reservation the last commit made, and nothing accepted since.
     for (size_t i = 0; i < names && untouched; ++i) untouched = held.states[i].promised == request.ballot && held.states[i].accepted == last;
     if (!untouched) {
-      out.answer.refused = Refusal{"the fast path's last ballot is not the last here",
-                                   std::max({highest_of(held, names), held.floor, held.slot.promised, held.slot.forget_floor}), std::nullopt, std::nullopt};
+      out.answer.refused = Refusal{std::string(fast_path_behind), std::max({highest_of(held, names), held.floor, held.slot.promised, held.slot.forget_floor}),
+                                   std::nullopt, std::nullopt};
       return out;
     }
   }
