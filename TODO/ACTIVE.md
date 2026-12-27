@@ -221,7 +221,11 @@ everything below.
   (`SimClusterList.*`, in the queued run); the act's operator's route;
   see the joining build and its tests red by breaks (the act's `joining` port is the joiner's now, so a route may call the act);
   silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27): WRITTEN, 49ad89fe, three tests, not yet compiled.
-  NEXT: the operator's loopback route (its design in Decisions, no code yet). QUEUED: the build of all of this at a593647c
+  IN HAND: the operator's loopback route (Decisions). WRITTEN, not compiled: its serving half with no transport,
+  `cluster/operator_desk.{h,cpp}`, class `OperatorDesk`, with its tests. Still to write: the wire forms of `Found` and `Acted`;
+  the HTTP adapter on the node's loopback listener and the port file; the node's own key for a node without custody; the
+  asking half (`cluster::Operator` over `http::Requester`); the wiring in node.cpp (`found_here`, `operator_acts`); the
+  operator's `join`; the tool's command. QUEUED: the build of all of this
   (build/chain-run.sh, build/named-chain2.log); the build before it stopped at one const slip in join.cpp, mended, 25 of 146
   steps in, so most of it is still uncompiled.
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
@@ -1972,17 +1976,21 @@ once they are on apt.
 
 ## Decisions
 
-- **The operator's loopback route (2026-12-27, this session's, NOT WRITTEN; to go to the coordinating session).** The design's
-  3.12 as it will be built: a desk that knows no transport, and a thin HTTP adapter over it on the node's own listener on
-  the loopback address, any port, the port written in the state directory (`cluster/operator-port`).
-  - The node gives a random challenge, used once and short-lived. The caller signs, under a label of its own, the node's id,
-    the challenge, the act's system and name, and the body's hash: a signature is good for that one act alone.
-  - The node signs its answer too, over the challenge and the answer, under another label: another process that has taken a
-    stopped node's port cannot pass off a false answer.
-  - The key is the custody's node key. A node may have no custody; it then keeps an Ed25519 key for this route alone in its
-    state directory, mode 0600. Either way the operator is whoever can read the node's key.
-  - Served first: found here, and the acts hosts register. The other acts of `cluster::Operator` come with the steps that build
-    them, and until then fail as unsupported, by name; no release falls between.
+- **The operator's loopback route (2026-12-27, this session's; its serving half written).** The design's 3.12 as built: a desk
+  that knows no transport, and a thin HTTP adapter over it on the node's own listener on the loopback address, any port, the
+  port written in the state directory (`cluster/operator-port`).
+  - The caller signs, under a label of its own, the node's id, the challenge, the act's system and name, the request's bytes
+    and the deadline, whole: a signature is good for that one act alone.
+  - A challenge is good once, for 30 seconds. The node keeps nothing for one it gives (it carries its time under a code only
+    this run of the node can make), and remembers only those a proven caller has used: no other process can fill it.
+  - The node signs its answer too, over the challenge, under another label: another process that has taken a stopped node's
+    port cannot pass off a false answer.
+  - The key is the custody's node key. A node may have no custody; it then keeps a key for this route alone in its state
+    directory, mode 0600. Both are of the Suite's identity algorithm (ML-DSA-65 as shipped), not Ed25519 as the design's 3.12
+    says: one path, and post-quantum is not weakened for brevity. The design's words are corrected with this. Either way the
+    operator is whoever can read the node's key.
+  - Dannan's own acts and the hosts' are registered alike; `acts` lists them, to the operator only. Those acts of
+    `cluster::Operator` that later steps build answer `not_found` by name until then; no release falls between.
 - **The founding at each start, for a kind that keeps nothing on disk (2026-12-27, this session's; written).** R27's
   flag is a setting of the node, `NodeConfig::found_at_each_start`, off unless asked for, which its host's start command sets.
   With any seed peer configured the start is refused, `std::invalid_argument`. At the end of `Node::start` it runs the same found

@@ -2368,7 +2368,7 @@ Reasons and marks are named values, not free text.
   reaches a running node, a waiting one included (it holds its state directory, so no
   second process may open it), over the node's own listener on the loopback address,
   and shows it is the operator by reading the node's key and signing the node's
-  challenge with it (an Ed25519 key, never RSA: Fintan); a waiting node's message names
+  challenge with it (of the node's identity algorithm, never RSA: Fintan); a waiting node's message names
   the command. The node always answers this route on the loopback address, and its port
   is read from the state directory. The asking half is in the library as well, so that a
   host's own command can call `found_here` (AthenaSIP). Built with the found
