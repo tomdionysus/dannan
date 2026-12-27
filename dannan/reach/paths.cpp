@@ -1536,14 +1536,17 @@ net::Handled Paths::relay_data(const NodeRecord& from, const net::Message& reque
   }
   // Held apart from `data`, which a relaying leg takes by move below.
   const auto circuit_id = data.circuit;
-  std::shared_ptr<Pump> end;
   std::optional<bool> toward_b;
   bool broke_window = false;
   {
     contract::Lock lock(_mutex);
     if (const auto found = _ends.find(data.circuit); found != _ends.end() && found->second->relay() == from.id) {
-      end = found->second;
-    } else if (const auto circuit = _circuits.find(data.circuit); circuit != _circuits.end()) {
+      const auto end = found->second;
+      lock.unlock();
+      end->deliver(data.sequence, std::move(data.bytes));
+      return net::Handled::processed();
+    }
+    if (const auto circuit = _circuits.find(data.circuit); circuit != _circuits.end()) {
       auto& c = circuit->second;
       if (from.id == c.a) toward_b = true;
       if (from.id == c.b) toward_b = false;
@@ -1560,10 +1563,6 @@ net::Handled Paths::relay_data(const NodeRecord& from, const net::Message& reque
         }
       }
     }
-  }
-  if (end) {
-    end->deliver(data.sequence, std::move(data.bytes));
-    return net::Handled::processed();
   }
   if (toward_b) _client.note_path_progress(from.id, net::Lane::data);
   if (broke_window) {

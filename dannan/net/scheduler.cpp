@@ -273,19 +273,17 @@ void RequestScheduler::submit(std::shared_ptr<const membership::NodeRecord> peer
     // And each peer's share of them, so no one peer holds the class's whole allowance.
     const auto share = _limits.max_deferred_per_peer ? _limits.max_deferred_per_peer : std::max<size_t>(_limits.max_deferred / 4, 1);
     if (!refused) refused = _answering->of(peer->id, work) >= share;
-    if (refused) {
-      ++(which == Queue::ordered ? _ordered_rejected : _rejected);
-    } else {
+    if (!refused) {
       *held += bytes;
       jobs.push_back(Job{std::move(peer), std::move(frame), std::move(reply), _time->now(), lease ? std::move(*lease) : sched::RetainedMemoryLedger::Lease{}});
+      lock.unlock();
+      _changed.notify_all();
+      return;
     }
+    ++(which == Queue::ordered ? _ordered_rejected : _rejected);
   }
   if (!warning.empty()) _log.warn(warning);
-  if (refused) {
-    if (reply) reply(standing ? std::move(*standing) : overloaded());
-    return;
-  }
-  _changed.notify_all();
+  if (reply) reply(standing ? std::move(*standing) : overloaded());
 }
 
 void RequestScheduler::promote(const identity::NodeId& peer, uint64_t request_id, sched::FrameType frame) {
