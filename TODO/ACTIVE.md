@@ -38,7 +38,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **Develop is GREEN at 7075ae8b** (hosted run 52153804385, 15 of 15; told to the coordinating session). Landing is open, the gate below first.
+- **Develop was last GREEN at 7075ae8b** (hosted run 52153804385, 15 of 15); f3f1c866's run is below. Nothing else lands until it is green.
 - **The use-after-move gate LANDED on develop as f3f1c866** (one squash commit, pushed to both; COMPLETED.md). Hosted run 52171261270
   RUNNING: follow it to its end, read the `tidy` job's time (limit 60 minutes on four hosted cores; split it only if it is too long),
   report the run to the coordinating session. build/wt-tidy and its branch may be removed once the run is green.
@@ -87,13 +87,13 @@ everything below.
   STILL OPEN: 763045 bytes on the relay's control circuit in about 22 s in one test, heartbeat 100 ms. The question itself is small; the
   signed member records are a guess, not shown. Measure before landing (one relay test with each request's type and size logged on
   the remote copy, in `RequestScheduler`'s run of a job); if they are the asking's, it costs too much.
-  THE BREAK ROUNDS ended at ca6, because this Mac's disk was full, not by any test. si1 to ca5 are read: every meant test red but those
-  owed below. NOT RUN: ca6, ro1, fi1, fi2, to1, nd1 to nd4, ma1 to ma14: they WAIT for two cores where the built tree is (claim chain-breaks, remote
-  tree `wt-chain3`; build/chain-breaks-out2.log); wt-chain does not change before they have. `python3 build/rounds-check.py` holds each round against its meant tests.
-  WRITTEN, to run after those: `python3 build/edit-late.py`, once, adds a second
-  that answers late after the first slept (cluster_silence_test.cpp) and makes the desk's test compare the texts' kinds alone; then
-  `build/chain-breaks-owed.sh <ip> <tree>` under a claim of two cores: si4, ja1, le3, ba4 (did not compile), si6 (the late second), si7 (the
-  watch's rule and the chain's both broken), jo7 (`ended()` and `wanted()` both), de8 and de6 (the break, and the test, proved nothing).
+  THE BREAK ROUNDS si1 to ca5 are read: every meant test red but those owed. RUNNING, on one core of the machine with a free one, straight after
+  the fence's rounds (claim chain-breaks; `build/chain-mars.sh`; output build/chain-breaks-out2.log): the built tree copied Pi to Pi; ca6, ro1,
+  fi1, fi2, to1, nd1 to nd4, ma1 to ma14; then `build/edit-late.py` once (build/edit-late.done marks it: a second that answers late after the
+  first slept, and the desk's test comparing the texts' kinds alone), the silence's and the desk's tests (build/chain-late-run.log), and
+  `build/chain-breaks-owed.sh`: si4, ja1, le3, ba4 (did not compile), si6 (the late second), si7 (the watch's rule and the chain's both broken),
+  jo7 (`ended()` and `wanted()` both), de8, de6 (the break, and the test, proved nothing). `python3 build/rounds-check.py` holds each round against
+  its meant tests. wt-chain does not change by hand before they have all run; edit-late's two test files are then committed there.
   A test that still stays green is mended or its break is, never explained away (the coordinating session, 2026-12-27).
 - **Step 3, the fence (build/wt-fence, feature/fence, off feature/list-chain, local only).** The design is under Decisions. WRITTEN: the lease as a
   value (`cluster/fence.h`), the member's lease, the driver's question deadline, `Ports::boot_time`, the settings' rule and the founding's figures, the
@@ -103,22 +103,16 @@ everything below.
   the tree as it stands with the founding's refusal: build 0, 409 of 410 named tests (the fence, the chain, the found act, joining, silence, leaving,
   `Node*`, `SimClusterList`); the one red was the IoC check, rightly: `contract/time_source.cpp` reads the system's clock and was not named as an
   adapter. It is now. Third run, with that mend: 25 of 25 (the IoC check, the found act, the reasons).
-  BREAK ROUNDS, all 28 run (20:50Z to 20:58Z; build/fence-breaks-out.log, `python3 build/rounds-check.py fence-breaks.sh`): every meant test red
-  in 23. FIVE TO MEND, break or test, none explained away:
-  fe2: the break left `held.last` set, which stands in for `counts`: two of three meant tests stayed green. Break both lines (return before them);
-  keep the old break as a round of its own for "the first end stands" (it reds `AVoteEndsThisNodesOwnAcknowledgementAsOfTheVote`).
-  fe7: did not compile (the parameter went unused): mend the expression.
-  fe8: `superseded_at` only prunes; `until()` never reads it, so the two meant tests cannot see it. Split: (a) the acknowledgements dropped at the
-  supersession (meant: the lease runs on a fence time after the next is learnt, both tests); (b) never pruned: probably NO TEST yet that a version
-  superseded for longer than its fence time takes no acknowledgement; write it, see it red under (b).
-  fe9: `ANodeWithNoSeatHoldsNoLease` not red: with nothing held, `ends >= now` is not its rule; find its rule and break that.
-  fm4: `OnlyTheSeatTheListShowsIsLeased` not red with `view->seated &&` dropped and `==` made `<=`: read the member's code and the test.
-  THEN: those rounds again (`ONLY="..." bash build/claimed-run.sh <host> fence-breaks <until> bash build/fence-breaks.sh <ip> wt-fence`; the built tree
-  is on build node A), and the report to the coordinating session.
-  LEFT, in order: the break rounds
-  (build/fence-breaks.sh <ip> <remote tree>, under a two-core claim; patterns checked by build/fence-breaks-check.py; red names go to
-  build/fence-red.txt); merge step 2's later changes; clang; docs target; whole suite. Both builds and the rounds are reported to the
-  coordinating session. For the hosts' relay (it has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
+  BREAK ROUNDS, first pass, 28 (build/fence-breaks-out.log): every meant test red in 23. Five mended (told to the coordinating session):
+  fe2 now breaks both lines of the rule, fe2b is the old break; fe7 and fe7b, the incarnation's two rules apart; fe8, fe8b and fe8c, the version
+  before dropped, forgotten at once, never forgotten (`AVersionLongSupersededIsForgotten` had never been red); fe10, a seat's ending; fm4 had
+  CRASHED (139: the seat is null where the list has none), and fm4b breaks a rule that had no test: `ASeatOfAnEarlierIncarnationIsNotLeasedToALaterOne`
+  is written in cluster_chain_member_test.cpp, NOT YET COMMITTED. RUNNING on one core (claim fence-breaks; `build/fence-rounds2.sh`; the tests on the
+  whole tree in build/fence-fourth-run.log, the rounds in build/fence-breaks-out2.log).
+  LEFT, in order: read those; commit the test; `python3 build/edit-fence-bootwait.py` once from build/wt-fence (moves
+  `BootTimeSource::wake_within` out of line; the header rebuilds the tree) and rounds ft1 and ft2, the boot clock's two tests, never seen red;
+  merge step 2's later changes; clang; docs target; whole suite; `settings_unfit` into the design's list of reasons when it lands.
+  For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
 - **Step 2's NEXT:**
   the rounds not run and those owed; the measurement; develop merged in again; the clang compile; docs target; the whole suite; the coordinating session
   told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
@@ -1763,6 +1757,9 @@ once they are on apt.
 
 ## Decisions
 
+- **A break round proves a test only by that test's own failure (2026-12-27).** A round whose program crashed or did not compile counts as not
+  run, and `build/rounds-check.py` says so; every test a branch adds is held against the list of those seen red. Reason: fm4 crashed and looked like a
+  break that changed nothing, and three of the fence's 36 new tests had been in no round's red list.
 - **The boot clock's adapter is named in the IoC check (2026-12-27, feature/fence).** `contract/time_source.cpp` holds `BootTimeSource::now()`,
   which reads the system's clock that counts the time suspended; the check's clock_gettime rule caught it, as it should, and the file is now
   listed there as an adapter. Reason: it is the real adapter of a port, made only by a root; the std clocks' adapters in `time_source.h` are
@@ -1816,7 +1813,7 @@ once they are on apt.
   suite and turned the hosted run red. A fault it finds is mended, never suppressed. Whether clang becomes a gate compiler of its own
   is open for the maintainer.
 
-- **A member that lost its state takes a new seat before it votes (2026-12-27, written in build/wt-chain, not yet built; to be told to the coordinating session with
+- **A member that lost its state takes a new seat before it votes (2026-12-27, written and tested on feature/list-chain; to be told to the coordinating session with
   step 2).** The hole: a node that kept nothing, or lost `state/cluster/`, asks to join under incarnation 1, is answered `member` where the
   list shows it so, fetches the chain and votes, having forgotten its votes. The design's 4.8 wants `incarnation(node, n+1)`, decided without
   its vote. The mend:
@@ -1837,7 +1834,7 @@ once they are on apt.
   - A node votes and acknowledges on the list only where its seat shows its own mark. Reason: that needs no timing and holds over a crash.
   - A lone node, or the first of a pair, that lost its state has nobody who may decide it: that is founding again (4.9, step 9).
 
-- **A retired node's coming back (2026-12-27, written in build/wt-chain, not yet built; to be told to the coordinating session with step 2).** A node the list
+- **A retired node's coming back (2026-12-27, written and tested on feature/list-chain; to be told to the coordinating session with step 2).** A node the list
   retired as SILENT joins again by itself, at once and without a restart, under the incarnation after the one it was retired with. Reason:
   nodes come and go, and the one that was cut off did not choose to go. A node that STOOD DOWN does not: only an operator's `join` brings
   it back (asked of its own founding; not kept over a restart, so it is run again then). Reason: it was told it may stop for good. The
@@ -1862,7 +1859,6 @@ once they are on apt.
   - Its break rounds are ba1 to ba8 in build/chain-breaks.sh; jo3, jo5, ja2, le1 and le4 there were renewed for the changed code.
   - On whole nodes: `SimClusterList.AMemberRetiredWhileItWasCutOffComesBackByItself`, `SimClusterList.AMemberThatLeftStaysOutOverARestart`,
     and `NodeOperator.TheToolBringsBackANodeThatLeft`, which is also the tool's and the route's test of `join` (rounds nd2 to nd4).
-    The first compile of all of it is going (build/chain-back-run.log). It found a wrong include in `join_act.h`, mended. Then the break rounds.
 - **The operator's `join` (2026-12-27, to be told to the coordinating session with step 2).** It names a peer in reach by its address and
   makes the joiner ask that peer's founding, in place of any asked before, with a warning that names the one asked before. Reason: the
   joiner waits "until told which", and a second asker beside it could ask two foundings at once. A join that ends well answers
