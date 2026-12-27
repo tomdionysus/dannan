@@ -59,6 +59,20 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     }
   };
 
+  // Which founding each of some nodes holds. Used on the strand alone.
+  struct Asked {
+    size_t left = 0;
+    std::map<NodeId, RecordHash> held;
+    asio::any_io_executor executor;
+    std::function<void(std::map<NodeId, RecordHash>)> done;
+    void end() {
+      asio::post(executor, [done = std::move(done), held = std::move(held)] { done(held); });
+    }
+    void one_less() {
+      if (--left == 0) end();
+    }
+  };
+
   explicit Core(Ports given) : ports(std::move(given)), strand(asio::make_strand(ports.executor)), _view(ports.member->view()) {}
 
   // Runs `task` on the strand, or `stopped` where the driver was stopped before its turn.
@@ -79,7 +93,9 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
   // `least`, and up to as much again at random.
   milliseconds about(milliseconds least) const { return least + milliseconds(ports.random(static_cast<uint64_t>(least.count()) + 1)); }
 
-  milliseconds heartbeat() const DANNAN_REQUIRES(_gate) { return std::max(milliseconds(1), _view->list.settings.heartbeat); }
+  milliseconds heartbeat() const DANNAN_REQUIRES(_gate) {
+    return std::max(milliseconds(1), _view->version == 0 ? ports.round : _view->list.settings.heartbeat);
+  }
   bool listed(const NodeId& node) const DANNAN_REQUIRES(_gate) { return _view->list.find(node) != nullptr; }
   std::vector<NodeId> members() const DANNAN_REQUIRES(_gate) {
     std::vector<NodeId> nodes;
@@ -413,6 +429,29 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     fetching->end(came);
   }
 
+  Learnt found(const Bytes& record) DANNAN_REQUIRES(_gate) {
+    const std::vector<Bytes> first{record};
+    const Learnt came = ports.member->learn(first, hash_record(record));
+    look(true);
+    return came;
+  }
+  void foundings(const std::shared_ptr<Asked>& asked, const std::vector<NodeId>& nodes) DANNAN_REQUIRES(_gate) {
+    asked->left = nodes.size();
+    if (nodes.empty()) return asked->end();
+    for (const NodeId& node : nodes) {
+      ports.call(node, net::MessageType::chain_question, encode_question(ports.member->question()), ports.round,
+                 [self = shared_from_this(), asked, node](std::optional<Bytes> payload, const std::string&) {
+                   self->post(
+                       [asked, node, payload = std::move(payload)](Core&) {
+                         const std::optional<ChainStanding> standing = standing_in(payload);
+                         if (standing && standing->holds > 0) asked->held.emplace(node, standing->founding);
+                         asked->one_less();
+                       },
+                       [asked] { asked->one_less(); });
+                 });
+    }
+  }
+
   void stop() {
     contract::Lock lock(_gate);
     if (_stopped) return;
@@ -486,6 +525,19 @@ void ChainDriver::fetch(const NodeId& node, const RecordHash& founding, asio::an
   const auto fetching =
       std::make_shared<const Core::Fetch>(Core::Fetch{.node = node, .founding = founding, .executor = std::move(executor), .done = std::move(done)});
   _core->post([fetching](Core& core) DANNAN_REQUIRES(core._gate) { core.fetch(fetching); }, [fetching] { fetching->end(std::nullopt); });
+}
+
+void ChainDriver::found(Bytes record, asio::any_io_executor executor, std::function<void(std::optional<Learnt>)> done) {
+  _core->post([record = std::move(record), executor, done](Core& core)
+                  DANNAN_REQUIRES(core._gate) { asio::post(executor, [done, came = core.found(record)] { done(came); }); },
+              [executor, done] { asio::post(executor, [done] { done(std::nullopt); }); });
+}
+
+void ChainDriver::foundings(std::vector<NodeId> nodes, asio::any_io_executor executor, std::function<void(std::map<NodeId, RecordHash>)> done) {
+  const auto asked = std::make_shared<Core::Asked>();
+  asked->executor = std::move(executor);
+  asked->done = std::move(done);
+  _core->post([asked, nodes = std::move(nodes)](Core& core) DANNAN_REQUIRES(core._gate) { core.foundings(asked, nodes); }, [asked] { asked->end(); });
 }
 
 }  // namespace dannan::cluster

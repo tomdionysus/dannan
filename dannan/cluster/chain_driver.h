@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -88,7 +89,8 @@ class DANNAN_API ChainDriver {
   ChainDriver(const ChainDriver&) = delete;
   ChainDriver& operator=(const ChainDriver&) = delete;
 
-  /// Asks every member at once, and from then on at each heartbeat the list sets.
+  /// Asks every member at once, and from then on at each heartbeat the list sets; while no list is
+  /// held, it looks once a round.
   void start();
   /// Ends every change in hand as `stopped`, and answers and asks nothing more. It waits for what runs
   /// on the strand; the member is not used after it returns. Not to be called on the strand: not
@@ -108,6 +110,14 @@ class DANNAN_API ChainDriver {
   /// Asks `node` for the chain of `founding`, part after part, until this node holds what `node`
   /// does: how a node that holds nothing comes to hold the chain. Ends with what came last.
   void fetch(const NodeId& node, const RecordHash& founding, boost::asio::any_io_executor executor, std::function<void(std::optional<Learnt>)> done);
+
+  /// Has this node, which holds nothing, hold `record` as record 1: it founds. Ends with `learnt`, or
+  /// with `other_founding` where it holds a chain already, however shortly before it came to; none
+  /// where the driver was stopped.
+  void found(Bytes record, boost::asio::any_io_executor executor, std::function<void(std::optional<Learnt>)> done);
+  /// Asks each of `nodes` which founding it holds, one round at the most, and learns nothing else.
+  /// Told of those that answered and hold one.
+  void foundings(std::vector<NodeId> nodes, boost::asio::any_io_executor executor, std::function<void(std::map<NodeId, RecordHash>)> done);
 
  private:
   struct Core;
