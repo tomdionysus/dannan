@@ -111,7 +111,19 @@ everything below.
   BUILDS: the first (one core) compiled the library; three examples, the node program and the bench named no boot clock, and now do. The second, of
   the tree as it stands with the founding's refusal: build 0, 409 of 410 named tests (the fence, the chain, the found act, joining, silence, leaving,
   `Node*`, `SimClusterList`); the one red was the IoC check, rightly: `contract/time_source.cpp` reads the system's clock and was not named as an
-  adapter. It is now. RUNNING (claim fence-breaks, from 20:55Z; build/fence-breaks-out.log): that check again, then every break round.
+  adapter. It is now. Third run, with that mend: 25 of 25 (the IoC check, the found act, the reasons).
+  BREAK ROUNDS, all 28 run (20:50Z to 20:58Z; build/fence-breaks-out.log, `python3 build/rounds-check.py fence-breaks.sh`): every meant test red
+  in 23. FIVE TO MEND, break or test, none explained away:
+  fe2: the break left `held.last` set, which stands in for `counts`: two of three meant tests stayed green. Break both lines (return before them);
+  keep the old break as a round of its own for "the first end stands" (it reds `AVoteEndsThisNodesOwnAcknowledgementAsOfTheVote`).
+  fe7: did not compile (the parameter went unused): mend the expression.
+  fe8: `superseded_at` only prunes; `until()` never reads it, so the two meant tests cannot see it. Split: (a) the acknowledgements dropped at the
+  supersession (meant: the lease runs on a fence time after the next is learnt, both tests); (b) never pruned: probably NO TEST yet that a version
+  superseded for longer than its fence time takes no acknowledgement; write it, see it red under (b).
+  fe9: `ANodeWithNoSeatHoldsNoLease` not red: with nothing held, `ends >= now` is not its rule; find its rule and break that.
+  fm4: `OnlyTheSeatTheListShowsIsLeased` not red with `view->seated &&` dropped and `==` made `<=`: read the member's code and the test.
+  THEN: those rounds again (`ONLY="..." bash build/claimed-run.sh <host> fence-breaks <until> bash build/fence-breaks.sh <ip> wt-fence`; the built tree
+  is on build node A), and the report to the coordinating session.
   LEFT, in order: the break rounds
   (build/fence-breaks.sh <ip> <remote tree>, under a two-core claim; patterns checked by build/fence-breaks-check.py; red names go to
   build/fence-red.txt); merge step 2's later changes; clang; docs target; whole suite. Both builds and the rounds are reported to the
