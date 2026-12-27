@@ -50,23 +50,13 @@ everything below.
      is explained (below, "Step 1's mended tests"); next its two tests.
      The recovery rule under the deciding half (feature/deciding-half): named run green, 32 of 32; with it broken
      exactly `DecidingHalf.TheFirstOfTwoNeverRecoversByItself` red, 31 passed. Next its whole suite.
-  2. (g6), the slow heal after a short split: its red on develop (feature/split-heal-time cc7e4116, develop merged in) and
-     on 0.14.2: DONE. Develop fails at all ten seeds; 0.14.2 heals at all ten, 65 to 96 ms after the split ends
-     (build/g6-develop.log, g6-0142-tests.log). Probably NOT a regression of the library but the simulated network: the
-     consumer's report was on it too. 0.14.2's `fixtures/sim/nodes.h` never closes a silent route, so its pings revive
-     everyone at the heal. Develop's closes it (f68838ce) but leaves the calls waiting on it to hang for the exchange budget,
-     30 s. The real client closes a silent route (client.cpp:1874), which fails every waiting call at once
-     (session.cpp:545), and a dial ends at `connect_timeout`. Two runs, each changing
-     the fixture alone, decided it. Flip A, 0.14.2 closing silent routes: RED, 27.3 to 27.5 s after the split ends at
-     every seed read (build/g6-flip-a.log), so the library's change is not the cause. Flip B, develop with a closed route
-     failing its calls and dials bounded: GREEN, all ten seeds heal in 567 to 594 ms, and `SimNodes.*` and `Health.*` pass
-     but for the new test below (build/g6-flip-b.log). So the cause is the simulated network, and flip B is the mend, with
-     one test of the REAL client (the coordinating session's condition):
-     `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt`. The mend is ACCEPTED (Decisions) and that test is green with
-     the rest of `Health.*`, 24 of 24 (build/g6-real-green.log); its red by a break in `Session::mark_closed` is seen:
-     "the call outlived its route" (build/g6-real-red-tests.log; the broken client then waits at its teardown for the call it
-     lost, so that run was stopped by hand). Committed, 50fd1642, with develop merged in after it. Next: the whole suite,
-     develop as one squash, and Ilmarinen told the cause. build/wt-g6-0142 may go.
+  2. (g6), the slow heal after a short split: the cause is the simulated network, not the library (two runs changing the
+     fixture alone decided it: build/g6-flip-a.log red, g6-flip-b.log green, heals in 567 to 594 ms at ten seeds). A silent
+     route was closed and the calls waiting on it left to hang for the 30 s exchange budget; the real client fails them at
+     once. The mend is ACCEPTED (Decisions) and committed, 50fd1642 on feature/split-heal-time, with
+     `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt` for the real client, seen green (24 of 24) and red by a break in
+     `Session::mark_closed`. Its whole suite waits for two cores (build/g6-suite.sh, g6-suite.log). Then develop as one
+     squash, Ilmarinen told the cause; build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. The hosted CI run of 937efde0 ended in success.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares c234364d.
@@ -87,9 +77,10 @@ everything below.
      filter gains `BufferPool.*:NodeSettings.*:Config*:AdminDannanRoutes.*:Registers.*`; then the reds by breaks, the whole
      suite, develop as one squash. `/health` carries no figures: it is open to anyone, so they are behind `<service>:read`.
   4b. **Lone-genesis recovery, ahead of the rest since 2026-12-26 22:55Z (the coordinating session asked: Dagda's founding
-     suite waits on it).** `feature/lone-genesis-recover` 5e7d93ae (develop merged in, not compiled; it was never gated, its
-     run of 25 Dec lost its machine). Queued: `build/lone-run.sh`, the whole suite (`build/lone-green.log`), then three breaks
-     (`build/lone-break-{count,mark,advert}.log`). Green: squash onto develop with `build/p1-invariant.txt` in the message,
+     suite waits on it).** `feature/lone-genesis-recover`, develop merged in. The first build since
+     (2026-12-27) failed on four strict warnings in agree_caspaxos_test.cpp alone, mended on the branch. RUNNING:
+     `build/lone-run2.sh`, the whole suite (`build/lone-green.log`), then three breaks
+     (`build/lone-break-{count,mark,advert}.log`); it ends at once at a failed build. Green: squash onto develop with `build/p1-invariant.txt` in the message,
      tell Dagda and the coordinating session the commit. OWED TO STEP 1, before it lands: `Attempt::needed()` for a node
      catching up assumes a majority decides. Where half of an even set with its first member decides, a wiped
      first member of two cannot learn from its peer what it decided alone. RULE ACCEPTED (the coordinating session, as
@@ -108,25 +99,21 @@ everything below.
      one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
   5. `UserStore`, asynchronous read and change: its final header onto develop first, since Dagda's adapter starts on it.
      Worktree build/wt-users, feature/user-store, cut from feature/page-base (it uses `Spread`), so it lands after the
-     kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. Written
-     (eed84493), Dagda agrees and its five points are in; the commit before those points passed 367 of 367 named
-     tests (build/named-users.log); the branch, with develop merged in, is
-     not compiled since. It holds the port (`user_store.h`, all that Dagda needs), the records and `judge()`
-     (`dannan/admin/administrators.h`): who may sign in, from the store's copy and the node's settings. Tests
-     `UserStorePort.*`, `AdminRecords.*`, `AdminJudge.*`, the last two written with the code, so each owes a red by a break.
-     Written since (407d4e20 and 50412958): `ClusterAdministrators` (`dannan/admin/cluster_administrators.h`), which reads and
-     watches the store, is both `ConfiguredUsers` and `TokenStore` for `PasswordSignOn` and `TokenVerifier`, and has add, edit,
-     remove and seed; its tests are `AdminCluster.*` and `AdminSeed.*`, each of which owes a red by a break.
-     Written too: `dannan/admin/break_glass.h` (tests `AdminBreakGlass.*`), the break-glass told to the cluster. At 11e53cc5
-     store, records, seed and break-glass are green, 438 of 438 named (build/named-users3.log); every one of their tests
-     still owes its red by a break. The routes' build runs next on the same tree (build/users4-run.sh, named-users4.log).
+     kit: `dannan/admin/user_store.h`, a fake and its tests. Tell Dagda the commit on develop. WRITTEN: the port
+     (`user_store.h`, eed84493, with Dagda's five points), records and `judge()` (`administrators.h`),
+     `ClusterAdministrators` with add, edit, remove and seed, and the break-glass told to the cluster (`break_glass.h`): green
+     at 11e53cc5, 438 of 438 named (build/named-users3.log). `UserStorePort.*` is the port's own; every other test was written
+     with the code and owes its red: `build/users-breaks.sh`, rounds a1 to a5, c1 to c4, g1, r1 and r2, each several breaks in
+     one file (logs `build/users-break-<round>.log`, the tests seen red in `build/users-red.txt`). It starts by itself on the
+     same tree once the routes' run is green (build/users-breaks-run.sh). A test in no round's list still owes its red;
+     `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` is known to, since its break is a deadlock.
      The branch lands whole, not the port alone: Dagda's adapter comes after its step 7, so nothing waits on the port sooner.
-     The routes are written (6b038e93 on `feature/user-store`, NOT compiled): `dannan/admin/administrators_routes.h`, whose
-     comments hold their shape and rules, and `AdminAdministratorsRoutes.*` (20 tests written with the code, so each owes a
-     red by a break). With them the admin kit wipes every request's body once it is read (api.cpp, `append_wiped`, `wipe`);
-     no test can see that, so a reading is its check. Starting a seed by name is the operator's loopback route, with step 2.
-     Next there: build the tip with `Admin*:*SignOn*:*Token*:UserStorePort.*:Ioc*`; the reds; then the guide
-     (`docs/guide/admin.md`), `docs/upgrading.md` and the changelog, once it has built.
+     The routes are written (6b038e93 on `feature/user-store`; first build RUNNING, build/users4-run.sh, named-users4.log):
+     `dannan/admin/administrators_routes.h`, whose comments hold their shape and rules, and `AdminAdministratorsRoutes.*` (20).
+     With them the admin kit wipes every request's body once it is read (api.cpp, `append_wiped`, `wipe`); no test can see
+     that, so a reading is its check. NOT COVERED: `refuse_plain` and the warning of a plain listener, since every test calls
+     from the loopback, which is never plain; it needs a test. Starting a seed by name is the operator's loopback route, with
+     step 2. Next: the reds; the whole suite; the guide (`docs/guide/admin.md`), `docs/upgrading.md` and the changelog; develop.
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were
@@ -153,8 +140,9 @@ everything below.
   `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` is RED as expected for two and for three replicas: the
   replica holds 1 where the others hold 4, two changes after it votes again. So the three-replica case is a fault of
   the engine's fast path, not of step 1's rule. `Simulation.TheFastPath*` pass. The mend (Decisions) is
-  written on feature/fast-path-behind (673185cf, off develop), not yet compiled; build/behind-run.sh waits for cores, then runs
-  the test red on plain develop (which says how old the fault is), green with the mend, and red by three breaks. Next: the
+  written on feature/fast-path-behind (673185cf, off develop); its test alone, on plain develop
+  with three replicas, is RED (2026-12-27, build/behind-red.log), so the fault is older than step 1. RUNNING:
+  build/behind-run.sh, green with the mend (build/behind-green.log), then red by three breaks. Next: the
   whole suite, develop as one squash, then develop merged into feature/deciding-half, both versions of the test kept.
 
 **NOW, 2026-12-26: development was stopped, the cluster design is agreed, and work starts again.**
