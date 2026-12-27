@@ -96,18 +96,14 @@ everything below.
   sequence votes without recovering. The mend and (s1) are on feature/served-recover-deadline (d044b458): breaks red, whole
   suite 3347 of 3347, docs target green. NEXT: one squash onto develop, after the rewrite is pushed.
 - **Hosted CI:** green on 130851d2.
-- **Step 2's fourth build (feature/list-chain, d9197291's parent tree):** builds; three tests fail and one aborts.
-  `ClusterChainDriver.AMemberBehindIsBroughtUpByBeingAsked`, `ClusterChainDriver.ANodeThatHoldsNothingFetchesTheChainPartAfterPart`,
-  `ClusterJoin.AfterARestartItAsksTheFoundingItAskedBefore` (perhaps the test: the first of a pair can now decide alone), and
-  `NodeOperator.WhoeverReadsTheNodesKeyFoundsItOverItsLoopbackPort` calls an empty `std::function`. LIKELY CAUSE of the last, by reading:
-  `NodeConfig::schedule` is empty on an ordinary node, and `open_chain` and `open_operator_desk` handed it on. WRITTEN, not committed
-  (build/wt-chain): both are given `Node::after`; the three tests are mended in the tests (one change came while an unanswered
-  question was still out; five changes alike in every byte are one record; a pair's first member decides alone, so three are
-  founded). The run is build/chain-mend-run.log. Standing down is WRITTEN with
-  its node wiring, 14 tests (`ClusterLeaving.*`), guide and break rounds le1 to le4; never built, not committed. The operator's `join`
-  is WRITTEN too (`join_act`, `found_answer`, `Joiner::join`, the tool's `join`, 9 tests in `ClusterJoin.*`, guide, man page), never
-  built; its break rounds ja1 and ja2 are in build/chain-breaks.sh, not run. No commit is
-  made in the old worktrees before they move to the rewritten history: each would have to be replayed.
+- **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole, not committed:** the chain, the found act, joining, silence, standing
+  down, the operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and
+  CHANGELOG. An earlier state of it is under test (build/chain-mend-run.log); the whole of it is building for the first time
+  (build/chain-back-run.log). The mended faults of the fourth build are in both. NEXT, in order: read both runs and mend; commit once the
+  worktrees have moved; build/chain-breaks.sh, no round of which has run (the rounds are re-pointed to the text as it is, and ma1 to ma14
+  are the lost disk's); the docs target; the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
+  `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's decisions.
+  No commit is made in the old worktrees before they move to the rewritten history: each would have to be replayed.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
