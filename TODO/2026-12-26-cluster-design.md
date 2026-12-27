@@ -2368,7 +2368,7 @@ Reasons and marks are named values, not free text.
   reaches a running node, a waiting one included (it holds its state directory, so no
   second process may open it), over the node's own listener on the loopback address,
   and shows it is the operator by reading the node's key and signing the node's
-  challenge with it (an Ed25519 key, never RSA: Fintan); a waiting node's message names
+  challenge with it (of the node's identity algorithm, never RSA: Fintan); a waiting node's message names
   the command. The node always answers this route on the loopback address, and its port
   is read from the state directory. The asking half is in the library as well, so that a
   host's own command can call `found_here` (AthenaSIP). Built with the found
@@ -2413,10 +2413,11 @@ Reasons and marks are named values, not free text.
   `format_not_read`, `no_entry` (the operation names a domain this node does not hold: no decided entry,
   no entry to be and no brought data of it; never made, or ended and since gone; or a
   fixed domain whose decided identity has not yet reached this node; it names the
-  domain) and
+  domain),
   `no_such_class` (a write or a reference names a class its domain was not born
   with; it names the class; a class that exists and cannot reach its copies is a
-  shortfall and never this).
+  shortfall and never this) and `no_space_named` (an object put that neither names the
+  heads space it is for nor says it is kept for the grace time only).
 - Answers to a read that are not refusals: `copies_unreachable` (no copy in reach now)
   and `named_and_gone` (named, and collected; also an event).
 - Marks on an answer, not refusals: `late`, `clock_out_of_bounds`, `name_unconfirmed`,
