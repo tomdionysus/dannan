@@ -56,7 +56,7 @@ everything below.
      Develop is merged in (a87c7fd8, pushed). RUNNING: that tree's simulator tests (build/g6-merged.log, claim g6merged). Then develop as one
      squash, Ilmarinen told the cause; build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
-     in COMPLETED.md. The hosted CI run of 937efde0 ended in success.
+     in COMPLETED.md. Hosted CI is green to b4975e3c, mend (c) included.
   4. (g5), the reserved shares, on its design accepted 2026-12-25: worktree build/wt-shares, feature/fair-shares, pushed.
      NOTHING LEFT TO WRITE but the breaks. The full build failed once, on a real omission: a catch-up ignored the class its
      caller named. Mended at the branch's tip; `Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` covers it.
@@ -204,9 +204,10 @@ everything below.
   completes a step left half done; a vote its disk would not keep is not given) is written with its tests (ad5d4172).
   `dannan/cluster/chain_wire.h` (a step's ask, and the question each member asks every other at a heartbeat, with their
   answers; message numbers 39, 40, 125 and 126) is written with its tests, and the member asks, answers and hears that
-  question. The tree of 45ba6185 is built and its named tests passed, 23 of 23 (build/named-chain.log); what came after it, to the branch's tip, has not built yet: its first
-  build stopped at a clash of two types named `cluster::Change` (contract 2's keeps the name; the list's is now `ListChange`).
-  QUEUED again: build/chain-run.sh, which builds only under its claim (build/named-chain2.log; whole log build/chain2-build.log). The tests were written with the code, so each rule is still to be
+  question. The tree of 45ba6185 is built and its named tests passed, 23 of 23 (build/named-chain.log); what came after it has not built yet. Its second
+  compile failed on one mistake of ours: the chain's message types are named in `net::message`, not on `net::MessageType`
+  (mended in 8b866da3, which also holds the joining). WAITING in the claim board's queue: build/chain-run.sh, which builds
+  only under its claim (build/named-chain2.log). The tests were written with the code, so each rule is still to be
   seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
   classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
   The driver
@@ -217,8 +218,8 @@ everything below.
   build and red proofs, the idle driver's first; a node test for the wiring (`Node::open_chain`: log under
   `state/cluster/chain`, driver, both messages served, the act), which is written with two whole-node tests
   (`SimClusterList.*`, in the queued run); the act's operator's route;
-  the act's `joining` port, which the node still answers with no, so nothing may call the act from outside until it is
-  real (`stores` is written, `joining` comes with the joiner, both in Decisions 2026-12-27); joining; silent, returned and retired; the memory-only founding at each start (R27).
+  see the joining build and its tests red by breaks (the act's `joining` port is the joiner's now, so a route may call the act);
+  silent, returned and retired; the memory-only founding at each start (R27).
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **Next, in order:** the model, contract 2 and step 1, as above; `UserStore`'s extension, whose docs say that a
@@ -1967,7 +1968,8 @@ once they are on apt.
 
 ## Decisions
 
-- **Joining, a new node's half (2026-12-27, this session's, for the coordinating session's review; NOT WRITTEN).** Files
+- **Joining, a new node's half (2026-12-27, this session's, for the coordinating session's review; WRITTEN,
+  8b866da3 on feature/list-chain, not yet built).** Files
   `dannan/cluster/join.{h,cpp}`, tests `dannan/test/cluster_join_test.cpp`. One message, `chain_join` 41, reply
   `chain_join_reply` 128 (100 to 127 are taken; core types run on below the hosted ones). The ask: the contract version,
   the founding asked, a `joined` change as change.h encodes it, and the time given. Two classes, no wider:
