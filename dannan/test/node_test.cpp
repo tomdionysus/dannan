@@ -3675,6 +3675,21 @@ TEST(Node, ARestartedNodeKeepsTheRosterAsItWas) {
   again.stop();
 }
 
+// An unfounded node's wait names what it waits on (0.16.0, Louhi): the roster driver's reason says the space is not
+// founded yet, and does not end in an empty reason after its last colon.
+TEST(Node, AnUnfoundedNodeSaysWhyItsRosterWaits) {
+  Io io;
+  test::TempDir dir;
+  Node node(io.context, io.root.ports(), config(dir.path() / "n", cluster_key(dir.path())));
+  node.start();
+  ASSERT_TRUE(eventually([&] { return !node.context().diagnostics().roster_why.empty(); }, 30s)) << node.context().diagnostics().roster_step;
+  const auto why = node.context().diagnostics().roster_why;
+  EXPECT_NE(node.context().diagnostics().roster_step, "done");
+  EXPECT_NE(why.find("not yet founded"), std::string::npos) << why;
+  EXPECT_FALSE(why.ends_with(": ")) << why;
+  node.stop();
+}
+
 // The roster mark (0.16.0, the lone-genesis mend): a node built and never started, as an id made before the first
 // start is (init-custody, a 0.15.0 node upgraded), answered nothing and leaves no mark; its first start votes at once
 // and founds, and the mark is on disk once it has kept anything.

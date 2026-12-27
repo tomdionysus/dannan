@@ -592,6 +592,12 @@ struct DANNAN_API RecoverOptions {
 /// uses this, and builds no consensus of its own. Every call takes a deadline, an executor and a
 /// `done` posted to it once; every call may be made from any thread.
 ///
+/// An acceptor's votes never depend on its node's clocks (0.16.0, stated for Mimir): an Agreement is given no wall
+/// clock, its steady clock times only its own waits and deadlines, and its acceptor reads no hybrid stamp. A node
+/// whose clock is out of bounds, or whose HlcClock::issuing() is false, still promises and accepts, so its peers'
+/// changes commit on its vote; what it cannot do is stamp, so its own transactions are refused at their beginning
+/// (TxnClock).
+///
 /// @code
 /// auto& agreement = context.agreement();
 /// agreement.serve("mine", "mine", std::make_shared<agree::MemoryStore>(executor, true));  // on every serving node
@@ -694,7 +700,11 @@ class DANNAN_API Agreement {
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
             const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {}, Unknown unknown = {},
             sched::RetainedMemoryLedger* memory = nullptr, const crypto::Hash* hash = nullptr, Wrap wrap = {});
-  /// Ends every call in flight.
+  /// Ends every call in flight. Each call's ending is posted to the executor its caller passed (the executor rule),
+  /// and so runs after this destructor has returned (0.16.0, the contract stated for Kvasir). Before destroying an
+  /// Agreement, its owner stops or drains those executors, or keeps alive whatever the calls' completions capture:
+  /// a completion that runs after what it reaches is gone reads freed memory. Dannan cannot see what a caller's
+  /// completions capture, so nothing here checks it; AddressSanitizer finds it.
   ~Agreement();
   /// Not copyable.
   Agreement(const Agreement&) = delete;

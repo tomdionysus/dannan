@@ -36,14 +36,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-- **DEVELOP WAS RED on hosted CI at 3e5fd5e6 and d1c79a57, clang (x86-64) alone; the mend is pushed (daccafa0) and its hosted run,
-  468704f8, is to be followed to its end and reported. Nothing else lands on develop until it is green (the coordinating session).**
-  Before the push: all 328 objects of the tree with clang and the warning gate, none said anything; 450 of 450 named tests.
+- **Develop is green (468704f8, 15 of 15 hosted jobs, clang among them).** (c1) and the rest of (u1) landed after it (14f3e5f0,
+  357414ac; COMPLETED.md); the hosted run of 357414ac is to be followed to its end and reported.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
-  that is how this one got through. The chain, the clock and the deciding half have not been.
-- **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only. No clone is made
-  from the forge until its index build is said to have ended. Two closed pull requests still reach old commits on GitHub, and nine
-  older branches that only the forge has were left: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
+  that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
+- **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
+  forge are allowed again. The nine older branches that only the forge had are deleted, and the two hold the same 197 refs. Two closed
+  pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
   history was rewritten too: any of its commit ids quoted here is old.
 **THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
 exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
@@ -115,17 +114,6 @@ everything below.
   lost disk's); the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
   `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's
   decisions.
-- **(u1), the unfounded node's retry lines, and (c1), the acceptor's clock:** develop already says each wait once, and again when
-  its reason changes, and names the unfounded state (`Shared::unserved`), with tests of its own; so feature/unfounded-quiet is
-  superseded and not merged (it stays on GitHub: no remote branch is deleted without the maintainer's yes). What is left of it, the
-  founding guide's paragraphs (what an unfounded node logs; two cut sides can each be founded) and a test, is with (c1) on
-  feature/acceptor-clock (pushed). Named tests 72 of 73, docs target green; the one red was that new test, which asked
-  a simulated node, and that starts no roster driver. It asks a real node now (`Node.AnUnfoundedNodeSaysWhyItsRosterWaits`).
-  The refusal is reworded at the coordinating session's asking, "the space is not yet founded: its replica set has no member, so no node
-  serves slot N" (c1f09ed2): the old words read as a comparison and left it open whether the space was founded.
-  Run: 147 of 147, and with the words taken out exactly the three tests that ask for them red (build/clock-said-run.log and
-  -break.log). Joined with the reserved shares (81e1deec, pushed), docs target green; the named tests of the join 376 of 376
-  (build/clock-joined-run.log). Its clang compile runs (build/clang-c1.log). NEXT: once develop is green, two squashes, their two hosts told through the coordinating session.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
@@ -377,10 +365,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - (s1), feature/served-recover-deadline: the served gate gave `recover()` a deadline always inside `recovery_wait`, so a
     space served before the gate's read never recovered. Fix 421dea34, red 1197076b and ca773e45. It lands with the
     served-gate mend above; (p1) is merged into it.
-  - (c1), feature/acceptor-clock: agreement.h says an acceptor's votes never depend on its node's clocks, with
-    `RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes` (states what is so; expected green); ~Agreement's contract on the
-    completions it posts (Kvasir's case). No debug check, as ruled. Then Mimir and the coordinating session are told.
-  - (u1), "Fix in 0.16.0" (the maintainer, 2026-12-25, for Louhi): see "Resume here"; feature/unfounded-quiet is superseded.
+  - (c1) and (u1): landed 2026-12-27 (COMPLETED.md); feature/unfounded-quiet is superseded.
   (p0) ASKED 2026-12-25, Dagda's finding, confirmed in code: a slot no acceptor has recorded is served by
   Table::genesis as version 0, and transfer and admission move only recorded slots, so a space first served
   after a majority of the genesis set has retired can never found. Recommended: 0.16.0, in part 3, version-0 set
@@ -1769,6 +1754,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Every branch is compiled whole with clang and the warning gate on a Pi before it lands (2026-12-27).** Reason: gcc has neither
+  the thread-safety analysis nor clang's -Wshadow check of structured bindings and captures, so two faults reached develop with a green gcc
+  suite and turned the hosted run red. A fault it finds is mended, never suppressed. Whether clang becomes a gate compiler of its own
+  is open for the maintainer.
 
 - **A member that lost its state takes a new seat before it votes (2026-12-27, written in build/wt-chain, not yet built; to be told to the coordinating session with
   step 2).** The hole: a node that kept nothing, or lost `state/cluster/`, asks to join under incarnation 1, is answered `member` where the

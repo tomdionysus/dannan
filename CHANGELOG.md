@@ -17,6 +17,15 @@
   custody's, or without custody `cluster/operator-key`, mode 0600, which the node makes. See
   docs/guide/founding.md.
 - Added: `NodeConfig::found_at_each_start`, for a node that keeps nothing on disk and has no configured peer.
+- Stated (no behaviour change, for Mimir): an acceptor's votes never depend on its node's clocks. An Agreement is
+  given no wall clock and its acceptor reads no hybrid stamp, so a node out of bounds, or not issuing stamps, still
+  promises and accepts and its peers' changes commit on it; its own transactions are refused at their beginning.
+  Tested by RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes.
+- Stated (no behaviour change, the coordinating session for Kvasir): `~Agreement` posts each call's ending to the
+  caller's executor, run after the destructor returns, so its owner stops or drains that executor, or keeps what
+  the completions capture alive, before destroying it. Not checked: Dannan cannot see a caller's captures, and
+  AddressSanitizer finds the fault. See docs/upgrading.md.
+- A register's refusal where no node serves its slot now begins "the space is not yet founded".
 - NOTICE, a change of behaviour, the reserved share: loader and speculative work each keep a tenth of the node while
   foreground never stops, in the worker pool, the request scheduler, each session's link, the class gates and the
   memory ledger. Before, a steady foreground could hold them off for good. Set by `NodeConfig::shares` or
