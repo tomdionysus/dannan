@@ -417,6 +417,9 @@ struct DANNAN_API Diagnostics {
   std::string roster_step;
   /// Why its last try of that step was not done; empty while none failed.
   std::string roster_why;
+  /// The operator's statement, once this node recovered the roster space alone on it (NodeConfig::agreement_recover_alone,
+  /// 0.16.0): that no other node can have counted its promises. Empty while it has not.
+  std::string recovered_alone;
 };
 
 /// Who this node is: its id, its keys and custody, its counters, its certificates and scope.

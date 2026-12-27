@@ -35,8 +35,8 @@ inline crypto::Secret secret_of(std::string_view text) {
   return crypto::Secret(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
 }
 
-// The users a test holds: the UserStore fake.
-struct HeldUsers final : admin::UserStore {
+// The users a test holds: the ConfiguredUsers fake.
+struct HeldUsers final : admin::ConfiguredUsers {
   std::vector<admin::User> held;
   bool broken = false;
   int reads = 0;

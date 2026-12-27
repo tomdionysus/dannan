@@ -277,8 +277,18 @@ void RosterKeeper::found(std::chrono::milliseconds deadline, boost::asio::any_io
       [shared, deadline, executor](std::optional<Roster> roster, std::optional<agree::Bytes>, agree::Outcome outcome, Shared::Done reply) {
         if (roster) return Shared::finish(executor, std::move(reply), Shared::standing(std::move(*roster), std::move(outcome)));
         std::vector<Joining> founding{Joining{shared->_self, shared->_own.weight, shared->_own.domain, shared->_own.weight_source}};
-        std::string waiting;
+        // A member recovering its roster store advertises its proposal, so its peers serve it the space, and is passed
+        // over until it has recovered: what it would found from is what it is still fetching.
+        std::string waiting, recovering;
         for (const auto& candidate : shared->_members()) {
+          if (candidate.recovering) {
+            if (candidate.id == shared->_self)
+              return Shared::finish(
+                  executor, std::move(reply),
+                  Shared::failed("this node is recovering its roster store from its peers: it founds nothing until it has", std::move(outcome)));
+            recovering += (recovering.empty() ? "" : ", ") + identity::to_string(candidate.id);
+            continue;
+          }
           if (candidate.id == shared->_self) continue;
           if (!candidate.proposal) {
             waiting += (waiting.empty() ? "" : ", ") + identity::to_string(candidate.id);
@@ -286,9 +296,12 @@ void RosterKeeper::found(std::chrono::milliseconds deadline, boost::asio::any_io
           }
           founding.push_back(Joining{candidate.id, candidate.proposal->weight, candidate.proposal->domain, candidate.proposal->weight_source});
         }
-        if (!waiting.empty())
-          return Shared::finish(executor, std::move(reply),
-                                Shared::failed("the roster waits for members to propose themselves: " + waiting, std::move(outcome)));
+        if (!waiting.empty() || !recovering.empty()) {
+          std::string why = "the roster waits for members";
+          if (!waiting.empty()) why += " to propose themselves: " + waiting;
+          if (!recovering.empty()) why += std::string(waiting.empty() ? "" : ";") + " recovering their roster store: " + recovering;
+          return Shared::finish(executor, std::move(reply), Shared::failed(why, std::move(outcome)));
+        }
         Roster first;
         try {
           first = founded(founding);

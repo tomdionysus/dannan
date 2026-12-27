@@ -48,13 +48,29 @@ TEST(ServedSpaces, ANameThatCannotBeKeptIsRefused) {
   EXPECT_THROW((void)empty.with(std::string("a\0b", 3)), std::invalid_argument);
 }
 
-// The way back from a restore: the agreed sequence is taken in, never a lower one.
+// The way back from a restore: the agreed sequence is taken in, never a lower one, and the record says it was restored.
 TEST(ServedSpaces, AdoptingRaisesTheSequenceAndNeverLowersIt) {
   const auto two = ServedSpaces{}.with("a").with("b");
-  EXPECT_EQ(two.adopting(5).sequence, 5u);
-  EXPECT_EQ(two.adopting(5).spaces, two.spaces);
-  EXPECT_EQ(two.adopting(1), two);
-  EXPECT_EQ(two.adopting(2), two);
+  EXPECT_FALSE(two.restored);
+  EXPECT_EQ(two.adopting(5, {"a", "b"}).sequence, 5u);
+  EXPECT_EQ(two.adopting(5, {"a", "b"}).spaces, two.spaces);
+  EXPECT_TRUE(two.adopting(5, {"a", "b"}).restored);
+  EXPECT_EQ(two.adopting(1, {"a", "b"}).sequence, 2u);
+}
+
+// A name left in the record votes, so only what has recovered is left; what recovered unnamed is not named here, since
+// naming raises the sequence.
+TEST(ServedSpaces, AdoptingKeepsOnlyTheNamesThatHaveRecovered) {
+  const auto two = ServedSpaces{}.with("a").with("b");
+  EXPECT_EQ(two.adopting(5, {"b", "c"}).spaces, std::set<std::string>{"b"});
+  EXPECT_TRUE(two.adopting(5, {}).spaces.empty());
+}
+
+TEST(ServedSpaces, ARecordOnceRestoredStaysSo) {
+  const auto back = ServedSpaces{}.with("a").adopting(5, {"a"});
+  EXPECT_TRUE(back.with("b").restored);
+  EXPECT_EQ(back.with("b").sequence, 6u);
+  EXPECT_TRUE(back.adopting(9, {"a"}).restored);
 }
 
 // Loading is a read: nothing there is an empty answer, and nothing is made for it.
@@ -70,9 +86,12 @@ TEST(ServedSpaces, AStoredRecordReadsBackTheSameAndIsTheOwnersAlone) {
   test::TempDir dir;
   storage::PosixFileSystem files;
   const auto state = dir.path() / "state";
-  const auto record = ServedSpaces{}.with("dannan.roster").with("hearth.blobs").adopting(7);
+  const auto record = ServedSpaces{}.with("dannan.roster").with("hearth.blobs").adopting(7, {"dannan.roster", "hearth.blobs"});
   store_served_spaces(state, record, files);
   EXPECT_EQ(load_served_spaces(state, files), record);
+  const auto empty = ServedSpaces{}.adopting(3, {});
+  store_served_spaces(state, empty, files);
+  EXPECT_EQ(load_served_spaces(state, files), empty);
   store_served_spaces(state, ServedSpaces{}, files);
   EXPECT_EQ(load_served_spaces(state, files), ServedSpaces{});
   struct stat info{};
@@ -93,7 +112,14 @@ TEST(ServedSpaces, AFileThatIsNotARecordIsRefused) {
   }
   ASSERT_FALSE(good.empty());
   const std::string bad[] = {
-      "", "not a record\n", good.substr(0, good.size() - 1), good + "junk\n", good + good.substr(good.find("space ")),
+      "",
+      "not a record\n",
+      good.substr(0, good.size() - 1),
+      good + "junk\n",
+      good + good.substr(good.find("space ")),
+      good + "restored\n",
+      "dannan-served-spaces 1\nsequence 1\nrestored\nrestored\n",
+      "dannan-served-spaces 1\nrestored\nsequence 1\n",
   };
   for (const auto& text : bad) {
     std::ofstream(dir.path() / "served-spaces", std::ios::trunc) << text;

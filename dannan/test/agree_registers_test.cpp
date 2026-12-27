@@ -1943,12 +1943,12 @@ struct Recovered {
   std::map<std::pair<Slot, Name>, std::pair<std::optional<Bytes>, Bytes>, ByKey> registers;
 };
 
-Outcome recovered(World& world, Cluster& cluster, size_t at, Recovered& into, std::chrono::milliseconds deadline = 60000ms) {
+Outcome recovered(World& world, Cluster& cluster, size_t at, Recovered& into, std::chrono::milliseconds deadline = 60000ms, RecoverOptions options = {}) {
   std::optional<Outcome> out;
   cluster.agreement(at).recover(
       Cluster::space, deadline, world.io.get_executor(),
       [&](Slot slot, const Name& name, const std::optional<Bytes>& value, const Bytes& version) { into.registers[{slot, name}] = {value, version}; },
-      [&](Outcome outcome) { out = std::move(outcome); });
+      [&](Outcome outcome) { out = std::move(outcome); }, options);
   world.run_until([&] { return out.has_value(); }, 20'000'000);
   EXPECT_TRUE(out);
   return out ? *out : Outcome{};
@@ -2154,6 +2154,39 @@ TEST(Recovery, AnAgreementDestroyedInTheWaitEndsIt) {
   ASSERT_TRUE(out);
   EXPECT_FALSE(out->committed);
   EXPECT_NE(out->why.find("the node is stopping"), std::string::npos) << out->why;
+}
+
+// The derived deadline is past the wait by the step, and a recovery given it is not refused for it.
+TEST(Recovery, TheDerivedDeadlineLeavesTheStepAfterTheWait) {
+  static_assert(recovery_deadline(std::chrono::milliseconds(0)) == recovery_wait);
+  EXPECT_EQ(recovery_deadline(10000ms) - recovery_wait, 10000ms);
+  World world(60);
+  Cluster cluster(world, 3, NetworkFaults{});
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, 2, into, recovery_deadline(10000ms));
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(cluster.store(2).ready());
+}
+
+// A wiped node of a set of two recovers from its one peer (0.16.0, a lone-genesis pair): every majority it was in held
+// that peer, so the peer alone tells it everything that counted.
+TEST(Recovery, AWipedNodeOfTwoRecoversFromItsOnePeer) {
+  World world(62);
+  Cluster cluster(world, 2, NetworkFaults{});
+  const auto name = numbered(7);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, name, reply("kept")).committed);
+  cluster.crash(1);
+  cluster.restart(1, true, false);
+  ASSERT_FALSE(cluster.store(1).ready());
+  Recovered into;
+  const auto out = recovered(world, cluster, 1, into, recovery_deadline(10000ms));
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(cluster.store(1).ready());
+  const auto found = into.registers.find({Slot{0}, name});
+  ASSERT_NE(found, into.registers.end());
+  EXPECT_EQ(found->second.first, reply("kept"));
 }
 
 // A deadline the wait alone would use up is refused at once, saying how long the wait is.
@@ -3828,7 +3861,8 @@ TEST(Recovery, ALateAcceptIsRefusedAfterARecovery) {
   EXPECT_EQ(read.values[0], reply("+later+early"));
 }
 
-// Nobody else to learn from: a cluster of one is recovered at once.
+// Nobody else to learn from: a cluster of one, its caller stating so (RecoverOptions::alone, 0.16.0: a wiped
+// node cannot know by itself that no other node counted its promises), is recovered at once.
 TEST(Recovery, AClusterOfOneRecoversAtOnce) {
   World world(42);
   Cluster cluster(world, 1, NetworkFaults{});
@@ -3836,11 +3870,114 @@ TEST(Recovery, AClusterOfOneRecoversAtOnce) {
   cluster.restart(0, true, false);
   const auto began = world.now_ms();
   Recovered into;
-  const auto out = recovered(world, cluster, 0, into);
+  const auto out = recovered(world, cluster, 0, into, 60000ms, RecoverOptions{.alone = true});
   EXPECT_TRUE(out.committed) << out.why;
   EXPECT_LT(world.now_ms() - began, 1000u) << "nobody else can have counted its promises";
   EXPECT_TRUE(into.registers.empty());
   EXPECT_TRUE(cluster.store(0).ready());
+}
+
+// Without the caller's statement a wiped cluster of one is not taken for alone: it fails, naming the act that
+// founds it again, and its store is not made ready.
+TEST(Recovery, AWipedClusterOfOneRefusesWithoutTheStatement) {
+  World world(71);
+  Cluster cluster(world, 1, NetworkFaults{});
+  cluster.crash(0);
+  cluster.restart(0, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, 0, into, 30000ms);
+  EXPECT_FALSE(out.committed) << "it took itself for alone";
+  EXPECT_NE(out.why.find("RecoverOptions::alone"), std::string::npos) << out.why;
+  EXPECT_FALSE(cluster.store(0).ready());
+}
+
+// The lone-genesis case (Dagda's finding, Manannan's, ruled 2026-12-25): genesis {0} in a cluster of three, every
+// slot written and then moved onto all three, so 1 and 2 hold what 0 promised. Node 0 loses its store.
+void spread_from_lone_genesis(World& world, Cluster& cluster) {
+  const auto exec = world.io.get_executor();
+  for (Slot slot = 0; slot < Cluster::slots; ++slot) {
+    ASSERT_TRUE(changed_in(world, cluster, 0, slot, Name{'k'}, reply("v" + std::to_string(slot))).committed);
+    std::optional<Outcome> moved;
+    cluster.agreement(0).transfer(Cluster::space, slot, cluster.genesis().nodes, Cluster::genesis_version, cluster.ids({0, 1, 2}), 1, 10000ms, exec,
+                                  [&](Outcome outcome) { moved = std::move(outcome); });
+    world.run_until([&] { return moved.has_value(); }, 4'000'000);
+    ASSERT_TRUE(moved && moved->committed) << (moved ? moved->why : "no answer");
+  }
+  cluster.crash(0);
+}
+
+// It starts with 1 and 2 unheard: no advert of theirs, no answer. It must not take itself for alone and vote from
+// nothing; it fails, saying no other node could be asked, and is not made ready. 1 and 2 are stopped first: alive,
+// either republishes its advert when it keeps a record it learned late, and is then heard of.
+TEST(Recovery, AWipedLoneGenesisNodeHearingNobodyDoesNotVote) {
+  World world(72);
+  Cluster cluster(world, 3, NetworkFaults{}, true, 1);
+  spread_from_lone_genesis(world, cluster);
+  for (const size_t j : {1u, 2u}) {
+    cluster.crash(j);
+    cluster.withdraw_advert(j, Agreement::slot_advert(Cluster::space));
+  }
+  cluster.restart(0, true, false);
+  cut_off(cluster, 0);
+  Recovered into;
+  const auto out = recovered(world, cluster, 0, into, 30000ms);
+  EXPECT_FALSE(out.committed) << "it took itself for alone, and votes from a wiped store";
+  EXPECT_NE(out.why.find("RecoverOptions::alone"), std::string::npos) << out.why;
+  EXPECT_FALSE(cluster.store(0).ready());
+}
+
+// Refused while it hears nobody, it recovers every register once 1 and 2 are heard again, and votes.
+TEST(Recovery, AWipedLoneGenesisNodeRecoversOnceItsPeersAreHeard) {
+  World world(73);
+  Cluster cluster(world, 3, NetworkFaults{}, true, 1);
+  spread_from_lone_genesis(world, cluster);
+  for (const size_t j : {1u, 2u}) cluster.withdraw_advert(j, Agreement::slot_advert(Cluster::space));
+  cluster.restart(0, true, false);
+  cut_off(cluster, 0);
+  Recovered refused;
+  ASSERT_FALSE(recovered(world, cluster, 0, refused, 30000ms).committed) << "it took itself for alone";
+  cluster.unblock_all();
+  for (const size_t j : {1u, 2u}) cluster.set_advert(j, Agreement::slot_advert(Cluster::space), net::Bytes{0x0F});
+  Recovered into;
+  const auto out = recovered(world, cluster, 0, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(cluster.store(0).ready());
+  EXPECT_EQ(into.registers.size(), static_cast<size_t>(Cluster::slots));
+  for (Slot slot = 0; slot < Cluster::slots; ++slot) {
+    const auto found = into.registers.find({slot, Name{'k'}});
+    ASSERT_NE(found, into.registers.end()) << slot;
+    EXPECT_EQ(found->second.first, reply("v" + std::to_string(slot)));
+  }
+}
+
+// The same hole one level down (the roster's founding): refused, the wiped node commits nothing alone on the set
+// it once was the whole of, where it would place a slot it no longer knows was moved.
+TEST(Recovery, AWipedLoneGenesisNodeFoundsNothingAlone) {
+  World world(74);
+  Cluster cluster(world, 3, NetworkFaults{}, true, 1);
+  spread_from_lone_genesis(world, cluster);
+  for (const size_t j : {1u, 2u}) cluster.withdraw_advert(j, Agreement::slot_advert(Cluster::space));
+  cluster.restart(0, true, false);
+  cut_off(cluster, 0);
+  Recovered into;
+  recovered(world, cluster, 0, into, 30000ms);
+  const auto out = changed_in(world, cluster, 0, 0, Name{'r'}, reply("founded alone"));
+  EXPECT_FALSE(out.committed) << "a wiped node committed alone on the genesis set";
+}
+
+// The caller's statement is refused where another node is known to serve the space: it names that node.
+TEST(Recovery, TheAloneStatementIsRefusedWhereAnotherMemberIsKnown) {
+  World world(75);
+  Cluster cluster(world, 3, NetworkFaults{}, true, 1);
+  spread_from_lone_genesis(world, cluster);
+  cluster.restart(0, true, false);
+  cut_off(cluster, 0);
+  Recovered into;
+  const auto out = recovered(world, cluster, 0, into, 30000ms, RecoverOptions{.alone = true});
+  EXPECT_FALSE(out.committed) << out.why;
+  EXPECT_NE(out.why.find("names another node"), std::string::npos) << out.why;
+  EXPECT_NE(out.why.find(identity::to_string(cluster.id(1))), std::string::npos) << out.why;
+  EXPECT_FALSE(cluster.store(0).ready());
 }
 
 // Only this node's slots: one moved to a set without it is left alone.

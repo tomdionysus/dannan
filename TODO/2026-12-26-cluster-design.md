@@ -1418,7 +1418,13 @@ part-way is replaced (safety G15).
    below this one that differs from the level, at a lower ballot or a higher, and
    every such register the level does not have. Levelling touches only state of
    older formations: nothing accepted in the formation itself is ever replaced by the
-   mark, and no promise made in it is lowered. A member that takes the mark later
+   mark, and no promise made in it is lowered. The levelling is kept in several durable
+   steps, each bounded in registers and bytes by a setting: first the decided mark,
+   then the registers, then the record that the registers now belong to this formation.
+   Between the first and the last the member holds the decided mark and neither votes
+   in the formation nor counts as holding its state, and a crash there starts the
+   levelling again: it is the same work whatever part of it was done. A member that
+   takes the mark later
    takes the level and what the formation has decided since, as a seed (Mimir,
    Dagda).
    Without that, a value one member alone had accepted at a high ballot, never
@@ -1852,6 +1858,17 @@ Dannan's state, or one system's store.
   seat's (safety G3). It asks the others for `incarnation(itself, node, n+1, restored)`,
   which is decided without its vote. From the next version it votes on the list; its
   seats are new and its writers take new ids.
+- Dannan's own state lost whole, the node's id kept or drawn as before: the chain and the
+  votes on it are one file, and a random mark is written in that file when it is made.
+  The list shows each seat with the mark of the disk that has it (from the founding, the
+  joining, or the node's `incarnation` record). A node whose seat shows another mark
+  gives no vote on the list and no acknowledgement, proposes and completes nothing,
+  marks nobody and does not leave. It asks to join as a new node does; a member refuses
+  the number it names if the list has reached it, the node reads the chain, and asks
+  again under the next number, which is decided without its vote. The asker names the
+  number, not the member asked, so that an ask left over from an earlier life never
+  takes the seat from the disk that has it now. A process that had the seat and sees it
+  go to another mark stops asking and says so: two machines run under one id.
 - A restore that leaves nobody to decide the incarnation: a lone node, the first of a
   pair, or a deciding half of the list put back together. This is the whole-cluster
   case, and the restore tool founds again on the restored nodes (4.9). There is no state
@@ -2362,7 +2379,7 @@ Reasons and marks are named values, not free text.
   reaches a running node, a waiting one included (it holds its state directory, so no
   second process may open it), over the node's own listener on the loopback address,
   and shows it is the operator by reading the node's key and signing the node's
-  challenge with it (an Ed25519 key, never RSA: Fintan); a waiting node's message names
+  challenge with it (of the node's identity algorithm, never RSA: Fintan); a waiting node's message names
   the command. The node always answers this route on the loopback address, and its port
   is read from the state directory. The asking half is in the library as well, so that a
   host's own command can call `found_here` (AthenaSIP). Built with the found
@@ -2407,10 +2424,11 @@ Reasons and marks are named values, not free text.
   `format_not_read`, `no_entry` (the operation names a domain this node does not hold: no decided entry,
   no entry to be and no brought data of it; never made, or ended and since gone; or a
   fixed domain whose decided identity has not yet reached this node; it names the
-  domain) and
+  domain),
   `no_such_class` (a write or a reference names a class its domain was not born
   with; it names the class; a class that exists and cannot reach its copies is a
-  shortfall and never this).
+  shortfall and never this) and `no_space_named` (an object put that neither names the
+  heads space it is for nor says it is kept for the grace time only).
 - Answers to a read that are not refusals: `copies_unreachable` (no copy in reach now)
   and `named_and_gone` (named, and collected; also an event).
 - Marks on an answer, not refusals: `late`, `clock_out_of_bounds`, `name_unconfirmed`,
@@ -2562,7 +2580,7 @@ The rules, checked.
 
 ## 8. Where today's code stands
 
-Read on develop at 415e688f, read only; redone from the feasibility review, which found
+Read on develop at b9e80d6a, read only; redone from the feasibility review, which found
 five statements of draft 3's section wrong about the code.
 
 What exists and is kept.

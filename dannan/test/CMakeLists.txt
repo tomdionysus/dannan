@@ -77,7 +77,11 @@ add_executable(dannan_tests
   http_signed_url_test.cpp
   http_static_site_test.cpp
   http_upgrade_test.cpp
+  admin_administrators_routes_test.cpp
+  admin_administrators_test.cpp
   admin_api_test.cpp
+  admin_break_glass_test.cpp
+  admin_cluster_administrators_test.cpp
   admin_common_test.cpp
   admin_dannan_routes_test.cpp
   admin_lists_test.cpp
@@ -85,6 +89,7 @@ add_executable(dannan_tests
   admin_sign_on_test.cpp
   admin_tokens_test.cpp
   admin_tool_test.cpp
+  admin_user_store_test.cpp
   listen_backoff_test.cpp
   listen_memory_test.cpp
   listen_prefix_test.cpp

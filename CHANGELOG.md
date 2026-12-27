@@ -20,16 +20,38 @@
 - NOTICE, wire 4, unreleased until now: an agreement's prepares, accepts, fetches and their answers may travel in any
   class, on the control lane only. An agreement read, `Registers::read` and `catch_up` take an optional class, control by default; votes,
   commits and sweeps stay control's.
+- FIX, a replica that missed a commit was left behind by the fast path. A node that changes the same names again and
+  again goes one round, on the base its last commit left; a replica that had missed one commit refused every such base
+  while the others committed without it, so it stayed at its old value, and its set one replica short, until something
+  else prepared those names. A replica that answers that it is behind now sends the next change of those names the full
+  way, which brings it up, and the one after is one round again. A replica that is merely down, or takes no votes,
+  costs nothing. Nothing committed was lost. Nothing in the API or on the wire changes.
 - The cluster contract's second version, as first headers: `dannan/cluster/` declares the founding and the list as
   values, the Cluster, Clock and Operator ports, decided registers with their reasons and marks, the transaction
   record, the hand-over of what a former member held, and the store port of the decided-space engine. A host can
   write its ports and fakes against them. Nothing in Dannan answers with them yet, and a name or a shape may still
   be corrected until the second version works. An addition: nothing that built before changes.
+- An admin page and its routes under a base of the operator's choosing (tir-admin's admin-base.md). Additions, each off
+  unless asked for: `admin::ApiOptions::base` puts every route, the OpenAPI document's paths and `admin::Common`'s module
+  under `/name/`, while `/health`, `/ready` and any route with `admin::RouteOptions::at_root` stay at the listener's root;
+  `http::StaticSiteOptions::page` (`http::SitePage`: `base`, `placeholder`, `reserved`, `missing`) answers one page for every
+  path under the base that no route takes, a dotted deep link included, with a 307 from the base without its last slash;
+  `http::Router::add_last` is the place it takes; `http::RouteOptions::accept` limits a route to requests that name its
+  media type, with `Vary: Accept` on every answer there; `dot_names`, on both `RouteOptions`, reads the names `~`, `~.` and
+  `~..` as the empty name, `.` and `..`. A base that is not one throws at the start. A site with `spa_fallback` and no
+  `page` is as before. See docs/guide/admin.md.
 - The admin kit guards a change of a merged object: `admin::Call::if_held(held)`, beside `if_match`. A request
   without `If-Held` goes on; one whose `If-Held` names another version than the node holds is answered 412
-  `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. A preflight's
+  `<service>.not_held`, and nothing is to be changed. The guard is one tag, compared whole. An `If-Match`
+  that names a tag is refused there, 400 `invalid`, with a message that names `If-Held`: a merged object cannot keep
+  what it asks. A preflight's
   `Access-Control-Allow-Headers` is now `Authorization, Content-Type, If-Match, If-Held`. An addition: nothing
   that built before changes.
+- The admin kit answers a merged write that fewer members hold than it sought: `admin::Call::respond_spread(status,
+  body, spread)`, with `admin::Spread{held, sought}`. The write succeeded; the answer says how far it has gone in the
+  header `Tir-Spread: held=<n>, sought=<m>`, which CORS exposes, and in a body field `"spread": {"held", "sought"}`.
+  A route that answers 204 answers 200 when short, since a 204 has no body. Held by all it sought, a write is
+  answered as before, with neither. An addition: a route that does not call it is unchanged but for the exposed header.
 - NOTICE, a source change, as the coordinating session ruled on Kvasir's finding: a booked wait can be taken back.
   A schedule returns the new `contract::Cancel` (`std::function<void()>`): `contract::Schedule` is now
   `std::function<contract::Cancel(std::chrono::milliseconds, std::function<void()>)>`, and
@@ -52,6 +74,39 @@
   The completion is posted while the `Agreement` is being destroyed and runs on the caller's executor, so it can
   run inside the owner's own teardown: whatever it touches (a captured reference, an object it writes) must
   outlive the `Agreement`. A test declares a callback's target before the node or fixture that owns the agreement.
+- Changed, as the coordinating session ruled on Dagda's finding: a node that lost its agreement state no longer
+  votes from nothing. Before, `Agreement::recover` that heard from no other node, or found no slot advert, took
+  the node for a cluster of one and finished, so a wiped node alone in its genesis set inside a larger cluster
+  voted from an empty store; and a node that kept its id and lost `state/agreement/roster` served the roster space
+  ready at once. Now a recovery that can ask no other node fails, naming why, and a cluster of one that lost its
+  store is founded again only by the explicit act: `Agreement::recover(..., RecoverOptions{.alone = true})`, which
+  a node makes when its operator sets the new `cluster.agree.recover_alone` (`NodeConfig::agreement_recover_alone`).
+  It is refused where the genesis set or a slot advert heard names another node, and the refusal names that node.
+  Used, it is logged at WARN naming the node and the operator's statement, and Status shows it
+  (`Diagnostics::recovered_alone`). A node marks `state/roster-kept`, durably, before its roster store's first
+  keep. With the mark present and the roster store empty, the node holds the roster space back (listed in
+  `Diagnostics::held_spaces`), recovers it, and only then votes. Its roster proposal stays advertised, so its peers
+  serve it the space, with the mark `dannan.roster.recovering` beside it while it recovers: the roster's founding
+  passes over a node so marked, naming it, and a marked node founds nothing. With no mark (a new id, an id made by `init-custody` before
+  its first start, a node upgraded from 0.15.0) an empty roster store votes at once, as before. The mark is a file
+  of its own because a 0.15.0 node reads `node-id` as the id alone, so a rollback still starts. Test setup: the
+  test `Recovery.AClusterOfOneRecoversAtOnce` now passes the option, and a new test beside it asserts the refusal
+  without it. New: `agree::RecoverOptions`, `agree::recovery_deadline(step)` (the deadline to give a recovery:
+  `recovery_wait`, then the step, so that none falls within the wait, where `recover` refuses it at once),
+  `FileStoreOptions::before_first_keep`, `identity::roster_kept` and `identity::mark_roster_kept`. See
+  docs/guide/founding.md, "Losing state, and recovering alone".
+- Fixed: a node whose state directory was put back from an older copy could vote with no memory in a space it had served
+  since the copy was made. The record of the spaces it has served did not name such a space, so the node took it for a
+  new one and voted in it from an empty store. The record now says, for good, that the node was restored
+  (`identity::ServedSpaces::restored`), and a space it does not name recovers from its peers before it is named and
+  votes. `ServedSpaces::adopting` takes the spaces that have recovered beside the sequence, and keeps only those names.
+- Fixed: a restored space could never finish its recovery through the served-spaces gate, whose deadline fell within the
+  wait `Agreement::recover` makes before it reads. The gate now gives `agree::recovery_deadline(deadline)`, so
+  `placement::ServedGatePorts::deadline` is the time for the reads alone.
+- Fixed: a node of two that lost its store can recover from its one peer. The catching-up read of
+  `Agreement::catch_up` and `Agreement::recover` counted the node that is catching up among those it needs, and that
+  node cannot answer, so with two nodes it never committed. It now asks the others alone and needs the set's size
+  less a majority, plus one, of them: enough to meet every majority. For an odd size that is the number it was.
 - Changed: `Identity::derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`, announced as
   going in 0.16.0, stay through 0.16.x, so a hosted store can still open state sealed under them until it has
   re-sealed. They are for reading existing state only.
@@ -121,12 +176,21 @@
   of each target, and a bad read inside a parser went unseen (found by reading, in Epona). Every Dannan target is now
   built with `-fsanitize=fuzzer-no-link,address,undefined` there, and the fuzz binaries link libFuzzer's main;
   `DANNAN_SANITIZE=thread` beside it is refused. The `Fuzz.*` smoke test was never affected. docs/building.md.
+- Added, the admin kit: administrators kept by the cluster ([docs/guide/admin.md](docs/guide/admin.md)), so that one added,
+  edited or removed on any node is so on all. `admin::UserStore` (`dannan/admin/user_store.h`) is the port they are read
+  and changed through: a service gives an adapter over a merged space of its own store, and Dannan stores nothing.
+  `admin::ClusterAdministrators` reads and watches it, judges it with the node's own `admin.users` and `admin.tokens`, and
+  is what `PasswordSignOn` and `TokenVerifier` read; `admin::AdministratorsRoutes` adds `/api/v1/administrators`, to list, add,
+  edit and remove, at `<service>:admin`. A removal is for good and stops every node's setting of that name or token. A
+  setting of a name the cluster does not have still signs in on its own node, and every node's list shows it, by an advert
+  (`dannan/admin/break_glass.h`). `ClusterAdministrators::seed` fills the space once after a founding. Off unless a root
+  builds them: nothing that built before changes.
 - Added, the admin kit: a password sign-on for a service's standalone admin page (`dannan/admin/sign_on.h`,
   [docs/guide/admin.md](docs/guide/admin.md)). `admin::PasswordSignOn` adds `POST /session` and `DELETE /session`:
   a username and a password, as `application/json` only, answered with a session token (`dss_` and 32 random bytes,
   of which the node keeps the SHA3-256) that the page sends as its bearer credential, and which the same object
   resolves as the Api's `Verifier`, with `acr` `urn:dannan:acr:password`. Users are configured under `admin.users`
-  with the password's Argon2id form (`admin::UserStore`, `admin::users_from`); `dannan-admin user <username>` makes
+  with the password's Argon2id form (`admin::ConfiguredUsers`, `admin::users_from`); `dannan-admin user <username>` makes
   the entry, reading the password from the terminal or one line of standard input, never an argument. Sessions are
   one node's memory and count on the `TimeSource`; a failed sign-on backs off by address (an IPv6 /64) and by
   username, refused with 429 before any hash; hashing runs on the executor given, bounded and queued, 503 past it.

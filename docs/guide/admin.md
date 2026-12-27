@@ -24,7 +24,7 @@ Before a handler runs, the kit:
 - runs the route's deadline: unanswered past it, 503 `timed_out`.
 
 Every answer, errors and streams included, carries `Vary: Origin` and the CORS fields for an
-allowed origin; every answer under `/api/v1/`, `/health` and `/ready` carries
+allowed origin; every answer under the base's `api/v1/`, `/health` and `/ready` carries
 `Cache-Control: no-store`. The core's own errors (400, 404, 405, 408, 413, 431, 500, 503) take the
 same shape through Api::error_body().
 
@@ -39,7 +39,13 @@ A change is guarded in one of two ways, by the kind of object it changes (the st
 data, whose change a cut-off node accepts, takes `if_held` with the version this node holds: a request
 without If-Held goes on, and one whose If-Held names another version is answered 412 `<service>.not_held`.
 If-Held is one tag, compared whole; it promises that this node held what the caller saw, never that nobody
-else changed it. A preflight allows Authorization, Content-Type, If-Match and If-Held.
+else changed it. An If-Match that names a tag there is 400 `invalid`, with a message that names If-Held: merged
+data cannot keep what it asks. A preflight allows Authorization, Content-Type, If-Match and If-Held.
+
+A merged write is made as soon as this node holds it, and may be held by fewer members than it sought. It is
+answered with dannan::admin::Call::respond_spread, which says so twice when it is short: the header
+`Tir-Spread: held=1, sought=3`, exposed through CORS, and `"spread": {"held": 1, "sought": 3}` in the body. The
+write succeeded all the same. Such an answer is never 204. Held by all it sought, it carries neither.
 
 The table is Tir Admin's whole: `internal` (500), `no_majority` (409: the change needs a majority this node does not
 reach, and was not made) and `short_of_majority` (503: it is kept by fewer members than it needs) beside the rest.
@@ -66,6 +72,27 @@ A list route answers pages (dannan::admin::ListSpec, ListSource, `page()`): `lim
 matches é and Σ matches ς, but ß does not match ss). `add_list` adds one in a line and carries its
 schema into the OpenAPI document. The ceiling bounds a page, never a list: a client pages to the
 end.
+
+## The base, and a page beside the routes
+
+`ApiOptions::base` says where the service's admin stands on its listener: `/`, or `/name/` with as many names as
+wanted, each of letters, digits, `.`, `_`, `~` and `-`. Anything else throws as the Api is made, so a service with a
+malformed base does not start. Every route is served under the base and the OpenAPI document names it there. A route
+with `RouteOptions::at_root` stays at the listener's root: `/health` and `/ready` always do, and a host sets it for its
+`/metrics`. The base is the operator's configuration, one for each listener, and is never read from a request.
+
+A path cannot carry an empty name, `.` or `..`: a client's URL parser takes them out. A route with
+`RouteOptions::dot_names` reads `~`, `~.` and `~..` as those three, and a name already of that form is sent with one
+more `~` before it. Every other name, `~bob` included, is itself.
+
+The page is a dannan::http::StaticSite with `StaticSiteOptions::page`, a dannan::http::SitePage with the same base. It
+takes the router's last place (`Router::add_last`), so it answers a GET under the base that no route takes, a deep link
+with a dot in it included. `placeholder` is replaced in the page by the base. A path whose first name is in `reserved`
+(`assets`, `api`, `.well-known`, the module's prefix) is a file or 404, never the page; `missing` answers that 404, and
+a host gives it one that calls `Api::refuse`, so it has the kit's error shape. The base without its last slash answers
+307 to the base, its query kept. A GET route that shares its path with a page is limited with
+`http::RouteOptions::accept`: it answers only a request that names one of its media types, a range such as `*/*` names
+none, and every answer at that path carries `Vary: Accept`.
 
 ## The fixed routes
 
@@ -143,7 +170,8 @@ A service's standalone admin page, served with no Lugh beside it, needs a person
 dannan::admin::PasswordSignOn (`dannan/admin/sign_on.h`) is the one password sign-on for it: a
 username and a password posted to one open route, answered with a session token the page then sends
 as its bearer credential. It is a Verifier, so the routes behind it are checked as any others are.
-Dannan keeps no user and has no write path: users are configured.
+The sign-on itself keeps no user and has no write path: users are configured, or are the cluster's
+("The cluster's administrators", below).
 
 ### Configuring a user
 
@@ -162,7 +190,7 @@ The entry holds the password's Argon2id form. **It is a secret**: whoever reads 
 against it at their own pace. Keep the configuration that holds it as you keep a key: mode 0600,
 out of version control, out of logs and bug reports. Dannan logs a user by name and never the form.
 
-The users come through a dannan::admin::UserStore, the root's adapter over the node's
+The users come through a dannan::admin::ConfiguredUsers, the root's adapter over the node's
 configuration (`users_from()` reads `admin.users`); `reload()` reads them again on the
 configuration reload. A reload ends the sessions of a user who is gone or whose stored form, scopes
 or subject changed, and keeps everyone else's. A list that cannot be read or is refused (a username
@@ -189,7 +217,7 @@ verifier that calls out, and one this node does not hold is 401 without anyone e
 Any other credential goes to the entries that own no prefix, in order: the first that resolves
 answers; if none does and one failed, the answer is 503, never 401.
 
-A manifest may tell the page where to sign on with the optional field `"password": "/session"`.
+A manifest may tell the page where to sign on with the optional field `"password": "session"`, relative to the base.
 The manifest is the service's own object, so the service adds the field.
 
 ### The route
@@ -305,3 +333,107 @@ Every bound is a field of dannan::admin::SignOnOptions, and none refuses what ca
 | `cost_floor` | 19456 KiB, 2 passes | below it, a stored form is warned of |
 | `stored_ceiling` | 2 GiB, 64 passes, 64 lanes | past it, a stored form is warned of at load; the PasswordHash refuses it |
 | `unknown_cost` | 65536 KiB, 3 passes, 1 lane | the cost an unknown username is checked at: set it to the cost the users' forms were made at, or timing tells a configured name from another |
+
+## The cluster's administrators
+
+Configured users and tokens are one node's: another node does not know them, and changing them means editing a
+file on each. A service that has a store of its own can keep its administrators there instead, added, edited and
+removed through any node. dannan::admin::ClusterAdministrators (`dannan/admin/cluster_administrators.h`) does this;
+a root that builds none has the configured ones alone, as before.
+
+Dannan stores none of them. The service gives a dannan::admin::UserStore, an adapter over a merged space it keeps for
+this alone, and the kit makes every key and reads every value. The adapter keeps four rules, stated in full in the
+header: a removal is final, otherwise the later write wins, a change is whole on every node, and nothing else is
+removed or expires there. The values hold passwords' stored forms, so that space is as secret as the configuration.
+
+### Who signs in
+
+A node judges the store's copy it holds together with its own `admin.users` and `admin.tokens`:
+
+- An administrator of the cluster signs in on every node that holds it, one that is cut off included.
+- A node's own setting signs in on that node only while the cluster has no administrator of that username or
+  token. This is break-glass: a way in kept on the machine itself. The log warns of each one that grants.
+- Removing an administrator is for good. It also stops every node's setting of that username or token, now and
+  after any later founding. The same person may be added again, as a new administrator, and then signs in by that record.
+- Two sides of a split may each add the same username. The one made first signs in; the other is `marked`,
+  and does not until an administrator removes one of them.
+- **Until the store has been read once after a start, nobody signs in**, the node's own settings included, since
+  one of them may have been stopped. After that a store that cannot be read leaves the last copy in force.
+
+A node that is cut off goes on admitting an administrator removed elsewhere until the removal reaches it. `behind` in
+the list says that its copy may not be the latest.
+
+Nothing refuses removing the last administrator, or oneself. A setting under a name that was never an administrator's is
+then the way back in.
+
+### The root
+
+    admin::ClusterAdministrators administrators({}, store, configured_users, configured_tokens, sha3_256, entropy, wall,
+                                                schedule, executor, context.logger("admin.administrators"));
+    admin::PasswordSignOn sign_on(options, administrators, argon2id, sha3_256, entropy, time, wall,
+                                  workers.get_executor(), context.logger("admin.sign-on"));
+    admin::TokenVerifier tokens(administrators, sha3_256);
+    // The verifier and the Api, as above.
+    admin::AdministratorsRoutes routes({}, api, administrators, [&] { return context.nodes().roster(); }, argon2id,
+                                       sha3_256, entropy, workers.get_executor(), context.logger("admin.administrators"));
+    administrators.start([&] {
+      sign_on.reload();
+      tokens.reload();
+      const auto advert = admin::break_glass_advert("lir");
+      if (auto told = admin::break_glass_told(administrators.now().in_force))
+        context.nodes().advertise(advert, std::move(*told));
+      else
+        context.nodes().withdraw(advert);
+    });
+
+The function given to `start` runs each time who signs in may have changed; it must not call `reload()` or `stop()` of the
+ClusterAdministrators. On a configuration reload the root calls `administrators.reload()`, and that runs it. The advert
+tells the other nodes which names this node's settings let in, never a secret, so that every node's list can show them.
+Stop the ClusterAdministrators before what that function touches is destroyed, and drain the hashing executor before the routes are.
+
+### The routes
+
+Every one asks for `<service>:admin`. The three that change something ask for step-up too when `acr_values` or `max_age`
+is set; a password session carries `urn:dannan:acr:password`, and a token never passes step-up.
+
+| Route | What it does |
+|---|---|
+| `GET /api/v1/administrators` | `items`, all of them; `read` and `behind`; `unreadable`, ids this version cannot read; `settings`, what became of this node's own; `break_glass`, the nodes whose settings let somebody in |
+| `POST /api/v1/administrators` | adds one: `kind` (`user` or `token`), `subject`, `scopes`, optionally `name`; a user has `username` and `password` too. 201; a token's text is in `token`, this once |
+| `GET /api/v1/administrators/{id}` | one, with its ETag |
+| `PATCH /api/v1/administrators/{id}` | any of `password`, `subject`, `name` (null for none) and `scopes`. A username or a token is not edited: add another and remove this one |
+| `DELETE /api/v1/administrators/{id}` | removes it for good; 204, and 204 again when asked again |
+
+An administrator is `id`, `kind`, `username` (null for a token), `subject`, `name`, `scopes`, `made_unix_ms`, `marked` and
+`etag`. No answer holds a stored form or a token's hash, and no error repeats what a password's field held.
+
+They are merged data: PATCH and DELETE take `If-Held` with an `etag`, and an answer held in fewer places than sought says
+so (`Tir-Spread`, above). A change is answered once this node has read it back and so signs in by it. When that read
+failed, the change is made all the same and the answer is its `id` and `"in_force_here": false`, with a new token's `token`.
+
+| Answer | When |
+|---|---|
+| 400 `invalid` | a body that cannot be an administrator or an edit, or a plain listener under `refuse_plain` |
+| 404 `not_found` | this node's copy does not have it, which is not to say that it was removed: look at `behind` |
+| 409 `duplicate` | an administrator of that username is known here |
+| 409 `<service>.unreadable` | a later version wrote the record: change it on a node that can read it |
+| 412 `<service>.not_held` | it stands at another version than `If-Held` names, or changed while this change was made: read it again |
+| 500 `internal` | the password could not be hashed; nothing was changed |
+| 503 `unavailable` | the store cannot be read or written now, or has not been read yet |
+| 503 `timed_out` | whether the change was made is not known; `evidence` has the `id` it would stand under |
+
+| Option | Default | What it sets |
+|---|---|---|
+| `cost` | 65536 KiB, 3 passes, 1 lane | what hashing a new password costs: keep it equal to the sign-on's `unknown_cost` |
+| `password_bytes` | 1024 | the longest password: keep it equal to the sign-on's |
+| `refuse_plain` | off | refuse an add or an edit over a listener without TLS; without it one that carries a secret is warned of. A removal carries none and is always taken |
+| `deadline` | 10 s | how long the store may take over a change |
+| `acr_values`, `max_age` | none | step-up for the three routes that change something |
+
+### The first ones
+
+After a founding the space is empty. `ClusterAdministrators::seed` fills it once: with the administrators of the state founded
+over, when there were any, or else from the settings of the node that ran the founding. After it, editing `admin.users`
+does not change an administrator the seed wrote: use the routes. The node that ran the founding calls it of itself, and
+never after a restore or when it has lost its stores, where an administrator removed long ago would come back; there
+an operator decides, on a node that has caught up. A seed cut short is gone on with by calling it again.
