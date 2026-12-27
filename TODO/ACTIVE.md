@@ -1787,6 +1787,9 @@ once they are on apt.
 
 ## Decisions
 
+- **`Budget::reserve()` has idle transfer buffers given back too, for loader and speculative work (2026-12-27, the coordinating session's).** In 0.16.0
+  with the ledger's mend. Reason: a host that never waits would be refused for as long as the pool is full. No refusal at start of a pool bound above
+  its class: the default bound would refuse every small node, and it does no harm once idle buffers give way.
 - **0.16.0 says why the memory ledger refused (2026-12-27, the coordinating session's).** A refusal at once for what a class could never hold has
   a reason of its own and a count; cancelled, deadline passed and stopped are counted apart. Reason: one counter mixes the three and none counts
   a refusal, so an operator cannot tell a full node from a wrong setting. No readable ceiling: `Budget::declare()` checks a host's unit at start.
