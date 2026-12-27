@@ -200,8 +200,9 @@ MayBegin ChainMember::paced() const {
   if (const MayBegin counted = can_count(); counted != MayBegin::now) return counted;
   if (_time.now() - _learnt_at < _reader.list().settings.heartbeat) return MayBegin::too_soon;
   const std::vector<NodeId> voters = voters_of(_reader.list());
-  const std::set<NodeId>& said = _acknowledged;
-  const bool enough = may_decide(voters, [this, &said](const NodeId& node) { return node == _self || said.contains(node); });
+  std::set<NodeId> said = _acknowledged;
+  said.insert(_self);
+  const bool enough = may_decide(voters, [&said](const NodeId& node) { return said.contains(node); });
   return enough ? MayBegin::now : MayBegin::not_acknowledged;
 }
 
