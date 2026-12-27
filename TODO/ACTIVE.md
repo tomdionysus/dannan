@@ -103,7 +103,9 @@ everything below.
   `NodeConfig::schedule` is empty on an ordinary node, and `open_chain` and `open_operator_desk` handed it on. WRITTEN, not committed
   (build/wt-chain): both are given `Node::after`; the three tests are mended in the tests (one change came while an unanswered
   question was still out; five changes alike in every byte are one record; a pair's first member decides alone, so three are
-  founded). The run is build/chain-mend-run.log. Standing down is begun, not built.
+  founded). The run is build/chain-mend-run.log. Standing down is WRITTEN with
+  its node wiring, 14 tests (`ClusterLeaving.*`), guide and break rounds le1 to le4; never built, not committed. No commit is
+  made in the old worktrees before they move to the rewritten history: each would have to be replayed.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
@@ -198,7 +200,7 @@ everything below.
   fi2, to1, nd1), not run. The guide (founding.md, "The cluster's list, and its operator"), the changelog and the upgrade note
   are written. NEXT, in order: read that build; every break round, under a claim of two cores, on tree wt-chain2, each round's
   red names against the ones it means; the docs target; the operator's `join`, standing down, and a memory-only node's lost
-  promises. Standing down is BEGUN at d9197291: `dannan/cluster/leaving.h` and `.cpp` (mark, `retired(stood_down)`,
+  promises. Standing down was begun at d9197291 (its rest is written, see Resume here): `dannan/cluster/leaving.h` and `.cpp` (mark, `retired(stood_down)`,
   the wait until a deciding half of those that stay holds the record). NOT built, not in CMakeLists.txt, not wired in
   node.cpp, no tests: write `cluster_leaving_test.cpp` in the shape of `cluster_silence_test.cpp`.
   The found act, joining, silence and operator route decisions are ALL ACCEPTED (the coordinating session, 2026-12-27),
