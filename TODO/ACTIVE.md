@@ -87,7 +87,7 @@ everything below.
      (build/users-suite.log, before the test-only c364d4b0). The branch lands whole, as Dagda's adapter comes after its step 7.
      Seen red: 89 of 91. The two left: `ATokensSeededKeyIsOfItsHash` (its round gave no result, to be run again), and
      `AChangeWaitingForItsReadIsAnsweredByAStop`, which did not test what it names; mended in c364d4b0, with a second case for
-     a change waiting behind a read in flight. NOT YET RUN: build/users8-run.sh (rounds a6, c6, c7, c8, the group green, the
+     a change waiting behind a read in flight. RUNNING since 02:13Z on build_b: build/users8-run.sh (rounds a6, c6, c7, c8, the group green, the
      `docs` target), when a core is free where that tree is. `AdminCluster.TheSignOnMayReadTheUsersWhileItIsTold` has a
      deadlock for its red. No test can see the kit wiping a request's body (api.cpp, `append_wiped`, `wipe`), nor covers the
      IPv4-mapped loopback in `plain()`: a reading is their check. Next: develop as one squash, then Dagda and the
@@ -1797,11 +1797,15 @@ once they are on apt.
     directory, mode 0600. Both are of the Suite's identity algorithm (ML-DSA-65 as shipped), not Ed25519 as the design's 3.12
     says: one path, and post-quantum is not weakened for brevity. The design's words are corrected with this. Either way the
     operator is whoever can read the node's key.
-  - Still to be written, as decided 2026-12-27: `cluster/operator_route.{h,cpp}`, the HTTP adapter (a GET gives the challenge, a POST
-    runs an act; the bodies are the desk's wire forms, and every answer the desk gives goes out as 200, since its fault is
-    inside what is signed); `cluster/operator_caller.{h,cpp}`, `cluster::Operator` over `http::Requester`, with the wire forms of
-    `Found` and `Acted`. The caller believes no answer whose signature does not verify: once an act was sent, that is `timed_out`
-    (its end is not known), never a refusal. Reason: a process that took the port must not be able to say "nothing happened".
+  - Written, uncompiled and untested (2026-12-27): `cluster/operator_acts` (the acts' names and wire forms), `cluster/operator_route` (a
+    GET gives the challenge, a POST runs an act; the bodies are the desk's wire forms, and every answer the desk gives goes out as
+    200, since its fault is inside what is signed), `cluster/operator_caller` (`cluster::Operator` over `http::Requester`). The
+    caller believes no answer whose signature does not verify: once an act was sent, that is `timed_out` (its end is not known),
+    never a refusal. Reason: a process that took the port must not be able to say "nothing happened".
+  - Next: their tests (codecs' round trips and bad bytes; the caller against the desk through a fake `Requester`, each tampering;
+    one exchange over a real server and client), then in `node.cpp` the loopback server, `cluster/operator-port`, the fallback key
+    file (0600), `found-here` registered (its act given a little less than the deadline, so its own word comes before the desk's),
+    then `join`, the tool, docs and CHANGELOG.
   - Dannan's own acts and the hosts' are registered alike; `acts` lists them, to the operator only. Those acts of
     `cluster::Operator` that later steps build answer `not_found` by name until then; no release falls between.
 - **The founding at each start, for a kind that keeps nothing on disk (2026-12-27, this session's; written).** R27's
