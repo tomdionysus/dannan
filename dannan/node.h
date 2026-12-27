@@ -444,6 +444,10 @@ class DANNAN_API Node final : public Context {
 
   /// The roster beneath the Context, for a hosted system's facade.
   membership::Membership& membership() noexcept { return _members; }
+  /// The act that founds a cluster with this node alone in it (the cluster design, 4.4).
+  const cluster::FoundAct& found_act() const noexcept { return *_found_act; }
+  /// The list as this node holds it, and the chain it is read from.
+  std::shared_ptr<const cluster::ChainView> chain_view() const { return _chain_member->view(); }
   /// Every member of the agreed roster with its vote (0.16.0, for the admin kit's members list): an
   /// operator's stand-down, a member's own word that it is leaving, and this node's drain or stop at
   /// once, as partition() reads it. A member silent past NodeConfig::silent_vote_timeout keeps its vote

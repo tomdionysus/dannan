@@ -1,0 +1,76 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// The list of the cluster (TODO/2026-12-26-cluster-design.md, 4.1 and 4.4), on whole nodes.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <memory>
+#include <optional>
+
+#include "dannan/cluster/cluster.h"
+#include "dannan/identity/node_id.h"
+#include "dannan/test/fixtures/sim/nodes.h"
+
+namespace dannan::test::sim {
+namespace {
+
+using namespace std::chrono_literals;
+using cluster::FoundResult;
+using Answer = contract::Outcome<cluster::Found>;
+
+constexpr uint64_t steps = 4'000'000;
+
+bool lists(Node& node, const identity::NodeId& id) {
+  const auto roster = node.context().nodes().active();
+  return std::any_of(roster.begin(), roster.end(), [&](const membership::NodeRecord& record) { return record.id == id; });
+}
+
+Answer found_here(World& world, SimNodes& nodes, size_t i) {
+  const auto came = std::make_shared<std::optional<Answer>>();
+  nodes.node(i).found_act().run(10000ms, world.io.get_executor(), [came](Answer answer) { *came = std::move(answer); });
+  EXPECT_TRUE(world.run_until([&] { return came->has_value(); }, steps));
+  return came->value_or(Answer{});
+}
+
+TEST(SimClusterList, ANodeFoundsAloneAndKeepsItsListOverARestart) {
+  World world(2701);
+  SimNodes nodes(world, 1, {}, 0, 0, false);
+  nodes.start_all();
+  EXPECT_EQ(nodes.node(0).chain_view()->version, 0u) << "it never founds by itself";
+  const Answer answer = found_here(world, nodes, 0);
+  ASSERT_TRUE(answer.ok()) << answer.message;
+  EXPECT_EQ(answer.value.result, FoundResult::founded);
+  const cluster::List list = nodes.node(0).chain_view()->list;
+  ASSERT_EQ(list.members.size(), 1u);
+  EXPECT_EQ(list.members[0].node, nodes.id(0));
+
+  nodes.restart(0);
+  EXPECT_EQ(nodes.node(0).chain_view()->version, 1u);
+  EXPECT_EQ(nodes.node(0).chain_view()->list.founding, list.founding);
+  const Answer again = found_here(world, nodes, 0);
+  EXPECT_EQ(again.value.result, FoundResult::already_founded);
+  EXPECT_EQ(again.value.founding, list.founding);
+}
+
+TEST(SimClusterList, ANodeBesideAFoundedOneIsToldToJoinIt) {
+  World world(2702);
+  SimNodes nodes(world, 2, {}, 0, 0, false);
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(1), nodes.id(0)); }, steps));
+  ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
+  const Answer other = found_here(world, nodes, 1);
+  EXPECT_EQ(other.fault, contract::Fault::refused);
+  EXPECT_EQ(other.value.refusal.reason, cluster::Reason::already_founded);
+  EXPECT_EQ(other.value.refusal.names, identity::to_string(nodes.id(0)));
+  EXPECT_EQ(nodes.node(1).chain_view()->version, 0u);
+}
+
+}  // namespace
+}  // namespace dannan::test::sim
