@@ -23,6 +23,10 @@
 #include <vector>
 
 #include "dannan/agree/registers.h"
+#include "dannan/cluster/chain_driver.h"
+#include "dannan/cluster/chain_log.h"
+#include "dannan/cluster/chain_member.h"
+#include "dannan/cluster/found_act.h"
 #include "dannan/context.h"
 #include "dannan/crypto/suite.h"
 #include "dannan/export.h"
@@ -607,6 +611,8 @@ class DANNAN_API Node final : public Context {
   void wake_loops();
   // stop()'s first act: dannan.leaving set and pushed, waited for at most leave_notice.
   void say_leaving();
+  /// Opens the list's chain and builds what moves it (the constructor's, once).
+  void open_chain(const agree::Agreement::Call& call);
   void advertise(const reach::PublicConnectivityStatus& status);
   void refresh_public_connectivity(bool probe, bool force_probe, boost::asio::any_io_executor executor,
                                    std::function<void(std::optional<reach::PublicConnectivityStatus>)> done);
@@ -736,6 +742,12 @@ class DANNAN_API Node final : public Context {
   std::unique_ptr<agree::Agreement> _agreement;
   // Founding: declared after the agreement it adopts into, so it goes first.
   std::unique_ptr<agree::Founding> _founding;
+  // The list's chain (the cluster design, 4.1): its file, this node's part in it, what moves it, and
+  // the act that founds it, each after the one it uses.
+  std::unique_ptr<cluster::ChainLog> _chain_log;
+  std::unique_ptr<cluster::ChainMember> _chain_member;
+  std::unique_ptr<cluster::ChainDriver> _chain_driver;
+  std::unique_ptr<cluster::FoundAct> _found_act;
   // The roster space's facade and keeper (0.16.0, the placement paper, part 1), after the agreement they write through.
   std::unique_ptr<agree::Registers> _roster_registers;
   std::unique_ptr<placement::RosterKeeper> _roster_keeper;

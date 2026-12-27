@@ -68,7 +68,7 @@ class DANNAN_API ChainDriver {
   struct Ports {
     boost::asio::any_io_executor executor;
     NodeId self;
-    /// Outlives the driver, and is used by no other while it runs.
+    /// Outlives the driver, and is changed by no other while it runs; its view is anyone's to read.
     ChainMember* member = nullptr;
     contract::Schedule schedule;
     Call call;
