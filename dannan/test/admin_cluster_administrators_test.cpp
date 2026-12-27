@@ -494,6 +494,8 @@ TEST_F(AdminCluster, AChangeIsAnsweredThoughItIsDestroyedMeanwhile) {
 
 TEST_F(AdminCluster, AChangeWaitingForItsReadIsAnsweredByAStop) {
   start();
+  // Not told of the change, so that the one read is the change's own, and it waits on that read.
+  store.quiet = true;
   std::optional<Changed> out;
   node->add(user("alice"), 1s, io.get_executor(), [&](Changed came) { out = std::move(came); });
   // Up to the read that follows the change, and no further.
@@ -508,6 +510,28 @@ TEST_F(AdminCluster, AChangeWaitingForItsReadIsAnsweredByAStop) {
   run();
   ASSERT_TRUE(out);
   EXPECT_TRUE(out->ok());
+}
+
+TEST_F(AdminCluster, AChangeWaitingForTheReadAfterOneInFlightIsAnsweredByAStop) {
+  start();
+  std::optional<Changed> out;
+  node->add(user("alice"), 1s, io.get_executor(), [&](Changed came) { out = std::move(came); });
+  // The store's word of the change is told first, and begins a read that may be too early for it.
+  const int before = store.reads;
+  io.restart();
+  while (store.reads == before && io.poll_one() > 0) {
+  }
+  ASSERT_EQ(store.reads, before + 1);
+  // Then the change is answered, and waits for the read after that one.
+  ASSERT_EQ(io.poll_one(), 1u);
+  ASSERT_EQ(store.reads, before + 1);
+  ASSERT_FALSE(out);
+  node->stop();
+  EXPECT_FALSE(out) << "answered inline";
+  run();
+  ASSERT_TRUE(out);
+  EXPECT_TRUE(out->ok());
+  EXPECT_FALSE(out->value.in_force_here);
 }
 
 TEST_F(AdminCluster, NothingIsToldOrReadAfterAStop) {
