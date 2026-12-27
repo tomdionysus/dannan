@@ -45,7 +45,9 @@ everything below.
   release with the whole line, and that release waits for the reserved shares, (g5). So nothing here goes out early.
 - **The order, accepted by the coordinating session:**
   1. Step 1, the deciding half (feature/deciding-half): its two breaks and the recovery rule's break were red where meant
-     (4b has the rule); named run 32 of 32. RUNNING: its whole suite (build/decidingall-suite.log). It does not land before the
+     (4b has the rule); named run 32 of 32. Its whole suite: 3302 passed, 1 failed (build/decidingall-suite.log), the fast path's
+     red test, whose mend (c) that branch lacked. Develop is merged in since (d007122c, pushed), and the whole suite is QUEUED on it
+     (build/deciding-run.sh, claim deciding3, build/deciding3-suite.log). It does not land before the
      founding that keeps older nodes out (item 6).
   2. (g6), the slow heal after a short split: the cause is the simulated network, not the library (two runs changing the
      fixture alone decided it: build/g6-flip-a.log red, g6-flip-b.log green, heals in 567 to 594 ms at ten seeds). A silent
@@ -121,9 +123,9 @@ everything below.
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Pushes:** all done (COMPLETED.md). Open, the maintainer's call: whether to delete the nine older versions that are only
   on the forge, beside their `<name>-local-20261226` copies.
-- **A replica the fast path left behind:** LANDED on develop, 665f64b3 (COMPLETED.md). Owed: develop merged into
-  feature/deciding-half, whose own version of `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` has a case for
-  two replicas: keep both cases. Not before its whole suite ends (build/decidingall-suite.log). The rest of step 1's
+- **A replica the fast path left behind:** LANDED on develop, 665f64b3 (COMPLETED.md). Merged into
+  feature/deciding-half (d007122c), where the test now runs forty seeds, half with two replicas and half with three; its run
+  there is the queued suite above. The rest of step 1's
   mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
 - **FAULT FOUND BY READING 2026-12-27, unreleased (the served-spaces gate is 0.16.0's), on develop too:** a restored
   node's space served after the gate has adopted the agreed sequence votes without recovering.
@@ -219,7 +221,8 @@ everything below.
   `state/cluster/chain`, driver, both messages served, the act), which is written with two whole-node tests
   (`SimClusterList.*`, in the queued run); the act's operator's route;
   see the joining build and its tests red by breaks (the act's `joining` port is the joiner's now, so a route may call the act);
-  silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27).
+  silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27; NEXT, its design in Decisions, no code yet).
+  Building: the list's chain with all of this (build/chain-run.sh, build/named-chain2.log).
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **Next, in order:** the model, contract 2 and step 1, as above; `UserStore`'s extension, whose docs say that a
@@ -1968,6 +1971,12 @@ once they are on apt.
 
 ## Decisions
 
+- **The founding at each start, for a kind that keeps nothing on disk (2026-12-27, this session's; NOT WRITTEN).** R27's
+  flag is a setting of the node, `NodeConfig::found_at_each_start`, off unless asked for, which its host's start command sets.
+  With any seed peer configured the start is refused, `std::invalid_argument`. At the end of `Node::start` it runs the same found
+  act, so every refusal of that act stands (a founded peer in reach, stores held), logged with the peer or the stores named;
+  "already founded" is no fault. No second founding path. Still owed for that kind: a node back under its old id gives no vote
+  until a new incarnation of it is decided without it (the design, 4.4).
 - **Marking silent, returning and retiring (2026-12-27, this session's, for the coordinating session's review; WRITTEN with 21 tests, never compiled).**
   The design's 4.5, steps 1 to 3. Files `dannan/cluster/silence.{h,cpp}`, tests `cluster_silence_test.cpp`, class `SilenceWatch`,
   built in `Node::open_chain` beside the joiner, started after the driver and stopped before it.
