@@ -201,13 +201,16 @@ everything below.
   completes a step left half done; a vote its disk would not keep is not given) is written with its tests (ad5d4172).
   `dannan/cluster/chain_wire.h` (a step's ask, and the question each member asks every other at a heartbeat, with their
   answers; message numbers 39, 40, 125 and 126) is written with its tests, and the member asks, answers and hears that
-  question. The tree of 45ba6185 is built and its named tests passed, 23 of 23 (build/named-chain.log); what came after it, to the branch's tip e34aec07, is not compiled. The tests were written with the code, so each rule is still to be
+  question. The tree of 45ba6185 is built and its named tests passed, 23 of 23 (build/named-chain.log); what came after it, to the branch's tip 20e1b711, is not compiled. The tests were written with the code, so each rule is still to be
   seen red by a broken version. Record 1 does not yet carry a system's catalogue, fixed domains and object
   classes (step 6), nor carried holds and the kind and rule of each old space (step 9); they go in before any release.
   The driver
   (`dannan/cluster/chain_driver.h`) is written with its tests, not built: the heartbeat's questions, asking back, the
-  attempts with their deadline and waits, finishing a step left half done, fetching. Next, in order: build and red
-  proofs; serving both messages in the node; the found act and its operator's route; joining; silent, returned and retired.
+  attempts with their deadline and waits, finishing a step left half done, fetching. Added 2026-12-27, not built: the
+  driver's `found` and `foundings`, a look once a round while no list is held (it was every millisecond, found by
+  reading), and the found act (`dannan/cluster/found_act.h`, tests in `cluster_found_act_test.cpp`). Next, in order:
+  build and red proofs, the idle driver's first; serving both messages in the node; the act's operator's route and node
+  wiring; joining; silent, returned and retired; the memory-only founding at each start (R27).
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **Next, in order:** the model, contract 2 and step 1, as above; `UserStore`'s extension, whose docs say that a
@@ -1955,6 +1958,16 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **How the found act answers (2026-12-27, this session's, writing it; for the coordinating session's review):**
+  - A silent configured peer counts as not in reach and does not stop the act; a peer that holds any founding does, and is
+    named. Reason: a first node is founded before its peers are up.
+  - A deadline that passes while peers are asked answers `unavailable` and the act then never writes; once the record is
+    handed over it answers `timed_out` with `not_known`. Reason: the operator must know whether the node may be founded.
+  - A disk that fails to keep the record is `not_known` too: the record may be there after a restart.
+  - The record goes in through the driver's strand, not the member alone. Reason: the driver's view would otherwise be stale,
+    and two acts at once are put in order there.
+  - A node its list does not show is told `joined`, not `founded`: a setup step goes on only where this node founded.
 
 - **`no_space_named`, a new refusal reason, Dagda's half alone (2026-12-27, asked by Dagda):** last in `dannan/cluster/reason.h`. Reason:
   the coordinating session ruled that an object put which neither names the heads space it is for nor says that it is kept for the
