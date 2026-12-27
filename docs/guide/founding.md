@@ -116,7 +116,7 @@ votes at once. A node that crashed after the mark and before its first vote reco
 A recovery that can ask no other node fails, naming why: a node that lost its state cannot know by itself that it
 is alone, since another node may hold what it promised. A cluster of one that lost its roster store is founded
 again only by an explicit act: `Agreement::recover(..., RecoverOptions{.alone = true})`, which a node makes when its
-operator sets `cluster.agree.recover_alone` ([configuration](../config.md)). It is the operator's statement that no
+operator sets `cluster.agree.recover_alone` (docs/config.md). It is the operator's statement that no
 other node can have counted this node's promises. It is refused where the genesis set or a slot advert heard names
 another node, and the refusal names that node. Used, it is logged at WARN naming the node and the statement, and
 Status shows it (`Diagnostics::recovered_alone`). It is never a default: before 0.16.0 a recovery that heard from
