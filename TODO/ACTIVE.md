@@ -95,7 +95,12 @@ everything below.
     still ran. It now counts only the two stopped.
   Joined with step 1 and develop, docs target green, and four compiler warnings in its tests mended (a8aca699, pushed; none of it
   joined with the reserved shares yet). Its whole suite is running (build/chain-whole-run.log,
-  remote tree wt-chain3). NEXT, in order: read it and mend; build/chain-breaks.sh, no round of which has run, though every pattern matches the code
+  remote tree wt-chain3), three red so far.
+  Two were faults in the tests (`ClusterChainMember.ARetiredNodeAndOneThatCannotReadTheListBeginNothing`,
+  `ClusterJoin.WhereAnotherMachineTookItsSeatItAsksNoMoreAndSaysSoOnce`). One was a fault in the code: a member that answers but may
+  not vote (its disk lost the chain) counted towards a deciding half, so a change ended `timed_out`, not `no_majority`, and the first of
+  two that lost its disk never said why it was not taken back. Mended in the chain driver with a test of its own, all three NOT RUN
+  since. NEXT, in order: read it and mend; build/chain-breaks.sh, no round of which has run, though every pattern matches the code
   (build/breaks-check.py asks that; ma1 to ma14 are the
   lost disk's); the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
   `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's
@@ -104,8 +109,10 @@ everything below.
   its reason changes, and names the unfounded state (`Shared::unserved`), with tests of its own; so feature/unfounded-quiet is
   superseded and not merged (it stays on GitHub: no remote branch is deleted without the maintainer's yes). What is left of it, the
   founding guide's paragraphs (what an unfounded node logs; two cut sides can each be founded) and a test, is with (c1) on
-  feature/acceptor-clock (692c3e4d, pushed). Named tests 72 of 73, docs target green; the one red was that new test, which asked
+  feature/acceptor-clock (pushed). Named tests 72 of 73, docs target green; the one red was that new test, which asked
   a simulated node, and that starts no roster driver. It asks a real node now (`Node.AnUnfoundedNodeSaysWhyItsRosterWaits`), NOT RUN.
+  The refusal is reworded at the coordinating session's asking, "the space is not yet founded: its replica set has no member, so no node
+  serves slot N" (c1f09ed2): the old words read as a comparison and left it open whether the space was founded.
   NEXT: that test (remote tree wt-c1), two squashes, their two hosts told through the coordinating session.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
