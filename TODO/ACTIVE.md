@@ -85,6 +85,11 @@ everything below.
   (Decisions): a reason and a count for that refusal, and a wait's three ends counted apart. For the hosts' relay when built. (2) NOT A HOLE: a cancel wakes the wait already (set the flag, then `Budget::wake()`), and it counts once;
   a host checks its largest unit at start with `Budget::declare()`. Dagda never called wake() and mends that itself; the cause of its
   300 s read is open until it sends that node's extent size, capacity and reserves.
+- **Idle transfer buffers and the forge's 300 s reads (2026-12-27):** in 0.14.2 the pool's idle buffers are ordinary speculative bytes, bound 256 MiB,
+  so on a node whose speculative share is 64 MiB they keep a 16 MiB read out until its deadline. By the code and Dagda's sizes; not reproduced, and
+  the holder not read on the node. ALREADY MENDED on develop (d1c79a57): shed for a waiter of any class. Left, with the ledger's mend: a case with
+  those figures; and `Budget::reserve()`, which never waits, sheds nothing and so is refused for as long as the pool is full (proposed for loader and
+  speculative, red first). Advised against, the coordinating session to answer: refusing at start a pool bound above its class.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), now in the text of
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop as said at the top.
