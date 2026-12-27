@@ -206,9 +206,12 @@ everything below.
   (`SimClusterList.*`, in the queued run); the act's operator's route;
   see the joining build and its tests red by breaks (the act's `joining` port is the joiner's now, so a route may call the act);
   silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27): WRITTEN, 49ad89fe, three tests, not yet compiled.
-  IN HAND: the operator's loopback route (Decisions). Everything but the node's part is written with its tests (`OperatorDesk`,
-  `operator_acts`, `operator_route`, `operator_caller`; feature/list-chain 2dca6309), only the desk being in the RUNNING build
-  (build/chain-run.sh, build/named-chain2.log). Still to write: the wiring in node.cpp, the operator's `join`, the tool, docs, CHANGELOG.
+  IN HAND: the operator's loopback route (Decisions). Written with its tests, and the node opens it (feature/list-chain 28224a2d;
+  `node_operator_test.cpp`, suite `NodeOperator.*`: a real node founded over its loopback port by whoever reads its key); of these
+  only the desk is in the RUNNING build (build/chain-run.sh, build/named-chain2.log). Next, in order: the library's reading of
+  the key and port from a state directory (one place for the file names, used by the node, the tool and a host's command); the
+  tool `dannan-operator` (acts, found-here, run a host's act) with its man page; the operator's `join`; the guide; CHANGELOG;
+  then the build, and break rounds for the route's files added to build/chain-breaks.sh.
   The found act, joining, silence and operator route decisions are ALL ACCEPTED (the coordinating session, 2026-12-27),
   with these conditions, OWED before step 2 lands:
   - the two tests asked for are written, each to be seen red: `ClusterFoundAct.WhereTheTimePassesWhilePeersAreAskedNothingIsFounded`
@@ -1801,12 +1804,14 @@ once they are on apt.
   - Next: in `node.cpp` the loopback server, `cluster/operator-port`, the fallback key
     file (0600), `found-here` registered (its act given a little less than the deadline, so its own word comes before the desk's),
     then `join`, the tool, docs and CHANGELOG.
-  - The node's part, as decided 2026-12-27, to be written in `node.cpp` beside `open_chain`: the desk is made in every node, but the
+  - The node's part (2026-12-27, written in `node.cpp`: `open_operator_desk`, `serve_operator`; not compiled): the desk is made in every node, but the
     server, its listener (127.0.0.1, port 0) and the port file only where `NodeConfig::schedule` is unset, since a simulated node
     opens no socket; the server starts at the end of `start()`, after the joiner and the silence watch, and stops first in
     `stop()`, before what its acts use. The key is the custody's where there is one, else `cluster/operator-key` (PKCS#8, 0600),
     made once with `durable_create_file` and kept. Reason: a node without custody has no key on disk that an operator could
     prove itself with, and the same check then serves both.
+  - The tool is a command of its own, `dannan-operator`, in dannan-tools. Reason: `dannan-admin` makes lines for a node's
+    configuration and `dannan-custody` works on a stopped node; this one alone speaks to a running node.
   - Dannan's own acts and the hosts' are registered alike; `acts` lists them, to the operator only. Those acts of
     `cluster::Operator` that later steps build answer `not_found` by name until then; no release falls between.
 - **The founding at each start, for a kind that keeps nothing on disk (2026-12-27, this session's; written).** R27's
