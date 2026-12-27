@@ -100,12 +100,13 @@ everything below.
   node's space served after the gate has adopted the agreed sequence votes without recovering.
   `ServedGate::Shared::adopt_if_recovered()` (dannan/placement/served_gate.cpp) waits only for the spaces registered by then;
   after it `wrap()` goes straight to `advance()`, and a space the record lacks is taken for new. A restart keeps the fault.
-  Three red tests WRITTEN, not built, on feature/served-recover-deadline (0486b06e), beside (s1):
-  `ServedGate.ASpaceServedAfterTheRestoreWasTakenBackRecoversBeforeItVotes`, `.ARestartDoesNotForgetWhichSpacesTheRestoreLeftBehind`,
-  `.ASpaceTheRestoredRecordLacksIsNotTakenForANewOne`. MEND WRITTEN there (ACCEPTED by the coordinating session, red first;
-  decision under Decisions). RUNNING since 02:07Z: build/served-run.sh, seven breaks then green (build/served-break-*.log, served-green.log).
-  NEXT: whole suite, one squash. Hosted CI on 5c3ff092 was red in its docs job alone (a link in founding.md), mended in 922f97b7;
-  tell the coordinating session how that run ends. The docs target (build/docs-on.sh) runs before any landing that touches docs.
+  Mend and (s1) WRITTEN on feature/served-recover-deadline (cd8e847e, pushed; accepted by the coordinating session; under
+  Decisions). Its seven break rounds are all red where meant (build/served-break-*.log). Unbroken, 148 of 149 PASSED; the one,
+  `Node.ARestoreRecoversASpaceItsRecordNamesFromItsPeer`, was the test's own fault: neither node advertised the space's
+  capability, so the peer refused to serve its names. Mended, and it PASSED on 2026-12-27 (build/served2.log). The changelog
+  is written. NEXT: the docs target (build/docs-on.sh) again, for a new sentence in founding.md; the whole suite; one squash.
+  Hosted CI on 5c3ff092 ended with its docs job alone red (a link in founding.md), mended in 922f97b7; the run on 13fc7162,
+  which holds the mend, is being followed.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
@@ -192,12 +193,12 @@ everything below.
   (`SimClusterList.*`, in the queued run); the act's operator's route;
   see the joining build and its tests red by breaks (the act's `joining` port is the joiner's now, so a route may call the act);
   silent, returned and retired (written, never compiled; its design in Decisions, 2026-12-27); the memory-only founding at each start (R27): WRITTEN, 49ad89fe, three tests, not yet compiled.
-  WRITTEN too, BUILDING since 02:45Z (feature/list-chain 65efdb40, pushed; build/chain-run.sh, build/named-chain3.log): the
-  operator's route and its opening by the node, the reading of its key and port from a state directory (`operator_files`),
-  the tool `dannan-operator` (found-here, acts, run) with its man page and tests, and the mends of nine compile faults that
-  stopped the build before it, all in the test files. NEXT, in order: read that build; break rounds for the route's files,
-  `operator_files` and the tool added to build/chain-breaks.sh, then all its rounds; the guide (the operator is whoever can
-  read the key); CHANGELOG; the operator's `join`.
+  WRITTEN too (feature/list-chain ebe42dd8, pushed): the operator's route and its opening by the node, the reading of its key
+  and port from a state directory (`operator_files`), and the tool `dannan-operator` (found-here, acts, run) with its man page
+  and tests. The third build failed in one file, operator_caller.cpp: its alias `Came` met the list's enum of that name;
+  mended. BUILDING since 02:42Z: build/chain4-run.sh, build/named-chain4.log. NEXT, in order: read that build; break rounds for
+  the route's files, `operator_files`, the tool and the node's wiring added to build/chain-breaks.sh, then all its rounds; the
+  guide (the operator is whoever can read the key); CHANGELOG; the operator's `join`.
   The found act, joining, silence and operator route decisions are ALL ACCEPTED (the coordinating session, 2026-12-27),
   with these conditions, OWED before step 2 lands:
   - the two tests asked for are written, each to be seen red: `ClusterFoundAct.WhereTheTimePassesWhilePeersAreAskedNothingIsFounded`
