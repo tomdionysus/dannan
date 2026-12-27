@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The history rewritten, on GitHub (2026-12-27)
+
+The maintainer's order: machine names, private addresses and user paths taken out of `TODO/ACTIVE.md` in every commit and
+out of one commit message; the commit addresses were right already. 131 branches and 4 tags moved (0.14.0, 0.14.1, 0.14.2, 0.15.0), 26 branches and 35 tags did not; 3192
+commits before and after; nothing deleted. GitHub matches the rewritten copy ref for ref. Gate, from the rewritten tree before the push:
+whole suite 3338 of 3338, docs target green. NOT reached: GitHub's own refs of two closed pull requests. The forge waits for the
+coordinating session's word.
+
+## A space served after the gate adopted the agreed sequence recovers (2026-12-27)
+
+One squash onto develop, dec2e328, from feature/served-recover-deadline (d044b458). Its message holds the invariant; (s1), recovery's own
+deadline, is in it. Gate: every break red where meant, whole suite 3347 of 3347, docs target green, on the same code.
+
 ## `no_space_named`, a new refusal reason (2026-12-27)
 
 Asked by Dagda, 130851d2 on develop: an object put that names neither its heads space nor grace only is refused by this name, the

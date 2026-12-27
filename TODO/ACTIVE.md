@@ -36,14 +36,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-- **History rewrite, GRANTED by the maintainer (2026-12-27; under Decisions): rewritten in a mirror clone.** 131 branches
-  and the tags 0.14.0, 0.14.1, 0.14.2 and 0.15.0 move; the 35 tags to 0.13.1 keep their ids. Only this file differed, and
-  one commit message. Commit emails were right already. A scan of every branch, tag and message is at zero. Left on purpose:
-  generic private addresses in tests and the reach lab. Two closed dependabot requests still reach old commits on GitHub,
-  which no push can change: the maintainer's to settle. Order: the whole suite from the rewritten tree; the push to GitHub
-  only, `--force-with-lease` per ref; ls-remote compared; the worktrees moved; the report. The forge gets nothing of this
-  repository until the coordinating session says its new version is in. Commit ids quoted in TODO are the new ones.
-  Dagda's history was rewritten too: any of its commit ids quoted here is old, and a new one is asked of it.
+- **History rewrite: DONE on GitHub (COMPLETED.md).** The forge gets nothing of this repository until the coordinating session gives
+  the word. Two closed pull requests still reach old commits on GitHub, which no push can change: the maintainer's to settle. Commit
+  ids quoted in TODO are the new ones. Dagda's history was rewritten too: any of its commit ids quoted here is old.
 **THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
 exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
 everything below.
@@ -55,9 +50,9 @@ everything below.
   1. Step 1, the deciding half (feature/deciding-half): joined with (p1) in 15b6537d, 3358 PASSED and one failed,
      `Node.AKeptIdThatLostItsRosterDirectoryRecoversFromItsPeer`. CAUSE: the test's ids are random, and where the node that
      lost its directory is the first of the two, the new rule rightly refuses its recovery from its peer. The mend is in the
-     test (build/wt-deciding, not committed): the order is fixed, and `Node.TheFirstOfTwoThatLostItsRosterDirectoryIsHeldBackAndSaysWhy`
+     test (build/wt-deciding, 1b57355b): the order is fixed, and `Node.TheFirstOfTwoThatLostItsRosterDirectoryIsHeldBackAndSaysWhy`
      is the other order. Both orders green, 15 of 15 (build/roster-order-run.log); with the wrong order
-     forced that test alone fails, 14 of 15 (roster-order-break.log). NEXT: committed once the worktrees are moved. Its breaks are red where meant (eight). It lands only after the founding that keeps
+     forced that test alone fails, 14 of 15 (roster-order-break.log). Its breaks are red where meant (eight). It lands only after the founding that keeps
      older nodes out (item 6).
   2. (g6), the slow heal after a short split: LANDED, d812f818 (COMPLETED.md); Ilmarinen told the cause.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, 52085748 and 0650a806, with their gate
@@ -92,18 +87,13 @@ everything below.
   feature/deciding-half (de9c4e1c), where the test now runs forty seeds, half with two replicas and half with three; its run
   there is the running suite above. The rest of step 1's
   mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
-- **Fault found by reading 2026-12-27, unreleased, on develop too:** a space served after the gate has adopted the agreed
-  sequence votes without recovering. The mend and (s1) are on feature/served-recover-deadline (d044b458): breaks red, whole
-  suite 3347 of 3347, docs target green. NEXT: one squash onto develop, after the rewrite is pushed.
 - **Hosted CI:** green on 130851d2.
-- **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole, not committed:** the chain, the found act, joining, silence, standing
+- **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole (0e3241a0):** the chain, the found act, joining, silence, standing
   down, the operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and
   CHANGELOG. An earlier state of it is under test (build/chain-mend-run.log); the whole of it is building for the first time
-  (build/chain-back-run.log). The mended faults of the fourth build are in both. NEXT, in order: read both runs and mend; commit once the
-  worktrees have moved; build/chain-breaks.sh, no round of which has run (the rounds are re-pointed to the text as it is, and ma1 to ma14
+  (build/chain-back-run.log). The mended faults of the fourth build are in both. NEXT, in order: read both runs and mend; build/chain-breaks.sh, no round of which has run (the rounds are re-pointed to the text as it is, and ma1 to ma14
   are the lost disk's); the docs target; the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
   `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's decisions.
-  No commit is made in the old worktrees before they move to the rewritten history: each would have to be replayed.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
