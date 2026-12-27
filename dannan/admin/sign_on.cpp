@@ -214,7 +214,7 @@ struct PasswordSignOn::Post {
   ~Post() { wipe(body); }
 };
 
-PasswordSignOn::PasswordSignOn(SignOnOptions options, UserStore& store, const crypto::PasswordHash& argon2id, const crypto::Hash& sha3_256,
+PasswordSignOn::PasswordSignOn(SignOnOptions options, ConfiguredUsers& store, const crypto::PasswordHash& argon2id, const crypto::Hash& sha3_256,
                                crypto::Entropy& entropy, const contract::TimeSource& time, const contract::WallClock& wall,
                                boost::asio::any_io_executor hashing, status::ScopedLogger logger)
     : _options(std::move(options)),
