@@ -60,8 +60,8 @@ everything below.
      NOTHING LEFT TO WRITE but the breaks. The full build failed once, on a real omission: a catch-up ignored the class its
      caller named. Mended at the branch's tip; `Node.AnAgreementReadAndACatchUpTravelInTheClassTheirCallerNames` covers it.
      RUNNING: build/shares3-run.sh, build and named tests (build/shares-second.log). Seen red so far: the five first tests
-     (build/red-shares.log) and the two class tests (build/shares-first.log). Next: a red by a break, in rounds like
-     build/users-breaks.sh, for `FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, the four `DutyShare.*` (the flood:
+     (build/red-shares.log) and the two class tests (build/shares-first.log). Next: the reds by breaks, WRITTEN,
+     not run: build/shares-breaks.sh <ip>, 16 rounds in the same remote tree, so only once shares3-run.sh has ended; for `FairTurns.*`, the new `RetainedMemory.*`, `Shares.*`, the four `DutyShare.*` (the flood:
      `least_charge_ns` to 0; the short task: 1 ms again), the floors tests and `AUnitDeclaredFitsHoweverHighTheSharesAreRaised`
      in `Node.*`, the first two new `BufferPool.*` (the third is a guard that passes either way),
      `NodeSettings.BackgroundWorksShares*`, `AdminDannanRoutes.SharesSay*`, `Registers.AReadTravels*`, that node test, and
