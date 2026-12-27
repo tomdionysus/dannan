@@ -3607,7 +3607,7 @@ TEST(Node, AnUnfoundedNodeSaysWhyItsRosterWaits) {
   ASSERT_TRUE(eventually([&] { return !node.context().diagnostics().roster_why.empty(); }, 30s)) << node.context().diagnostics().roster_step;
   const auto why = node.context().diagnostics().roster_why;
   EXPECT_NE(node.context().diagnostics().roster_step, "done");
-  EXPECT_NE(why.find("as before the space is founded"), std::string::npos) << why;
+  EXPECT_NE(why.find("not yet founded"), std::string::npos) << why;
   EXPECT_FALSE(why.ends_with(": ")) << why;
   node.stop();
 }

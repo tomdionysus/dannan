@@ -53,7 +53,7 @@ Context::founding() (dannan::agree::Founding):
   refused.
 
 - Until it is founded, a node logs at INFO why its roster and its served spaces wait: once, and again only when the
-  reason changes. The reason says that the slot's replica set has no member, as before the space is founded, and
+  reason changes. The reason says that the space is not yet founded, and
   `diagnostics().roster_why` and `held_spaces` say the same. Nothing founds on its own: the hosted program, or an
   operator through it, calls `found()` on any one node.
 - The act does not ask whether a majority of the nodes you meant is there. Two sides of a cut network, each of which has
