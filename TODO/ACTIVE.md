@@ -52,7 +52,8 @@ everything below.
      route was closed and the calls waiting on it left to hang for the 30 s exchange budget; the real client fails them at
      once. The mend is ACCEPTED (Decisions) and committed, 50fd1642 on feature/split-heal-time, with
      `Health.ARouteClosedOnSilenceFailsTheCallsWaitingOnIt` for the real client, seen green (24 of 24) and red by a break in
-     `Session::mark_closed`. Its whole suite is RUNNING (build/g6-suite.sh, g6-suite.log). Then develop as one
+     `Session::mark_closed`. Its whole suite: 3315 of 3315 PASSED, docs 0 (build/g6-suite.log).
+     Develop is merged in (a87c7fd8, pushed). RUNNING: that tree's simulator tests (build/g6-merged.log, claim g6merged). Then develop as one
      squash, Ilmarinen told the cause; build/wt-g6-0142 may go.
   3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, a9d56ab1 and 3a79792a, with their gate
      in COMPLETED.md. The hosted CI run of 937efde0 ended in success.
@@ -217,7 +218,7 @@ everything below.
   `state/cluster/chain`, driver, both messages served, the act), which is written with two whole-node tests
   (`SimClusterList.*`, in the queued run); the act's operator's route;
   the act's `joining` port, which the node still answers with no, so nothing may call the act from outside until it is
-  real (`stores` is written, Decisions 2026-12-27); joining; silent, returned and retired; the memory-only founding at each start (R27).
+  real (`stores` is written, `joining` comes with the joiner, both in Decisions 2026-12-27); joining; silent, returned and retired; the memory-only founding at each start (R27).
 - **Landed 2026-12-26:** the log flood's mend (7a90b3a6) and `If-Held` (d422d63c), each one squash, with their gate in
   COMPLETED.md (3252 of 3253, the one wrong expectation corrected, 403 named tests PASSED after). Hosted CI passed.
 - **Next, in order:** the model, contract 2 and step 1, as above; `UserStore`'s extension, whose docs say that a
@@ -1966,6 +1967,22 @@ once they are on apt.
 
 ## Decisions
 
+- **Joining, a new node's half (2026-12-27, this session's, for the coordinating session's review; NOT WRITTEN).** Files
+  `dannan/cluster/join.{h,cpp}`, tests `dannan/test/cluster_join_test.cpp`. One message, `chain_join` 41, reply
+  `chain_join_reply` 128 (100 to 127 are taken; core types run on below the hosted ones). The ask: the contract version,
+  the founding asked, a `joined` change as change.h encodes it, and the time given. Two classes, no wider:
+  - `JoinDesk`, on a member: refuses `not_founded`, `other_founding` (naming its own), `version_refused`, `not_a_member`
+    where it is none itself, `retired` for an incarnation not above the retired one; else has the change decided through the
+    driver. A node the list shows already under that incarnation is answered as taken: asking twice makes one record.
+  - `Joiner`, on a node that holds nothing: asks its peers which founding they hold at each heartbeat, writes the one it
+    will ask durably (`state/cluster/joining`) before it asks, asks a member that holds it, then fetches the chain from
+    that member. A restart asks the same one. It ends when a chain is held.
+  - Where its peers hold two foundings and it has asked none, it asks neither and names both for the operator: choosing by
+    chance would put a node in the wrong cluster.
+  - A node with stores of an earlier version rests, since no founding lists it before step 9 (founding over). So today's
+    nodes and the simulator's send nothing new.
+  - `FoundAct`'s `joining` port is the joiner's `asked()`. The operator's `join` by address comes with the route; a founding
+    made over the one asked, and former members, come with step 9; a retired node's joining again with retiring.
 - **What a node itself names as stores of an earlier version (2026-12-27, this session's, for the coordinating session's
   review; written on feature/list-chain, not built).** `Node::open_chain`'s `stores` port names: the old founding record where one is held
   (`agree::Founding::record()`, kept under state/agreement/genesis); every space in the served-spaces record
