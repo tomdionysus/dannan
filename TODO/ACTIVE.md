@@ -39,18 +39,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **Develop is GREEN at 7075ae8b** (hosted run 52153804385, 15 of 15; told to the coordinating session). Landing is open, the gate below first.
-- **The use-after-move gate (build/wt-tidy, feature/use-after-move, ebb66d9f, pushed; plan accepted by the coordinating session,
-  2026-12-27):** one change of its own, the next to land. WRITTEN: the places clang-tidy names, rewritten so a move and its use are plainly
-  on separate paths; the `tidy` step in tools/ci.sh (any hit fails it) and its job in ci.yml; docs/building.md; CHANGELOG.
-  - The tree as it was, all 328 sources read (75 minutes on one Pi core): fourteen hits beyond the roster keeper, all rewritten. The last
-    four: admin/api.cpp (a refused piece's callback goes with the dropped ones), contract/completion.h (the cancel is swapped in, since a
-    moved-from std::function's state is not specified; both libraries leave it empty, so nothing went wrong), net/client.cpp (two: a call that
-    has a route is placed at once, with the lock let go). Told to the coordinating session.
-  - The first ten's parts: 965 of 965 on one Pi core. With all fourteen, the WHOLE suite runs now (claim tidy-suite; build/tidy-suite-run.log).
-  - Clang compile GREEN (whole build 0; build/clang-tidy-tree.log). RUNNING: that suite (claim tidy-suite, one core).
-  - `tools/ci.sh tidy` itself (build/tidy-step-run.log): RED on roster_keeper.cpp alone with the old signature, its five uses named; green on that
-    file as mended; the whole tree, 319 sources of 319, `encoding/case_fold.cpp` included, at ZERO in 36 minutes on two Pi cores. Docs target green.
-  - LEFT: the suite; land as one squash commit; read the hosted job's time (its limit is 60 on four hosted cores).
+- **The use-after-move gate LANDED on develop as f3f1c866** (one squash commit, pushed to both; COMPLETED.md). Hosted run 52171261270
+  RUNNING: follow it to its end, read the `tidy` job's time (limit 60 minutes on four hosted cores; split it only if it is too long),
+  report the run to the coordinating session. build/wt-tidy and its branch may be removed once the run is green.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
 - **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
