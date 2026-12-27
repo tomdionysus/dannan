@@ -190,6 +190,8 @@ struct AdminAdministratorsRoutes : ::testing::Test {
     http::ServerOptions server_options;
     server_options.time = &time;
     server_options.error_body = api->error_body();
+    // So that a test can ask from another address than the loopback.
+    server_options.trusted_proxies = {listen::Prefix::parse("127.0.0.1/32")};
     server = std::make_unique<http::Server>(io.get_executor(), std::move(server_options), std::move(router), nullptr, status::ScopedLogger(log, "http"));
     listener.emplace(io, plain(), &time);
     server->serve(*listener);
@@ -250,12 +252,13 @@ struct AdminAdministratorsRoutes : ::testing::Test {
   }
 
   Answer ask(const std::string& method, const std::string& target, const std::string& body = {}, const std::string& held = {},
-             const std::string& credential = "admin") {
+             const std::string& credential = "admin", const std::string& from = {}) {
     asio::io_context client;
     tcp::socket socket(client);
     socket.connect({asio::ip::make_address("127.0.0.1"), listener->port()});
     std::string head = method + " " + target + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n";
     if (!credential.empty()) head += "Authorization: Bearer " + credential + "\r\n";
+    if (!from.empty()) head += "X-Forwarded-For: " + from + "\r\n";
     if (!held.empty()) head += "If-Held: " + held + "\r\n";
     if (!body.empty()) head += "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
     asio::write(socket, asio::buffer(head + "\r\n" + body));
@@ -383,7 +386,7 @@ TEST_F(AdminAdministratorsRoutes, AUserIsAddedWithAPasswordThatSignsInAndIsKeptN
   const auto body = object_of(answer);
   EXPECT_EQ(text_of(body, "username"), "alice");
   EXPECT_TRUE(body.at("in_force_here").as_bool());
-  EXPECT_TRUE(body.contains("spread"));
+  EXPECT_FALSE(body.contains("spread")) << "it is said when it is short, and here it is not";
   EXPECT_FALSE(body.contains("token"));
   EXPECT_EQ(etag_of(answer), text_of(body, "etag"));
   const auto held = users();
@@ -532,6 +535,76 @@ TEST_F(AdminAdministratorsRoutes, AStoreThatFailsIsToldApartFromOneThatDidNotAns
   EXPECT_EQ(code_of(ask("POST", all_of_them, added_user("alice"))), "unavailable");
   on_io([this] { store.broken = Fault::timed_out; });
   EXPECT_EQ(code_of(ask("POST", all_of_them, added_user("alice"))), "timed_out");
+}
+
+TEST_F(AdminAdministratorsRoutes, AChangeOnFewerNodesThanSoughtSaysSo) {
+  serve();
+  on_io([this] { store.spread = {1, 3}; });
+  const auto short_of = [](const Answer& answer) {
+    const auto body = object_of(answer);
+    const auto* spread = body.if_contains("spread");
+    return answer["Tir-Spread"] == "held=1, sought=3" && spread && json::serialize(*spread) == R"({"held":1,"sought":3})";
+  };
+  const auto added = ask("POST", all_of_them, added_user("alice"));
+  EXPECT_EQ(added.result(), bhttp::status::created);
+  EXPECT_TRUE(short_of(added)) << added.body();
+  const auto id = text_of(object_of(added), "id");
+  const auto edited = ask("PATCH", at(id), R"({"subject":"x"})");
+  EXPECT_EQ(edited.result(), bhttp::status::ok);
+  EXPECT_TRUE(short_of(edited)) << edited.body();
+  const auto removed = ask("DELETE", at(id));
+  EXPECT_EQ(removed.result(), bhttp::status::ok);
+  EXPECT_TRUE(short_of(removed)) << removed.body();
+}
+
+TEST_F(AdminAdministratorsRoutes, WhatIsNotReadBackHereIsMadeAndSaysSo) {
+  serve();
+  arrives(first_id, user("alice"));
+  on_io([this] { store.unread = Fault::unavailable; });
+  const auto edited = ask("PATCH", at(first_id), R"({"subject":"x"})");
+  EXPECT_EQ(edited.result(), bhttp::status::ok);
+  EXPECT_EQ(edited.body(), R"({"id":")" + first_id + R"(","in_force_here":false})") << "the administrator as it was is not shown";
+  EXPECT_TRUE(etag_of(edited).empty());
+  const auto added = ask("POST", all_of_them, R"({"kind":"token","subject":"robot","scopes":["lir:read"]})");
+  EXPECT_EQ(added.result(), bhttp::status::created);
+  const auto body = object_of(added);
+  EXPECT_FALSE(body.at("in_force_here").as_bool());
+  EXPECT_EQ(text_of(body, "token").size(), 43u) << "it is shown now or never";
+  const auto removed = ask("DELETE", at(first_id));
+  EXPECT_EQ(removed.result(), bhttp::status::ok) << "no 204: it signs in here still";
+  EXPECT_EQ(removed.body(), R"({"id":")" + first_id + R"(","in_force_here":false})");
+  EXPECT_EQ(changes(), 3);
+}
+
+TEST_F(AdminAdministratorsRoutes, ASecretInTheClearIsWarnedOfAndTakenUnlessRefused) {
+  serve();
+  arrives(first_id, user("alice"));
+  EXPECT_EQ(ask("POST", all_of_them, added_user("bob")).result(), bhttp::status::created);
+  EXPECT_EQ(log->count(LogLevel::warn, "in the clear"), 0u) << "the loopback crosses no network";
+  const std::string afar = "203.0.113.5";
+  EXPECT_EQ(ask("POST", all_of_them, added_user("carol"), {}, "admin", afar).result(), bhttp::status::created);
+  EXPECT_EQ(log->count(LogLevel::warn, "password crossed the network in the clear: " + afar), 1u);
+  EXPECT_EQ(ask("PATCH", at(first_id), R"({"password":"another one"})", {}, "admin", afar).result(), bhttp::status::ok);
+  EXPECT_EQ(log->count(LogLevel::warn, "password crossed the network in the clear: " + afar), 2u);
+  EXPECT_EQ(ask("POST", all_of_them, R"({"kind":"token","subject":"robot","scopes":["lir:read"]})", {}, "admin", afar).result(), bhttp::status::created);
+  EXPECT_EQ(log->count(LogLevel::warn, "token crossed the network in the clear: " + afar), 1u);
+}
+
+TEST_F(AdminAdministratorsRoutes, AHostMayRefuseASecretInTheClear) {
+  options.refuse_plain = true;
+  serve();
+  arrives(first_id, user("alice"));
+  const std::string afar = "203.0.113.5";
+  for (const auto& [method, target] : std::vector<std::pair<std::string, std::string>>{{"POST", all_of_them}, {"PATCH", at(first_id)}}) {
+    const auto answer = ask(method, target, added_user("bob"), {}, "admin", afar);
+    EXPECT_EQ(answer.result(), bhttp::status::bad_request) << method;
+    EXPECT_EQ(code_of(answer), "invalid") << method;
+  }
+  EXPECT_EQ(log->count(LogLevel::warn, "from " + afar + " over a listener without TLS was refused"), 2u);
+  EXPECT_EQ(hashed(), 0);
+  EXPECT_EQ(changes(), 0);
+  EXPECT_EQ(ask("GET", all_of_them, {}, {}, "admin", afar).result(), bhttp::status::ok);
+  EXPECT_EQ(ask("POST", all_of_them, added_user("bob")).result(), bhttp::status::created) << "from the loopback it is taken";
 }
 
 TEST_F(AdminAdministratorsRoutes, AStepUpIsAskedForAChangeAndNotForAReading) {

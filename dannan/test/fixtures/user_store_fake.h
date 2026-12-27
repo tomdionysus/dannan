@@ -30,6 +30,8 @@ class HeldUserStore final : public admin::UserStore {
   admin::Spread spread{1, 1};
   // When set, every read and change fails with it, nothing done.
   std::optional<contract::Fault> broken;
+  // When set, every read fails with it, and changes are made all the same.
+  std::optional<contract::Fault> unread;
   int reads = 0;
   int changes = 0;
 
@@ -37,6 +39,7 @@ class HeldUserStore final : public admin::UserStore {
     using Out = contract::Outcome<admin::UserEntries>;
     ++reads;
     if (broken) return contract::answer_now(executor, std::move(done), Out::failure(*broken, "the administrators' store could not be read"));
+    if (unread) return contract::answer_now(executor, std::move(done), Out::failure(*unread, "the administrators' store could not be read"));
     admin::UserEntries out;
     for (const auto& [_, entry] : _entries) out.entries.push_back(entry);
     out.removed.assign(_removed.begin(), _removed.end());

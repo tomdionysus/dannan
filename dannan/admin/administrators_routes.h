@@ -60,7 +60,8 @@ struct DANNAN_API AdministratorsRoutesOptions {
 /// - `DELETE /api/v1/administrators/{id}`: for good, with the settings of its name on every node. One already removed is 204.
 ///
 /// PATCH and DELETE take `If-Held` with an item's `etag`. A change says what holds it as Call::respond_spread does. When this
-/// node could not yet read the change back, the answer is its `id` and `in_force_here` false, and no more.
+/// node could not yet read the change back, the answer is its `id` and `in_force_here` false, a new token's `token` beside
+/// them, and no more.
 ///
 /// No answer holds a password's stored form or a token's hash, and no error says what a password's field held.
 ///
