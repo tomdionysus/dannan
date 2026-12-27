@@ -107,6 +107,11 @@ What each loss does:
   of two the recovery reads from the one peer: the read that catches a node up commits on the others it needs to
   meet every majority it can have been in (`Agreement::catch_up`).
 - **One served space's directory.** The served-spaces gate holds that space back and recovers it, as for a restore.
+- **An older copy of the state directory put back.** The node's record of the spaces it has served shows a lower
+  sequence than the one agreed for it, so every space is held back until each has recovered. The record says from then
+  on that the node was restored, since it cannot know what it served after the copy was made: a space the record does
+  not name recovers from its peers before it votes, the first time the node serves it, for as long as it keeps its id.
+  A space that cannot recover stays held, and Status names it with why.
 - **The mark and the roster directory together, `node-id` kept.** This looks like an id's first start, and the
   roster store votes at once. It takes deleting two named things by hand; delete the whole state directory instead.
 
@@ -116,7 +121,7 @@ votes at once. A node that crashed after the mark and before its first vote reco
 A recovery that can ask no other node fails, naming why: a node that lost its state cannot know by itself that it
 is alone, since another node may hold what it promised. A cluster of one that lost its roster store is founded
 again only by an explicit act: `Agreement::recover(..., RecoverOptions{.alone = true})`, which a node makes when its
-operator sets `cluster.agree.recover_alone` ([configuration](../config.md)). It is the operator's statement that no
+operator sets `cluster.agree.recover_alone` (docs/config.md). It is the operator's statement that no
 other node can have counted this node's promises. It is refused where the genesis set or a slot advert heard names
 another node, and the refusal names that node. Used, it is logged at WARN naming the node and the statement, and
 Status shows it (`Diagnostics::recovered_alone`). It is never a default: before 0.16.0 a recovery that heard from

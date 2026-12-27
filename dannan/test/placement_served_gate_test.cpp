@@ -40,6 +40,13 @@ ServedSpaces record_of(uint64_t sequence, std::set<std::string> spaces) {
   return out;
 }
 
+// The record of a node that was restored and took the agreed sequence back.
+ServedSpaces restored_record(uint64_t sequence, std::set<std::string> spaces) {
+  auto out = record_of(sequence, std::move(spaces));
+  out.restored = true;
+  return out;
+}
+
 RosterOutcome done_with(uint64_t sequence) {
   RosterOutcome out;
   out.done = true;
@@ -396,7 +403,7 @@ TEST(ServedGate, ARestoreRefusesEverySpaceUntilEachHasRecovered) {
   EXPECT_TRUE(fakes.stored.empty());
   fakes.recovered("dagda", committed());
   ASSERT_EQ(fakes.stored.size(), 1u);
-  EXPECT_EQ(fakes.stored[0], record_of(3, {"hearth", "dagda"}));
+  EXPECT_EQ(fakes.stored[0], restored_record(3, {"hearth", "dagda"}));
   EXPECT_TRUE(hearth->ready());
   EXPECT_TRUE(dagda->ready());
   EXPECT_TRUE(fakes.raises.empty());
@@ -453,8 +460,8 @@ TEST(ServedGate, ASpaceNewToARestoredNodeIsNamedOnlyOnceTheRestIsBack) {
   fakes.recovered("hearth", committed());
   fakes.recovered("dagda", committed());
   ASSERT_EQ(fakes.stored.size(), 2u);
-  EXPECT_EQ(fakes.stored[0], record_of(3, {"hearth"}));
-  EXPECT_EQ(fakes.stored[1], record_of(4, {"hearth", "dagda"}));
+  EXPECT_EQ(fakes.stored[0], restored_record(3, {"hearth"}));
+  EXPECT_EQ(fakes.stored[1], restored_record(4, {"hearth", "dagda"}));
   EXPECT_TRUE(hearth->ready());
   EXPECT_FALSE(dagda->ready());
   ASSERT_EQ(fakes.raises.size(), 1u);
@@ -529,6 +536,59 @@ TEST(ServedGate, ASpaceTheRestoredRecordLacksIsNotTakenForANewOne) {
   fakes.settle();
   fakes.read(done_with(3));
   fakes.recovers_first(gate, "mimir");
+}
+
+// The way out for a space that cannot recover, a lone node's among them, is its operator's: it stays held, and is named.
+TEST(ServedGate, ASpaceARestoredNodeCannotRecoverStaysHeldAndIsNamed) {
+  Adopted fakes;
+  ServedGate gate(fakes.ports());
+  gate.start();
+  fakes.settle();
+  fakes.read(done_with(3));
+  const auto mimir = gate.wrap("mimir", store_of(fakes));
+  fakes.settle();
+  for (int i = 0; i < 2; ++i) {
+    fakes.recovered("mimir", failed("no other node could be asked"));
+    EXPECT_FALSE(mimir->ready());
+    EXPECT_TRUE(fakes.raises.empty());
+    ASSERT_EQ(gate.refused().size(), 1u);
+    EXPECT_EQ(gate.refused()[0].space, "mimir");
+    EXPECT_NE(gate.refused()[0].why.find("no other node could be asked"), std::string::npos);
+    fakes.wait_out();
+  }
+  fakes.recovered("mimir", committed());
+  ASSERT_EQ(fakes.raises.size(), 1u);
+  EXPECT_EQ(fakes.stored.back(), restored_record(4, {"hearth", "mimir"}));
+  fakes.raise(done_with(4));
+  EXPECT_TRUE(mimir->ready());
+}
+
+// One recovery at a time for each space, though a second space is served while the first still recovers.
+TEST(ServedGate, SpacesServedLaterByARestoredNodeEachRecoverOnce) {
+  Adopted fakes;
+  ServedGate gate(fakes.ports());
+  gate.start();
+  fakes.settle();
+  fakes.read(done_with(3));
+  const auto dagda = gate.wrap("dagda", store_of(fakes));
+  fakes.settle();
+  const auto mimir = gate.wrap("mimir", store_of(fakes));
+  fakes.settle();
+  ASSERT_EQ(fakes.recoveries.size(), 2u);
+  fakes.recovered("dagda", committed());
+  ASSERT_EQ(fakes.raises.size(), 1u);
+  EXPECT_EQ(fakes.stored.back(), restored_record(4, {"hearth", "dagda"}));
+  // The second recovers while the first's name is being agreed, and is named after it.
+  fakes.recovered("mimir", committed());
+  EXPECT_FALSE(mimir->ready());
+  fakes.raise(done_with(4));
+  EXPECT_TRUE(dagda->ready());
+  EXPECT_FALSE(mimir->ready());
+  ASSERT_EQ(fakes.raises.size(), 1u);
+  EXPECT_EQ(fakes.raises[0].first, 5u);
+  fakes.raise(done_with(5));
+  EXPECT_TRUE(mimir->ready());
+  EXPECT_TRUE(fakes.recoveries.empty());
 }
 
 TEST(ServedGate, WithNoRecordNothingIsHeldBack) {

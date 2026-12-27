@@ -167,11 +167,12 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
       } else {
         it->second.recovered = true;
         it->second.recovering = false;
-        it->second.why = "recovered; waiting for every other space to recover";
+        it->second.why = _restoring ? "recovered; waiting for every other space to recover" : "recovered; waiting for its name to be agreed";
       }
     }
     if (!outcome.committed) return retry([space](Shared& gate) { gate.recover_space(space); });
     adopt_if_recovered();
+    advance();
   }
 
   // Once every space has recovered, takes the agreed sequence back into the record, then lets the spaces through.
@@ -182,7 +183,9 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
       if (!_restoring) return;
       for (const auto& [space, entry] : _spaces)
         if (!entry.recovered) return;
-      next = _record->adopting(_agreed);
+      std::set<std::string> recovered;
+      for (const auto& [space, entry] : _spaces) recovered.insert(space);
+      next = _record->adopting(_agreed, recovered);
     }
     try {
       _ports.store(next);
@@ -202,8 +205,10 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
     advance();
   }
 
-  // Names every space the record lacks, has the record's sequence agreed, and lets the named spaces through.
+  // Names every space the record lacks, has the record's sequence agreed, and lets the named spaces through. In a
+  // record once restored, a space it lacks may have been served since the copy was made: it recovers, then is named.
   void advance() {
+    for (const auto& space : unrecovered()) recover_space(space);
     identity::ServedSpaces next;
     std::vector<std::string> naming;
     {
@@ -214,7 +219,7 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
       if (_acknowledging) return;
       next = *_record;
       for (const auto& [space, entry] : _spaces) {
-        if (next.names(space)) continue;
+        if (next.names(space) || (_record->restored && !entry.recovered)) continue;
         next = next.with(space);
         naming.push_back(space);
       }
@@ -246,6 +251,20 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
       if (!self) return;
       self->later([sequence, outcome = std::move(outcome)](Shared& gate) { gate.on_acknowledged(sequence, outcome); });
     });
+  }
+
+  // The spaces a record once restored does not name and nobody recovers yet, marked as recovering.
+  std::vector<std::string> unrecovered() {
+    std::vector<std::string> out;
+    contract::Lock lock(_mutex);
+    if (!_checked || _restoring || !_record->restored) return out;
+    for (auto& [space, entry] : _spaces) {
+      if (_record->names(space) || entry.recovered || entry.recovering) continue;
+      entry.recovering = true;
+      entry.why = "this node was once restored from earlier, and may have served the space since: it recovers from its peers";
+      out.push_back(space);
+    }
+    return out;
   }
 
   void on_acknowledged(uint64_t sequence, const RosterOutcome& outcome) {
@@ -323,7 +342,7 @@ void ServedGate::start() {
 
 bool ServedGate::fresh(const std::string& space) const {
   contract::Lock lock(_shared->_mutex);
-  return _shared->_record && !_shared->_restoring && !_shared->_record->names(space);
+  return _shared->_record && !_shared->_restoring && !_shared->_record->restored && !_shared->_record->names(space);
 }
 
 std::vector<ServedGate::Refused> ServedGate::refused() const {

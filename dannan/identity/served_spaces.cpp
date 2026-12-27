@@ -21,6 +21,7 @@ namespace {
 
 constexpr std::string_view header = "dannan-served-spaces 1";
 constexpr std::string_view sequence_tag = "sequence ";
+constexpr std::string_view restored_line = "restored";
 constexpr std::string_view space_tag = "space ";
 
 bool keepable(std::string_view space) { return !space.empty() && space.find_first_of(std::string_view("\n\r\0", 3)) == std::string_view::npos; }
@@ -38,9 +39,11 @@ ServedSpaces ServedSpaces::with(std::string space) const {
   return next;
 }
 
-ServedSpaces ServedSpaces::adopting(uint64_t agreed) const {
+ServedSpaces ServedSpaces::adopting(uint64_t agreed, const std::set<std::string>& recovered) const {
   auto next = *this;
   next.sequence = std::max(sequence, agreed);
+  std::erase_if(next.spaces, [&](const std::string& space) { return !recovered.contains(space); });
+  next.restored = true;
   return next;
 }
 
@@ -67,7 +70,8 @@ std::optional<ServedSpaces> load_served_spaces(const std::filesystem::path& stat
   const auto digits = lines[1].substr(sequence_tag.size());
   const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), record.sequence);
   if (digits.empty() || error != std::errc{} || end != digits.data() + digits.size()) throw refuse("has a bad sequence");
-  for (size_t i = 2; i < lines.size(); ++i) {
+  record.restored = lines.size() > 2 && lines[2] == restored_line;
+  for (size_t i = record.restored ? 3 : 2; i < lines.size(); ++i) {
     if (!lines[i].starts_with(space_tag)) throw refuse("has a line that is not a space");
     const auto space = lines[i].substr(space_tag.size());
     if (!keepable(space)) throw refuse("names an empty space");
@@ -84,6 +88,10 @@ void store_served_spaces(const std::filesystem::path& state, const ServedSpaces&
   text += sequence_tag;
   text += std::to_string(record.sequence);
   text += '\n';
+  if (record.restored) {
+    text += restored_line;
+    text += '\n';
+  }
   for (const auto& space : record.spaces) {
     if (!keepable(space)) throw std::invalid_argument("a space name must be non-empty, without a line end or a NUL");
     text += space_tag;
