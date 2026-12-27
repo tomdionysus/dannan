@@ -75,6 +75,14 @@
   `recovery_wait`, then the step, so that none falls within the wait, where `recover` refuses it at once),
   `FileStoreOptions::before_first_keep`, `identity::roster_kept` and `identity::mark_roster_kept`. See
   docs/guide/founding.md, "Losing state, and recovering alone".
+- Fixed: a node whose state directory was put back from an older copy could vote with no memory in a space it had served
+  since the copy was made. The record of the spaces it has served did not name such a space, so the node took it for a
+  new one and voted in it from an empty store. The record now says, for good, that the node was restored
+  (`identity::ServedSpaces::restored`), and a space it does not name recovers from its peers before it is named and
+  votes. `ServedSpaces::adopting` takes the spaces that have recovered beside the sequence, and keeps only those names.
+- Fixed: a restored space could never finish its recovery through the served-spaces gate, whose deadline fell within the
+  wait `Agreement::recover` makes before it reads. The gate now gives `agree::recovery_deadline(deadline)`, so
+  `placement::ServedGatePorts::deadline` is the time for the reads alone.
 - Fixed: a node of two that lost its store can recover from its one peer. The catching-up read of
   `Agreement::catch_up` and `Agreement::recover` counted the node that is catching up among those it needs, and that
   node cannot answer, so with two nodes it never committed. It now asks the others alone and needs the set's size

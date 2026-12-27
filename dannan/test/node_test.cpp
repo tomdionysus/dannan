@@ -3466,7 +3466,7 @@ TEST(Node, ARestoredStateDirectoryRecoversBeforeItsSpacesVote) {
 
 // A restore that finds a space the restored record names (0.16.0, part 1): the gate recovers that space from its peer
 // before it votes, and recover() reads nothing for recovery_wait, so the gate's deadline must run past that wait. B
-// names "test" (sequence 1) and then "other" (2); its record is put back to the first, and "test" recovers from A.
+// names "test" (sequence 1) and then "other" (2); its record is put back to the first, and both recover from A.
 TEST(Node, ARestoreRecoversASpaceItsRecordNamesFromItsPeer) {
   Io io;
   test::TempDir dir;
@@ -3477,9 +3477,15 @@ TEST(Node, ARestoreRecoversASpaceItsRecordNamesFromItsPeer) {
   a_config.agreement_genesis = {Node(io.context, io.root.ports(), a_config).context().identity().id(),
                                 Node(io.context, io.root.ports(), b_config).context().identity().id()};
   b_config.agreement_genesis = a_config.agreement_genesis;
+  // What a member of both spaces says of itself: without the capability its peer refuses it the names it recovers.
+  const auto member = [](Node& node) {
+    for (const auto* space : {"test", "other"}) node.context().nodes().advertise(space, {});
+  };
   Node a(io.context, io.root.ports(), a_config);
   a.start();
+  member(a);
   a.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+  a.context().agreement().serve("other", "other", std::make_shared<MemoryStore>());
   b_config.bootstrap = {{"127.0.0.1", a.port()}};
   const auto held = [](Node& node) {
     std::string out;
@@ -3490,6 +3496,7 @@ TEST(Node, ARestoreRecoversASpaceItsRecordNamesFromItsPeer) {
   {
     Node b(io.context, io.root.ports(), b_config);
     b.start();
+    member(b);
     b.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
     ASSERT_TRUE(eventually(
         [&] {
@@ -3502,14 +3509,16 @@ TEST(Node, ARestoreRecoversASpaceItsRecordNamesFromItsPeer) {
     ASSERT_TRUE(eventually(
         [&] {
           const auto record = identity::load_served_spaces(dir.path() / "b", fs);
-          return record && record->names("other") && record->sequence > naming_test->sequence;
+          return record && record->names("other") && record->sequence > naming_test->sequence && b.context().diagnostics().held_spaces.empty();
         },
-        30s));
+        30s))
+        << held(b);
     b.stop();
   }
   identity::store_served_spaces(dir.path() / "b", *naming_test, fs);
   Node b(io.context, io.root.ports(), b_config);
   b.start();
+  member(b);
   b.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
   b.context().agreement().serve("other", "other", std::make_shared<MemoryStore>());
   // Recovered, the agreed sequence taken back, then "other" named again above it.
@@ -3520,7 +3529,7 @@ TEST(Node, ARestoreRecoversASpaceItsRecordNamesFromItsPeer) {
                b.context().diagnostics().held_spaces.empty();
       },
       60s))
-      << held(b);
+      << "b holds " << held(b) << "\na holds " << held(a);
   b.stop();
   a.stop();
 }
