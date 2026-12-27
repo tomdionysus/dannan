@@ -61,7 +61,7 @@ struct Node {
     member.reset();
     log = std::make_unique<ChainLog>(disk, "/state/chain");
     ASSERT_TRUE(log->open(mark).ok());
-    member = std::make_unique<ChainMember>(*log, time, self, 1, id_of(static_cast<uint8_t>(100 + ++starts)), may_vote);
+    member = std::make_unique<ChainMember>(*log, time, self, incarnation, id_of(static_cast<uint8_t>(100 + ++starts)), may_vote);
   }
   // The disk loses the chain, and with it the votes given; the file made in its place has another mark.
   void lose(uint8_t new_mark) {
@@ -76,6 +76,7 @@ struct Node {
   Random random{1};
   Disk disk{random};
   NodeId mark;
+  uint64_t incarnation = 1;
   std::unique_ptr<ChainLog> log;
   std::unique_ptr<ChainMember> member;
   int starts = 0;
@@ -513,6 +514,16 @@ TEST_F(ClusterChainMember, OnlyTheSeatTheListShowsIsLeased) {
   const Bytes retired = link_record({.version = 2, .previous = founding}, encode_change({.stamp = {}, .change = RetiredChange{.node = id_of(2)}}));
   ASSERT_EQ(member(1).learn(std::vector<Bytes>{retired}, founding), Learnt::learnt);
   EXPECT_EQ(leased(1), std::nullopt) << "at once, on learning that it is retired";
+}
+
+TEST_F(ClusterChainMember, ASeatOfAnEarlierIncarnationIsNotLeasedToALaterOne) {
+  found(1, fence);
+  EXPECT_EQ(leased(0), fence) << "alone, it is its own deciding half";
+  nodes[0]->incarnation = 2;
+  nodes[0]->start();
+  EXPECT_EQ(member(0).view()->incarnation, 2u);
+  EXPECT_TRUE(member(0).view()->seated) << "the disk is the one the list seats";
+  EXPECT_EQ(leased(0), std::nullopt) << "the list seats the incarnation before this one";
 }
 
 TEST_F(ClusterChainMember, ANodeThatMayNotVoteIsLeasedByTheOthersAlone) {
