@@ -73,8 +73,8 @@ everything below.
      run 30 minutes each and ended at the time limit with orders given up past 20,000,001 states, not found broken; 19, 21,
      23 and 29 were stopped unread when the scheduler asked for the core (build/model-run13.log). More time alone does not
      settle 15 and 16: they need a smaller scenario that aims at each. No run is going. Then steps 3 to 9; step 5, the store port, only after the model passes.
-  8. The gate: whole suite, sanitizers, fuzzing, the upgrade from the forge's live line proven on a copy, and the
-     maintainer's fresh yes for the tag.
+  8. The gate: whole suite, sanitizers, fuzzing, the upgrade proven on data written by the released 0.15 line
+     (Decisions, 2026-12-28), and the maintainer's fresh yes for the tag.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
   by a retire, as now). Its 5's rest needs our 4; its 8 our 2 and 6; its 9 our 2 and 9; its 10 our 5 and 6; its 11 our 2
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
@@ -1802,7 +1802,10 @@ once they are on apt.
 - **The gate's upgrade proof runs on made data, not a live copy (2026-12-28, the coordinating session's).** Data written by the released 0.15 line
   under a long mixed workload (puts, removes, a node lost and rejoined) on a claimed build node, upgraded in place, then checked byte for byte.
   Reason: the forge was the only live 0.15 host known. A real host with 0.15 data is named to the coordinating session first, which asks its
-  owner; no session copies another host's data without that. It replaces "upgrade from the forge's live line proven on a copy" wherever that stands.
+  owner; no session copies another host's data without that. How, from the design's 3.1 (no rolling
+  upgrade): all nodes stop, 0.16.0 starts on the old state directories, one operator act founds over them. Compared: every value read back equals the
+  one last written, every removed name stays removed; not the store's files, whose form changes with step 5. Dannan's part covers registers and its own
+  state; objects' puts and removes are Dagda's, so the joint run is one with Dagda. It cannot run before founding over old stores is built.
 - **0.16.0 keeps its scope without the forge (2026-12-28, the maintainer: "Finish their releases", relayed by the coordinating session).** Steps 1 to 9
   stay; the coordinating session decides on any step that exists only for the forge. Reason for keeping all nine: each comes from the rules
   for every project, and Dagda's steps 5 and 8 to 11 wait on ours.
