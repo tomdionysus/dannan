@@ -70,11 +70,17 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   a pass sent a value whose accept was still leaving (a names page now tells which are on their way; LEFT: a write begun at the other member after its page was read, on a name already
   behind, may still be doubled); (i) a move's accept was never told as on its way; (ii) the change that finished the move sent its own accept beside the move's.
   FOURTH ROUND's open points, SETTLED by recording every accept (build/diag-mended.log, diag-round15.log, 2026-12-28); the code and test edits below are committed on the branch (local) and COMPILE.
-  FIFTH ROUND (build/lives-green5.log, 21:27Z, `AcceptLives.*:Registers*:Agree*:Transfer*`): 217 passed, 2 failed, both tests of the newest edit:
-  - `AMemberHeardLackingTheValueIsSentItInPlaceOfTheFinishedMoves`: the read did not commit. By reading, not proven: once the joining node promises, the run prepares no more, and the test waits for a
-    later prepare to let go. Likely mend, of the test: let go at a set time after the move's accept has reached the other member, past `move_hold`.
-  - `AValueAFinishedMoveIsBringingIsNotSentBesideIt`: the value arrived twice, once the move's accept was let go 100 ms before the held-back one. Cause NOT known: it may be a real fault of the mend. Next: a trace
-    of every arrival at the joining node, on a remote copy only (a first try had no cores and did not run).
+  FIFTH ROUND (build/lives-green5.log, 21:27Z, `AcceptLives.*:Registers*:Agree*:Transfer*`): 217 passed, 2 failed. Both causes PROVEN by recording each arrival and each answer of the joining
+  node (build/lives-trace-out.log, 22:05Z):
+  - `AValueAFinishedMoveIsBringingIsNotSentBesideIt`: a REAL gap in the mend. The move's settle frees the joining node, which then promises the read, after enough others had. `Run::prepared()`
+    throws a promise that late away. The node now refuses the move's accept ("a higher ballot is promised"); the one held back then goes as the ballot alone and is asked for whole: the value crosses twice.
+  - `AMemberHeardLackingTheValueIsSentItInPlaceOfTheFinishedMoves`: the TEST's fault. For the same reason only one prepare comes after the move, and the test waits for one 600 ms later.
+  NOW, in build/wt-lives (none of it written at 22:15Z):
+  1. A late promise is noted: `Attempt::promised_late(node, answer)` keeps what it showed (not refused, well shaped, a recipient's, not of a transfer), and `shows_other()` reads it, so `known_lacking()` and
+     `accept_for()` know it. `Run::prepared()`, for the current generation past preparing or finished, notes it, and where the node lacks the value calls `end_coming(node)`: the held-back accept then goes whole, once.
+  2. Tests: the first test's present form becomes `AMemberHeardLateToLackTheValueIsSentItInPlaceOfTheFinishedMoves` (seen red above). The first keeps its name and makes the joining node truly unheard, by the
+     fixture's `refused` hook answering its prepares once the move has the other member; round 15 must turn it red. The second lets go at a set time (2000 ms) after its first prepare past the move.
+  3. build/lives-breaks.sh: a round 18 that drops the late note, red in the new test.
   The points, as settled before that round:
   a. `AFinishedMovesNeverSentIsOwedAndBrought`: the two waiting accepts are two names, one accept each, the ballot alone, and the value then crosses once. The mend holds; the test's count was
      wrong. It is to say: at most one a name (two names here), the value once.
@@ -84,8 +90,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      and the simulator can send on only the newest waiting (`sent_on_last`), so under round 15 the ballot-only one overtakes, is answered "whole", and the value doubles.
   d. `taken_since` could never matter and is removed, round 16 with it: an acceptor refuses a move's accept where anything in the slot holds a higher promise (`on_accept`, caspaxos.cpp).
   e. FOUND by that reading: such a member's own accept was held back behind a move's accept sure to be refused, then sent whole: the value would cross twice, for nothing. Mended in the code
-     (`Attempt::known_lacking(node)`; `send_accept_to()` ends the finished move's accepts to that node and sends the run's own at once). Its test is the first of the fifth round's two reds; not shown red yet.
-  LEFT: the fifth round's two reds; break rounds 1 to 15 and 17, the one for (e) (build/lives-breaks.sh is up to date); the changed tests' red again on unmended code; the wide round (Registers, Transfer, Sim, Node); clang, check and tidy, whole suite, one squash, one
+     (`Attempt::known_lacking(node)`; `send_accept_to()` ends the finished move's accepts to that node and sends the run's own at once). Its test is the second of the fifth round's two reds; not shown red yet.
+  LEFT: 1 to 3 above; break rounds 1 to 15, 17 (the one for (e)) and 18 (build/lives-breaks.sh is up to date); the changed tests' red again on unmended code; the wide round (Registers, Transfer, Sim, Node); clang, check and tidy, whole suite, one squash, one
   report (counts, causes, prepares and fetches, what may still be doubled) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
@@ -1800,6 +1806,9 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-28: a promise that comes after the run has enough is noted, not thrown away (mine; completes the two entries below).** It says as much as an early one of what its node lacks and will refuse.
+  It changes only the form of that node's accept and whether the finished move's is waited for, never who is counted: a value sent whole is always sound.
 
 - **2026-12-28: a branch that touches the simulator or a node's lifetime runs its Sim tests under ASan before it lands (mine).** The founding mend passed a plain suite and turned the hosted run red
   on a freed node, which a plain build reads without complaint.
