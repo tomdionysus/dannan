@@ -57,8 +57,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   real gates). Under way: both on registers that keep a copy (red expected), then on the mend with their neighbours (build/regs-rounds.log).
   THE SAME PATTERN ELSEWHERE (the coordinating session's ask), read 2026-12-28 in agree, placement, cluster, membership and node.cpp: none found. Runs, transactions,
   pagers and sweeps take the set as each begins; admission copies the slot count alone, which is fixed; the roster keeper holds the node's registers; the founded-table
-  advert is set again at adoption; the served gate holds no set. LEFT: the runs; two or more REAL nodes founded live, then served, with no restart (the coordinating
-  session's ask; the node test is one node); clang, check and tidy, whole suite, one squash. The workaround for older hosts (restart each node once after the founding)
+  advert is set again at adoption; the served gate holds no set. No copied roster either: paths, routes and the fanout ask through functions, the keeper reads per
+  call, the watchers' last-told roster is a comparison. WRITTEN, not yet compiled: `Node.TwoNodesFoundedLiveServeTheirSpacesWithNoRestart`, two real nodes, a space
+  served before the founding and one after. LEFT: the runs; clang, check and tidy, whole suite, one squash. The workaround for older hosts (restart each node once after the founding)
   is on the relay list below.
   AFTER IT: `SimNodes` writes the served-spaces record as a new node's first start does, for every simulation, and what that turns up is read.
 - **The silent second member (feature/accept-lives, build/wt-lives):** the mend, its docs and ten tests are written: eight in the simulator, one over
