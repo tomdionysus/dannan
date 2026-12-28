@@ -1764,6 +1764,20 @@ once they are on apt.
   accept is to live to the change's own deadline; the round only tells the run when to stop waiting for it and retry or ask another member, since one dead
   member would else hold every retry to the deadline. RED FIRST, in the three places of the finding (Resume here). To settle in the tests: an accept that
   outlives its attempt or its committed change does no harm, and a large value is not sent twice side by side. Prepares and fetches use the same timer: check.
+  THE SHAPE, from reading (2026-12-28, `feature/accept-lives`, build/wt-lives, nothing written yet; agreement.cpp unless said):
+  - The cancel reaches the accept because `Run::send_accept_to()` passes `round()` as the call's `silence`, which node.cpp's `agreement_call` gives the
+    client as `no_progress`. `silence` zero is documented as "only the deadline", but node.cpp then leaves the watch unset, so a configured
+    control_no_progress still cancels: zero must be passed on as zero.
+  - The run keeps its own quiet timer for each accept (time since its Progress last moved, no longer than `round()`): when it fires, the recipient counts as
+    given up for this attempt (`outstanding`, settle_or_retry()), and the call lives on. Its answer is still counted by `tally()`.
+  - After a commit: the spread is told at the quiet timer, as now; the owed pass begins only when every accept has truly ended (answered, failed, or the
+    deadline), so it does not send a large value beside one still queued.
+  - A retry that sends the same node a newer accept cancels the older one then (superseded, not timed out), so no large value goes twice side by side; a run
+    that fails cancels what it still has out. This needs a cancel from the Call port, which returns nothing today: to be settled (a returned
+    contract::Cancel changes every fixture's Call).
+  - The simulated networks (test/fixtures/sim/agreement.h, nodes.h) deliver a request whose caller has given up, so they hide this fault: a call cancelled
+    before it is carried must never arrive there. `Cluster::hold()`/`release()` then forces places (a) and (b); a store that holds its keep, place (c).
+  - Prepares and fetches (1956, 2088) pass `round()` the same way; compare() and the owed pass too. A lost prepare or fetch loses no data, only a round.
 - **2026-12-28, a page of names and its answer travel in any class (this session's; the finding accepted by the coordinating session).** An owed pass is background work
   and begins with one. Not chosen: asking it as control, which would put background work in the class everything else waits on. The rule beside it
   (the coordinating session): no type is sent in a class its route refuses; the simulated network now keeps to the real table, so its tests catch it.
