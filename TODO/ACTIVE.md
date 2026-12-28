@@ -39,15 +39,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  Next, in order: the owed pass's mend (below; develop is red for it), the lost goodbye, wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  Next, in order: the lost goodbye (READY, below), the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **DEVELOP IS RED until the 64 MiB red's mend lands; NOTHING ELSE LANDS FIRST** (the coordinating session: the cause, not a mask; no skip, loosened
-  expectation or retry). Last green: f3f1c866 (hosted run 52171261270, 16 of 16). The two clock mends LANDED as dc549b32 (2026-12-28 12:44Z; COMPLETED.md);
-  its hosted run 52297550593 ended red for the 64 MiB test alone (asan x86-64, 3778 passed, 1 failed), every other job green.
+- **The 64 MiB red's mend LANDED as 799ea38f** (2026-12-28 15:17Z; COMPLETED.md); its hosted run is 52323815502. Last green: f3f1c866 (run 52171261270). NOTHING
+  ELSE LANDS until that run is green (the coordinating session: the cause, not a mask; no skip, loosened expectation or retry). Then the lost goodbye.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
@@ -125,24 +124,6 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
-- **The 64 MiB red: THE CAUSE IS FOUND, a real fault of step 2 (2026-12-28 12:55Z).** An owed pass never works between real nodes. Its first message,
-  `agree_names`, is sent in the speculative class, and the route table (`net/routes.cpp:74`, and its reply at 113) lets that type travel as control alone, so
-  the session refuses it before a byte leaves: "message agree_names may not travel as speculative on the control lane". `agree_prepare` and
-  `agree_accept` are `any`. Each pass misses at once and the wait doubles, for ever. So one accept that the second of two misses is never brought to it, and
-  the next write goes the fast path, which the second refuses as behind and which is owed in its turn: both sizes missing, as on the hosted runner.
-  Shown on a Pi by prints (build/owed-hunt.py, owed-hunt2.py, in the scratch build/wt-hunt; build/owed-hunt-out.log), three passes of three. The first accept's
-  own loss on the hosted runner is not shown; an answer given up after 250 ms without progress was seen under ASan. Not seen before because the
-  simulation's network (`test/fixtures/sim/agreement.h:435`) drops the class and asks no route table.
-  MEND, WRITTEN: `feature/owed-travels` (build/wt-owed, local, two commits, head 10ede20d): `agree_names` and `agree_names_reply` are `any`, with the
-  comment and a changelog line. The simulated network keeps to the route table and fails the test for a type it refuses. RED on the unmended library: 15
-  tests (400 passed), then `Node.WhatTheSecondOfTwoMissedIsBroughtToIt` corrected and red for the right reason (the write never reached the second, the slot
-  still owed). GREEN: whole suite with docs 3781 of 3781, build 0, docs 0 (build/owed-gate.log), so NO OTHER TYPE IS REFUSED in the whole suite: the
-  coordinating session's list is empty. One reply broken (`agree_names_reply`): `EveryReplyMayTravelWhereverItsRequestMay` red by name, with two others.
-  A test's cost found and mended: `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` took 160 s here and 561 s in hosted asan, since its drain
-  ran a million events while the owed pass's timer never let the queue empty; bounded at a minute of the world's time, 32 ms, 74 of 74 named tests. Clang
-  over the head: whole build 0. STILL RUNNING: check and tidy (build/owed-steps.log), and the 64 MiB and pair tests under ASan (build/owed-asan.log).
-  THEN one squash, its hosted run, the report.
-  Dagda is pinned before step 2 and is not touched; its next pin waits for this mend and wire 5.
 - **FINDING, open: why the second node was silent on the first accept** (the coordinating session's item, 2026-12-28: it stays open after the owed pass's mend,
   since a silent member on an ordinary accept may be a fault of its own: a refused class, a lost frame, a session not yet up). EVIDENCE, hosted run
   52297550593 (dc549b32), asan (x86-64), the 64 MiB test's failure output, a write of 8388608 bytes, two real nodes: "committed=1 attempts=1 fast=0 accepted

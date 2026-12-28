@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The owed pass between real nodes: a page of names in any class (2026-12-28)
+
+799ea38f, one squash of feature/owed-travels. An owed pass begins with `agree_names` in the speculative class, and the route table let that type and its reply
+travel as control alone, so the session refused it before a byte left. Between real nodes no owed pass ever worked: one accept the second of two missed was
+missing for good, and each later write was refused there as behind. That is what the 64 MiB test showed on hosted ASan (run 52297550593). Both types are `any`
+now (Decisions). The simulated network had dropped the class and asked no route table; it keeps to the real one now and fails a test for a type it refuses.
+Red on the unmended library: 15 tests, 400 passed; then `Node.WhatTheSecondOfTwoMissedIsBroughtToIt`, corrected, for the right reason. One reply broken:
+`RouteTable.EveryReplyMayTravelWhereverItsRequestMay` and two more. Gates: whole suite 3781 of 3781, build 0, docs 0 (NO other type refused in it); clang whole
+build 0; check 0, tidy 0; ASan 36 of 36, the 64 MiB test among them (4.6 s).
+A test's cost went with it: `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` ran a million events per drain, since an owed pass keeps a timer
+going (561 s in hosted ASan); bounded in the world's time, 32 ms, 74 of 74 named tests after it.
+
+
 ## The reds after step 2: the search's cost, the owed rule, and clocks that ended too soon (2026-12-28)
 
 281f2153: `ClusterStepOrders`' search has an exact, smaller key (1,431 s under hosted ASan before; 27 s under ASan on a Pi after), and a write held by
