@@ -38,8 +38,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
-  nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Next: step 2's mended restore
-  test and the core's break rounds (Step 2 below), then land step 2. "Both remotes" and "the forge waits" below are history.
+  nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Next: step 2's whole suite
+  and clang compile (Step 2 below), then land step 2. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
@@ -153,15 +153,13 @@ everything below.
   the guide stand. Merged into feature/list-chain. (2) The control
   circuit's bytes explained by figures: DONE, as above.
 - **Step 2's NEXT:**
-  (1) `Node.ARestoreRecoversASpaceItsRecordNamesFromItsPeer` failed 1 in the merged tree's named tests (486 passed): CAUSE FOUND, the test. Ids
-  are random, and where B's sorts first B is the first of two, which may have decided alone, so step 1's rule rightly refuses its recovery
-  ("may have decided alone what no other replica holds"). The test was written before that rule. Now the order is chosen, and each has its test:
-  the second of two recovers, the first is held back and says why. Uncommitted until its run is read (build/restore-3.log, claim chain-core).
-  (2) the core's break rounds, written, not run: build/chain-core-breaks.sh <ip> wt-chain3 (22 rounds, the found act and the node's wiring
-  included), read by rounds-check.py. `ClusterStepAttempt.ProposesItsOwn...` was too weak to see a promise counted as an acceptance: mended,
-  uncommitted until its build is read. (3) the clang compile: green ("whole build 0"), before the test mends of (1) and (2);
-  (4) docs target: green (one link in the founding guide mended); (5) the whole suite; (6) land as one commit, follow the hosted run, and send
-  the coordinating session the counts.
+  (1) DONE: `Node.ARestoreRecoversASpaceItsRecordNamesFromItsPeer` failed by chance, and the fault was the test's. Ids are random, and where B's
+  sorts first B is the first of two, which may have decided alone, so step 1's rule rightly refuses its recovery. The order is now chosen, and
+  each has its test: the second of two recovers, the first is held back and says why (22 of 22 named tests).
+  (2) DONE: the core's 22 break rounds (build/chain-core-breaks.sh), every test meant to go red red, the mended `ProposesItsOwn...` included.
+  (3) RUNNING on feature/list-chain 25c3eb69: the whole suite with the docs target (claim chain-gate, build/chain-gate-out.log: read the
+  PASSED and FAILED lines) and the clang compile (claim clang-develop, build/clang-chain-out.log, "whole build 0" is green).
+  (4) land as one commit, follow the hosted run, and send the coordinating session the counts.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
