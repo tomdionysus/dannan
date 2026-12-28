@@ -47,7 +47,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **develop's code head is 5bac3f8a** (the registers' genesis set, COMPLETED.md): hosted run 52370727055 under way.
 - **LEFT by the founding mend, after the silent member's landing or beside it:** (1) read for every place an empty or unserved set reaches a function that throws on the host's thread, and list them
-  (the coordinating session's ask, on accepting the landing). (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
+  (the coordinating session's ask, on accepting the landing). BEGUN 2026-12-28; notes in build/empty-sets-read.md. **One hole found by reading, no test yet:** `Agreement::txn_finish()` on
+  a node with no genesis set, where `serving` answers no node for the record's slot and that slot is not the one met: `Finishing::set_of` gives the empty set, `Stepping::ask()` has no member
+  to ask, and `look()` passes the empty set to `any_change_on()`, whose `ReplicaSet::of` throws on the transaction's strand, out of the io context. Mend: a step on a set with no member ends
+  unanswered, by name, before `look()`; red test first. Read and clean: the sweep, `transact()`, `txn_begin()`, `Admission`, `Registers`, the wire's decoder. Refused on the caller's own thread, by contract,
+  where the caller itself gives an empty set: `change()`, `read()`, `transfer()`, `forget()` and their kind. Still to read: `RosterKeeper::place()`'s set to move from, a founding record with an empty set
+  (founding.cpp `get_record`), a recovery on an unfounded node (an empty set is "enough", so it may end as caught up with nothing read), `seed()`, and agreement.cpp 4851 and 5134. (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
   simulation, and what that turns up is read. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, local):** the mend, its docs and its tests are written: ten `AcceptLives.*` in the simulator, one over
   real nodes (`Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`), one of `Progress::counted_under()`. A host that makes its own `Agreement` returns a
