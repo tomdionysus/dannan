@@ -62,17 +62,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   served before the founding and one after. LEFT: the runs; clang, check and tidy, whole suite, one squash. The workaround for older hosts (restart each node once after the founding)
   is on the relay list below.
   AFTER IT: `SimNodes` writes the served-spaces record as a new node's first start does, for every simulation, and what that turns up is read.
-- **The silent second member (feature/accept-lives, build/wt-lives):** the mend, its docs and ten tests are written: eight in the simulator, one over
-  real nodes, one of `Progress::counted_under()`. The eight's red run (its first build ran out of time; resumed) and the mended build's first run are both under way
-  (build/accept-red.log, build/accept-green.log). The first copy of the test over real nodes ends wrongly (a stall released is a failed call, not a
-  delivered one); corrected on the branch after that build began. The two tests of a finished transfer's accepts (`leave_transfer()`) are written, not yet compiled. LEFT: all green,
-  a break round for each rule, clang, check and tidy, whole suite, one squash, one report (with prepares and fetches) to the coordinating session.
-- **RELAY LIST for the hosts at 0.16.0 (given to the coordinating session with the release):** `Ports::boot_time`, a new last member with no default (the fence);
-  `cluster::Reason::settings_unfit` (the fence); wire version 5; the memory ledger's refusal reason and counters, `Outcome::gave_up` split, `try_acquire()` and `reserve()`
-  shedding on the caller's thread, `try_acquire_under_lock()` (the ledger's piece); `Agreement::owed_slots()`; `Membership::observe()`'s third parameter and
-  `Established::began`; how long the ports must live; `Agreement::Call` returning a `contract::Cancel`, `silence` zero meaning none (the silent member); with two
-  nodes, a decided write may be on one disk (docs/upgrading.md); and, for a host pinned to a develop commit before the registers' genesis mend: restart every node
-  once after founding a running cluster.
+- **The silent second member (feature/accept-lives, build/wt-lives, local):** the mend, its docs and its tests are written: ten `AcceptLives.*` in the simulator, one over
+  real nodes (`Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`), one of `Progress::counted_under()`. Nothing has run yet. The red run of the first eight on the
+  unmended code ran out of time while building and is resumed (build/accept-red.log). The mended build ended at three tests' own call functions, which returned nothing
+  where `Agreement::Call` now returns a `contract::Cancel` (two in agree_registers_test.cpp, one in sim_agreement_test.cpp); a host that makes its own `Agreement` meets
+  the same (docs/upgrading.md says so). LEFT: that build again, all green; a break round for each rule (build/lives-breaks.sh, its nine edits checked against the code);
+  clang, check and tidy, whole suite, one squash, one report (with prepares and fetches) to the coordinating session.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
