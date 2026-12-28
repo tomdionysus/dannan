@@ -2419,7 +2419,9 @@ Reasons and marks are named values, not free text.
   (naming the domain), `lease_wait` (with the time left), `numbers_spent` (a block of a
   node's own numbers would pass the caller's bound; naming the name), `chains_differ`,
   `other_cluster`, `other_founding`, `domain_not_decided` (the domain has no decided
-  entry and its maker cannot decide it; the host decides or ends it; Dagda). This
+  entry and its maker cannot decide it; the host decides or ends it; Dagda),
+  `settings_unfit` (a founding whose times cannot carry the list's fence, 4.6; it names the setting and
+  the figures, and changes nothing). This
   list fixes no order; the order of the names is the header's.
   Dagda's half
   alone uses `no_merge_given` (a write to a space opened with no kind given),
