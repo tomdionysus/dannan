@@ -62,7 +62,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   store; a test counting messages where it is the value that crosses once; the resent accept's time, accepted by the coordinating session). Real faults found on the way, all mended here:
   a pass sent a value whose accept was still leaving (a names page now tells which are on their way; LEFT: a write begun at the other member after its page was read, on a name already
   behind, may still be doubled); (i) a move's accept was never told as on its way; (ii) the change that finished the move sent its own accept beside the move's.
-  FOURTH ROUND's open points, SETTLED by recording every accept (build/diag-mended.log, diag-round15.log, 2026-12-28); the code and test edits below are NOT yet made:
+  FOURTH ROUND's open points, SETTLED by recording every accept (build/diag-mended.log, diag-round15.log, 2026-12-28); the code and test edits below are WRITTEN in build/wt-lives (build/lives-lacking-edit.py, run once), uncommitted, not compiled:
   a. `AFinishedMovesNeverSentIsOwedAndBrought`: the two waiting accepts are two names, one accept each, the ballot alone, and the value then crosses once. The mend holds; the test's count was
      wrong. It is to say: at most one a name (two names here), the value once.
   b. Round 14 is red in its own test: fault (i) shown and mended.
@@ -75,7 +75,6 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      `Attempt::known_lacking(node)` (it promised and showed other than a base), and in `send_accept_to()`, where that holds, end the accepts in `coming` to that node (each settles as unanswered
      by its own `accepted()`; collect first, then cancel) and send the run's own at once. Red test first, from (c)'s set-up (seed 312): once the move's accept has arrived whole at node 1, hold every later prepare
      to node 1 for good; let the joining member's accepts go 60 ms after a plain prepare reaches it more than 600 ms on; the value crosses once. Without the mend: twice.
-  The recording is uncommitted in build/wt-lives and is NOT to be committed: `git checkout -- dannan/test/agree_registers_test.cpp` there first.
   LEFT: those edits; break rounds 1 to 15 and one for (e); the changed tests' red again on unmended code; the wide round (Registers, Transfer, Sim, Node); clang, check and tidy, whole suite, one squash, one
   report (counts, causes, prepares and fetches, what may still be doubled) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
