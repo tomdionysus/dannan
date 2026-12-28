@@ -54,7 +54,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   the gate takes it for an id older than the record and opens at once. No simulation has tested the gate.
   MEND, WRITTEN (build/wt-regs, feature/registers-genesis, local; Decisions): the registers ask the agreement's core for the genesis set at each use. Tests:
   `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt` (a real node) and `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart` (three simulated nodes,
-  real gates). Under way: both on registers that keep a copy (red expected), then on the mend with their neighbours (build/regs-rounds.log).
+  real gates). The first round (17:15Z) compiled neither: `Names::judge()` still read the removed copy (a page with no record counts as the genesis set, version 0). Mended;
+  nothing has run yet. Next: all three tests on registers that keep a copy (red expected), then on the mend with their neighbours (build/regs-rounds.sh).
   THE SAME PATTERN ELSEWHERE (the coordinating session's ask), read 2026-12-28 in agree, placement, cluster, membership and node.cpp: none found. Runs, transactions,
   pagers and sweeps take the set as each begins; admission copies the slot count alone, which is fixed; the roster keeper holds the node's registers; the founded-table
   advert is set again at adoption; the served gate holds no set. No copied roster either: paths, routes and the fanout ask through functions, the keeper reads per
@@ -63,10 +64,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   is on the relay list below.
   AFTER IT: `SimNodes` writes the served-spaces record as a new node's first start does, for every simulation, and what that turns up is read.
 - **The silent second member (feature/accept-lives, build/wt-lives, local):** the mend, its docs and its tests are written: ten `AcceptLives.*` in the simulator, one over
-  real nodes (`Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`), one of `Progress::counted_under()`. Nothing has run yet. The red run of the first eight on the
-  unmended code ran out of time while building and is resumed (build/accept-red.log). The mended build ended at three tests' own call functions, which returned nothing
+  real nodes (`Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`), one of `Progress::counted_under()`. RED on the unmended code (build/accept-red.log): 5 of the 7
+  tests it can hold. The two that pass there (`APrepareGivenUpForItsRoundCostsOnlyThatRound`, `OneNeverSentByItsDeadlineIsOwedAndBrought`) are proven by break rounds or not at all. The mended build ended at three tests' own call functions, which returned nothing
   where `Agreement::Call` now returns a `contract::Cancel` (two in agree_registers_test.cpp, one in sim_agreement_test.cpp); a host that makes its own `Agreement` meets
-  the same (docs/upgrading.md says so). LEFT: that build again, all green; a break round for each rule (build/lives-breaks.sh, its nine edits checked against the code);
+  the same (docs/upgrading.md says so). Mended, and the build is under way (build/accept-green.log). LEFT: its result, all green; a break round for each rule (build/lives-breaks.sh, its nine edits checked against the code);
   clang, check and tidy, whole suite, one squash, one report (with prepares and fetches) to the coordinating session.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
