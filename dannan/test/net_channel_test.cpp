@@ -646,7 +646,7 @@ TEST_F(Channel, ANodeMaySpeakCertificatesOnly) {
   const auto a = node("10.0.0.1");
   const auto b = node("10.0.0.2");
   const Credentials strict(suite(), cluster.credential(b));
-  EXPECT_EQ(strict.versions().min, 4);
+  EXPECT_EQ(strict.versions().min, 5);
   Credentials both(k);
   both.certificate = cluster.credential(a);
   EXPECT_TRUE(handshake(both, a, strict, b).server.peer_certificate);
