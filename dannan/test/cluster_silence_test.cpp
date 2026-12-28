@@ -349,6 +349,7 @@ TEST_F(ClusterSilence, OfAPairTheSecondDoesNothingWithoutTheFirst) {
 // Its own absence is not the others' silence.
 TEST_F(ClusterSilence, AFirstMemberThatSleptDoesNotMarkTheSecondWhenItWakes) {
   found({1, 2});
+  run(heartbeat / 2);  // nothing under way, to be heard on waking
   asleep = {1};
   run(dead_after * 10);
   ASSERT_EQ(version(2), 1u);
@@ -361,6 +362,7 @@ TEST_F(ClusterSilence, AFirstMemberThatSleptDoesNotMarkTheSecondWhenItWakes) {
 // Past the driver's round, so the mark would be decided before the second is heard.
 TEST_F(ClusterSilence, AFirstMemberThatSleptDoesNotMarkASecondThatIsSlowToAnswer) {
   found({1, 2});
+  run(heartbeat / 2);  // nothing under way, to be heard on waking
   asleep = {1};
   run(dead_after * 10);
   ASSERT_EQ(version(2), 1u);
