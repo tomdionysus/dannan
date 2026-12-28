@@ -115,7 +115,7 @@ members, or a cluster's only one, is not taken back this way, and its log says `
 `list-held`, beside that directory, says that it held a list and of which founding. With it, the log names the founding:
 where other members of it run, stop the node, remove its whole state path and start it, and it joins them as a new node.
 Without it, the node cannot be told from one of an earlier version, and the log says to remove nothing and to follow
-[the upgrade notes](../upgrading.md). Remove a node's state only where its log says so. Two machines that run under one
+the upgrade notes (`docs/upgrading.md`). Remove a node's state only where its log says so. Two machines that run under one
 id are told apart by the same means: the one that asked last has the seat, and the other takes no part and says so in
 its log.
 
