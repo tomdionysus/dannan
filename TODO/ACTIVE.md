@@ -47,7 +47,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **DEVELOP IS RED until the 64 MiB red's mend lands; NOTHING ELSE LANDS FIRST** (the coordinating session: the cause, not a mask; no skip, loosened
   expectation or retry). Last green: f3f1c866 (hosted run 52171261270, 16 of 16). The two clock mends LANDED as dc549b32 (2026-12-28 12:44Z; COMPLETED.md);
-  its hosted run 52297550593 is followed. asan (x86-64) may be red in it for the 64 MiB test, and nothing else should be.
+  its hosted run 52297550593 ended red for the 64 MiB test alone (asan x86-64, 3778 passed, 1 failed), every other job green.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
@@ -143,6 +143,14 @@ everything below.
   coordinating session's order); clang, check, tidy, docs; one squash; follow its run; report. By reading, a run or a pass sends only prepare, accept,
   fetch and names in a class not control.
   Dagda is pinned before step 2 and is not touched; its next pin waits for this mend and wire 5.
+- **FINDING, open: why the second node was silent on the first accept** (the coordinating session's item, 2026-12-28: it stays open after the owed pass's mend,
+  since a silent member on an ordinary accept may be a fault of its own: a refused class, a lost frame, a session not yet up). EVIDENCE, hosted run
+  52297550593 (dc549b32), asan (x86-64), the 64 MiB test's failure output, a write of 8388608 bytes, two real nodes: "committed=1 attempts=1 fast=0 accepted
+  A, refused none, silent B"; owed A 1, B 0; B's store empty 27 s later; each sees the other, one slot table, no bytes held in the ledger; a byte from A after
+  it: fast=1, silent B, not reached; a byte from B: committed at its second attempt, accepted by both. So the path works and that one accept got no answer.
+  Suspected, NOT shown: the round's no-progress limit (250 ms) while a slow build hashes or copies 8 MiB. "Silent" may also only mean that A had
+  decided alone before B's answer came. Hunt it by FORCING (hold the accept's bytes, its answer, the store, the session's start, one at a time), not by reruns, once
+  develop is green; then wire 5 and the fence.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
   later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
