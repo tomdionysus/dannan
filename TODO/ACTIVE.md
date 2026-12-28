@@ -50,41 +50,24 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   1. `ClusterStepOrders`' search holds and visits far more states than it needs (1,431 s under ASan on x86-64). Mend committed on the branch, local: the shrunk
      key (Decisions). Green 15 of 15 in the release build before and after the breaks, and red in both searches under each of three
      breaks, `outrun`, `found` and `half` (build/orders-rounds.log).
-     Under TSan: running (build/orders-tsan.log).
+     Under the thread sanitizer: `ClusterStep*` 15 of 15, build 0, the longer search 15 s (it was 211 to 344 s without a sanitizer).
   2. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (ASan, x86-64): both writes committed on the first node, and neither value reached the
-     second in 20 s each. CAUSE NOT PROVEN. By reading: the first of two decides alone (step 1's rule), and `Run::accepted()` returns once the run has finished, so a
-     refusal or a missing answer from the second is never acted on and that accept is not sent again; the next write's fast path is then
-     refused as behind. OPEN: why the first accept was missed, and whether anything (repair, `catch_up`) brings the second up to date
-     by itself. None found by reading: `anti_entropy` is off by default and
-     repairs notices, `catch_up()` is a caller's call; recovery's callers are not all read. If nothing does, it is a hole in "until the
-     second has it", not a test's fault. Two pieces: a test on the simulated cluster (fixtures/sim/agreement.h, two nodes, the first accept lost
-     with `block()`) that fails every time, and a hunt for why the hosted accept was lost: a scratch copy (build/wt-hunt, never landed) that prints each late
-     accept's answer, under ASan (build/hunt-asan.log, then build/hunt-loop.sh under load).
-     The red tests, three `DecidingHalf.TheSecondOfTwo*` in agree_registers_test.cpp (an accept refused for now, one lost, one refused as behind), are
-     written in build/wt-orders, SEEN RED (06:22Z, 3 of 13, build 0, each for its own fault: the second holds nothing, or the old value, 5 s on; committed locally).
-     Read on the way: `Attempt::on_accept` answers a "send it whole" after the commit only for a transfer, so a plain write's is dropped too.
-     Cause 1's proof under the thread sanitizer (2026-12-28 06:50Z): `ClusterStep*` 15 of 15, build 0; the longer search 15 s, where it was 211 to 344 s
-     without a sanitizer.
-     THE MEND, proposed to the coordinating session (06:28Z, no answer yet), WRITTEN in build/wt-orders and GREEN (07:12Z): `DecidingHalf.*` 19 of 19 (three of them red before it), whole suite 3778 of 3778, build 0, docs 0: a write committed by
-     exactly half of an even set is OWED to the set until more than half hold it.
+     second in 20 s each. Cause: the first of two decides alone (step 1's rule), and an accept the second lost, refused or asked for whole was never
+     sent again. Three tests seen red for it on the old code (06:22Z). Mended on the branch, by the rule under Decisions (2026-12-28, "owed").
      (i) An answer after the commit is counted, and a "send it whole" among them is answered (`Run::answered_late`, `Attempt::on_accept`).
-     (ii) When every answer is in and still only half hold it, its slot goes in the space's book (`Owed`: slots only, no value, bounded by the slot
-     table). `Agreement::Owing` works the book off in the speculative class, one slot at a time: it pages every member that answers, compares versions,
-     and reads each name that no more than half hold by the full way, one name at a time, counting it brought over by the accept's answers. A
-     member that does not answer, and a slot not settled, wait 1 s (page_wait) doubled up to 32 s.
-     (iii) At its start EVERY member of an even set owes each such slot once (proposed as "the first" only; changed, as any member may
-     be the proposer and its list is lost with its process; to tell the coordinating session). (iv) New call `Agreement::owed_slots(space)`.
-     Why not resend from the run: it would hold values for a dead member up to the deadline, and nothing would bring them over after it.
-     Known limit: a proposer that serves no such space itself keeps no book; the members' check at their next start covers it.
-     RUNNING (07:13Z): the seven break rounds (build/owed-breaks.log; the first two red as meant), clang (build/owed-clang.log), check and tidy
-     (build/owed-ci-steps.log), the hunt for why the hosted accept was lost (build/hunt-asan.log).
-     NEXT: these read, one squash onto develop, push, its hosted run followed to green; cause, mend and run to the coordinating session.
-     Known limit too: a second of two that proposed, whose own acceptor refused, and that stopped before it was settled, has no record of that slot
-     to look at; the first's next start finds it.
-     Settled by reading, for the writing of it: `Run::accepted()` drops every answer after the finish, so (i) must act there and in `Attempt::on_accept`;
-     a whole-value identity change always sends its accepts to every member (only a value-less change may end as read only), so it does write to one behind;
-     it too commits by the first alone, so the task compares again after each round and never trusts the commit. `Agreement::seed()` cannot carry the
-     names instead: it refuses a node already in the set. Names compare by `changed_at`; one side's tombstone against the other's absence is equal.
+     (ii) When every answer is in and only half hold it, its slot goes in the space's book (`Owed`), and `Agreement::Owing` works the book off in the
+     speculative class: it pages the members that answer, compares, and brings each name over one at a time; a member away waits 1 s, doubled up to 32 s.
+     (iii) At its start every member of an even set checks each of its slots once. (iv) New call `Agreement::owed_slots(space)`.
+     Known limits: a proposer that serves no such space keeps no book (the members' next start covers it); a second of two that proposed, whose own
+     acceptor refused, and that stopped before it was settled, has no record of the slot (the first's next start finds it).
+     GREEN: `DecidingHalf.*` 19 of 19; whole suite 3778 of 3778, build 0, docs 0 (07:12Z); check 0, tidy 0 (07:42Z). The seven breaks each red as meant,
+     19 of 19 before and after. One of them showed the paging test never left the first page (names sort as text) and was itself wrong (it removed a null
+     guard): both corrected, and the test now fails by its own break alone (07:27Z).
+     The whole suite, check and tidy ran before that test's correction.
+     WHY the first accept was lost: not proven for the hosted run. A likely cause, seen once on a build node under ASan: the accept was cancelled by
+     the caller's rule of no progress for 250 ms (control lane, 907 ms old); there the test still passed. RUNNING: 40 runs under load (build/hunt-loop.log).
+     RUNNING: clang (build/owed-clang.log). NEXT: clang again over the corrected test, one squash onto develop, push, its hosted run
+     followed to green; cause, mend and run to the coordinating session.
   Last green: f3f1c866 (hosted run 52171261270, 16 of 16).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
@@ -1768,6 +1751,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-28, a write held by exactly half of an even set is owed (chosen here, sent to the coordinating session at 06:28Z, no answer yet, open to its
+  objection):** such a write is committed, and its slot is owed to the set until more than half hold it. Every member of an even set checks its slots
+  once at its start, not the first alone, since any member may have proposed and its book goes with its process. Reason against sending again from
+  the write's own run: that would hold the values for a dead member up to the deadline, and nothing would bring them over after it.
 
 - **2026-12-28, the order search's key (`ClusterStepOrders`):** a state's key leaves out the asks of a phase its attempt has left, and names each
   record by one byte. Exact, not a sample: `StepAttempt::take()` ignores an earlier phase's answers, nothing reads what was found once the promises are
