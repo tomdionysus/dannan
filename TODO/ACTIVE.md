@@ -112,9 +112,11 @@ everything below.
   Measured with three nodes only. The coordinating session (2026-12-27): the condition is met, no larger measurement before step 2 lands; THE 0.16.0
   GATE MEASURES IT: five nodes at the 2.5 s heartbeat, the figure recorded beside the notice time's.
   THE BREAK ROUNDS are all run (2026-12-28 00:30Z; chain-breaks-out*.log): every meant test red, with the owed rounds and the late tests' own
-  (40 of 40 green, build/chain-late-run.log; committed, 52411d15), BUT TWO: ma12 CRASHED (139; meant `ANodeWhoseSeatIsAnotherDisks...`), and si6 stayed
-  green (one guard of the late second's rule; si4 and si7 do redden `AFirstMemberThatSleptDoesNotMarkASecondThatIsSlowToAnswer`). Each: find why,
-  mend the test or the break, run that round again (`ONLY="si6"` with chain-breaks-owed.sh). `python3 build/rounds-check.py [<script>]` reads them.
+  (40 of 40 green, build/chain-late-run.log; committed, 52411d15), but two, both explained and mended. ma12 crashed because the break took away a
+  null guard as well: the break now keeps it. si6 stayed green because a message in flight when the first member fell asleep was heard on waking:
+  both sleeping tests now let the line go quiet first (29854741). feature/lost-list and develop are merged in (5277b2ff, pushed).
+  RUNNING, claim chain-merged (two cores): the merged tree's build and named tests (build/chain-merged-run.log), then ma12 and si6 again
+  (build/chain-merged-out.log). `python3 build/rounds-check.py [<script>]` reads the rounds.
   A test that still stays green is mended or its break is, never explained away (the coordinating session, 2026-12-27).
 - **Step 3, the fence (build/wt-fence, feature/fence, off feature/list-chain, local only).** The design is under Decisions. WRITTEN: the lease as a
   value (`cluster/fence.h`), the member's lease, the driver's question deadline, `Ports::boot_time`, the settings' rule and the founding's figures, the
@@ -131,10 +133,10 @@ everything below.
   is written and committed (ff934aaf, local only). Second pass (build/fence-breaks-out2.log): fe2, fe2b, fe7, fe7b, fe8, fe8b, fe8c and fe9 red as
   meant; the whole tree with the test, build 0, tests 0, 40 of 40 (build/fence-fourth-run.log). fe10, fm4 and fm4b red as
   meant too: every round of that pass. feature/lost-list merged in and `BootTimeSource::wake_within` moved out of line (7348ed1b, pushed to both).
-  RUNNING, claim fence-last (one core): the whole rebuild, its named tests (build/fence-fifth-run.log), then ft1 and ft2, the boot clock's two
-  rounds, never seen red (build/fence-last-out.log).
-  LEFT, in order: read those; tell the coordinating session the rounds and both builds; clang; step 2's later test commits merged; docs
-  target; whole suite; `settings_unfit` into the design's list of reasons when it lands.
+  THE PROOF IS COMPLETE (2026-12-28): the last build 0, tests 0, 520 of 520 named tests; ft1 and ft2, the boot clock's rounds, red as meant,
+  and so is every round of the fence. The coordinating session has the rounds and both builds.
+  LEFT, after step 2 has landed: step 2's later commits merged; clang; docs target; whole suite; `settings_unfit` into the design's list of
+  reasons; land.
   For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
   The coordinating session has the join's, the coming back's, the lost disk's and the may-not-vote decisions and agrees to all four (2026-12-27).
   Its two conditions before step 2 lands: (1) a node taken for one of an earlier version (it lost `state/cluster/` alone, or was just upgraded)
@@ -149,12 +151,13 @@ everything below.
   "whole build 0" (build/clang-lost-out3.log); 298 of 298 of `Cluster*:SimClusterList.*`, then the found act's 15 again. feature/fence has it merged.
   By the code, such a node does not come
   back by itself: it asks nobody, and records come only in answer to a question that names the founding. So the message and
-  the guide stand. LEFT: merge it into feature/list-chain (free now), and tell the coordinating session. (2) The control
+  the guide stand. Merged into feature/list-chain. (2) The control
   circuit's bytes explained by figures: DONE, as above.
 - **Step 2's NEXT:**
-  ma12 and si6; every Cluster* test never seen red (build/chain-red.txt) listed and mended; feature/lost-list and develop merged in (wt-chain is free
-  now); the clang compile; docs target; the whole suite; the coordinating session
-  told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
+  (1) read chain-merged; (2) break rounds for the 78 tests of the core that no kept log shows red (build/never-red.txt: the chain, the step, the
+  change, the log, the wire, the driver, the deciding half; build/chain-core-breaks.sh), agreed with the coordinating session on 2026-12-28 as due
+  before landing; (3) the clang compile; (4) docs target; (5) the whole suite; (6) land as one commit, follow the hosted run, and send the
+  coordinating session the counts.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
