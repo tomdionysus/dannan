@@ -62,7 +62,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   simulation, and what that turns up is read. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, LOCAL, 5b1c1c78):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
   when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
-  242 of 242, build 0 (build/whole-green2.log); no red is unexplained. Do not edit the worktree while a round syncs from it.
+  242 of 242, build 0 (build/whole-green2.log); one red is open, below. Do not edit the worktree while a round syncs from it.
   Real faults found on the way and mended here, all for the one report at landing:
   1. A pass sent a value whose accept was still leaving: a names page now tells which are on their way (an older decoder refuses the flag, so no host pins develop before wire 5).
      LEFT, to be told: a write begun at the other member after its page was read, on a name already behind, may still be doubled.
