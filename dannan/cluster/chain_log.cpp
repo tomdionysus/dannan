@@ -10,8 +10,12 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
+#include "dannan/identity/crypto.h"
+#include "dannan/identity/durable_file.h"
 #include "dannan/net/codec.h"
 
 namespace dannan::cluster {
@@ -118,9 +122,23 @@ void read_entries(std::span<const uint8_t> file, std::optional<NodeId>& mark, Ch
   }
 }
 
+// The founding the second file names; none for one that is absent, unreadable or damaged.
+std::optional<RecordHash> read_held(storage::FileSystem& files, const storage::Path& path) {
+  if (path.empty()) return std::nullopt;
+  const auto read = storage::read_whole(files, path);
+  if (!read.ok()) return std::nullopt;
+  const std::string text(read.value().begin(), read.value().end());
+  const auto bytes = text.ends_with('\n') ? identity::unhex(text.substr(0, text.size() - 1)) : std::nullopt;
+  RecordHash founding;
+  if (!bytes || bytes->size() != founding.bytes.size()) return std::nullopt;
+  std::ranges::copy(*bytes, founding.bytes.begin());
+  return founding;
+}
+
 }  // namespace
 
-ChainLog::ChainLog(storage::FileSystem& files, storage::Path path) : _files(files), _path(std::move(path)), _failed(error(EBADF)) {}
+ChainLog::ChainLog(storage::FileSystem& files, storage::Path path, storage::Path held)
+    : _files(files), _path(std::move(path)), _held(std::move(held)), _failed(error(EBADF)) {}
 
 storage::Error ChainLog::error(int code) const { return {.operation = "chain log", .path = _path, .code = code, .kind = storage::class_of(code)}; }
 
@@ -141,7 +159,26 @@ storage::Result<void> ChainLog::open(const NodeId& fresh) {
   _mark = mark.value_or(fresh);
   _chain = std::move(chain);
   _step = std::move(step);
-  return replace();
+  if (const auto replaced = replace(); !replaced.ok()) return replaced;
+  const std::optional<RecordHash> held = read_held(_files, _held);
+  if (_chain.version() == 0) {
+    _lost = held;
+  } else {
+    _held_said = held && held == _chain.hash_at(1);
+    say_held();
+  }
+  return {};
+}
+
+// The record is kept whether or not this is: a disk that refuses is asked again at the next record or start,
+// and until then the loss of the chain would go unproven, which is the harmless way to be wrong.
+void ChainLog::say_held() {
+  if (_held.empty() || _held_said) return;
+  try {
+    identity::durable_replace_file(_held, identity::hex(*_chain.hash_at(1)) + "\n", _files);
+    _held_said = true;
+  } catch (const std::runtime_error&) {
+  }
 }
 
 storage::Result<void> ChainLog::replace() {
@@ -185,6 +222,8 @@ storage::Result<void> ChainLog::keep(const Bytes& record) {
   if (!next.append(record)) return error(EINVAL);
   if (const auto added = add(record_entry(record)); !added.ok()) return added;
   _chain = std::move(next);
+  _lost.reset();
+  say_held();
   return {};
 }
 

@@ -112,9 +112,12 @@ class DANNAN_API Joiner {
     std::function<FoundedChange::First()> self;
     /// The configured peers in reach.
     std::function<std::vector<NodeId>()> peers;
-    /// Whether this node holds stores of an earlier version: it then asks nobody (the design's 4.9).
-    /// May wait for the disk.
-    std::function<bool()> older;
+    /// The stores of an earlier version this node holds, each named: where there are any it asks nobody (the
+    /// design's 4.9), and says so with the one remedy that applies. May wait for the disk.
+    std::function<std::vector<std::string>()> older;
+    /// The founding whose list this node held and has lost (ChainLog::lost). Only with it is its operator
+    /// told to remove anything.
+    std::optional<RecordHash> lost;
     /// Why it is not joined, for an operator; told on the strand, and again only when it changes.
     std::function<void(const std::string&)> held_up;
     /// Between one round of asking and the next.

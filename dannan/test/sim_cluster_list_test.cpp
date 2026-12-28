@@ -12,9 +12,11 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 
 #include "dannan/agree/founding.h"
 #include "dannan/cluster/cluster.h"
@@ -190,7 +192,9 @@ TEST(SimClusterList, AMemberThatKeptNothingComesBackUnderItsNextIncarnation) {
   World world(2712);
   SimNodes nodes(world, 3, {}, 0, 0, false);
   drawn_by_this_build(nodes);
-  nodes.configure = [record = nodes.configure, starts = std::make_shared<int>(0)](size_t i, NodeConfig& config) {
+  const auto state = std::make_shared<std::filesystem::path>();
+  nodes.configure = [record = nodes.configure, state, starts = std::make_shared<int>(0)](size_t i, NodeConfig& config) {
+    if (i == 2) *state = config.state_path;
     if (i == 2 && ++*starts == 2) std::filesystem::remove_all(config.state_path / "cluster");
     record(i, config);
   };
@@ -202,6 +206,10 @@ TEST(SimClusterList, AMemberThatKeptNothingComesBackUnderItsNextIncarnation) {
   const cluster::NodeId before = nodes.node(0).chain_view()->list.find(nodes.id(2))->mark;
   EXPECT_NE(before, cluster::NodeId{}) << "each node draws a mark of its own";
 
+  std::ifstream held(*state / "list-held");
+  std::string named;
+  std::getline(held, named);
+  EXPECT_EQ(named, identity::hex(nodes.node(0).chain_view()->founding)) << "kept outside what is lost here";
   nodes.restart(2);
   EXPECT_FALSE(nodes.node(2).chain_view()->seated);
   ASSERT_TRUE(world.run_until([&] { return nodes.node(2).chain_view()->seated; }, steps));

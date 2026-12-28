@@ -241,12 +241,13 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     if (job == _jobs.end()) return;
     ChangeCame came{.how = ChangeCame::How::timed_out, .version = _view->version, .may_yet_be = false, .silent = {}};
     const std::vector<NodeId> voters = members();
-    const auto votes = [this](const NodeId& node) DANNAN_REQUIRES(_gate) { return reached(node) && !_voteless.contains(node); };
-    if (!may_decide(voters, votes)) {
+    std::vector<NodeId> silent;
+    for (const NodeId& node : voters) {
+      if (!reached(node) || _voteless.contains(node)) silent.push_back(node);
+    }
+    if (!may_decide(voters, [&silent](const NodeId& node) { return std::ranges::find(silent, node) == silent.end(); })) {
       came.how = ChangeCame::How::no_majority;
-      for (const NodeId& node : voters) {
-        if (!votes(node)) came.silent.push_back(node);
-      }
+      came.silent = std::move(silent);
     }
     finish(*job, std::move(came));
     _jobs.erase(job);

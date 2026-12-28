@@ -8,7 +8,8 @@
   one disk until the second has it. So `Agreement::recover()` on the first of two, its state lost, ends not committed
   and says why once the second has answered, and its store does not vote.
 - Added: the cluster's list, as a chain of records each decided by the members before it (`dannan/cluster/`), kept
-  under `cluster/` in the state path. An operator founds it once on one node, the others join by themselves, and a
+  under `cluster/` in the state path, with the founding named beside it in `list-held`, so that a node which lost its
+  list alone is told from one of an earlier version and its log gives the one remedy that applies. An operator founds it once on one node, the others join by themselves, and a
   member nobody hears is marked silent, then retired, and joins again by itself when it is back. One whose disk lost the
   chain gives no vote until the others have decided its next incarnation. A member goes for good by `Node::leaving()`.
   Nothing else in Dannan reads the list yet. New messages: 39 to 42, answered by 125, 126, 128 and 129.
