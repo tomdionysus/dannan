@@ -55,14 +55,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   (the coordinating session's ask, on accepting the landing). BEGUN 2026-12-28; notes in build/empty-sets-read.md. **One hole found by reading, no test yet:** `Agreement::txn_finish()` on
   a node with no genesis set, where `serving` answers no node for the record's slot and that slot is not the one met: `Finishing::set_of` gives the empty set, `Stepping::ask()` has no member
   to ask, and `look()` passes the empty set to `any_change_on()`, whose `ReplicaSet::of` throws on the transaction's strand, out of the io context. Mend: a step on a set with no member ends
-  unanswered, by name, before `look()`; red test first. WRITTEN, not compiled (feature/empty-set-step, build/wt-empty, local, uncommitted): the mend, and
+  unanswered, by name, before `look()`; red test first. WRITTEN, being compiled for the first time (feature/empty-set-step, build/wt-empty, local, uncommitted; the answer posted, and an earlier silence still told unknown): the mend, and
   `Registers.FinishingATransactionWhereNoNodeServesItsRecordSaysSo`, which also covers a met part given with an empty set (it threw on the same strand). To run: red with the mend taken out, then green. Read and clean: the sweep, `transact()`, `txn_begin()`, `Admission`, `Registers`, the wire's decoder. Refused on the caller's own thread, by contract,
   where the caller itself gives an empty set: `change()`, `read()`, `transfer()`, `forget()` and their kind. The rest is read and clean too: `RosterKeeper::place()` (its roster came from a served slot), a founding record (an empty set is refused), `seed()`
   (the caller's own thread), a recovery between unfounded nodes (caught up with nothing read, harmless: none has promised), and the two other callers of `finish_on()`, which this one mend covers. (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
   simulation, and what that turns up is read. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, LOCAL, 5b1c1c78):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
   when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
-  242 of 242, build 0 (build/whole-green2.log); one red is open, below. Do not edit the worktree while a round syncs from it.
+  242 of 242, build 0 (build/whole-green2.log); the wider round's one red is explained below. Do not edit the worktree while a round syncs from it.
   Real faults found on the way and mended here, all for the one report at landing:
   1. A pass sent a value whose accept was still leaving: a names page now tells which are on their way (an older decoder refuses the flag, so no host pins develop before wire 5).
      LEFT, to be told: a write begun at the other member after its page was read, on a name already behind, may still be doubled.
@@ -72,10 +72,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      (both red without the mend, build/whole-red2.log). The accept now keeps its attempt, which answers (`Run::sent_whole`; Decisions).
   Removed: `taken_since`, which guarded nothing (`on_accept` refuses a move's accept under a higher promise). An accept to a silent member is held at the sender up to the deadline.
   Every other red of the seven rounds was a test's own fault, mended with the expectations kept, save two accepted by the coordinating session or by count (two names, so two accepts wait).
-  OPEN RED, cause not known (build/lives-wide.log, 22:57Z: 573 passed, 1 failed): `Simulation.EveryCommandSeesTheMergeWritesAcknowledgedBeforeIt`, seed 17, "node 1's replica differs from node 0's" 200 ms
-  after the quiet command. Either node 1's accept was lost or held back (the mend), or a prepare still travelling when the command began was promised there (the test). Seed 17 is to be traced on both codes.
-  The trace: build/trace-merge.py, applied in the scratch worktree build/wt-trace (never commit or push it): `Simulation.TraceMergeConvergence` runs 3000 seeds, counts those that differ, and prints
-  each one's replicas, ballots and every request and answer after the quiet command. Run it with the branch's code and with develop's: a count on develop too means the fault is older than the mend.
+  THE OPEN RED IS EXPLAINED, the test's fault: `Simulation.EveryCommandSeesTheMergeWritesAcknowledgedBeforeIt`, seed 17, "node 1's replica differs from node 0's". A command that failed had left its own
+  element on node 1 alone; the one quiet command read from a majority without node 1, so it could not know of it, and a merging store keeps it. Of 3000 seeds 38 differ on this branch, every one by a
+  command's own element on one node (two in one seed), never a merge write acknowledged. MEND: a quiet command from each node in turn, the expectation unchanged: 0 of 3000, `Simulation.*` 41 of 41,
+  the broken reducer still refused (build/trace-mended.log). It is feature/quiet-from-each (736fe191, build/wt-trace, off develop, LOCAL), an own commit on develop.
+  RUNNING: develop's own count over the same 3000 seeds (build/trace-develop.log, claim trace-develop, tree build/wt-trace2, scratch): above 0 shows the fault is older than this branch. Then the
+  mended test on develop, clang, check and tidy, land it, merge develop in here, and run the wider round again. Told to the coordinating session with the landing.
   RUNNING: break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log, claim lives-rounds), red as meant so far. Round 20 (the
   known-lacking guard in `sent_whole`) may stay green: then it needs a test, or the guard goes.
   LEFT: develop merged in; the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
