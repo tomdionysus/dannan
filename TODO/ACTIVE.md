@@ -1806,6 +1806,11 @@ once they are on apt.
   upgrade): all nodes stop, 0.16.0 starts on the old state directories, one operator act founds over them. Compared: every value read back equals the
   one last written, every removed name stays removed; not the store's files, whose form changes with step 5. Dannan's part covers registers and its own
   state; objects' puts and removes are Dagda's, so the joint run is one with Dagda. It cannot run before founding over old stores is built.
+  Terms sent to Dagda (2026-12-28): its old sides are its 0.7.0 and 0.8.6, both on 0.14 (no Dagda was released on 0.15), and Dannan runs its own from
+  0.15.0, registers only. Per node first `dannan-custody ceiling` and `upgrade` (new CA and certificates where used), then one act. OWED by Dannan: the act as a
+  command; a checker of its own state (id, seal root, settings, registers, one first record of generation 1, counters and stamps never backwards, no loss
+  mark); the guide's steps from 0.14. The act run from a stale node with all named and up gives the same data; with the others down it must not complete.
+  QUESTION for step 9: a stale node named ALONE, the others down, is not caught, as an old-version cluster has no lease (`majority_in_reach`).
 - **0.16.0 keeps its scope without the forge (2026-12-28, the maintainer: "Finish their releases", relayed by the coordinating session).** Steps 1 to 9
   stay; the coordinating session decides on any step that exists only for the forge. Reason for keeping all nine: each comes from the rules
   for every project, and Dagda's steps 5 and 8 to 11 wait on ours.
