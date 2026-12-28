@@ -83,10 +83,17 @@ everything below.
   lower classes, and less the class's own floor as well when reclaimable. Foreground, `rpc_frame`, `bulk_frame` and
   reclaimable bytes other than `transfer_buffers` stop there. The rest are held to the durable budget: loader to capacity less control's and
   foreground's reserves, speculative to that less loader's too; but never below the class's own floor (not for reclaimable bytes), which is
-  let in whatever the budget says. (2) A waiter whose request a raised floor (`set_floors()`) makes impossible is refused then, not
-  at its deadline: the ceiling is asked again where the wait asks whether the ledger stops. (3) `ClassWaits::Outcome::gave_up` is split
-  into cancelled, deadline and stopped (class_waits.h, whose tests name `gave_up`), each counted. (4) Still to choose: how `acquire()`
-  and `Budget` (contract; node.cpp:492) tell the refusal's reason. Red tests first, each class and owner.
+  let in whatever the budget says. (2) One rule in one place: `available_locked()` answers a new `ClassWaits::Fit::never`
+  for a request above the ceiling, and `wait()` ends at once with a new outcome for it. So a waiter that a raised floor (`set_floors()`) makes
+  impossible is refused then, not at its deadline; `acquire()`'s and `try_acquire_or_notify()`'s own ceiling checks go.
+  (3) `ClassWaits::Outcome::gave_up` becomes `stopped`, `cancelled` and `deadline` (looked at in that order), each counted; Dagda may name
+  `gave_up`: tell it, and say so in upgrading.md. (4) The reason: an enum `MemoryRefusal` (none, never_fits, full, deadline, cancelled, stopped) told
+  through a last parameter `MemoryRefusal* why = nullptr` of `acquire()`, `try_acquire()` and `Budget::acquire()` and `reserve()`, so callers
+  compile unchanged; a program that implements `Budget` changes its overrides. `RetainedMemoryStats` gains the count of each.
+  (5) `try_acquire()` sheds for loader and speculative as `try_acquire_or_notify()` does, once, outside the lock, then looks again; NOT for a
+  reclaimable request, since `BufferPool::give()` makes one under the pool's own lock, which the pool's shed callback takes (a deadlock). Not
+  for foreground, whose reserve idle buffers already keep out of. A holder that gives back on another executor: that reserve is refused as
+  `full`, the next gets in. Red tests first, each class and owner.
 - **Idle transfer buffers and the forge's 300 s reads (2026-12-27):** in 0.14.2 the pool's idle buffers are ordinary speculative bytes, bound 256 MiB,
   so on a node whose speculative share is 64 MiB they keep a 16 MiB read out until its deadline. By the code and Dagda's sizes; not reproduced, and
   the holder not read on the node. ALREADY MENDED on develop (d1c79a57): shed for a waiter of any class. Left, with the ledger's mend: a case with
