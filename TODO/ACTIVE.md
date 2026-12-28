@@ -63,12 +63,19 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      The red tests, three `DecidingHalf.TheSecondOfTwo*` in agree_registers_test.cpp (an accept refused for now, one lost, one refused as behind), are
      written in build/wt-orders, SEEN RED (06:22Z, 3 of 13, build 0, each for its own fault: the second holds nothing, or the old value, 5 s on; committed locally).
      Read on the way: `Attempt::on_accept` answers a "send it whole" after the commit only for a transfer, so a plain write's is dropped too.
-     PROPOSED to the coordinating session (06:28Z), not decided; parts (i) and (ii) are being written meanwhile: a write committed by exactly half of an even set is OWED to the set until more than
-     half hold it. (i) A "send it whole" that comes after the commit is answered. (ii) When every answer is in and still only half hold it, its
-     (space, slot) goes on a list of owed slots, bounded by the slot table and holding no value; a background task on the proposer pages the slot from the other
-     members, compares versions with its own store, and reads the names that differ by the full way, which brings them over, with backoff while the
-     member is away. (iii) At its start the first of an even set owes every slot it serves once, as the list is lost with the process. Why not resend
-     from the run: it would hold values for a dead member up to the deadline, and nothing would bring them over after it.
+     THE MEND, proposed to the coordinating session (06:28Z, no answer yet), WRITTEN in build/wt-orders, not yet compiled or run: a write committed by
+     exactly half of an even set is OWED to the set until more than half hold it.
+     (i) An answer after the commit is counted, and a "send it whole" among them is answered (`Run::answered_late`, `Attempt::on_accept`).
+     (ii) When every answer is in and still only half hold it, its slot goes in the space's book (`Owed`: slots only, no value, bounded by the slot
+     table). `Agreement::Owing` works the book off in the speculative class, one slot at a time: it pages every member that answers, compares versions,
+     and reads each name that no more than half hold by the full way, one name at a time, counting it brought over by the accept's answers. A
+     member that does not answer, and a slot not settled, wait 1 s (page_wait) doubled up to 32 s.
+     (iii) At its start EVERY member of an even set owes each such slot once (proposed as "the first" only; changed, as any member may
+     be the proposer and its list is lost with its process; to tell the coordinating session). (iv) New call `Agreement::owed_slots(space)`.
+     Why not resend from the run: it would hold values for a dead member up to the deadline, and nothing would bring them over after it.
+     Known limit: a proposer that serves no such space itself keeps no book; the members' check at their next start covers it.
+     NEXT: `DecidingHalf.*` on a Pi (`TREE=wt-wire5` from build/wt-orders), then tests for each part (a late "send it whole", a member away past the deadline,
+     a restart, four members, the second as proposer, a removed name), break rounds, docs/upgrading.md and the changelog, clang, check and tidy, whole suite.
      Settled by reading, for the writing of it: `Run::accepted()` drops every answer after the finish, so (i) must act there and in `Attempt::on_accept`;
      a whole-value identity change always sends its accepts to every member (only a value-less change may end as read only), so it does write to one behind;
      it too commits by the first alone, so the task compares again after each round and never trusts the commit. `Agreement::seed()` cannot carry the
@@ -122,7 +129,7 @@ everything below.
   reclaimable request, since `BufferPool::give()` makes one under the pool's own lock, which the pool's shed callback takes (a deadlock). Not
   for foreground, whose reserve idle buffers already keep out of. A holder that gives back on another executor: that reserve is refused as
   `full`, the next gets in. Red tests first, each class and owner.
-  STATE (2026-12-28 04:46Z), `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written; the first seven
+  STATE (check and tidy both 0 at 06:35Z with the new tests; break rounds running, build/ledger-breaks.log), `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written; the first seven
   tests were SEEN RED against the old code (05:27Z, 7 of 74, each for its own fault; build/ledger-red.log). GREEN on the new code (05:54Z, 168 of 168, build 0;
   build/ledger-green.log). Clang whole build 0 (05:58Z). Three rules had no
   test and have one since (7383c364): what a try never sheds, an idle pool's ceiling, the three callers under a session's lock. Running: the break
