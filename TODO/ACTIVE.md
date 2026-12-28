@@ -1759,6 +1759,11 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-28, an accept's time is the message's own, not the first round's (the coordinating session's ruling; the shape of the mend this session's, to be proven).**
+  A call that moves nothing for the first round (250 ms) is cancelled today, so a slow dial under load drops an accept by design: a fault, not tuning. The
+  accept is to live to the change's own deadline; the round only tells the run when to stop waiting for it and retry or ask another member, since one dead
+  member would else hold every retry to the deadline. RED FIRST, in the three places of the finding (Resume here). To settle in the tests: an accept that
+  outlives its attempt or its committed change does no harm, and a large value is not sent twice side by side. Prepares and fetches use the same timer: check.
 - **2026-12-28, a page of names and its answer travel in any class (this session's; the finding accepted by the coordinating session).** An owed pass is background work
   and begins with one. Not chosen: asking it as control, which would put background work in the class everything else waits on. The rule beside it
   (the coordinating session): no type is sent in a class its route refuses; the simulated network now keeps to the real table, so its tests catch it.
