@@ -36,9 +36,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-- **HOLD (2026-12-27): the forge is to be decommissioned, the maintainer's order relayed by the coordinating session.** Nothing is pushed to the forge
-  again; GitHub only. The two runs in hand (claims chain-breaks and fence-last) are read and committed, then NO NEW STEP until the coordinating
-  session brings what the maintainer wants of Dannan without the forge. Lines below that say "next" wait for that; "both remotes" is history.
+- **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
+  "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (told
+  to the coordinating session). OPEN with it: the gate's "upgrade from the forge's live line" needs another host's copy, or goes. Next: read the
+  two runs in hand (claims chain-breaks and fence-last), then land step 2. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
@@ -1798,6 +1799,9 @@ once they are on apt.
 
 ## Decisions
 
+- **0.16.0 keeps its scope without the forge (2026-12-28, the maintainer: "Finish their releases", relayed by the coordinating session).** Steps 1 to 9
+  stay; the coordinating session decides on any step that exists only for the forge. Reason for keeping all nine: each comes from the rules
+  for every project, and Dagda's steps 5 and 8 to 11 wait on ours.
 - **The forge is decommissioned; Dannan's code lives on GitHub alone (2026-12-27, the maintainer's order, relayed by the coordinating session).** It
   ends the mirror of every push (2026-12-06). No reason was relayed.
 - **`Budget::reserve()` has idle transfer buffers given back too, for loader and speculative work (2026-12-27, the coordinating session's).** In 0.16.0
