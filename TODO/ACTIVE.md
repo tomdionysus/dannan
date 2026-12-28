@@ -94,7 +94,7 @@ everything below.
   reclaimable request, since `BufferPool::give()` makes one under the pool's own lock, which the pool's shed callback takes (a deadlock). Not
   for foreground, whose reserve idle buffers already keep out of. A holder that gives back on another executor: that reserve is refused as
   `full`, the next gets in. Red tests first, each class and owner.
-  STATE (2026-12-28 04:55Z), `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written, not yet built; the first seven
+  STATE (2026-12-28 04:46Z), `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written, not yet built; the first seven
   tests run against the old code first, to be seen red. Left: green, a break round for each rule, clang, check and tidy, whole suite.
   ADDED while writing it, with its reason: `try_acquire_under_lock()`, which has only a buffer pool's idle memory shed. Dannan's sessions and
   its request scheduler ask under their own locks, and a program can put its own shed callback on a node's ledger (`Node::memory()`); one
