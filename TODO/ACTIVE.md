@@ -52,49 +52,42 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   founded"), and the served gate never opens. A host's own `Registers` made before the founding are the same.
   WHY NO TEST SAW IT: every node test that serves a space configures its genesis set; and `SimNodes` writes a node's id with no served-spaces record beside it, so
   the gate takes it for an id older than the record and opens at once. No simulation has tested the gate.
-  ROUNDS (2026-12-28, build/regs-rounds.log): on the old registers 3 of 13 fail, the three new tests. On the mended code 455 pass and TWO STILL FAIL, so it does NOT land yet:
+  MEND (build/wt-regs, feature/registers-genesis, local; Decisions): the registers ask the agreement's core for the genesis set at each use.
+  ROUNDS (2026-12-28, build/regs-rounds.log): on the old registers 3 of 13 fail, the three new tests. On the mended code 455 pass and TWO STILL FAIL, so it does not land yet. Both causes are
+  known, neither mend is written:
   (1) `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt`: a REAL fault. `Registers::Shared::run()` hands an empty set (not yet founded) on to a call that throws "a replica set
-  has at least one node" at the host; mend: `run()` answers with `unserved(slot)`, as a forwarded operation already does, and every other use of `serving()` in registers.cpp
-  (lines 404, 517, 599, 653, 1024, 1171) is read for the same.
+  has at least one node" at the host. It should answer with `unserved(slot)`, posted to the caller's executor. The other uses of `serving()` are read: a forwarded operation and a
+  forwarded names page answer already; `Together::begin()` (a transaction) names the exception's text as a missing stamp, and `FoundingOn::step()` hands an empty set to `transfer()`: both
+  to be mended and tested too.
   (2) `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart`: a scheduled node (`NodeConfig::schedule`, simulations) never starts its served-spaces gate, founding
   or roster driver: `Node::start()` returns at `schedule_loops()` (node.cpp 1250 to 1254) before `_gate->start()` (1276). So no simulation has ever run a real gate. The scheduled
-  path should start them as the threaded one does; each simulation that then turns red is looked at.
-  The clang build is running; it is run again after these mends.
-  MEND, WRITTEN (build/wt-regs, feature/registers-genesis, local; Decisions): the registers ask the agreement's core for the genesis set at each use. Tests:
-  `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt` (a real node) and `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart` (three simulated nodes,
-  real gates). The first round (17:15Z) compiled neither: `Names::judge()` still read the removed copy (a page with no record counts as the genesis set, version 0). Mended;
-  UNDER WAY since 17:15Z: all three tests on registers that keep a copy (red expected), then on the mend with their neighbours (build/regs-rounds.log); and the
-  clang build of the branch (build/regs-clang.log).
+  path should start them as the threaded one does; each simulation that then turns red is looked at. To be told to the coordinating session with the counts.
+  The clang build of the code before these mends is running (build/regs-clang.log); it is run again after them.
   THE SAME PATTERN ELSEWHERE (the coordinating session's ask), read 2026-12-28 in agree, placement, cluster, membership and node.cpp: none found. Runs, transactions,
   pagers and sweeps take the set as each begins; admission copies the slot count alone, which is fixed; the roster keeper holds the node's registers; the founded-table
   advert is set again at adoption; the served gate holds no set. No copied roster either: paths, routes and the fanout ask through functions, the keeper reads per
   call, the watchers' last-told roster is a comparison. WRITTEN, in that run: `Node.TwoNodesFoundedLiveServeTheirSpacesWithNoRestart`, two real nodes, a space
-  served before the founding and one after. LEFT: the runs; clang, check and tidy, whole suite, one squash. The workaround for older hosts (restart each node once after the founding)
+  served before the founding and one after (green). LEFT: the two mends, their run; clang, check and tidy, whole suite, one squash. The workaround for older hosts (restart each node once after the founding)
   is on the relay list below.
   AFTER IT: `SimNodes` writes the served-spaces record as a new node's first start does, for every simulation, and what that turns up is read.
 - **The silent second member (feature/accept-lives, build/wt-lives, local):** the mend, its docs and its tests are written: ten `AcceptLives.*` in the simulator, one over
   real nodes (`Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`), one of `Progress::counted_under()`. A host that makes its own `Agreement` returns a
   `contract::Cancel` from its call function (docs/upgrading.md says so). RED on the unmended code (build/accept-red.log): 5 of the 7 tests it can hold, to be looked at
   again, since some of the 5 fail on the mended code too.
-  THE MENDED CODE (2026-12-28, build 0; build/accept-green.log): 405 passed, NINE FAILED. Read since, edits committed on the branch, their run under way (build/accept-green2.log):
-  1. `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`: THE SIMULATOR'S GAP, not the mend's. A real session notes each part it writes (`Session::write_next()`);
-     the simulated transport noted a request only once it had arrived whole. It now notes the bytes as they leave, when a link has a speed.
-  2. The second of two, and the acceptor slow to keep: the look-through every member of an even set makes once at its start was still to come. The tests now begin after it.
-     SECOND RUN of the mended code (2026-12-28, build/accept-green2.log, build/accept-green2-tests.log): 25 pass, 7 `AcceptLives` tests FAIL. The accept still ends early at its
-     sender (none waiting 4.5 s into a 5 s deadline) and the slot is looked through while it should be on its way, so the start's look-through was NOT the whole cause given before.
-     The finished-move tests' own set-up fails: "the sender is not in the replica set named". Causes being looked for; none is known yet.
-     A FINDING from this, to mend here (ruled by the coordinating session: no doubled large sends side by side): a debt's note is made only when a round ends, so while a value is
-     leaving, a pass at its sender, or at the member it is going to, sends or fetches it a second time. Tests written, their red run under way (build/leaving-red.log); the rule is in
-     build/lives-leaving-code.py, NOT YET APPLIED (run once from wt-lives, when that run has synced; then clang-format). LEFT by it: a write begun at the other member after its page
-     was read, on a name already behind, may still be doubled.
-  3. The accept never sent: what waited was the owed pass's own accept, caught by the test's filter. The test now shows the first never arrived.
-  4. `ANewerOneTakesTheOlderOnesPlace` and 5. `OneArrivingAfterALaterChangeAltersNothing`: NOT KNOWN; the tests now print the reason and where the call ended.
-  6. The two of a finished move: the set-up held all of the mover's calls, so perhaps its move never got to the accept; now only its accepts are held, and its reason is printed.
-  7. `DecidingHalf.TheSecondOfTwoIsSentAgainAnAcceptThatWasLost` (not new): an accept lost with no word may still arrive until the change's deadline (5 s), so it is sent again
-     only then. No session loses one with no word. ACCEPTED by the coordinating session, with: both times taken from the deadline's constant, a line saying why the time moved, and a
-     new case where the session breaks (the calls end at once, and the debt is brought without waiting for the deadline).
-  LEFT: those; the changed tests' red again; a break round for each rule (build/lives-breaks.sh, none run); clang, check and tidy, whole suite, one squash, one report (with
-  prepares and fetches) to the coordinating session.
+  FIRST ROUND of the mended code (build/accept-green.log): 405 passed, nine failed. SECOND, of the accept tests (build/accept-green2.log): 25 passed, 7 failed. Every cause is now known:
+  1. `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`: the simulator's gap. A real session notes each part it writes; the simulated transport noted a request only once
+     it had arrived whole. It now notes the bytes as they leave, when a link has a speed.
+  2. Five of the second round's seven: the test's own `run_for()`. `World::step()` moves time to the next booked event however far off, so a quiet world jumped to the accept's
+     deadline. It now books its own end. The two reds told as unexplained, `ANewerOneTakesTheOlderOnesPlace` and `OneArrivingAfterALaterChangeAltersNothing`, are to be confirmed by the run.
+  3. The two of a finished move: the test's mover was in neither set, which the agreement refuses. The joining member is the mover now.
+  4. `DecidingHalf.TheSecondOfTwoIsSentAgainAnAcceptThatWasLost`: the time moved with the rule; accepted by the coordinating session, written from the deadline's constant, with the
+     broken session's case beside it.
+  5. A real fault, ruled to be mended here (no doubled large sends side by side): a pass sent or fetched a value whose accept was still leaving. A names page now tells which names are on
+     their way, and a pass leaves those to a later one (Decisions). LEFT by it: a write begun at the other member after its page was read, on a name already behind, may still be doubled.
+  Committed on the branch as d22eaf52; NO TEST HAS RUN ON IT YET. Under way: its named round (build/accept-green3.log); the new look-through tests without the rule
+  (build/leaving-red.log, synced with the old `run_for()`, so a red there is read for its reason and shown again by a break round).
+  LEFT: those; the changed tests' red again on unmended code; a break round for each rule (build/lives-breaks.sh, none run, its expressions to be checked against d22eaf52; one more for the
+  on-its-way rule and its guard); clang, check and tidy, whole suite, one squash, one report (counts, causes, prepares and fetches) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
   replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
