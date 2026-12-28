@@ -74,6 +74,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
   replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
   at 1 and 8 spaces. A queue per slot is looked at only if those show the queue to be the limit on real hardware.
+  FIRST FIGURES (Nightcap's own, 2026-12-28, at f84d4f5f; one space, three nodes on one 4-core arm64 machine sharing its disk; a change is a read, then a
+  compare-and-set). Near, 32 at once: about 215 changes/s and 290 to 300 reads/s with every request to another node; 185 to 196 and 415 with each name kept at one
+  node. 36 ms apart, one name's work kept at one node: a read 42 ms, a change 83 ms (about 115 ms each when moved); 64 at once about 210 changes/s, 397 reads/s.
+  They do not show the queue to be the limit: one shared disk, keeps not counted, 8 spaces not run (it wants one transaction over two names, so one space). Unexplained:
+  near, keeping a name at one node helps reads and not changes. Next figures: three separate machines.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
