@@ -183,14 +183,15 @@ everything below.
   (`accept-clang.log`), check and tidy (`accept-tidy.log`). On the goodbye with the mends merged in: check and tidy (`goodbye-tidy.log`).
 - **Proven since:** the clock mend under ASan with the pause in `fire()`, 7 of 7, where the old code is red; clang whole build 0 for the clock mend and
   for the goodbye with both mends merged in.
-- **The third clock fault (a cancelled wait of a stopped node still looks at a clock already gone), mended on `feature/mover-ends-first` and in the
-  landing branch; PROVEN FOR TWO TESTS OF THREE** (Decisions, "how long the ports live"). Three tests declared their ports after the io and now
-  declare them first. Under ASan and UBSan, old order red and new order green: `Node.WhoItIsIsDrawnFromItsSuitesEntropy` (a 300 ms pause in
-  `poll()`), `Node.ARestartOnASharedIoContextLeavesNothingBehind` (one look at the first node's clock held 8 s; red at the call on the gone
-  clock). `Node.NodesJoinWhileAdvertsChangeAndNothingIsShared` passed in the old order: the stop waited for the look that was held. NEXT: hold
-  only a look whose wait is already cancelled (build/hold-proof.sh, build/poll-hold.py, build/wt-hunt; scratch, never committed).
-- **Before the landing, still owed:** that proof for the join test; the 64 MiB test's failure lines seen printed by a forced failure (on the suite's
-  own built tree once it ends, `TREE=accept-gate` with named-on.sh, which also builds the newest lines); the four runs above read.
+- **The third clock fault (a cancelled wait of a stopped node still looks at a clock already gone): mended in the landing branch and PROVEN**
+  (Decisions, "how long the ports live"). Three tests declared their ports after the io and now declare them first. Under ASan and UBSan, red in the
+  old order at the look in `poll()` and green in the new: `Node.WhoItIsIsDrawnFromItsSuitesEntropy` (a 300 ms pause in every look),
+  `Node.ARestartOnASharedIoContextLeavesNothingBehind` (one look held 8 s), `Node.NodesJoinWhileAdvertsChangeAndNothingIsShared` (one look of a
+  cancelled wait held 3 s). Of the last, three runs of each order: such a look was caught in one of each, red and green as meant; the other four
+  ended at the hunt's own check, that no look was held, and say nothing.
+- **Check and tidy on the landing branch: 0 and 0** (`accept-tidy.log`, with the test's newest lines).
+- **Before the landing, still owed:** the 64 MiB test's failure lines seen printed by a forced failure (`forced-lines.log`, under ASan, running); the
+  whole suite with docs and clang read.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
   later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
