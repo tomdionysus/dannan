@@ -61,7 +61,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      with `block()`) that fails every time, and a hunt for why the hosted accept was lost: a scratch copy (build/wt-hunt, never landed) that prints each late
      accept's answer, under ASan (build/hunt-asan.log, then build/hunt-loop.sh under load).
      The red tests, three `DecidingHalf.TheSecondOfTwo*` in agree_registers_test.cpp (an accept refused for now, one lost, one refused as behind), are
-     written in build/wt-orders, not committed, NOT YET SEEN RED: build/missed-when-free.sh runs them after the search's rounds (build/missed-red.log).
+     written in build/wt-orders, not committed, NOT YET SEEN RED: running on a claimed build machine since 06:05Z (build/, the newest `missed-*.log`).
      Read on the way: `Attempt::on_accept` answers a "send it whole" after the commit only for a transfer, so a plain write's is dropped too.
      PROPOSED, not decided, for the coordinating session once they are seen red: a write committed by exactly half of an even set is OWED to the set until more than
      half hold it. (i) A "send it whole" that comes after the commit is answered. (ii) When every answer is in and still only half hold it, its
@@ -149,7 +149,8 @@ everything below.
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
 - **Wire version 5 (build/wt-wire5, feature/wire-5), IN PROGRESS, lands BEFORE the fence** (Decisions, 2026-12-28). Written, with its tests
-  and docs. GREEN (2026-12-28): clang, whole build 0 over 361 objects; check 0; tidy 0. SEEN RED against the old code: 7 of 35, each on the version. RUNNING (05:08Z): the whole suite with the docs (build/gate-wire5.log; read PASSED and FAILED, not the exit code). LEFT then:
+  and docs. GREEN (2026-12-28): clang, whole build 0 over 361 objects; check 0; tidy 0. SEEN RED against the old code: 7 of 35, each on the version. WHOLE SUITE (06:04Z): 3768 of 3769, build 0, docs 0; the one, `Channel.ANodeMaySpeakCertificatesOnly`, still pinned 4 as the least
+  version. Corrected (45ceb2e0, pushed), and `Channel.*`, `Client.*`, `Session.*` green, 118 of 118. LEFT, once the red is mended:
   one squash onto develop, its hosted run followed, counts to the coordinating session, the record.
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
   (520 of 520 named tests, every break round red as meant, 2026-12-28). Step 2 as landed is merged in
