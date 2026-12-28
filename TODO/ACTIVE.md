@@ -74,6 +74,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   Every other red of the seven rounds was a test's own fault, mended with the expectations kept, save two accepted by the coordinating session or by count (two names, so two accepts wait).
   OPEN RED, cause not known (build/lives-wide.log, 22:57Z: 573 passed, 1 failed): `Simulation.EveryCommandSeesTheMergeWritesAcknowledgedBeforeIt`, seed 17, "node 1's replica differs from node 0's" 200 ms
   after the quiet command. Either node 1's accept was lost or held back (the mend), or a prepare still travelling when the command began was promised there (the test). Seed 17 is to be traced on both codes.
+  The trace: build/trace-merge.py, applied in the scratch worktree build/wt-trace (never commit or push it): `Simulation.TraceMergeConvergence` runs 3000 seeds, counts those that differ, and prints
+  each one's replicas, ballots and every request and answer after the quiet command. Run it with the branch's code and with develop's: a count on develop too means the fault is older than the mend.
   RUNNING: break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log, claim lives-rounds), red as meant so far. Round 20 (the
   known-lacking guard in `sent_whole`) may stay green: then it needs a test, or the guard goes.
   LEFT: develop merged in; the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
