@@ -181,7 +181,8 @@ What each loss does:
   sequence than the one agreed for it, so every space is held back until each has recovered. The record says from then
   on that the node was restored, since it cannot know what it served after the copy was made: a space the record does
   not name recovers from its peers before it votes, the first time the node serves it, for as long as it keeps its id.
-  A space that cannot recover stays held, and Status names it with why. A cluster of one has no peer to recover
+  A space that cannot recover stays held, and Status names it with why: so it is for the first of two, which may have
+  decided alone what its peer never held. A cluster of one has no peer to recover
   from, so a lone node put back from a copy needs its operator's statement, `cluster.agree.recover_alone`, below.
 - **The mark and the roster directory together, `node-id` kept.** This looks like an id's first start, and the
   roster store votes at once. It takes deleting two named things by hand; delete the whole state directory instead.
