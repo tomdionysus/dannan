@@ -94,6 +94,11 @@ everything below.
   reclaimable request, since `BufferPool::give()` makes one under the pool's own lock, which the pool's shed callback takes (a deadlock). Not
   for foreground, whose reserve idle buffers already keep out of. A holder that gives back on another executor: that reserve is refused as
   `full`, the next gets in. Red tests first, each class and owner.
+  STATE (2026-12-28 04:50Z): the tests are written (`sched_memory_test.cpp`, `sched_buffer_pool_test.cpp`) and run red against the old code
+  first; the code is written, not yet built. Left: the reasons' own tests (each `MemoryRefusal` through the ledger and `Budget`, each counter),
+  `sched_class_waits_test.cpp` moved from `gave_up` to the three outcomes and a case for `never_fits`, CHANGELOG, upgrading.md, LLMS.yaml if it
+  names them; then green, a break round for each rule, clang, check and tidy, whole suite. TELL Dagda: `gave_up` gone, `reserve()` may now
+  run its shed callbacks on the caller's thread, so no lock they take may be held there.
 - **Idle transfer buffers and the forge's 300 s reads (2026-12-27):** in 0.14.2 the pool's idle buffers are ordinary speculative bytes, bound 256 MiB,
   so on a node whose speculative share is 64 MiB they keep a 16 MiB read out until its deadline. By the code and Dagda's sizes; not reproduced, and
   the holder not read on the node. ALREADY MENDED on develop (d1c79a57): shed for a waiter of any class. Left, with the ledger's mend: a case with
