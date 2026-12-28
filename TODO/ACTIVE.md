@@ -46,6 +46,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **DEVELOP IS GREEN at 799ea38f** (the owed pass's mend, COMPLETED.md): hosted run 52323815502, 16 of 16, 2026-12-28 15:59Z. Next to land: the lost goodbye.
+- **The lost goodbye, merged with develop (feature/stamp-once):** check 0, tidy 0; clang's whole build under way. Green, it lands as one squash.
+- **The silent second member (feature/accept-lives, build/wt-lives):** eight tests written, their red run under way on the unmended code; the
+  mend and its docs written 2026-12-28, not yet built. LEFT: build and green, a test over real nodes that a silence of zero reaches the client as
+  none, a unit test of `Progress::counted_under()`, a break round for each rule, clang, check and tidy, whole suite, one squash, one report
+  (with prepares and fetches) to the coordinating session.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
@@ -1758,6 +1763,15 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-28, the accept's mend, two points settled while writing it (mine, under the coordinating session's ruling):**
+  (1) The owed pass needs no flag of its own. A debt carries a note for each accept still on its way, till that accept's
+  deadline; no pass brings the slot meanwhile, since it would send the same large value twice, and the last such accept to
+  end without more than half holding it makes the debt due. (2) An accept of a finished transfer that has committed is never
+  taken back by the run's own next attempt, since nothing else would bring its value; every other older accept to the same
+  node is, so a value waits at its sender once. Prepares and fetches keep the round: losing one costs only that round, as
+  the next attempt asks the same again or another holder. The wait at a silent member grows: its accept is held at the
+  sender up to the change's deadline.
 
 - **2026-12-28, an accept's time is the message's own, not the first round's (the coordinating session's ruling; the shape of the mend this session's, to be proven).**
   A call that moves nothing for the first round (250 ms) is cancelled today, so a slow dial under load drops an accept by design: a fault, not tuning. The
