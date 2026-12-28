@@ -140,7 +140,7 @@ everything below.
   coordinating session's list is empty. One reply broken (`agree_names_reply`): `EveryReplyMayTravelWhereverItsRequestMay` red by name, with two others.
   A test's cost found and mended: `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` took 160 s here and 561 s in hosted asan, since its drain
   ran a million events while the owed pass's timer never let the queue empty; bounded at a minute of the world's time, 32 ms, 74 of 74 named tests. Clang
-  over the head: whole build 0. STILL RUNNING: check and tidy (build/owed-steps.log), and the 64 MiB and pair tests under ASan (build/owed-asan.log, queued).
+  over the head: whole build 0. STILL RUNNING: check and tidy (build/owed-steps.log), and the 64 MiB and pair tests under ASan (build/owed-asan.log).
   THEN one squash, its hosted run, the report.
   Dagda is pinned before step 2 and is not touched; its next pin waits for this mend and wire 5.
 - **FINDING, open: why the second node was silent on the first accept** (the coordinating session's item, 2026-12-28: it stays open after the owed pass's mend,
@@ -165,7 +165,7 @@ everything below.
   are build/goodbye-breaks.sh (the old rule and each part of the new one; build/goodbye-breaks.log).
   Named tests 151 of 151; the old rule fails 5 of the 6; each other break red as meant. The server's, the client's and the log's own tests: 11 of 11,
   each red with its part out (build/goodbye-wiring.sh). develop and the clock mend are merged in.
-  Clang whole build 0; check 0, tidy 0. The whole suite with docs runs (build/goodbye-gate.log, claim goodbye-gate, tree goodbye-gate). Then one squash, after the owed pass's mend and before wire 5.
+  Clang whole build 0; check 0, tidy 0. Whole suite with docs: 3789 of 3789, build 0, docs 0 (build/goodbye-gate.log). READY; then one squash, after the owed pass's mend and before wire 5.
   KNOWN BOUND of the rule: a hello made before the goodbye but whose connection this node takes after hearing it is counted as later. It needs the
   goodbye still ahead of this wall when that handshake ends.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.
