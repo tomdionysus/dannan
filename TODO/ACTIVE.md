@@ -39,14 +39,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  Next, in order: the lost goodbye (READY, below), the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  Next, in order: the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **DEVELOP IS GREEN at 799ea38f** (the owed pass's mend, COMPLETED.md): hosted run 52323815502, 16 of 16, 2026-12-28 15:59Z. Next to land: the lost goodbye.
-- **The lost goodbye, merged with develop (feature/stamp-once):** check 0, tidy 0; clang's whole build under way. Green, it lands as one squash.
+- **develop's code head is 1e28a896** (the lost goodbye, COMPLETED.md): hosted run 52340530214 under way; 799ea38f before it was green, 16 of 16.
 - **The silent second member (feature/accept-lives, build/wt-lives):** the mend, its docs and ten tests are written: eight in the simulator, one over
   real nodes, one of `Progress::counted_under()`. The eight's red run on the unmended code and the mended build's first run are both under way
   (build/accept-red.log, build/accept-green.log). The first copy of the test over real nodes ends wrongly (a stall released is a failed call, not a
@@ -150,20 +149,12 @@ everything below.
   in none of the 117 that passed): `Membership::observe()` lets an owner's direct copy replace a held one stamped ahead of this wall; a change is
   stamped a millisecond ahead, and a handshake's older copy is offered as its session opens and again at each ping answered
   (`ClientOptions::alive`). The guide allows this "until the next exchange"; a stopped node has none.
-  MEND in build/wt-stamp (committed there, local), its rule PROVEN (Decisions, 2026-12-28, "the owner's last word"): `Membership::observe()` takes when the
-  connection was begun, `net::Established::began` carries it, the guide, header comments and changelog say it. Six `LastWord.*` tests; break rounds
-  are build/goodbye-breaks.sh (the old rule and each part of the new one; build/goodbye-breaks.log).
-  Named tests 151 of 151; the old rule fails 5 of the 6; each other break red as meant. The server's, the client's and the log's own tests: 11 of 11,
-  each red with its part out (build/goodbye-wiring.sh). develop and the clock mend are merged in.
-  Clang whole build 0; check 0, tidy 0. Whole suite with docs: 3789 of 3789, build 0, docs 0 (build/goodbye-gate.log). develop with the owed pass's
-  mend is merged in (f6ece586, a changelog conflict alone); whole suite with docs over it 3791 of 3791, build 0, docs 0 (build/goodbye-gate2.log). Clang, check and tidy run
-  again (build/goodbye-clang2.log, goodbye-steps2.log), then one squash, after the owed pass's mend and before wire 5.
+  LANDED, 1e28a896 (COMPLETED.md).
   KNOWN BOUND of the rule: a hello made before the goodbye but whose connection this node takes after hearing it is counted as later. It needs the
   goodbye still ahead of this wall when that handshake ends.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.
   SEEN RED on the old code: 7 of 35, each on the version. Merged with develop's mend and pushed; on that: check 0, tidy 0; the whole suite as above;
-  clang whole build 0. LEFT: the goodbye's mend merged in and the whole suite green; the hosted run
-  of 281f2153 green; one squash onto develop, its run followed, counts to the coordinating session, the record.
+  clang whole build 0. LEFT: develop with both mends merged in and the whole suite green; one squash onto develop, its run followed, counts to the coordinating session, the record.
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
   (520 of 520 named tests, every break round red as meant, 2026-12-28). Step 2 as landed is merged in
   and pushed; `settings_unfit` is in the design's reasons (section 5). LEFT: wire 5 merged in; the whole suite with the docs

@@ -4,6 +4,16 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The lost goodbye: the owner's last word (2026-12-28)
+
+1e28a896, one squash of feature/stamp-once. An owner's direct copy could replace a held one stamped ahead of this node's clock, so a node that had said
+goodbye was put back by its own older copy, offered as a session opens and at each ping answered. A direct copy is outdated now when its session began no
+later than the owner's last direct word was heard and its stamp is older (Decisions; `Membership::observe()`'s third parameter, `net::Established::began`).
+Six `LastWord.*` tests, the old rule failing 5 of them; each part's break red; 11 of 11 wiring tests of the server, the client and the log, each red with its
+part out. Gates over the merged tree: whole suite 3791 of 3791, build 0, docs 0; clang whole build 0; check 0, tidy 0. Hosted run 52340530214, under way at
+this writing. Known bound: a hello made before the goodbye whose connection is taken after it was heard counts as later.
+
+
 ## The owed pass between real nodes: a page of names in any class (2026-12-28)
 
 799ea38f, one squash of feature/owed-travels. An owed pass begins with `agree_names` in the speculative class, and the route table let that type and its reply
