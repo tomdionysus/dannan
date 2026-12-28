@@ -149,12 +149,23 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
-- **Wire version 5 (build/wt-wire5, feature/wire-5), IN PROGRESS, lands BEFORE the fence** (Decisions, 2026-12-28). Written, with its tests
-  and docs. GREEN (2026-12-28): clang, whole build 0 over 361 objects; check 0; tidy 0. SEEN RED against the old code: 7 of 35, each on the version. WHOLE SUITE (06:04Z): 3768 of 3769, build 0, docs 0; the one, `Channel.ANodeMaySpeakCertificatesOnly`, still pinned 4 as the least
-  version. Corrected (45ceb2e0, pushed), and `Channel.*`, `Client.*`, `Session.*` green, 118 of 118. Merged with
-  the mend and pushed (09:10Z). RUNNING on that: clang (build/wire5-clang2.log), the whole suite (build/wire5-suite2.log), check and tidy
-  (build/wire5-ci-steps2.log). LEFT, once the mend's hosted run is green: one squash onto develop, its run followed, counts to the
-  coordinating session, the record.
+- **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), FOUND 2026-12-28, open; it holds wire 5's landing.** Wire 5's whole suite
+  over the mend: 3777 of 3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the
+  stopped node's vote 10 s later. Wire 5 touches none of that code, so it is thought to be develop's own. Two mechanisms fit, NEITHER PROVEN:
+  (1) the goodbye was taken and then undone. `Membership::observe()` lets an owner's direct copy replace a held one stamped ahead of this wall; a
+  change is stamped a millisecond ahead, and a handshake's older copy is offered as the session opens and again at each ping answered
+  (`ClientOptions::alive`). The guide allows this "until the next exchange"; a stopped node has none. (2) The push was missed, and
+  `Node::say_leaving()` dropped that answer unsaid. RULED OUT: two records with one stamp (`changed_stamp()` takes the next millisecond;
+  `MembershipStamp.AChangeIsNewerThanACopyHandedOutInTheSameMillisecond`).
+  DONE: the stop logs each peer that missed it, and why. RUNNING: a hunt, the test 2000 times with a print at each overwrite
+  (build/hunt-leave.sh, build/leave-hunt.log); it shows where to look and proves nothing.
+  THOUGHT OF for (1), not decided: a direct copy from a session that began before the owner's last direct word is judged by stamp alone; one from a
+  session begun later replaces as now, so a restarted owner whose clock went back is still heard. It needs the session's start handed to `observe()`.
+  NEXT: read the hunt; a test red every time without the mend; the mend; report to the coordinating session; land it before wire 5.
+- **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.
+  SEEN RED on the old code: 7 of 35, each on the version. Merged with develop's mend and pushed; on that: check 0, tidy 0; the whole suite as above;
+  clang RUNNING (build/wire5-clang2.log). LEFT: clang read; the goodbye's mend merged in and the whole suite green; the hosted run
+  of 281f2153 green; one squash onto develop, its run followed, counts to the coordinating session, the record.
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
   (520 of 520 named tests, every break round red as meant, 2026-12-28). Step 2 as landed is merged in
   and pushed; `settings_unfit` is in the design's reasons (section 5). LEFT: wire 5 merged in; the whole suite with the docs
