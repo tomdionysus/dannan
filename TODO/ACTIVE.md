@@ -39,12 +39,24 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  Next, in order: the hosted red (below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  Next, in order: the test clock's teardown (below; develop is red for it), the lost goodbye, wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
+- **DEVELOP IS RED at 281f2153 too (hosted run 52262970419), for ANOTHER fault: a test clock that outlives its io context. NOTHING LANDS BUT ITS MEND.**
+  asan (arm64): heap-use-after-free in `LevelZero.AnEndHeldByItsWindowClosesWhenItsSessionDoesAtTheFarEnd`. asan and tsan (x86-64) were still going
+  at 10:01Z, every other job green. Cause: `MovedTime` (reach_paths_test.cpp:825) is made before the cluster, so its thread still moves time while the
+  cluster's io context is destroyed, and a wait caught in `TimeWait::fire()` posts to a freed context. The order is the fixture's; three users
+  (lines 1803, 1844, 1876).
+  SEEN RED on the unmended code under ASan with a 300 ms pause put in `fire()` before its post (build/mover-delay.py on, scratch, NEVER committed;
+  build/mover-red.log): the same fault at the same line.
+  MEND, on `feature/mover-ends-first` (build/wt-mover), NOT YET WRITTEN: the clock becomes a member of `Cluster`, after the io context and before the
+  nodes, so its thread has ended before the context goes. With a test that fails on every run in a plain build when the two members are swapped: a
+  guard held by a pending timer's handler dies with the context and looks whether the clock has already let go of its watchers.
+  OPEN: does a stopped node leave a wait armed? Print the clock's watchers after the nodes stop. If it does, that is the library's.
+  THEN: `mover-delay.py off`; the same ASan run with the pause on is green; clang, check, tidy, whole suite; land; follow the run.
 - **DEVELOP IS RED at 6d06b61b (hosted run 52224375928, step 2). NOTHING LANDS UNTIL IT IS GREEN** (the coordinating session: the cause, not a
   mask; no skip, loosened expectation or retry). 13 jobs passed; TSan was killed, ASan ended at 60 minutes on both machines. Two causes, `feature/orders-search` (build/wt-orders):
   1. `ClusterStepOrders`' search holds and visits far more states than it needs (1,431 s under ASan on x86-64). Mend committed on the branch, local: the shrunk
@@ -149,19 +161,17 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
-- **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), FOUND 2026-12-28, open; it holds wire 5's landing.** Wire 5's whole suite
-  over the mend: 3777 of 3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the
-  stopped node's vote 10 s later. Wire 5 touches none of that code, so it is thought to be develop's own. Two mechanisms fit, NEITHER PROVEN:
-  (1) the goodbye was taken and then undone. `Membership::observe()` lets an owner's direct copy replace a held one stamped ahead of this wall; a
-  change is stamped a millisecond ahead, and a handshake's older copy is offered as the session opens and again at each ping answered
-  (`ClientOptions::alive`). The guide allows this "until the next exchange"; a stopped node has none. (2) The push was missed, and
-  `Node::say_leaving()` dropped that answer unsaid. RULED OUT: two records with one stamp (`changed_stamp()` takes the next millisecond;
-  `MembershipStamp.AChangeIsNewerThanACopyHandedOutInTheSameMillisecond`).
-  DONE: the stop logs each peer that missed it, and why. RUNNING: a hunt, the test 2000 times with a print at each overwrite
-  (build/hunt-leave.sh, build/leave-hunt.log); it shows where to look and proves nothing.
-  THOUGHT OF for (1), not decided: a direct copy from a session that began before the owner's last direct word is judged by stamp alone; one from a
-  session begun later replaces as now, so a restarted owner whose clock went back is still heard. It needs the session's start handed to `observe()`.
-  NEXT: read the hunt; a test red every time without the mend; the mend; report to the coordinating session; land it before wire 5.
+- **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
+  3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
+  later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
+  in none of the 117 that passed): `Membership::observe()` lets an owner's direct copy replace a held one stamped ahead of this wall; a change is
+  stamped a millisecond ahead, and a handshake's older copy is offered as its session opens and again at each ping answered
+  (`ClientOptions::alive`). The guide allows this "until the next exchange"; a stopped node has none.
+  MEND, designed, NOT WRITTEN (Decisions, 2026-12-28, "the owner's last word"). NEXT: a Membership test red every time; then `Known` keeps
+  the owner's last direct word (its own stamp unclamped, and when), `observe()` takes when the session began, `net::Established`
+  (net/channel.h:199) carries it, set where the server accepts and where the client dials or adopts; the guide's "which copy wins", the comments in
+  membership.h (lines 61 to 69 and 124 to 133) and the changelog; clang, check, tidy, whole suite; land before wire 5.
+  DONE on the branch: a stop logs each peer that did not hear it leave, and why (needs its test).
 - **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.
   SEEN RED on the old code: 7 of 35, each on the version. Merged with develop's mend and pushed; on that: check 0, tidy 0; the whole suite as above;
   clang RUNNING (build/wire5-clang2.log). LEFT: clang read; the goodbye's mend merged in and the whole suite green; the hosted run
@@ -1767,6 +1777,14 @@ once they are on apt.
 
 ## Decisions
 
+- **The owner's last word (2026-12-28, this session's; refines "The owner's record" of 2026-12-25; open to the coordinating session's objection).** A
+  direct copy of a node's record is outdated when its session began no later than the owner's last direct word was heard AND the owner's own stamp on
+  it, before any clamp, is older than that word's. An outdated copy proves the node alive and changes nothing else. Every other copy keeps the rule as
+  it was. Why both halves: a session begun after the last word can only carry something newer, so a restarted owner whose clock was set back is still
+  heard at once; one begun before it is ordered by the owner's own clock, which its changes never take backwards. A forged or fast stamp by gossip
+  is still replaced by the owner's next word, which is not older than its last. A ping's answer and a push follow their session's handshake, so for
+  them the stamp alone decides. Not chosen: ordering direct copies by stamp only, which would shut out a node whose fast clock was mended until its
+  clock caught up.
 - **2026-12-28, a write held by exactly half of an even set is owed (chosen here, sent to the coordinating session at 06:28Z and landed, no answer yet, open to its
   objection):** such a write is committed, and its slot is owed to the set until more than half hold it. Every member of an even set checks its slots
   once at its start, not the first alone, since any member may have proposed and its book goes with its process. Reason against sending again from
