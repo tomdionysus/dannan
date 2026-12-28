@@ -119,10 +119,11 @@ struct Pair {
   // `setup_a` runs before A starts: a hosted system registers its routes then. With
   // `genesis_on_a`, A alone is the agreement genesis set of both, and A's id is the lower, so A is
   // the first member of a set of the two and decides for it alone. `b_ports` gives B its own sink,
-  // time or wall.
+  // time or wall. `tune_a` changes A's settings.
   explicit Pair(const std::function<void(NodeConfig&)>& tune_b = {}, const std::function<void(Node&)>& setup_a = {}, bool genesis_on_a = false,
-                test::RootPorts::With b_ports = {}) {
+                test::RootPorts::With b_ports = {}, const std::function<void(NodeConfig&)>& tune_a = {}) {
     auto a_config = config(dir.path() / "a", key);
+    if (tune_a) tune_a(a_config);
     if (genesis_on_a) {
       // An id is made with its state; a node built and dropped unstarted leaves it there. Both are
       // made here, and the state with the lower id becomes A's.
@@ -4217,6 +4218,52 @@ TEST(Node, ASixtyFourMebibyteValueCommitsOnMimirsBudget) {
     const bool arrived = eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(bytes); }, 20s);
     EXPECT_TRUE(arrived) << bytes << " bytes never reached B" << (arrived ? std::string() : standing(written));
   }
+}
+
+// What the first of two decided while the second refused it is brought to the second in the background, over real
+// sessions, which carry each message only in the classes its type is registered for.
+TEST(Node, WhatTheSecondOfTwoMissedIsBroughtToIt) {
+  // Every accept A sends goes to B, its one peer.
+  auto refusing = std::make_shared<std::atomic<bool>>(false);
+  Pair pair({}, {}, true, {}, [refusing](NodeConfig& c) {
+    c.call_fault = [refusing](const std::optional<identity::NodeId>&, const net::Endpoint&, net::MessageType type) {
+      if (type == net::message::agree_accept && *refusing) return net::CallFault::refuse("the test's own refusal");
+      return net::CallFault{};
+    };
+  });
+  pair.b->start();
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  ASSERT_TRUE(eventually([&] { return knows(*pair.a, b) && knows(*pair.b, a); }));
+  auto kept = std::make_shared<MemoryStore>();
+  pair.a->context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+  pair.b->context().agreement().serve("test", "test", kept);
+  for (auto* node : {pair.a.get(), pair.b.get()}) node->context().nodes().advertise("test", {});
+  const auto advertising = [](Node& node, const identity::NodeId& id) {
+    for (const auto& record : node.context().nodes().active())
+      if (record.id == id) return record.adverts.contains("test");
+    return false;
+  };
+  ASSERT_TRUE(eventually([&] { return advertising(*pair.a, b) && advertising(*pair.b, a); }));
+  ASSERT_TRUE(eventually([&] { return pair.a->diagnostics().held_spaces.empty() && pair.b->diagnostics().held_spaces.empty(); }));
+  const auto founded = told_within([&](auto done) { pair.a->context().agreement().found("test", 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(founded.committed) << founded.why;
+  const auto grown = told_within(
+      [&](auto done) { pair.a->context().agreement().transfer("test", k_slot, {a}, 0, {a, b}, 1, 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(grown.committed) << grown.why;
+  const auto put = [](std::span<const std::optional<agree::Bytes>> current) {
+    return agree::Changed{std::vector<std::optional<agree::Bytes>>(current.size(), agree::Bytes(3, 'v')), {}};
+  };
+
+  *refusing = true;
+  const auto written = agree_now(*pair.a, {a, b}, 1, put, 10s, pair.io);
+  ASSERT_TRUE(written.committed) << written.why;
+  ASSERT_TRUE(eventually([&] { return pair.a->context().agreement().owed_slots("test") == 1; }));
+  EXPECT_EQ(kept->value_size(k_slot, "k"), std::nullopt);
+
+  *refusing = false;
+  EXPECT_TRUE(eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(3); }, 30s)) << "the write never reached the second";
+  EXPECT_TRUE(eventually([&] { return pair.a->context().agreement().owed_slots("test") == 0; }, 30s)) << "the slot is still owed";
 }
 
 // A schedule the test runs by hand (NodeConfig::schedule): each task with the delay it was

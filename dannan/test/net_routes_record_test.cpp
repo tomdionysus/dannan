@@ -12,7 +12,9 @@
 #include <gtest/gtest.h>
 
 #include <functional>
+#include <map>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "dannan/membership/node_record.h"
@@ -183,11 +185,12 @@ TEST(RouteTable, LanesAndFramesAreEnforcedByRegistration) {
 }
 
 // (g5): a read or a catch-up named as background work travels in its own class, so the rounds it is made of, and their
-// answers, are taken in any. What only control ever sends stays control's.
+// answers, are taken in any; so is the page of names with which an owed pass begins, itself background work. What only
+// control ever sends stays control's.
 TEST(RouteTable, AgreementsRoundsTravelInAnyClassOnControlAlone) {
   const auto routes = RouteTable::with_dannan_types();
-  for (const auto type : {message::agree_prepare, message::agree_accept, message::agree_fetch, message::agree_prepare_reply, message::agree_accept_reply,
-                          message::agree_fetch_reply}) {
+  for (const auto type : {message::agree_prepare, message::agree_accept, message::agree_fetch, message::agree_names, message::agree_prepare_reply,
+                          message::agree_accept_reply, message::agree_fetch_reply, message::agree_names_reply}) {
     SCOPED_TRACE(routes.name(type));
     for (const auto frame : {FrameType::control, FrameType::foreground, FrameType::loader, FrameType::speculative})
       EXPECT_TRUE(routes.allowed(type, Lane::control, frame)) << sched::frame_type_name(frame);
@@ -195,6 +198,26 @@ TEST(RouteTable, AgreementsRoundsTravelInAnyClassOnControlAlone) {
   }
   for (const auto type : {message::agree_purge, message::agree_settle, message::agree_notice, message::found_accept})
     EXPECT_FALSE(routes.allowed(type, Lane::control, FrameType::loader)) << routes.name(type);
+}
+
+// A reply travels in its request's class, on its request's lane: a request taken in one its reply is not could never be answered there.
+TEST(RouteTable, EveryReplyMayTravelWhereverItsRequestMay) {
+  const auto routes = RouteTable::with_dannan_types();
+  std::map<std::string, MessageType> named;
+  for (uint64_t number = 0; number < contract::first_named_number; ++number)
+    if (const auto* registered = routes.find(MessageType{number})) named.emplace(registered->name, MessageType{number});
+  size_t pairs = 0;
+  for (const auto& [name, request] : named) {
+    const auto reply = named.find(name + "_reply");
+    if (reply == named.end()) continue;
+    ++pairs;
+    for (const auto lane : {Lane::control, Lane::data})
+      for (const auto frame : {FrameType::control, FrameType::foreground, FrameType::read_ahead, FrameType::speculative, FrameType::loader})
+        if (routes.allowed(request, lane, frame)) {
+          EXPECT_TRUE(routes.allowed(reply->second, lane, frame)) << name << " as " << sched::frame_type_name(frame);
+        }
+  }
+  EXPECT_GT(pairs, 20u);
 }
 
 // Health and membership answer from the fast pool; ordering is opted into.

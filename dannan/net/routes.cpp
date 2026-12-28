@@ -69,9 +69,10 @@ RouteTable RouteTable::with_dannan_types(contract::NameTable::Number number) {
   // A change waits on it, and its pieces are bounded (agree::max_piece).
   table.add_core(message::agree_fetch, {"agree_fetch", control, any, false});
   // The register layer: a commit notice, answered at once and never waited on; and a page of a
-  // slot's names for recovery and repair, bounded by its limit.
+  // slot's names for recovery and repair, bounded by its limit. A pass that brings a set's second half what it missed is background
+  // work and begins with one, so it travels in any class.
   table.add_core(message::agree_notice, {"agree_notice", control, control_only, false});
-  table.add_core(message::agree_names, {"agree_names", control, control_only, false});
+  table.add_core(message::agree_names, {"agree_names", control, any, false});
   // A page of what is held under a prefix, for the prefix guard (0.16.0): bounded as a page of names is.
   table.add_core(message::agree_prefix, {"agree_prefix", control, control_only, false});
   // Values ahead of a slot's move, in batches its sender bounds.
@@ -110,7 +111,7 @@ RouteTable RouteTable::with_dannan_types(contract::NameTable::Number number) {
   table.add_core(message::agree_settle_reply, {"agree_settle_reply", control, control_only, false});
   table.add_core(message::agree_fetch_reply, {"agree_fetch_reply", control, any, false});
   table.add_core(message::clock_probe_reply, {"clock_probe_reply", control, control_only, false});
-  table.add_core(message::agree_names_reply, {"agree_names_reply", control, control_only, false});
+  table.add_core(message::agree_names_reply, {"agree_names_reply", control, any, false});
   table.add_core(message::agree_seed_reply, {"agree_seed_reply", control, control_only, false});
   table.add_core(message::found_prepare_reply, {"found_prepare_reply", control, control_only, false});
   table.add_core(message::found_accept_reply, {"found_accept_reply", control, control_only, false});

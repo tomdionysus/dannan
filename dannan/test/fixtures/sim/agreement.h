@@ -24,6 +24,7 @@
 #include "dannan/agree/agreement.h"
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/net/message.h"
+#include "dannan/net/routes.h"
 #include "dannan/test/fixtures/sim/world.h"
 
 // Agreement inside the world: each simulated node runs Dannan's real Agreement over the
@@ -365,7 +366,7 @@ class Cluster {
   // for a test's own proposer (a broken one).
   void call(size_t from, size_t to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
             std::function<void(std::optional<net::Bytes>, std::string)> done) {
-    send(from, to, type, std::move(payload), deadline,
+    send(from, to, type, std::move(payload), deadline, sched::FrameType::control,
          [done = std::move(done)](std::optional<net::Bytes> reply, agree::Unanswered why) { done(std::move(reply), why.why); });
   }
 
@@ -432,9 +433,9 @@ class Cluster {
     node.agreement = std::make_unique<agree::Agreement>(
         _world.io.get_executor(), node.id, epoch, agree::Agreement::Table{node.slots, _genesis},
         [this, i](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
-                  net::Progress, sched::WorkClass, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
+                  net::Progress, sched::WorkClass as, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
           // Nothing here moves byte by byte: a message arrives whole or not at all, so silence is time without the answer.
-          send(i, index(to), type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done));
+          send(i, index(to), type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, sched::frame_for(as), std::move(done));
         },
         [](const identity::NodeId&, const std::string&) { return true; }, &_time,
         [this](std::chrono::milliseconds after, std::function<void()> task) { return _world.schedule_cancel(after, std::move(task)); },
@@ -469,9 +470,17 @@ class Cluster {
   uint64_t delay() { return 1 + _world.random.below(_faults.max_delay_ms); }
   bool lost(size_t from, size_t to) { return _blocked.contains({from, to}) || _world.random.one_in(_faults.drop_one_in); }
 
+  // Whether a session carries `type` in that class, on the control lane, where all of agreement travels.
+  bool carried(net::MessageType type, sched::FrameType frame) const {
+    if (_routes.allowed(type, net::Lane::control, frame)) return true;
+    ADD_FAILURE() << _routes.name(type) << " may not travel as " << sched::frame_type_name(frame);
+    return false;
+  }
+
   // A call through the world: delivered after a delay unless lost, perhaps twice; its answer
-  // comes back the same way; told once, by the answer or by its deadline.
-  void send(size_t from, size_t to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
+  // comes back the same way; told once, by the answer or by its deadline. What a session would not
+  // carry in its class is refused here as there, and fails the test.
+  void send(size_t from, size_t to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, sched::FrameType frame,
             std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
     auto told = std::make_shared<bool>(false);
     auto finish = [told, done = std::move(done)](std::optional<net::Bytes> reply, agree::Unanswered why) {
@@ -480,14 +489,16 @@ class Cluster {
       done(std::move(reply), std::move(why));
     };
     _world.after(static_cast<uint64_t>(deadline.count()), [finish] { finish(std::nullopt, "no answer within the deadline"); });
+    if (!carried(type, frame)) return _world.after(1, [finish] { finish(std::nullopt, "refused by the sender's own session"); });
     if (to >= _nodes.size()) return;
     const int copies = _world.random.one_in(_faults.duplicate_one_in) ? 2 : 1;
     for (int copy = 0; copy < copies; ++copy) {
       if (lost(from, to)) continue;
-      auto arrive = [this, from, to, type, payload, finish] {
+      auto arrive = [this, from, to, type, payload, frame, finish] {
         if (!up(to)) return;
         if (arriving) arriving(from, to, type, payload);
-        const auto answer = [this, from, to, type, size = payload.size(), finish](net::Message reply) {
+        const auto answer = [this, from, to, type, frame, size = payload.size(), finish](net::Message reply) {
+          if (!carried(reply.type, frame)) return;
           if (lost(to, from)) return;
           if (altered) reply.payload = altered(to, type, std::move(reply.payload));
           if (recording) crossed.push_back({from, to, type, reply.payload, size});
@@ -511,6 +522,7 @@ class Cluster {
   }
 
   World& _world;
+  const net::RouteTable _routes = net::RouteTable::with_dannan_types();
   Time _time;
   NetworkFaults _faults;
   agree::ReplicaSet _genesis;

@@ -2599,8 +2599,9 @@ TEST(Simulation, AReplicaThatMissedACommitIsReachedAgainByLaterChanges) {
       cluster.agreement(0).change(Cluster::space, counter_slot, {agree::Name{'c'}}, cluster.ids(), Cluster::genesis_version, increment(), {}, 2000ms,
                                   world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
       world.run_until([&] { return out.has_value(); }, 2'000'000);
-      // Every answer still crossing is in before the next change.
-      world.run_until([] { return false; }, 1'000'000);
+      // Every answer still crossing is in before the next change. Bounded in the world's time: while a member of a pair takes
+      // no votes, what it is owed is tried again for ever.
+      world.run_until([&, until = world.now_ms() + 60'000] { return world.now_ms() >= until; }, 1'000'000);
       return out.value_or(agree::Outcome{});
     };
     const auto held = [&](size_t at) -> std::optional<uint64_t> {

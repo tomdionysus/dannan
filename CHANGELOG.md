@@ -6,7 +6,8 @@
   `ReplicaSet::may_decide()` and `may_block()`; `ReplicaSet::majority()` is removed, and `agree::merge()` over prefix
   answers takes who gave each answer and the set. See docs/upgrading.md. With two nodes, a decided write may be on
   one disk until the second has it. What exactly half of an even set decided is owed to the set: it is brought to the
-  others in the background until more than half hold it, and `Agreement::owed_slots()` counts the slots still owed. So `Agreement::recover()` on the first of two, its state lost, ends not committed
+  others in the background until more than half hold it, and `Agreement::owed_slots()` counts the slots still owed. That work
+  begins with a page of names, so `agree_names` and its reply travel in any class, on the control lane. So `Agreement::recover()` on the first of two, its state lost, ends not committed
   and says why once the second has answered, and its store does not vote.
 - Added: the cluster's list, as a chain of records each decided by the members before it (`dannan/cluster/`), kept
   under `cluster/` in the state path, with the founding named beside it in `list-held`, so that a node which lost its
