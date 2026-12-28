@@ -71,8 +71,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   pagers and sweeps take the set as each begins; admission copies the slot count alone, which is fixed; the roster keeper holds the node's registers; the founded-table
   advert is set again at adoption; the served gate holds no set. No copied roster either: paths, routes and the fanout ask through functions, the keeper reads per
   call, the watchers' last-told roster is a comparison. WRITTEN, in that run: `Node.TwoNodesFoundedLiveServeTheirSpacesWithNoRestart`, two real nodes, a space
-  served before the founding and one after (green). UNDER WAY: whole suite and docs (build/regs-gate.log); check and tidy (build/regs-tidy.log, begun before (3)'s test edits,
-  so those three test files are compiled by clang and tidied once more). LEFT: one squash, its hosted run. The workaround for older hosts (restart each node once after the founding)
+  served before the founding and one after (green). Whole suite 3796 of 3796, build 0, docs 0
+  (build/regs-gate.log); clang whole build 0 on the final commit (build/regs-clang3.log). UNDER WAY: check and tidy on the final commit (build/regs-tidy2.log; an earlier run on older test files was stopped). LEFT: one squash, its hosted run. The workaround for older hosts (restart each node once after the founding)
   is on the relay list below.
   AFTER IT: `SimNodes` writes the served-spaces record as a new node's first start does, for every simulation, and what that turns up is read.
 - **The silent second member (feature/accept-lives, build/wt-lives, local):** the mend, its docs and its tests are written: ten `AcceptLives.*` in the simulator, one over
@@ -97,8 +97,17 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      shown (2 waiting, 1 expected); THE DOUBLED VALUE IS NOT SHOWN YET: `AValueAFinishedMoveIsBringingIsNotSentBesideIt` passed on the unmended code, as its held prepares were let go
      early by an older one's timer. The test is corrected; break round 15 (the rule undone) must turn it red, or (ii) is only a second message and is reported as that.
   Both are MENDED on the branch (82067c2b; Decisions), changelog written. That red run: 30 passed, 3 failed.
-  Under way: the accept tests with the mend, then break rounds 14 (the names), 15 (nothing beside the move's) and 16 (what the member has taken since) (build/accept-green4.log).
-  LEFT: that; break rounds 1 to 13; the changed tests' red again on unmended code; the wide round (Registers, Transfer, Sim, Node); clang, check and tidy, whole suite, one squash, one
+  FOURTH ROUND, with both mends (build/accept-green4.log and -tests.log, 2026-12-28): build 0, 32 passed, ONE FAILED; break rounds 14 to 16 after it. What is open, in order:
+  a. `AFinishedMovesNeverSentIsOwedAndBrought` (agree_registers_test.cpp:2516): 4 s on, past the move's accept's deadline, TWO accepts wait at the sender where at most one is expected.
+     Cause not known. Suspected, not shown: the move carries two names, both owed, and the pass brings each by an accept of its own. To settle: record which names and what
+     bytes each waiting accept carries. If they are two names, the test must say "one a name, the value once"; if one name twice, the mend has a hole.
+  b. Round 14 (the names from the prepare): RED in its own test, so fault (i) is shown and mended.
+  c. Round 15 (nothing held back): red in `...StillAtItsSender...` and `...NamesAreTold...` (the second accept beside the move's), but `AValueAFinishedMoveIsBringingIsNotSentBesideIt` STAYS
+     GREEN: the doubled value is still not shown. Round 16 (what the member has taken since) turns no test red but (a), which is red without it: that rule is not proven either.
+     Suspected, not shown: in that test the joining member's promise is not counted in the attempt that sends the run's own accept, so it is sent the ballot alone either way. Next: record, in
+     the test, what that member's prepare answers hold and the size of each accept sent it. Then either order it so its promise is heard lacking the value, or, if that cannot
+     happen, drop `taken_since` as guarding nothing and report (ii) as a second message only.
+  LEFT: those three; break rounds 1 to 13; the changed tests' red again on unmended code; the wide round (Registers, Transfer, Sim, Node); clang, check and tidy, whole suite, one squash, one
   report (counts, causes, prepares and fetches, what may still be doubled) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
