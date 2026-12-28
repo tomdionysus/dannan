@@ -133,7 +133,9 @@ everything below.
   Shown on a Pi by prints (build/owed-hunt.py, owed-hunt2.py, in the scratch build/wt-hunt; build/owed-hunt-out.log), three passes of three. The first accept's
   own loss on the hosted runner is not shown; an answer given up after 250 ms without progress was seen under ASan. Not seen before because the
   simulation's network (`test/fixtures/sim/agreement.h:435`) drops the class and asks no route table.
-  MEND, `feature/owed-travels` (build/wt-owed, local). TESTS WRITTEN, being seen red (build/owed-red.log): the simulated network refuses, and fails the
+  MEND, `feature/owed-travels` (build/wt-owed, local). TESTS SEEN RED on the unmended library: 400 passed, 15 failed, and the
+  one type the network refused in them was `agree_names` as speculative (the two-node test failed there for a fault of its own, mended, and is being seen
+  red again, build/owed-red3.log). The simulated network refuses, and fails the
   test for, what `RouteTable::allowed()` refuses, requests and replies (`test/fixtures/sim/agreement.h`, `carried()`); the route test names `agree_names` and
   its reply; `Node.WhatTheSecondOfTwoMissedIsBroughtToIt`, two real nodes; `RouteTable.EveryReplyMayTravelWhereverItsRequestMay` walks the table (green on the
   old table, since both of the pair were wrong together: its red is a break of one reply). THEN: `agree_names` and `agree_names_reply` become `any` in
