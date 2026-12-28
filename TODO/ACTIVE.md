@@ -52,7 +52,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   founded"), and the served gate never opens. A host's own `Registers` made before the founding are the same.
   WHY NO TEST SAW IT: every node test that serves a space configures its genesis set; and `SimNodes` writes a node's id with no served-spaces record beside it, so
   the gate takes it for an id older than the record and opens at once. No simulation has tested the gate.
-  RED SHOWN on the old registers (2026-12-28, build/regs-rounds.log): 3 of 13 fail, the three new tests; the green round and the clang build are running.
+  ROUNDS (2026-12-28, build/regs-rounds.log): on the old registers 3 of 13 fail, the three new tests. On the mended code 455 pass and TWO STILL FAIL, so it does NOT land yet:
+  `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt` (an exception, 17 ms) and `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart` (sim_founding_test.cpp 189
+  and 190); cause not known, output in build/regs-green-tests.log. The clang build is running.
   MEND, WRITTEN (build/wt-regs, feature/registers-genesis, local; Decisions): the registers ask the agreement's core for the genesis set at each use. Tests:
   `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt` (a real node) and `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart` (three simulated nodes,
   real gates). The first round (17:15Z) compiled neither: `Names::judge()` still read the removed copy (a page with no record counts as the genesis set, version 0). Mended;
@@ -73,8 +75,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   1. `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`: THE SIMULATOR'S GAP, not the mend's. A real session notes each part it writes (`Session::write_next()`);
      the simulated transport noted a request only once it had arrived whole. It now notes the bytes as they leave, when a link has a speed.
   2. The second of two, and the acceptor slow to keep: the look-through every member of an even set makes once at its start was still to come. The tests now begin after it.
-     A FINDING from this, to mend here (ruled by the coordinating session: no doubled large sends side by side): a pass already under way when a write is made may
-     send that write's value a second time, as the debt's note is made only at the round. The pass is to check the slot before it sends (`Owing::bring()`), red test first.
+     A FINDING from this, to mend here (ruled by the coordinating session: no doubled large sends side by side): a debt's note is made only when a round ends, so while a value is
+     leaving, a pass at its sender, or at the member it is going to, sends or fetches it a second time. Tests written, their red run under way (build/leaving-red.log); the rule is in
+     build/lives-leaving-code.py, NOT YET APPLIED (run once from wt-lives, when that run has synced; then clang-format). LEFT by it: a write begun at the other member after its page
+     was read, on a name already behind, may still be doubled.
   3. The accept never sent: what waited was the owed pass's own accept, caught by the test's filter. The test now shows the first never arrived.
   4. `ANewerOneTakesTheOlderOnesPlace` and 5. `OneArrivingAfterALaterChangeAltersNothing`: NOT KNOWN; the tests now print the reason and where the call ended.
   6. The two of a finished move: the set-up held all of the mover's calls, so perhaps its move never got to the accept; now only its accepts are held, and its reason is printed.
@@ -1796,6 +1800,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-28: a names page tells which names have an accept on its way (mine, under the ruling on doubled sends).** Each accept to another member of an even set is counted at its
+  sender until its call ends, and the names answer flags those names (2 beside the value's presence, 0 or 1). A pass leaves a flagged name to a later pass. Reason: the member an
+  accept is going to cannot know of it otherwise. An older decoder refuses the flag; no host pins develop before wire version 5, which lands after it.
 
 - **The registers read the genesis set, they do not keep it (2026-12-28).** `agree::Registers` asks the agreement's core at each use. Why not remake the
   roster's registers when a record is adopted: that mends the node's own and leaves every host's, and calls under way hold the old ones. The set changes
