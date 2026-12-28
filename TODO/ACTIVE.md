@@ -46,7 +46,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **develop's code head is 5bac3f8a** (the registers' genesis set, COMPLETED.md): hosted run 52370727055 under way.
-- **LEFT by the founding mend, after the silent member's landing or beside it:** `SimNodes` writes the served-spaces record as a new node's first start does, for every
+- **LEFT by the founding mend, after the silent member's landing or beside it:** (1) read for every place an empty or unserved set reaches a function that throws on the host's thread, and list them
+  (the coordinating session's ask, on accepting the landing). (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
   simulation, and what that turns up is read. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, local):** the mend, its docs and its tests are written: ten `AcceptLives.*` in the simulator, one over
   real nodes (`Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`), one of `Progress::counted_under()`. A host that makes its own `Agreement` returns a
@@ -65,6 +66,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      Suspected, not shown: in that test the joining member's promise is not counted in the attempt that sends the run's own accept, so it is sent the ballot alone either way. Next: record, in
      the test, what that member's prepare answers hold and the size of each accept sent it. Then either order it so its promise is heard lacking the value, or, if that cannot
      happen, drop `taken_since` as guarding nothing and report (ii) as a second message only.
+  UNDER WAY (2026-12-28, 20:10Z): develop merged into the branch (df5c88c6); tests of (a) and (c) record every accept as it arrives, its ballot, names and sizes (build/lives-diag.log, then
+     diag-mended.log and diag-round15.log). The recording is uncommitted in build/wt-lives and is NOT to be committed (build/lives-diag.py wrote it). By reading: a joining member with an older
+     record promises and shows it holds nothing, so (c)'s second accept should have carried the value; the record says why it did not.
   LEFT: those three; break rounds 1 to 13; the changed tests' red again on unmended code; the wide round (Registers, Transfer, Sim, Node); clang, check and tidy, whole suite, one squash, one
   report (counts, causes, prepares and fetches, what may still be doubled) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
