@@ -185,12 +185,19 @@ everything below.
   1 s) and B had neither value 20 s later. On failure the test now also says whether each sees the other advertise, whether the slot tables agree,
   and the end of a change only B can answer; these lines are to be seen printed once, by a forced failure, before the landing.
   The test alone, 300 times under ASan on a Pi: 300 passed (2.9 to 4.2 s), so it is not a fault of the test alone there.
-- **Runs under way (2026-12-28), logs under build/:** the whole suite in release with docs on `feature/accept-arrives` (`accept-gate.log`), the branch that
-  lands: both clock mends and the 64 MiB test's `standing` lines, develop merged in; the clock mend's ASan run with the pause in `fire()`
-  (`mover-green.log`); clang over the goodbye with the mends merged in (`goodbye-clang.log`); the 64 MiB test repeated (`accept-repeat.log`).
-  The hunt's third run ended at its 1,800 s limit inside a long simulation, 3,348 tests passed and none failed before it. The clock mend's own clang
-  whole build is 0. Still owed before the landing: the proof of the third clock fault (build/poll-pause.py, build/poll-proof.sh; after the clock
-  mend's ASan run, on the same tree), and clang, check and tidy on `feature/accept-arrives` itself.
+- **Runs under way (2026-12-28 11:50Z), logs under build/:** on `feature/accept-arrives`, the branch that lands (both clock mends, the 64 MiB test's
+  `standing` lines, develop merged in): the whole suite in release with docs (`accept-gate.log`, begun before the test's last lines), clang
+  (`accept-clang.log`), check and tidy (`accept-tidy.log`). On the goodbye with the mends merged in: check and tidy (`goodbye-tidy.log`).
+- **Proven since:** the clock mend under ASan with the pause in `fire()`, 7 of 7, where the old code is red; clang whole build 0 for the clock mend and
+  for the goodbye with both mends merged in.
+- **The third clock fault (a wait of a stopped node reads a clock already gone), PROVEN FOR ONE TEST OF THREE.** With a 300 ms pause in `TimeWait::poll()`,
+  `Node.WhoItIsIsDrawnFromItsSuitesEntropy` is red in the old order (ASan, stack-use-after-return, time_wait.cpp poll()) and green in the new. The
+  other two failed in BOTH orders without ASan: the pause slows every wait, so their nodes never meet. That is the hunt's fault and shows nothing.
+  NEXT: hold ONE look at the first node's clock only (scratch, build/wt-hunt, never committed): an atomic in time_wait.cpp names the clock, the
+  test arms it just before that node's stop, waits until a look is held, and it is held past the test's locals: about 3 s in the join test, longer
+  than the rest of the test in the restart test, whose first node stops long before the end. Red in the old order, then green in the new.
+- **Before the landing, still owed:** that proof for the two tests; the 64 MiB test's failure lines seen printed by a forced failure (on the suite's
+  own built tree once it ends, `TREE=accept-gate` with named-on.sh, which also builds the newest lines); the four runs above read.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
   later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
