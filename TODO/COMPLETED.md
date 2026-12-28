@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A cluster founded live serves at once: the registers' genesis set (2026-12-28)
+
+5bac3f8a, one squash of feature/registers-genesis. Found by Nightcap at f84d4f5f. `agree::Registers` copied the genesis set as it was made, so a node running when
+the cluster was founded kept an empty one and served no space until restarted. The registers ask the agreement at each use (Decisions).
+Found on the way: (1) a call on a space nobody serves yet handed an empty set to one that throws at the host; it answers "not served" on the caller's executor, in a transaction and
+the founding step alike. (2) A scheduled node, the simulations' kind, never started its served-spaces gate, founding or roster driver, so no simulation had run a real gate; it does now.
+(3) `SimNodes.AForwardedCompareAndSetOverSlowStores...` held every forward, the node's own roster calls among them; it holds its own space's by their bytes, expectation unchanged.
+The same pattern was looked for in agree, placement, cluster, membership and node.cpp: none found. `Node.TwoNodesFoundedLiveServeTheirSpacesWithNoRestart` is two real nodes.
+Red on the old registers: 3 of 13, the three new tests; three break rounds each red. Gates: whole suite 3796 of 3796, build 0, docs 0; clang whole build 0; check 0, tidy 0.
+Hosted run 52370727055: under way at this writing.
+
+
 ## The lost goodbye: the owner's last word (2026-12-28)
 
 1e28a896, one squash of feature/stamp-once. An owner's direct copy could replace a held one stamped ahead of this node's clock, so a node that had said
