@@ -133,7 +133,11 @@ everything below.
   decided alone before B's answer came. BY READING (agreement.cpp, `Run::send_accept_to()`, `round()`): a commit does not cancel the accept still
   under way; it ends only by the deadline or by a round with nothing moving. And each owed pass is a NEW run at its first attempt, so its limit is the
   first round every time and never widens: a member that needs longer than that for one value, every time, would never be brought it. To be forced: an
-  accept that moves nothing for longer than the first round, at every pass. Hunt it by FORCING (hold the accept's bytes, its answer, the store, the session's start, one at a time), not by reruns, once
+  accept that moves nothing for longer than the first round, at every pass. HOW IT ENDS THERE (`net/client.cpp`, `Watchdog::check()`): a call idle for the
+  round is CANCELLED ("made no progress ... cancelled for retry"), not only given up on. Three places to hold still, one test each, with B's record asked for
+  after: (a) no session yet, the dial or handshake taking longer than the round (read whether `idle()` counts then); (b) the request queued or part sent;
+  (c) all bytes at B, its `keep` slow, where B may still take it and the next pass finds it. Hosted, B held no record, which speaks for (a) or (b).
+  A commit's own tally cannot tell these apart: `Unanswered::why` is dropped for a silent member (`Run::send_accept_to()`), so keep it in the test's output. Hunt it by FORCING (hold the accept's bytes, its answer, the store, the session's start, one at a time), not by reruns, once
   develop is green; then wire 5 and the fence.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
@@ -146,7 +150,8 @@ everything below.
   are build/goodbye-breaks.sh (the old rule and each part of the new one; build/goodbye-breaks.log).
   Named tests 151 of 151; the old rule fails 5 of the 6; each other break red as meant. The server's, the client's and the log's own tests: 11 of 11,
   each red with its part out (build/goodbye-wiring.sh). develop and the clock mend are merged in.
-  Clang whole build 0; check 0, tidy 0. Whole suite with docs: 3789 of 3789, build 0, docs 0 (build/goodbye-gate.log). READY; then one squash, after the owed pass's mend and before wire 5.
+  Clang whole build 0; check 0, tidy 0. Whole suite with docs: 3789 of 3789, build 0, docs 0 (build/goodbye-gate.log). develop with the owed pass's
+  mend is merged in (f6ece586, a changelog conflict alone); the whole suite with docs runs again over it (build/goodbye-gate2.log, claim goodbye-gate). Then clang, and one squash, after the owed pass's mend and before wire 5.
   KNOWN BOUND of the rule: a hello made before the goodbye but whose connection this node takes after hearing it is counted as later. It needs the
   goodbye still ahead of this wall when that handshake ends.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.
