@@ -85,7 +85,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   LANDED as 281f2153 (09:08Z). ITS HOSTED RUN 52262970419: cause 1 is cured (the search passes everywhere); CAUSE 2 IS NOT. The 64 MiB test failed
   again on asan (x86-64) only, and neither the 8 MiB value nor the 64 MiB one reached B in 40 s, so the owed book did not bring them
   either: something refuses each time, it is not one lost accept. The mend stays (it is right for a lost accept) but it is not this red's mend.
-  Not yet known: what refuses. The Pi hunts ran the test alone; the hosted job runs it after some 2,500 others in one process.
+  Not yet known: what refuses. Both hosted failures took one course (42.5 s and 42.4 s, both values missing), so it is no rare race.
+  It is NOT known to be x86-64 only: neither hosted arm64 ASan job reached this test, and the Pi hunts ran it alone, not after the
+  tests before it in one process. Ruled out by reading: the memory budget reads nothing of the process; the served gate was open.
+  NEXT, on `feature/accept-arrives` (build/wt-accept, from develop): the test says what each end answered when a value does not
+  arrive, and the suite is run in the hosted order under ASan on a Pi. NOTHING LANDS UNTIL THIS CAUSE IS FOUND TOO.
   Last green: f3f1c866 (hosted run 52171261270, 16 of 16).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
