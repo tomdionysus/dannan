@@ -68,9 +68,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      lines were read, the 64 MiB accept's answer was given up after 250 ms without progress (the control lane's rule), yet the second held the value.
      The hosted log prints neither that nor a refusal, so it settles nothing. The mend covers an accept lost, refused or asked for whole alike.
      The whole build with clang: 0 (07:52Z), before that test's correction.
-     RUNNING on the final code: clang (build/owed-clang2.log), the whole suite (build/owed-suite.log), check and tidy (build/owed-ci-steps2.log), both
-     causes' tests under ASan (build/owed-asan.log). NEXT: these read, one squash onto develop, push, its hosted run
-     followed to green; cause, mend and run to the coordinating session.
+     On the final code: whole suite 3778 of 3778, build 0, docs 0; clang 0; check 0, tidy 0; under ASan both causes' tests 35 of 35, the longer search 27 s.
+  LANDED as 281f2153 (09:08Z). RUNNING: its hosted run 52262970419. Nothing else lands until it is green; then this bullet goes to COMPLETED.md.
   Last green: f3f1c866 (hosted run 52171261270, 16 of 16).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
