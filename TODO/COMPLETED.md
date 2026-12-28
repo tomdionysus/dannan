@@ -4,6 +4,20 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The reds after step 2: the search's cost, the owed rule, and clocks that ended too soon (2026-12-28)
+
+281f2153: `ClusterStepOrders`' search has an exact, smaller key (1,431 s under hosted ASan before; 27 s under ASan on a Pi after), and a write held by
+exactly half of an even set is owed to the set until more than half hold it (Decisions). Gates: whole suite 3778 of 3778, build 0, docs 0; clang whole
+build 0; check 0, tidy 0; ASan 35 of 35 of both causes' tests; TSan `ClusterStep*` 15 of 15; seven breaks red as meant. Its hosted run 52262970419: 14 of
+16; asan (arm64) red for a test clock that ended after its io context, asan (x86-64) for the 64 MiB test, which this did not cure (ACTIVE.md).
+
+dc549b32: a moved test clock ends before the io context its waits post to, and what `Ports` names outlives the io context's threads (Decisions; the header,
+the guide and the upgrade notes say it). Four tests, each red under ASan and UBSan with the look or the post held in place, each green with the mend.
+Of the third's six held runs, two caught a look (one each order, as meant) and four say nothing. The 64 MiB test says what each end answered when it
+fails. Gates: whole suite 3779 of 3779, build 0, docs 0, check 0, tidy 0, all before one last failure-only line of a test; with it, clang whole build 0 and that
+test passing.
+
+
 ## Steps 1 and 2 of the cluster design: the deciding half and the list's chain (2026-12-28)
 
 6d06b61b, one squash commit of feature/list-chain, which held feature/deciding-half and feature/lost-list. Step 1: a set of even size also

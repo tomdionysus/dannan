@@ -39,58 +39,15 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  Next, in order: the test clock's teardown (below; develop is red for it), the lost goodbye, wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  Next, in order: the owed pass's mend (below; develop is red for it), the lost goodbye, wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **DEVELOP IS RED at 281f2153 too (hosted run 52262970419), for ANOTHER fault: a test clock that outlives its io context. NOTHING LANDS BUT ITS MEND.**
-  asan (arm64): heap-use-after-free in `LevelZero.AnEndHeldByItsWindowClosesWhenItsSessionDoesAtTheFarEnd`. The run ENDED red: asan (x86-64) failed too, for the older fault
-  (the 64 MiB test, the next bullet); the other 14 jobs are green. Cause: `MovedTime` (reach_paths_test.cpp:825) is made before the cluster, so its thread still moves time while the
-  cluster's io context is destroyed, and a wait caught in `TimeWait::fire()` posts to a freed context. The order is the fixture's; three users
-  (lines 1803, 1844, 1876).
-  SEEN RED on the unmended code under ASan with a 300 ms pause put in `fire()` before its post (build/mover-delay.py on, scratch, NEVER committed;
-  build/mover-red.log): the same fault at the same line.
-  MEND WRITTEN on `feature/mover-ends-first` (build/wt-mover, local work in progress), PROVEN in the release build (2026-12-28: 8 of 8, and its test red with the members swapped); the ASan run with the pause on is still owed: the moved clock is a member of `Cluster`, after
-  the io context and before the nodes (its last constructor flag), so its thread has ended before the context goes; a clock given by pointer stays as
-  it was. Its test, `LevelZero.TheMovedTimeEndsBeforeTheContextItsWaitsPostTo`, must fail on every run with the two members swapped
-  (build/mover-prove.sh does both; build/mover-prove.log).
-  OPEN: does a stopped node leave a wait armed? Print the clock's watchers after the nodes stop. If it does, that is the library's.
-  THEN: `mover-delay.py off`; the same ASan run with the pause on is green; clang, check, tidy, whole suite; land; follow the run.
-- **DEVELOP IS RED at 6d06b61b (hosted run 52224375928, step 2). NOTHING LANDS UNTIL IT IS GREEN** (the coordinating session: the cause, not a
-  mask; no skip, loosened expectation or retry). 13 jobs passed; TSan was killed, ASan ended at 60 minutes on both machines. Two causes, `feature/orders-search` (build/wt-orders):
-  1. `ClusterStepOrders`' search holds and visits far more states than it needs (1,431 s under ASan on x86-64). Mend committed on the branch, local: the shrunk
-     key (Decisions). Green 15 of 15 in the release build before and after the breaks, and red in both searches under each of three
-     breaks, `outrun`, `found` and `half` (build/orders-rounds.log).
-     Under the thread sanitizer: `ClusterStep*` 15 of 15, build 0, the longer search 15 s (it was 211 to 344 s without a sanitizer).
-  2. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (ASan, x86-64): both writes committed on the first node, and neither value reached the
-     second in 20 s each. Cause: the first of two decides alone (step 1's rule), and an accept the second lost, refused or asked for whole was never
-     sent again. Three tests seen red for it on the old code (06:22Z). Mended on the branch, by the rule under Decisions (2026-12-28, "owed").
-     (i) An answer after the commit is counted, and a "send it whole" among them is answered (`Run::answered_late`, `Attempt::on_accept`).
-     (ii) When every answer is in and only half hold it, its slot goes in the space's book (`Owed`), and `Agreement::Owing` works the book off in the
-     speculative class: it pages the members that answer, compares, and brings each name over one at a time; a member away waits 1 s, doubled up to 32 s.
-     (iii) At its start every member of an even set checks each of its slots once. (iv) New call `Agreement::owed_slots(space)`.
-     Known limits: a proposer that serves no such space keeps no book (the members' next start covers it); a second of two that proposed, whose own
-     acceptor refused, and that stopped before it was settled, has no record of the slot (the first's next start finds it).
-     GREEN: `DecidingHalf.*` 19 of 19; whole suite 3778 of 3778, build 0, docs 0 (07:12Z); check 0, tidy 0 (07:42Z). The seven breaks each red as meant,
-     19 of 19 before and after. One of them showed the paging test never left the first page (names sort as text) and was itself wrong (it removed a null
-     guard): both corrected, and the test now fails by its own break alone (07:27Z).
-     The whole suite, check and tidy ran before that test's correction.
-     WHY the first accept was lost: NOT PROVEN. 41 runs of the old code under ASan, 40 of them under load, all passed (07:55Z). In the two whose
-     lines were read, the 64 MiB accept's answer was given up after 250 ms without progress (the control lane's rule), yet the second held the value.
-     The hosted log prints neither that nor a refusal, so it settles nothing. The mend covers an accept lost, refused or asked for whole alike.
-     The whole build with clang: 0 (07:52Z), before that test's correction.
-     On the final code: whole suite 3778 of 3778, build 0, docs 0; clang 0; check 0, tidy 0; under ASan both causes' tests 35 of 35, the longer search 27 s.
-  LANDED as 281f2153 (09:08Z). ITS HOSTED RUN 52262970419: cause 1 is cured (the search passes everywhere); CAUSE 2 IS NOT. The 64 MiB test failed
-  again on asan (x86-64) only, and neither the 8 MiB value nor the 64 MiB one reached B in 40 s, so the owed book did not bring them
-  either: something refuses each time, it is not one lost accept. The mend stays (it is right for a lost accept) but it is not this red's mend.
-  Not yet known: what refuses. Both hosted failures took one course (42.5 s and 42.4 s, both values missing), so it is no rare race.
-  It is NOT known to be x86-64 only: neither hosted arm64 ASan job reached this test, and the Pi hunts ran it alone, not after the
-  tests before it in one process. Ruled out by reading: the memory budget reads nothing of the process; the served gate was open.
-  NEXT, on `feature/accept-arrives` (build/wt-accept, from develop): the test says what each end answered when a value does not
-  arrive, and the suite is run in the hosted order under ASan on a Pi. NOTHING LANDS UNTIL THIS CAUSE IS FOUND TOO.
-  Last green: f3f1c866 (hosted run 52171261270, 16 of 16).
+- **DEVELOP IS RED until the 64 MiB red's mend lands; NOTHING ELSE LANDS FIRST** (the coordinating session: the cause, not a mask; no skip, loosened
+  expectation or retry). Last green: f3f1c866 (hosted run 52171261270, 16 of 16). The two clock mends LANDED as dc549b32 (2026-12-28 12:44Z; COMPLETED.md);
+  its hosted run 52297550593 is followed. asan (x86-64) may be red in it for the 64 MiB test, and nothing else should be.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
@@ -168,29 +125,20 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
-- **The 64 MiB red (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`), cause NOT KNOWN, with a LEAD (2026-12-28 12:45Z).** Red on hosted asan (x86-64)
-  only, twice: A committed at once and B had neither value 20 s later. Seven other hosted jobs of 281f2153 passed it; asan (arm64) has not reached
-  it. On a Pi under ASan it passed 300 of 300 alone, and once in the whole suite in the hosted order. Ruled out by reading: the memory budget, the served
-  gate, an acceptor with no or an older record (`admitted()`, caspaxos.cpp:76), the order of the ids, `Attempt::due()`.
-  THE LEAD: with the test's own wait taken away (`arrived` forced false), a release build on a Pi shows a value slow to arrive, twice of two: A writes
-  8 MiB and one byte straight after (`fast=1`, decided by A alone), and B does not hold the byte 5 s later. In the second round it does arrive.
-  B serves the slot's set and answers A by then, sees A advertise, and has the same slot table. NOT YET KNOWN: whether this is the hosted fault, and
-  what B holds in those 5 s (the 8 MiB value, or nothing). To check: a member behind refuses a fast accept, so B gets the byte only from A's
-  owed pass (`Agreement::Owing`, agreement.cpp:4334), first due after `page_wait` (1 s): is the byte owed at once, does the first pass miss, and
-  why; each miss doubles the wait (1, 2, 4, 8, 16, 32 s). NEXT: a scratch hunt in build/wt-hunt that prints B's answer to each request and each owed pass's
-  end with its time, on that forced sequence; then a red test for what it shows, then the mend.
-- **The landing branch, `feature/accept-arrives` (build/wt-accept): both clock mends and that test's failure lines; READY but for its last line.** Whole
-  suite 3779 of 3779, build 0, docs 0; clang whole build 0; check 0, tidy 0. The failure lines were seen printed by a forced failure, and the test
-  passes unbroken (2.2 s). One line was added after those runs (a byte from B to B alone, which shows B's own reason) and seen printed too: owed for it,
-  clang (about a minute, on the same tree) and the test unbroken. Then one squash onto develop, pushed, its hosted run followed to its end and
-  reported. asan (x86-64) may stay red with it: nothing else lands until that is mended. The coordinating session was told so and has not objected.
-- **The clock mend is PROVEN:** under ASan with a pause in `fire()`, 7 of 7, where the old code is red.
-- **The third clock fault (a cancelled wait of a stopped node still looks at a clock already gone): mended in the landing branch and PROVEN**
-  (Decisions, "how long the ports live"). Three tests declared their ports after the io and now declare them first. Under ASan and UBSan, red in the
-  old order at the look in `poll()` and green in the new: `Node.WhoItIsIsDrawnFromItsSuitesEntropy` (a 300 ms pause in every look),
-  `Node.ARestartOnASharedIoContextLeavesNothingBehind` (one look held 8 s), `Node.NodesJoinWhileAdvertsChangeAndNothingIsShared` (one look of a
-  cancelled wait held 3 s). Of the last, three runs of each order: such a look was caught in one of each, red and green as meant; the other four
-  ended at the hunt's own check, that no look was held, and say nothing.
+- **The 64 MiB red: THE CAUSE IS FOUND, a real fault of step 2 (2026-12-28 12:55Z).** An owed pass never works between real nodes. Its first message,
+  `agree_names`, is sent in the speculative class, and the route table (`net/routes.cpp:74`, and its reply at 113) lets that type travel as control alone, so
+  the session refuses it before a byte leaves: "message agree_names may not travel as speculative on the control lane". `agree_prepare` and
+  `agree_accept` are `any`. Each pass misses at once and the wait doubles, for ever. So one accept that the second of two misses is never brought to it, and
+  the next write goes the fast path, which the second refuses as behind and which is owed in its turn: both sizes missing, as on the hosted runner.
+  Shown on a Pi by prints (build/owed-hunt.py, owed-hunt2.py, in the scratch build/wt-hunt; build/owed-hunt-out.log), three passes of three. The first accept's
+  own loss on the hosted runner is not shown; an answer given up after 250 ms without progress was seen under ASan. Not seen before because the
+  simulation's network (`test/fixtures/sim/agreement.h:435`) drops the class and asks no route table.
+  MEND, `feature/owed-travels` (build/wt-owed, from dc549b32, nothing written yet). Red first: (a) the simulation's call refuses what
+  `RouteTable::allowed()` refuses, which should turn the `DecidingHalf` tests of the owed pass red; (b) `RouteTable.AgreementsRoundsTravelInAnyClassOnControlAlone`
+  names `agree_names` and its reply; (c) a test in node_test.cpp of two real nodes: B's accepts refused once by `call_fault` (not a 413, which is for good), then
+  the value reaches B and `owed_slots` is 0. Then `agree_names` and `agree_names_reply` registered `any`. Then clang, check, tidy, whole suite, land, follow.
+  To check while there: every other type a Run or a pass sends in a class not control. A node before the mend refuses the speculative
+  question by the same table: no released version is concerned, as wire 4 is spoken by develop pins only.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
   later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
@@ -202,7 +150,7 @@ everything below.
   are build/goodbye-breaks.sh (the old rule and each part of the new one; build/goodbye-breaks.log).
   Named tests 151 of 151; the old rule fails 5 of the 6; each other break red as meant. The server's, the client's and the log's own tests: 11 of 11,
   each red with its part out (build/goodbye-wiring.sh). develop and the clock mend are merged in.
-  Clang whole build 0; check 0, tidy 0. STILL TO DO: the whole suite with docs; one squash, after the clock mend and before wire 5.
+  Clang whole build 0; check 0, tidy 0. The whole suite with docs runs (build/goodbye-gate.log, claim goodbye-gate, tree goodbye-gate). Then one squash, after the owed pass's mend and before wire 5.
   KNOWN BOUND of the rule: a hello made before the goodbye but whose connection this node takes after hearing it is counted as later. It needs the
   goodbye still ahead of this wall when that handshake ends.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.
