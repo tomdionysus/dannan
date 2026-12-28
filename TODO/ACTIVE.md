@@ -48,12 +48,17 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **DEVELOP IS RED at 6d06b61b (hosted run 52224375928, step 2). NOTHING LANDS UNTIL IT IS GREEN** (the coordinating session: the cause, not a
   mask; no skip, loosened expectation or retry). 13 jobs passed; TSan was killed, ASan ended at 60 minutes on both machines. Two causes, `feature/orders-search` (build/wt-orders):
   1. `ClusterStepOrders`' search holds and visits far more states than it needs (1,431 s under ASan on x86-64). Mend written, not committed: the shrunk
-     key (Decisions). Being proven: green, then red under three breaks (build/orders-rounds.log), and under TSan (build/orders-tsan.log).
+     key (Decisions). Green 15 of 15 in the release build, and red in both searches under each of three breaks (build/orders-rounds.log).
+     Under TSan: running (build/orders-tsan.log).
   2. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (ASan, x86-64): both writes committed on the first node, and neither value reached the
      second in 20 s each. CAUSE NOT PROVEN. By reading: the first of two decides alone (step 1's rule), and `Run::accepted()` returns once the run has finished, so a
      refusal or a missing answer from the second is never acted on and that accept is not sent again; the next write's fast path is then
      refused as behind. OPEN: why the first accept was missed, and whether anything (repair, `catch_up`) brings the second up to date
-     by itself; if nothing does, it is a hole in "until the second has it", not a test's fault. Next: settle that by a test that fails every time.
+     by itself. None found by reading: `anti_entropy` is off by default and
+     repairs notices, `catch_up()` is a caller's call; recovery's callers are not all read. If nothing does, it is a hole in "until the
+     second has it", not a test's fault. Two pieces: a test on the simulated cluster (fixtures/sim/agreement.h, two nodes, the first accept lost
+     with `block()`) that fails every time, and a hunt for why the hosted accept was lost: a scratch copy (build/wt-hunt, never landed) that prints each late
+     accept's answer, under ASan (build/hunt-asan.log, then build/hunt-loop.sh under load).
   Last green: f3f1c866 (hosted run 52171261270, 16 of 16).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
