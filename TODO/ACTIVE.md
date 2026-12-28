@@ -95,7 +95,7 @@ everything below.
   for foreground, whose reserve idle buffers already keep out of. A holder that gives back on another executor: that reserve is refused as
   `full`, the next gets in. Red tests first, each class and owner.
   STATE (2026-12-28 04:46Z), `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written, not yet built; the first seven
-  tests run against the old code first, to be seen red. Left: green, a break round for each rule, clang, check and tidy, whole suite.
+  tests run against the old code first, to be seen red. Left: green, a break round for each rule, clang (running, build/clang-ledger.log), check and tidy, whole suite.
   ADDED while writing it, with its reason: `try_acquire_under_lock()`, which has only a buffer pool's idle memory shed. Dannan's sessions and
   its request scheduler ask under their own locks, and a program can put its own shed callback on a node's ledger (`Node::memory()`); one
   that takes a lock whose holder is sending on that session would have stopped both for good. The hazard would have been this piece's own.
@@ -121,11 +121,10 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
-- **Wire version 5 (build/wt-wire5, feature/wire-5), IN PROGRESS, lands BEFORE the fence** (Decisions, 2026-12-28). Written with its docs and the
-  wire spec's note, committed and pushed on the branch. The tests name version 4 as the refused peer (`WireVersions.*`, `Channel.*`).
-  Running, 2026-12-28 from 04:31Z: the tests against the OLD code, to be seen red (build/wire5-red.log); the clang compile
-  (build/clang-wire5.log); `check` and `tidy` (build/tidy-wire5.log). Then the same named tests green, the whole suite with docs, one
-  squash onto develop, the counts to the coordinating session, and develop merged into feature/fence.
+- **Wire version 5 (build/wt-wire5, feature/wire-5), IN PROGRESS, lands BEFORE the fence** (Decisions, 2026-12-28). Written, with its tests
+  and docs. GREEN (2026-12-28): clang, whole build 0 over 361 objects; check 0; tidy 0. RUNNING (05:08Z): its new tests against the old code, to be
+  seen red (build/wire5-red.log); the whole suite with the docs (build/gate-wire5.log; read PASSED and FAILED, not the exit code). LEFT then:
+  one squash onto develop, its hosted run followed, counts to the coordinating session, the record.
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
   (520 of 520 named tests, every break round red as meant, 2026-12-28). Step 2 as landed is merged in
   and pushed; `settings_unfit` is in the design's reasons (section 5). LEFT: wire 5 merged in; the whole suite with the docs
