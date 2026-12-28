@@ -69,6 +69,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      members, compares versions with its own store, and reads the names that differ by the full way, which brings them over, with backoff while the
      member is away. (iii) At its start the first of an even set owes every slot it serves once, as the list is lost with the process. Why not resend
      from the run: it would hold values for a dead member up to the deadline, and nothing would bring them over after it.
+     Settled by reading, for the writing of it: `Run::accepted()` drops every answer after the finish, so (i) must act there and in `Attempt::on_accept`;
+     a whole-value identity change always sends its accepts to every member (only a value-less change may end as read only), so it does write to one behind;
+     it too commits by the first alone, so the task compares again after each round and never trusts the commit. `Agreement::seed()` cannot carry the
+     names instead: it refuses a node already in the set. Names compare by `changed_at`; one side's tombstone against the other's absence is equal.
   Last green: f3f1c866 (hosted run 52171261270, 16 of 16).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
@@ -93,7 +97,7 @@ everything below.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
   by a retire, as now). Its 5's rest needs our 4; its 8 our 2 and 6; its 9 our 2 and 9; its 10 our 5 and 6; its 11 our 2
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
-- **Dagda's two asks on the memory ledger (2026-12-27), read against the code, not begun:** (1) A REAL FAULT, by reading, no test yet:
+- **Dagda's two asks on the memory ledger (2026-12-27), read against the code; written on `feature/ledger-refusal`, lands after the fence:** (1) A REAL FAULT, by reading, no test yet:
   `RetainedMemoryLedger::ceiling()` counts only the floors, so durable loader or speculative bytes above what `available_locked()` ever allows them
   (outside control's and foreground's reserves, and for speculative loader's too) wait to the deadline, or for ever without one, though the header
   promises an empty answer at once; `try_acquire_or_notify()` keeps its retry in the same way. The mend: the ceiling says what
