@@ -45,7 +45,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 1e28a896** (the lost goodbye, COMPLETED.md): hosted run 52340530214 under way; 799ea38f before it was green, 16 of 16.
+- **develop's code head is 1e28a896** (the lost goodbye, COMPLETED.md): hosted run 52340530214 green, 16 of 16.
 - **FINDING, confirmed by reading (Nightcap, 2026-12-28, at f84d4f5f; the same on 1e28a896): a cluster founded while its nodes run serves no space until
   each node is restarted.** `agree::Registers` copies `Agreement::table()` in its constructor (`registers.cpp`, `Shared::table`), and `Agreement::adopt()` tells
   no one. The node makes the roster's registers before any founding, so their genesis set stays empty, every roster call fails ("the space is not yet
@@ -67,7 +67,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The silent second member (feature/accept-lives, build/wt-lives, local):** the mend, its docs and its tests are written: ten `AcceptLives.*` in the simulator, one over
   real nodes (`Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`), one of `Progress::counted_under()`. RED on the unmended code (build/accept-red.log): 5 of the 7
   tests it can hold. The two that pass there (`APrepareGivenUpForItsRoundCostsOnlyThatRound`, `OneNeverSentByItsDeadlineIsOwedAndBrought`) are proven by break rounds or not at all. The mended build ended at three tests' own call functions, which returned nothing
-  where `Agreement::Call` now returns a `contract::Cancel` (two in agree_registers_test.cpp, one in sim_agreement_test.cpp); a host that makes its own `Agreement` meets
+  where `Agreement::Call` now returns a `contract::Cancel` (seven places in agree_registers_test.cpp and sim_agreement_test.cpp, found in two rounds); a host that makes its own `Agreement` meets
   the same (docs/upgrading.md says so). Mended, and the build is under way (build/accept-green.log). LEFT: its result, all green; a break round for each rule (build/lives-breaks.sh, its nine edits checked against the code);
   clang, check and tidy, whole suite, one squash, one report (with prepares and fetches) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
