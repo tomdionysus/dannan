@@ -64,9 +64,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      19 of 19 before and after. One of them showed the paging test never left the first page (names sort as text) and was itself wrong (it removed a null
      guard): both corrected, and the test now fails by its own break alone (07:27Z).
      The whole suite, check and tidy ran before that test's correction.
-     WHY the first accept was lost: not proven for the hosted run. A likely cause, seen once on a build node under ASan: the accept was cancelled by
-     the caller's rule of no progress for 250 ms (control lane, 907 ms old); there the test still passed. RUNNING: 40 runs under load (build/hunt-loop.log).
-     RUNNING: clang (build/owed-clang.log). NEXT: clang again over the corrected test, one squash onto develop, push, its hosted run
+     WHY the first accept was lost: NOT PROVEN. 41 runs of the old code under ASan, 40 of them under load, all passed (07:55Z). In the two whose
+     lines were read, the 64 MiB accept's answer was given up after 250 ms without progress (the control lane's rule), yet the second held the value.
+     The hosted log prints neither that nor a refusal, so it settles nothing. The mend covers an accept lost, refused or asked for whole alike.
+     The whole build with clang: 0 (07:52Z), before that test's correction.
+     RUNNING on the final code: clang (build/owed-clang2.log), the whole suite (build/owed-suite.log), check and tidy (build/owed-ci-steps2.log), both
+     causes' tests under ASan (build/owed-asan.log). NEXT: these read, one squash onto develop, push, its hosted run
      followed to green; cause, mend and run to the coordinating session.
   Last green: f3f1c866 (hosted run 52171261270, 16 of 16).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
