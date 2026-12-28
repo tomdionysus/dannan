@@ -169,6 +169,9 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
+- **Runs under way (2026-12-28, 10:15Z), logs under build/:** the suite in the hosted order under ASan for the 64 MiB cause
+  (`accept-hunt.log`); the goodbye's green run, breaks and wiring breaks (`goodbye-breaks.log`); clang over the clock mend
+  (`mover-clang.log`); the ledger's breaks (`ledger-breaks.log`). Next for the clock mend: its ASan run with the pause on.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
   later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
