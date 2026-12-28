@@ -106,7 +106,7 @@ everything below.
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
 - **Wire version 5 (build/wt-wire5, feature/wire-5), IN PROGRESS, lands BEFORE the fence** (Decisions, 2026-12-28). Written with its docs and the
-  wire spec's note, committed on the branch, not pushed. The tests name version 4 as the refused peer (`WireVersions.*`, `Channel.*`).
+  wire spec's note, committed and pushed on the branch. The tests name version 4 as the refused peer (`WireVersions.*`, `Channel.*`).
   Running, 2026-12-28 from 04:31Z: the tests against the OLD code, to be seen red (build/wire5-red.log); the clang compile
   (build/clang-wire5.log); `check` and `tidy` (build/tidy-wire5.log). Then the same named tests green, the whole suite with docs, one
   squash onto develop, the counts to the coordinating session, and develop merged into feature/fence.
