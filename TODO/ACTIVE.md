@@ -149,7 +149,10 @@ everything below.
   A, refused none, silent B"; owed A 1, B 0; B's store empty 27 s later; each sees the other, one slot table, no bytes held in the ledger; a byte from A after
   it: fast=1, silent B, not reached; a byte from B: committed at its second attempt, accepted by both. So the path works and that one accept got no answer.
   Suspected, NOT shown: the round's no-progress limit (250 ms) while a slow build hashes or copies 8 MiB. "Silent" may also only mean that A had
-  decided alone before B's answer came. Hunt it by FORCING (hold the accept's bytes, its answer, the store, the session's start, one at a time), not by reruns, once
+  decided alone before B's answer came. BY READING (agreement.cpp, `Run::send_accept_to()`, `round()`): a commit does not cancel the accept still
+  under way; it ends only by the deadline or by a round with nothing moving. And each owed pass is a NEW run at its first attempt, so its limit is the
+  first round every time and never widens: a member that needs longer than that for one value, every time, would never be brought it. To be forced: an
+  accept that moves nothing for longer than the first round, at every pass. Hunt it by FORCING (hold the accept's bytes, its answer, the store, the session's start, one at a time), not by reruns, once
   develop is green; then wire 5 and the fence.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
