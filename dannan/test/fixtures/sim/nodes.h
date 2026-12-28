@@ -452,8 +452,9 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
   if (*connected)
     wait_on(peer, waiting);
   else
-    network.world().after(network.connect_timeout_ms, [connected, waiting] {
-      if (!*connected) waiting.end("connect timed out");
+    network.world().after(network.connect_timeout_ms, [connected, waiting, self] {
+      const auto caller = self.lock();
+      if (caller && caller->calling() && !*connected) waiting.end("connect timed out");
     });
   // The session's record is taken when a message first arrives, as a handshake is made on connecting: one lost on the way makes no session.
   const auto sent = local();

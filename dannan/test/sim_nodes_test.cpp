@@ -494,6 +494,32 @@ TEST(SimNodes, APeerKnownOnlyThroughGossipComesBackOnItsOwnSideOfASplit) {
     for (const size_t b : {3, 4}) EXPECT_FALSE(knows(nodes.node(a), nodes.id(b)));
 }
 
+// A dial that never connects fails at the connect timeout while its node stands. One still waiting when its node stops is
+// never told: the node, and what the call completes into, may be gone.
+TEST(SimNodes, ADialWaitingWhenItsNodeStopsIsNeverTold) {
+  World world(16);
+  SimNodes nodes(world, 2, {}, 0, 0, false);
+  nodes.network().partition({{0}, {1}});
+  nodes.start_all();
+  std::vector<std::string> told;
+  const auto dial = [&] {
+    (void)nodes.node(0).context().routes().call(net::Endpoint{"127.0.0.1", SimNetwork::port_of(1)}, net::message::members, {}, sched::FrameType::control,
+                                                10'000ms, world.io.get_executor(), [&](net::CallOutcome outcome) { told.push_back(outcome.failure); });
+  };
+  const auto past_the_timeout = [&] {
+    const auto until = world.now_ms() + 2 * nodes.network().connect_timeout_ms;
+    world.after(until - world.now_ms(), [] {});
+    ASSERT_TRUE(world.run_until([&] { return world.now_ms() >= until; }, 2'000'000));
+  };
+  dial();
+  past_the_timeout();
+  ASSERT_EQ(told, std::vector<std::string>{"connect timed out"});
+  dial();
+  nodes.stop(0);
+  past_the_timeout();
+  EXPECT_EQ(told.size(), 1u);
+}
+
 // Order 114's follow-up: a membership pass's exchanges run side by side, as many at once as
 // `exchange_parallel` allows, so a peer that does not answer never holds back one that would. Every
 // exchange node 0 starts is held unanswered: one at a time, a pass has started one; side by side,
