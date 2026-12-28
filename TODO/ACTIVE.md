@@ -63,7 +63,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      The red tests, three `DecidingHalf.TheSecondOfTwo*` in agree_registers_test.cpp (an accept refused for now, one lost, one refused as behind), are
      written in build/wt-orders, SEEN RED (06:22Z, 3 of 13, build 0, each for its own fault: the second holds nothing, or the old value, 5 s on; committed locally).
      Read on the way: `Attempt::on_accept` answers a "send it whole" after the commit only for a transfer, so a plain write's is dropped too.
-     THE MEND, proposed to the coordinating session (06:28Z, no answer yet), WRITTEN in build/wt-orders, not yet compiled or run: a write committed by
+     Cause 1's proof under the thread sanitizer (2026-12-28 06:50Z): `ClusterStep*` 15 of 15, build 0; the longer search 15 s, where it was 211 to 344 s
+     without a sanitizer.
+     THE MEND, proposed to the coordinating session (06:28Z, no answer yet), WRITTEN in build/wt-orders with six more tests and build/owed-breaks.sh, first build running: a write committed by
      exactly half of an even set is OWED to the set until more than half hold it.
      (i) An answer after the commit is counted, and a "send it whole" among them is answered (`Run::answered_late`, `Attempt::on_accept`).
      (ii) When every answer is in and still only half hold it, its slot goes in the space's book (`Owed`: slots only, no value, bounded by the slot
