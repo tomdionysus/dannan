@@ -1364,15 +1364,16 @@ std::optional<Accept> Attempt::on_accept(const identity::NodeId& from, const Acc
     told_floors(answer);
     return std::nullopt;
   }
-  // A joining node may ask for a value whole after the move has committed without it: it is sent it
-  // all the same, or it would serve the slot with the value missing.
-  const bool late = _phase == Phase::committed && _prepare.to.has_value();
+  // A member may ask for a value whole after the change has committed without it: it is sent it all the same, or a joining
+  // node would serve the slot with the value missing, and the second of two would never hold what the first decided alone.
+  const bool late = _phase == Phase::committed;
   if ((_phase != Phase::accepting && !late) || !_accept) return std::nullopt;
   if (!answer.refused && !answer.need_whole.empty()) {
     if (!std::binary_search(_recipients.begin(), _recipients.end(), from) || std::find(_heard.begin(), _heard.end(), from) != _heard.end()) return std::nullopt;
     // A value-less change has nothing whole to send: the acceptor is named, for its owner to
     // catch up, and not counted.
     if (_deltas_change) {
+      if (late) return std::nullopt;
       counted(from);
       _need_whole_nodes.push_back(from);
       refuse(from, refusal("the acceptor needs a name whole, which a value-less change does not carry"));

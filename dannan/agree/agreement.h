@@ -734,6 +734,11 @@ class DANNAN_API Agreement {
   /// What anti-entropy has done for `space` here; nothing when it is not on for it.
   std::optional<AntiEntropyStats> anti_entropy(const std::string& space) const;
 
+  /// How many slots of `space` this node still owes to their sets (0.16.0): a change committed by exactly half of an even
+  /// set, the first of two alone say, is owed until more than half hold it. Settled in the background; one that stays
+  /// above zero says a member is away, and what it lacks may be on one disk. Zero for a space not served here.
+  size_t owed_slots(const std::string& space) const;
+
   /// The inline bound for the notices this node sends: a value at most this long travels in the
   /// notice. The node sets it from agree.notice_inline.
   /// @throws std::invalid_argument above the ceiling (set_notice_ceiling, max_notice_inline by
@@ -1239,6 +1244,7 @@ class DANNAN_API Agreement {
   struct Recovery;
   struct Seeding;
   struct Repair;
+  struct Owing;
   struct Finishing;
   struct Sweeping;
   // A call through the facade may outlast the Agreement, so it holds the core.
@@ -1321,6 +1327,8 @@ class DANNAN_API Agreement {
   // tell a transaction's lock from a value; none when it serves no such space. `done` may run on any thread.
   static void held_on(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, std::vector<Name> names,
                       std::function<void(std::optional<Held>)> done);
+  // Notes that no more than half of `set`, an even one, holds what was decided in `slot`; Owing brings the others over.
+  static void owe(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, const ReplicaSet& set);
   // Starts anti-entropy's rounds for a space just served.
   static void start_repair(const std::shared_ptr<Core>& core, const std::string& space, std::chrono::milliseconds interval);
 

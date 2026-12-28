@@ -4146,7 +4146,7 @@ TEST(Node, ASixtyFourMebibyteValueCommitsOnMimirsBudget) {
     return false;
   };
   ASSERT_TRUE(eventually([&] { return advertising(*pair.a, b) && advertising(*pair.b, a); }));
-  // A decides for the two without B, so B must vote before the first write or it is not sent that one again.
+  // A decides for the two without B, and brings B later what it was not ready to take: B votes first, so that it takes the accept.
   ASSERT_TRUE(eventually([&] { return pair.a->diagnostics().held_spaces.empty() && pair.b->diagnostics().held_spaces.empty(); }));
   const auto founded = told_within([&](auto done) { pair.a->context().agreement().found("test", 10s, pair.io.context.get_executor(), std::move(done)); });
   ASSERT_TRUE(founded.committed) << founded.why;
