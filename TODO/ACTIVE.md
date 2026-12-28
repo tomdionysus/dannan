@@ -51,8 +51,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `SimFounding.ANodeDownAtTheActOrJoiningAfterTheFounderLeftAdopts`. The simulator's fault, not the product's: `SimTransport::place()` (test/fixtures/sim/nodes.h) alone told a dial "connect
   timed out" without asking whether the calling node still stood, so a node stopped with a dial waiting was called after its end. Older than the founding mend, whose changed schedule reached it.
   Committed on the branch: the check, and `SimNodes.ADialWaitingWhenItsNodeStopsIsNeverTold`. Plain build: red without the check (its own expectation), green with it, `Sim*` 143 of 143. Clang over the
-  whole tree: build 0. Check 0, tidy 0 (361 sources). RUNNING at 21:45Z: the Sim filter
-  under ASan (build/dial-asan.log) and TSan (build/dial-tsan.log), the whole suite with docs (claim dial-suite, build/dial-suite.log). To do after them:
+  whole tree: build 0. Check 0, tidy 0 (361 sources). ASan 270 of 270 (`Sim*:AcceptLives*:Founding*:Node.*`). Whole suite 3797 of 3797, build 0, docs 0.
+  RUNNING at 22:45Z: the same under TSan (build/dial-tsan.log, claim dial-tsan), the last thing before it lands. To do after it:
   one squash, follow its run to the end, report cause, mend and the green run to the coordinating session, and tell Nightcap that its finding is mended.
 - **ASKED by Dagda, 2026-12-28; the coordinating session decides (my recommendation: yes, after the ledger piece): a request's arrival time given to its handler.** Not planned until answered.
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Proposed: the
@@ -67,51 +67,22 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   where the caller itself gives an empty set: `change()`, `read()`, `transfer()`, `forget()` and their kind. The rest is read and clean too: `RosterKeeper::place()` (its roster came from a served slot), a founding record (an empty set is refused), `seed()`
   (the caller's own thread), a recovery between unfounded nodes (caught up with nothing read, harmless: none has promised), and the two other callers of `finish_on()`, which this one mend covers. (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
   simulation, and what that turns up is read. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
-- **The silent second member (feature/accept-lives, build/wt-lives, local):** the mend, its docs and its tests are written: ten `AcceptLives.*` in the simulator, one over
-  real nodes (`Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`), one of `Progress::counted_under()`. A host that makes its own `Agreement` returns a
-  `contract::Cancel` from its call function (docs/upgrading.md says so). RED on the unmended code to be shown again, the tests having
-  changed since. Three rounds' reds are explained and mended (the simulator noting bytes as they leave; `run_for()` booking its own end; a mover in neither set; look-through tests on an empty
-  store; a test counting messages where it is the value that crosses once; the resent accept's time, accepted by the coordinating session). Real faults found on the way, all mended here:
-  a pass sent a value whose accept was still leaving (a names page now tells which are on their way; LEFT: a write begun at the other member after its page was read, on a name already
-  behind, may still be doubled); (i) a move's accept was never told as on its way; (ii) the change that finished the move sent its own accept beside the move's.
-  FOURTH ROUND's open points, SETTLED by recording every accept (build/diag-mended.log, diag-round15.log, 2026-12-28); the code and test edits below are committed on the branch (local) and COMPILE.
-  FIFTH ROUND (build/lives-green5.log, 21:27Z, `AcceptLives.*:Registers*:Agree*:Transfer*`): 217 passed, 2 failed. Both causes PROVEN by recording each arrival and each answer of the joining
-  node (build/lives-trace-out.log):
-  - `AValueAFinishedMoveIsBringingIsNotSentBesideIt`: a REAL gap in the mend. The move's settle frees the joining node, which then promises the read, after enough others had. `Run::prepared()`
-    throws a promise that late away. The node now refuses the move's accept ("a higher ballot is promised"); the one held back then goes as the ballot alone and is asked for whole: the value crosses twice.
-  - `AMemberHeardLackingTheValueIsSentItInPlaceOfTheFinishedMoves`: the TEST's fault. For the same reason only one prepare comes after the move, and the test waits for one 600 ms later.
-  WRITTEN in build/wt-lives at 21:45Z (committed there), its tests running on a Pi (claim lives-late, build/lives-late.log):
-  1. A late promise is noted: `Attempt::promised_late(node, answer)` keeps what it showed (not refused, well shaped, a recipient's, not of a transfer), and `shows_other()` reads it, so `known_lacking()` and
-     `accept_for()` know it. `Run::prepared()`, for the current generation past preparing or finished, notes it, and where the node lacks the value calls `end_coming(node)`: the held-back accept then goes whole, once.
-  2. Tests: the first test's present form becomes `AMemberHeardLateToLackTheValueIsSentItInPlaceOfTheFinishedMoves` (seen red above). The first keeps its name and makes the joining node truly unheard, by the
-     fixture's `refused` hook answering its prepares once the move has the other member; round 15 must turn it red. The second lets go at a set time (2000 ms) after its first prepare past the move.
-  SIXTH ROUND (build/lives-late.log, 22:10Z): build 0, 217 passed, 3 failed; both old reds and the new test green. The three (`AFinishedMovesStillAtItsSender...`, `...NamesAreTold...`, `...NeverSentIsOwed...`)
-  share a set-up whose new second also promised the read late: its accept from the move was doomed and is now ended, so two accepts wait and a pass runs, where the set-up expects neither. What they
-  check at the end (crossed once, both names held, nothing owed) passed. The set-up now makes that member truly unheard, its expectations unchanged; the heard case is a test of its own,
-  `AFinishedMoveItsMemberNowRefusesIsEndedAndEveryNameBrought`.
-  SEVENTH ROUND (build/lives-late2.log, 22:13Z): build 0, 219 passed, 2 failed, both read as the tests' own, to be shown by the next round:
-  - `...NamesAreToldAsOnTheirWay` (seed 311): the set-up refuses the new second's prepares only once the settle has reached it, and there the read's prepare may overtake the settle and be promised.
-    To do: refuse every plain prepare (one with no `to`) at that member, told apart by its payload in `arriving`.
-  - The first is confirmed the test's own (build/unheard-trace.log): mended in the set-up, its expectations as they were.
-  - `...StillAtItsSenderSettles...` (seed 308) is a FAULT IN THE CODE, not the check (traced). A finished move's accept goes as the ballot alone to a member not heard; the member asks for both names
-    whole; the run, which has left the move, takes that for "not held" and sends nothing. The read's own accept brings the name it gave, and a pass must bring the rest. Where the move is widely held
-    without that member (two of three), nothing is owed, nothing brings the rest at all: shown red by `AFinishedMovesAcceptAskedForWholeBringsEveryName` (its first form was green on the old code: its member had promised the move; now it is never heard).
-    MEND: an accept left on its way keeps its attempt, which answers the member with the names whole (`Run::sent_whole`); not to one heard lacking the value since, which would refuse it.
-    Without the mend 2 of 17 `AcceptLives` red (build/whole-red2.log); with it 242 of 242 of `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*` (whole-green2.log, branch at 5b1c1c78).
-    Going, 22:32Z: the Sim and Node round (build/lives-wide.log); break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log), 19 the mend, 20 its known-lacking guard, which may have no test yet.
-  3. build/lives-breaks.sh: a round 18 that drops the late note, red in the new test.
-  The points, as settled before that round:
-  a. `AFinishedMovesNeverSentIsOwedAndBrought`: the two waiting accepts are two names, one accept each, the ballot alone, and the value then crosses once. The mend holds; the test's count was
-     wrong. It is to say: at most one a name (two names here), the value once.
-  b. Round 14 is red in its own test: fault (i) shown and mended.
-  c. Why `AValueAFinishedMoveIsBringingIsNotSentBesideIt` stays green under round 15: an acceptor that has promised a move refuses plain prepares for `move_hold` (500 ms; `moves.holding`,
-     agreement.cpp about 906), so the joining member was never heard and is sent the ballot alone; and `sent_on()` lets the move's accept arrive first. Done: exactly ONE accept is expected waiting,
-     and the simulator can send on only the newest waiting (`sent_on_last`), so under round 15 the ballot-only one overtakes, is answered "whole", and the value doubles.
-  d. `taken_since` could never matter and is removed, round 16 with it: an acceptor refuses a move's accept where anything in the slot holds a higher promise (`on_accept`, caspaxos.cpp).
-  e. FOUND by that reading: such a member's own accept was held back behind a move's accept sure to be refused, then sent whole: the value would cross twice, for nothing. Mended in the code
-     (`Attempt::known_lacking(node)`; `send_accept_to()` ends the finished move's accepts to that node and sends the run's own at once). Its test is the second of the fifth round's two reds; not shown red yet.
-  LEFT: 1 to 3 above; break rounds 1 to 15, 17 (the one for (e)) and 18 (build/lives-breaks.sh is up to date); the changed tests' red again on unmended code; the wide round (Registers, Transfer, Sim, Node); clang, check and tidy, whole suite, one squash, one
-  report (counts, causes, prepares and fetches, what may still be doubled) to the coordinating session.
+- **The silent second member (feature/accept-lives, build/wt-lives, LOCAL, 5b1c1c78):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
+  when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
+  242 of 242, build 0 (build/whole-green2.log); no red is unexplained. Do not edit the worktree while a round syncs from it.
+  Real faults found on the way and mended here, all for the one report at landing:
+  1. A pass sent a value whose accept was still leaving: a names page now tells which are on their way (an older decoder refuses the flag, so no host pins develop before wire 5).
+     LEFT, to be told: a write begun at the other member after its page was read, on a name already behind, may still be doubled.
+  2. A move's accept was never told as on its way; and the change that finished the move sent its own beside it. Its own is now held back.
+  3. A member heard lacking the value refuses the move's accept, so that one is ended and the run's own goes whole at once; a promise that comes late counts for this too (Decisions).
+  4. A finished move's accept, left on its way, was asked for whole and the run ignored it: a pair needed a pass, and in three a joining member never got the names the read had not given
+     (both red without the mend, build/whole-red2.log). The accept now keeps its attempt, which answers (`Run::sent_whole`; Decisions).
+  Removed: `taken_since`, which guarded nothing (`on_accept` refuses a move's accept under a higher promise). An accept to a silent member is held at the sender up to the deadline.
+  Every other red of the seven rounds was a test's own fault, mended with the expectations kept, save two accepted by the coordinating session or by count (two names, so two accepts wait).
+  RUNNING: the Sim and Node round (build/lives-wide.log, claim lives-wide); break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log, claim lives-rounds), 1 to 7 red as meant so far. Round 20 (the
+  known-lacking guard in `sent_whole`) may stay green: then it needs a test, or the guard goes.
+  LEFT: develop merged in; the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
+  (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
   replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
@@ -1825,6 +1796,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-28: an accept of a finished move, left on its way, still answers a member that asks for names whole (mine).** The move has committed and the run has gone on, but nothing else is sure to
+  bring that member the names its own change did not give: a set of three that holds the move widely owes nothing. The same accept is sent again whole, within the change's deadline, and what is held back behind
+  it still waits, so a value crosses once. Not to a member heard lacking the value since: it would refuse it, and the run's own accept goes whole.
 
 - **2026-12-28: a promise that comes after the run has enough is noted, not thrown away (mine; completes the two entries below).** It says as much as an early one of what its node lacks and will refuse.
   It changes only the form of that node's accept and whether the finished move's is waited for, never who is counted: a value sent whole is always sound.
