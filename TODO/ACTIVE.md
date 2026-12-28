@@ -47,7 +47,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **DEVELOP IS RED at 6d06b61b (hosted run 52224375928, step 2). NOTHING LANDS UNTIL IT IS GREEN** (the coordinating session: the cause, not a
   mask; no skip, loosened expectation or retry). 13 jobs passed; TSan was killed, ASan ended at 60 minutes on both machines. Two causes, `feature/orders-search` (build/wt-orders):
-  1. `ClusterStepOrders`' search holds and visits far more states than it needs (1,431 s under ASan on x86-64). Mend written, not committed: the shrunk
+  1. `ClusterStepOrders`' search holds and visits far more states than it needs (1,431 s under ASan on x86-64). Mend committed on the branch, local: the shrunk
      key (Decisions). Green 15 of 15 in the release build, and red in both searches under each of three breaks (build/orders-rounds.log).
      Under TSan: running (build/orders-tsan.log).
   2. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (ASan, x86-64): both writes committed on the first node, and neither value reached the
@@ -59,6 +59,15 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      second has it", not a test's fault. Two pieces: a test on the simulated cluster (fixtures/sim/agreement.h, two nodes, the first accept lost
      with `block()`) that fails every time, and a hunt for why the hosted accept was lost: a scratch copy (build/wt-hunt, never landed) that prints each late
      accept's answer, under ASan (build/hunt-asan.log, then build/hunt-loop.sh under load).
+     The red tests, three `DecidingHalf.TheSecondOfTwo*` in agree_registers_test.cpp (an accept refused for now, one lost, one refused as behind), are
+     written in build/wt-orders, not committed, NOT YET SEEN RED: build/missed-when-free.sh runs them after the search's rounds (build/missed-red.log).
+     Read on the way: `Attempt::on_accept` answers a "send it whole" after the commit only for a transfer, so a plain write's is dropped too.
+     PROPOSED, not decided, for the coordinating session once they are seen red: a write committed by exactly half of an even set is OWED to the set until more than
+     half hold it. (i) A "send it whole" that comes after the commit is answered. (ii) When every answer is in and still only half hold it, its
+     (space, slot) goes on a list of owed slots, bounded by the slot table and holding no value; a background task on the proposer pages the slot from the other
+     members, compares versions with its own store, and reads the names that differ by the full way, which brings them over, with backoff while the
+     member is away. (iii) At its start the first of an even set owes every slot it serves once, as the list is lost with the process. Why not resend
+     from the run: it would hold values for a dead member up to the deadline, and nothing would bring them over after it.
   Last green: f3f1c866 (hosted run 52171261270, 16 of 16).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
