@@ -1811,6 +1811,9 @@ once they are on apt.
   command; a checker of its own state (id, seal root, settings, registers, one first record of generation 1, counters and stamps never backwards, no loss
   mark); the guide's steps from 0.14. The act run from a stale node with all named and up gives the same data; with the others down it must not complete.
   QUESTION for step 9: a stale node named ALONE, the others down, is not caught, as an old-version cluster has no lease (`majority_in_reach`).
+  Dagda agreed the terms (2026-12-28). Its view on that question: there a removed name can read as present again, so refuse by default, naming the old
+  members not heard, and go on only when the operator says they are lost for good. To weigh against "found-over is the force" (R26) and no
+  nanny code: a question for the maintainer, with a recommendation, before step 9 is built.
 - **0.16.0 keeps its scope without the forge (2026-12-28, the maintainer: "Finish their releases", relayed by the coordinating session).** Steps 1 to 9
   stay; the coordinating session decides on any step that exists only for the forge. Reason for keeping all nine: each comes from the rules
   for every project, and Dagda's steps 5 and 8 to 11 wait on ours.
