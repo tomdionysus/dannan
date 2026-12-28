@@ -50,9 +50,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   (the coordinating session's ask, on accepting the landing). BEGUN 2026-12-28; notes in build/empty-sets-read.md. **One hole found by reading, no test yet:** `Agreement::txn_finish()` on
   a node with no genesis set, where `serving` answers no node for the record's slot and that slot is not the one met: `Finishing::set_of` gives the empty set, `Stepping::ask()` has no member
   to ask, and `look()` passes the empty set to `any_change_on()`, whose `ReplicaSet::of` throws on the transaction's strand, out of the io context. Mend: a step on a set with no member ends
-  unanswered, by name, before `look()`; red test first. Read and clean: the sweep, `transact()`, `txn_begin()`, `Admission`, `Registers`, the wire's decoder. Refused on the caller's own thread, by contract,
-  where the caller itself gives an empty set: `change()`, `read()`, `transfer()`, `forget()` and their kind. Still to read: `RosterKeeper::place()`'s set to move from, a founding record with an empty set
-  (founding.cpp `get_record`), a recovery on an unfounded node (an empty set is "enough", so it may end as caught up with nothing read), `seed()`, and agreement.cpp 4851 and 5134. (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
+  unanswered, by name, before `look()`; red test first. WRITTEN, not compiled (feature/empty-set-step, build/wt-empty, local, uncommitted): the mend, and
+  `Registers.FinishingATransactionWhereNoNodeServesItsRecordSaysSo`, which also covers a met part given with an empty set (it threw on the same strand). To run: red with the mend taken out, then green. Read and clean: the sweep, `transact()`, `txn_begin()`, `Admission`, `Registers`, the wire's decoder. Refused on the caller's own thread, by contract,
+  where the caller itself gives an empty set: `change()`, `read()`, `transfer()`, `forget()` and their kind. The rest is read and clean too: `RosterKeeper::place()` (its roster came from a served slot), a founding record (an empty set is refused), `seed()`
+  (the caller's own thread), a recovery between unfounded nodes (caught up with nothing read, harmless: none has promised), and the two other callers of `finish_on()`, which this one mend covers. (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
   simulation, and what that turns up is read. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, local):** the mend, its docs and its tests are written: ten `AcceptLives.*` in the simulator, one over
   real nodes (`Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`), one of `Progress::counted_under()`. A host that makes its own `Agreement` returns a
@@ -61,20 +62,21 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   store; a test counting messages where it is the value that crosses once; the resent accept's time, accepted by the coordinating session). Real faults found on the way, all mended here:
   a pass sent a value whose accept was still leaving (a names page now tells which are on their way; LEFT: a write begun at the other member after its page was read, on a name already
   behind, may still be doubled); (i) a move's accept was never told as on its way; (ii) the change that finished the move sent its own accept beside the move's.
-  FOURTH ROUND, with both mends (build/accept-green4.log and -tests.log, 2026-12-28): build 0, 32 passed, ONE FAILED; break rounds 14 to 16 after it. What is open, in order:
-  a. `AFinishedMovesNeverSentIsOwedAndBrought` (agree_registers_test.cpp:2516): 4 s on, past the move's accept's deadline, TWO accepts wait at the sender where at most one is expected.
-     Cause not known. Suspected, not shown: the move carries two names, both owed, and the pass brings each by an accept of its own. To settle: record which names and what
-     bytes each waiting accept carries. If they are two names, the test must say "one a name, the value once"; if one name twice, the mend has a hole.
-  b. Round 14 (the names from the prepare): RED in its own test, so fault (i) is shown and mended.
-  c. Round 15 (nothing held back): red in `...StillAtItsSender...` and `...NamesAreTold...` (the second accept beside the move's), but `AValueAFinishedMoveIsBringingIsNotSentBesideIt` STAYS
-     GREEN: the doubled value is still not shown. Round 16 (what the member has taken since) turns no test red but (a), which is red without it: that rule is not proven either.
-     Suspected, not shown: in that test the joining member's promise is not counted in the attempt that sends the run's own accept, so it is sent the ballot alone either way. Next: record, in
-     the test, what that member's prepare answers hold and the size of each accept sent it. Then either order it so its promise is heard lacking the value, or, if that cannot
-     happen, drop `taken_since` as guarding nothing and report (ii) as a second message only.
-  UNDER WAY (2026-12-28, 20:10Z): develop merged into the branch (df5c88c6); tests of (a) and (c) record every accept as it arrives, its ballot, names and sizes (build/lives-diag.log, then
-     diag-mended.log and diag-round15.log). The recording is uncommitted in build/wt-lives and is NOT to be committed (build/lives-diag.py wrote it). By reading: a joining member with an older
-     record promises and shows it holds nothing, so (c)'s second accept should have carried the value; the record says why it did not.
-  LEFT: those three; break rounds 1 to 13; the changed tests' red again on unmended code; the wide round (Registers, Transfer, Sim, Node); clang, check and tidy, whole suite, one squash, one
+  FOURTH ROUND's open points, SETTLED by recording every accept (build/diag-mended.log, diag-round15.log, 2026-12-28); the code and test edits below are NOT yet made:
+  a. `AFinishedMovesNeverSentIsOwedAndBrought`: the two waiting accepts are two names, one accept each, the ballot alone, and the value then crosses once. The mend holds; the test's count was
+     wrong. It is to say: at most one a name (two names here), the value once.
+  b. Round 14 is red in its own test: fault (i) shown and mended.
+  c. Why `AValueAFinishedMoveIsBringingIsNotSentBesideIt` stays green under round 15: an acceptor that has promised a move refuses plain prepares for `move_hold` (500 ms; `moves.holding`,
+     agreement.cpp about 906), so the joining member was never heard and is sent the ballot alone; and `sent_on()` lets the move's accept arrive first. To do: expect exactly ONE accept waiting,
+     and add to the simulator a way to send on only the newest waiting (`sent_on_last`), so under round 15 the ballot-only one overtakes, is answered "whole", and the value doubles.
+  d. Round 16: `taken_since` can never matter and is to be REMOVED (caspaxos.h 737-739, 878; caspaxos.cpp 1307, 1320; agreement.cpp 2390; the round with it). An acceptor refuses a move's accept
+     where anything in the slot holds a higher promise (`on_accept`, caspaxos.cpp 281). So a member heard lacking the value at the current, higher ballot cannot then take the move's.
+  e. FOUND by that reading, no test yet: such a member's own accept is held back behind a move's accept that is sure to be refused, then sent whole: the value crosses twice, and for nothing. Mend:
+     `Attempt::known_lacking(node)` (it promised and showed other than a base), and in `send_accept_to()`, where that holds, end the accepts in `coming` to that node (each settles as unanswered
+     by its own `accepted()`; collect first, then cancel) and send the run's own at once. Red test first, from (c)'s set-up (seed 312): once the move's accept has arrived whole at node 1, hold every later prepare
+     to node 1 for good; let the joining member's accepts go 60 ms after a plain prepare reaches it more than 600 ms on; the value crosses once. Without the mend: twice.
+  The recording is uncommitted in build/wt-lives and is NOT to be committed: `git checkout -- dannan/test/agree_registers_test.cpp` there first.
+  LEFT: those edits; break rounds 1 to 15 and one for (e); the changed tests' red again on unmended code; the wide round (Registers, Transfer, Sim, Node); clang, check and tidy, whole suite, one squash, one
   report (counts, causes, prepares and fetches, what may still be doubled) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
@@ -1789,6 +1791,9 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-28: a member heard lacking the value is sent the run's own accept at once, and the move's accept to it is ended (mine; narrows the entry below).** Its promise is above the move's ballot, so
+  it would refuse the move's accept. Holding back for that one would send the value twice and bring nothing sooner. A member not heard from is still sent nothing beside the move's.
 
 - **2026-12-28: a change that first finishes a move sends a member nothing beside the move's accept (mine, under the ruling on doubled sends).** Its own accept to that member is held back until
   the move's has ended, then made again for what the member holds by then: the ballot alone if it took the move, whole where it asks. Never sent once its attempt has given way or no
