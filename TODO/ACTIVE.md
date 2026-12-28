@@ -85,8 +85,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   running (build/quiet-ci.log). When both are 0: land it, merge develop in here, and run the wider round again.
   RUNNING: break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log, claim lives-rounds), red as meant, 1 to 19, save two. Round 11 is
   guarded twice and goes red with 10 (round 12 is both). Round 13 stayed green: the check that a leaving accept is still listed matters only where two accepts that name nothing leave one slot at
-  once; `Leaving` is to count name by name on both sides, so the check is not needed and goes (Decisions). Round 20 (the known-lacking guard in `sent_whole`) is the last, running; if green it
-  needs a test, or the guard goes.
+  once; `Leaving` is to count name by name on both sides, so the check is not needed and goes (Decisions). Round 20 (the known-lacking guard in `sent_whole`) stayed green too, and
+  its case can happen: the node promises the read, lacking the value, while the read waits for another promise, and only then its "send it whole" to the left accept arrives. Its test is being
+  written; both changes, then rounds 13 (gone) and 20 again.
   LEFT: develop merged in; the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
   (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
