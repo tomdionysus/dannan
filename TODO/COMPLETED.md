@@ -4,6 +4,13 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The simulator tells no dial after its node has stopped (2026-12-28)
+
+676a8bd2, one commit of feature/sim-dial-end. Hosted run 52370727055 (5bac3f8a) was red in tsan (x86-64) and both asan jobs, all at one freed read in
+`SimFounding.ANodeDownAtTheActOrJoiningAfterTheFounderLeftAdopts`. The simulator's fault, not the product's: `SimTransport::place()` alone told a dial "connect timed out" without asking whether the
+calling node still stood. Older than the founding mend, whose changed schedule reached it. `SimNodes.ADialWaitingWhenItsNodeStopsIsNeverTold` is red without the check, green with it.
+Gates: whole suite 3797 of 3797, build 0, docs 0; ASan 270 of 270 and TSan 270 of 270 of the Sim, founding and node tests; clang 0, check 0, tidy 0.
+
 ## A cluster founded live serves at once: the registers' genesis set (2026-12-28)
 
 5bac3f8a, one squash of feature/registers-genesis. Found by Nightcap at f84d4f5f. `agree::Registers` copied the genesis set as it was made, so a node running when

@@ -39,21 +39,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  The registers' genesis set has landed. Next, in order: the simulator's stopped dial (below), the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  The registers' genesis set has landed. Next, in order: the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 5bac3f8a** (the registers' genesis set, COMPLETED.md): hosted run 52370727055 ended **RED in tsan (x86-64) and both asan jobs**, all three
-  at the same test and the same freed read; every other job green. Each stopped there, so the tests after it ran under no sanitizer: the mend's run is read to its end for them.
-- **IN HAND, AHEAD OF THE SILENT MEMBER: develop back to green (`feature/sim-dial-end`, build/wt-dial, local).** Heap-use-after-free in
-  `SimFounding.ANodeDownAtTheActOrJoiningAfterTheFounderLeftAdopts`. The simulator's fault, not the product's: `SimTransport::place()` (test/fixtures/sim/nodes.h) alone told a dial "connect
-  timed out" without asking whether the calling node still stood, so a node stopped with a dial waiting was called after its end. Older than the founding mend, whose changed schedule reached it.
-  Committed on the branch: the check, and `SimNodes.ADialWaitingWhenItsNodeStopsIsNeverTold`. Plain build: red without the check (its own expectation), green with it, `Sim*` 143 of 143. Clang over the
-  whole tree: build 0. Check 0, tidy 0 (361 sources). ASan 270 of 270 (`Sim*:AcceptLives*:Founding*:Node.*`). Whole suite 3797 of 3797, build 0, docs 0.
-  RUNNING at 22:45Z: the same under TSan (build/dial-tsan.log, claim dial-tsan), the last thing before it lands. To do after it:
-  one squash, follow its run to the end, report cause, mend and the green run to the coordinating session, and tell Nightcap that its finding is mended.
+- **develop's code head is 676a8bd2** (the simulator's stopped dial, COMPLETED.md). Its hosted run is followed to its end, every sanitizer job included: at 5bac3f8a three of them (run 52370727055)
+  stopped at the fault this mends, so the tests after it have run under no hosted sanitizer yet. Then: cause, mend and the green run to the coordinating session; tell Nightcap its finding is mended (5bac3f8a).
 - **ASKED by Dagda, 2026-12-28; the coordinating session decides (my recommendation: yes, after the ledger piece): a request's arrival time given to its handler.** Not planned until answered.
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Proposed: the
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
@@ -79,7 +72,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      (both red without the mend, build/whole-red2.log). The accept now keeps its attempt, which answers (`Run::sent_whole`; Decisions).
   Removed: `taken_since`, which guarded nothing (`on_accept` refuses a move's accept under a higher promise). An accept to a silent member is held at the sender up to the deadline.
   Every other red of the seven rounds was a test's own fault, mended with the expectations kept, save two accepted by the coordinating session or by count (two names, so two accepts wait).
-  RUNNING: the Sim and Node round (build/lives-wide.log, claim lives-wide); break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log, claim lives-rounds), 1 to 7 red as meant so far. Round 20 (the
+  OPEN RED, cause not known (build/lives-wide.log, 22:57Z: 573 passed, 1 failed): `Simulation.EveryCommandSeesTheMergeWritesAcknowledgedBeforeIt`, seed 17, "node 1's replica differs from node 0's" 200 ms
+  after the quiet command. Either node 1's accept was lost or held back (the mend), or a prepare still travelling when the command began was promised there (the test). Seed 17 is to be traced on both codes.
+  RUNNING: break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log, claim lives-rounds), red as meant so far. Round 20 (the
   known-lacking guard in `sent_whole`) may stay green: then it needs a test, or the guard goes.
   LEFT: develop merged in; the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
   (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
