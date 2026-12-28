@@ -51,7 +51,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `SimFounding.ANodeDownAtTheActOrJoiningAfterTheFounderLeftAdopts`. The simulator's fault, not the product's: `SimTransport::place()` (test/fixtures/sim/nodes.h) alone told a dial "connect
   timed out" without asking whether the calling node still stood, so a node stopped with a dial waiting was called after its end. Older than the founding mend, whose changed schedule reached it.
   Committed on the branch: the check, and `SimNodes.ADialWaitingWhenItsNodeStopsIsNeverTold`. Plain build: red without the check (its own expectation), green with it, `Sim*` 143 of 143. Clang over the
-  whole tree: build 0. RUNNING at 21:40Z: the Sim filter under ASan (build/dial-asan.log) and under TSan (build/dial-tsan.log), check and tidy (build/dial-ci.log). To do after them: the whole suite,
+  whole tree: build 0. Check 0, tidy 0 (361 sources). RUNNING at 21:45Z: the Sim filter
+  under ASan (build/dial-asan.log) and TSan (build/dial-tsan.log), the whole suite with docs (claim dial-suite, build/dial-suite.log). To do after them:
   one squash, follow its run to the end, report cause, mend and the green run to the coordinating session, and tell Nightcap that its finding is mended.
 - **LEFT by the founding mend, after the silent member's landing or beside it:** (1) read for every place an empty or unserved set reaches a function that throws on the host's thread, and list them
   (the coordinating session's ask, on accepting the landing). BEGUN 2026-12-28; notes in build/empty-sets-read.md. **One hole found by reading, no test yet:** `Agreement::txn_finish()` on
@@ -71,11 +72,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   behind, may still be doubled); (i) a move's accept was never told as on its way; (ii) the change that finished the move sent its own accept beside the move's.
   FOURTH ROUND's open points, SETTLED by recording every accept (build/diag-mended.log, diag-round15.log, 2026-12-28); the code and test edits below are committed on the branch (local) and COMPILE.
   FIFTH ROUND (build/lives-green5.log, 21:27Z, `AcceptLives.*:Registers*:Agree*:Transfer*`): 217 passed, 2 failed. Both causes PROVEN by recording each arrival and each answer of the joining
-  node (build/lives-trace-out.log, 22:05Z):
+  node (build/lives-trace-out.log):
   - `AValueAFinishedMoveIsBringingIsNotSentBesideIt`: a REAL gap in the mend. The move's settle frees the joining node, which then promises the read, after enough others had. `Run::prepared()`
     throws a promise that late away. The node now refuses the move's accept ("a higher ballot is promised"); the one held back then goes as the ballot alone and is asked for whole: the value crosses twice.
   - `AMemberHeardLackingTheValueIsSentItInPlaceOfTheFinishedMoves`: the TEST's fault. For the same reason only one prepare comes after the move, and the test waits for one 600 ms later.
-  NOW, in build/wt-lives (none of it written at 22:15Z):
+  WRITTEN in build/wt-lives at 21:45Z (committed there), its tests running on a Pi (claim lives-late, build/lives-late.log):
   1. A late promise is noted: `Attempt::promised_late(node, answer)` keeps what it showed (not refused, well shaped, a recipient's, not of a transfer), and `shows_other()` reads it, so `known_lacking()` and
      `accept_for()` know it. `Run::prepared()`, for the current generation past preparing or finished, notes it, and where the node lacks the value calls `end_coming(node)`: the held-back accept then goes whole, once.
   2. Tests: the first test's present form becomes `AMemberHeardLateToLackTheValueIsSentItInPlaceOfTheFinishedMoves` (seen red above). The first keeps its name and makes the joining node truly unheard, by the
