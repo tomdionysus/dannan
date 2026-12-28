@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <boost/asio/io_context.hpp>
 #include <list>
 #include <memory>
@@ -158,7 +159,12 @@ TEST_F(ClusterOperatorDesk, ASignatureIsGoodForThatOneActAlone) {
 
 TEST_F(ClusterOperatorDesk, AnAnswersSignatureIsNeverAnAsks) {
   const OperatorAsk ask = ask_of("dagda", "start");
-  EXPECT_NE(operator_ask_text(node, ask), operator_reply_text(node, ask.challenge, {}));
+  // By what stands before the node's id, whatever follows it.
+  const auto kind = [this](const Bytes& text) { return Bytes(text.begin(), std::ranges::search(text, node.bytes).begin()); };
+  const Bytes asks = kind(operator_ask_text(node, ask));
+  const Bytes answers = kind(operator_reply_text(node, ask.challenge, {}));
+  EXPECT_FALSE(asks.empty());
+  EXPECT_NE(asks, answers);
 }
 
 TEST_F(ClusterOperatorDesk, AChallengeIsGoodOnce) {

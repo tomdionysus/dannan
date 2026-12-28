@@ -144,8 +144,8 @@ class ClusterSilence : public testing::Test {
         schedule(from)(deadline, [done] { done(std::nullopt, "silent"); });
         return;
       }
-      schedule(node)(crossing, [this, from, node, type, payload = std::move(payload), done] {
-        auto back = [this, from, done](std::optional<Bytes> answer) { schedule(from)(crossing, [done, answer] { done(answer, "refused"); }); };
+      schedule(node)(crosses, [this, from, node, type, payload = std::move(payload), done] {
+        auto back = [this, from, done](std::optional<Bytes> answer) { schedule(from)(crosses, [done, answer] { done(answer, "refused"); }); };
         if (type == net::message::chain_silence)
           back(garbled ? std::optional(Bytes{9}) : seat(node).watch->serve(payload));
         else
@@ -201,6 +201,7 @@ class ClusterSilence : public testing::Test {
   std::set<uint8_t> asleep;
   std::set<std::pair<uint8_t, uint8_t>> cut;
   std::vector<std::pair<uint8_t, uint8_t>> asked;
+  milliseconds crosses = crossing;
   bool garbled = false;
   bool automatic_retire = true;
 };
@@ -351,6 +352,19 @@ TEST_F(ClusterSilence, AFirstMemberThatSleptDoesNotMarkTheSecondWhenItWakes) {
   asleep = {1};
   run(dead_after * 10);
   ASSERT_EQ(version(2), 1u);
+  wake(1);
+  run(dead_after * 5);
+  EXPECT_EQ(version(1), 1u);
+  EXPECT_EQ(version(2), 1u);
+}
+
+// Past the driver's round, so the mark would be decided before the second is heard.
+TEST_F(ClusterSilence, AFirstMemberThatSleptDoesNotMarkASecondThatIsSlowToAnswer) {
+  found({1, 2});
+  asleep = {1};
+  run(dead_after * 10);
+  ASSERT_EQ(version(2), 1u);
+  crosses = milliseconds(80);
   wake(1);
   run(dead_after * 5);
   EXPECT_EQ(version(1), 1u);
