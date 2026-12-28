@@ -65,6 +65,14 @@ nm -D --undefined-only build/dannan/libdannan.so.0.15.0 | grep -c __asan_    # o
 `tools/ci.sh asan` and `tools/ci.sh tsan` build through `DANNAN_SANITIZE` and make
 this check before they run the suite.
 
+## A value used after it was moved: `tools/ci.sh tidy`
+
+Runs clang-tidy's `bugprone-use-after-move` over every source, and no other check. The order of a
+call's arguments is the compiler's, and g++ differs between x86-64 and arm64, so a value moved in
+one argument and read in another can pass every test on one of them. A hit fails the step. It is
+mended by putting the move and the use on plainly separate paths, never by a suppression. Needs
+clang and clang-tidy.
+
 ## Fuzzing: `DANNAN_BUILD_FUZZING`
 
 Under a compiler with libFuzzer (clang), the option builds every Dannan target, the

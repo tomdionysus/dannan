@@ -134,7 +134,7 @@ members, or a cluster's only one, is not taken back this way, and its log says `
 `list-held`, beside that directory, says that it held a list and of which founding. With it, the log names the founding:
 where other members of it run, stop the node, remove its whole state path and start it, and it joins them as a new node.
 Without it, the node cannot be told from one of an earlier version, and the log says to remove nothing and to follow
-[the upgrade notes](../upgrading.md). Remove a node's state only where its log says so. Two machines that run under one
+the upgrade notes (`docs/upgrading.md`). Remove a node's state only where its log says so. Two machines that run under one
 id are told apart by the same means: the one that asked last has the seat, and the other takes no part and says so in
 its log.
 
@@ -200,7 +200,8 @@ What each loss does:
   sequence than the one agreed for it, so every space is held back until each has recovered. The record says from then
   on that the node was restored, since it cannot know what it served after the copy was made: a space the record does
   not name recovers from its peers before it votes, the first time the node serves it, for as long as it keeps its id.
-  A space that cannot recover stays held, and Status names it with why. A cluster of one has no peer to recover
+  A space that cannot recover stays held, and Status names it with why: so it is for the first of two, which may have
+  decided alone what its peer never held. A cluster of one has no peer to recover
   from, so a lone node put back from a copy needs its operator's statement, `cluster.agree.recover_alone`, below.
 - **The mark and the roster directory together, `node-id` kept.** This looks like an id's first start, and the
   roster store votes at once. It takes deleting two named things by hand; delete the whole state directory instead.

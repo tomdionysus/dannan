@@ -196,8 +196,8 @@ TEST(ClusterStepAttempt, ProposesItsOwnWhereADecidingHalfHadAcceptedNothing) {
   EXPECT_EQ(attempt.ask().record, own);
   EXPECT_EQ(attempt.take(step_node(2), Phase::promising, promise_of()), Phase::accepting) << "an answer to the phase before";
   EXPECT_EQ(attempt.take(step_node(2), Phase::accepting, promise_of()), Phase::accepting) << "a promise accepts nothing";
-  EXPECT_EQ(attempt.take(step_node(2), Phase::accepting, said(StepSaid::accepted)), Phase::accepting);
-  EXPECT_EQ(attempt.take(step_node(3), Phase::accepting, said(StepSaid::accepted)), Phase::chosen);
+  EXPECT_EQ(attempt.take(step_node(3), Phase::accepting, said(StepSaid::accepted)), Phase::accepting) << "neither promise of node 2 was counted";
+  EXPECT_EQ(attempt.take(step_node(2), Phase::accepting, said(StepSaid::accepted)), Phase::chosen);
   EXPECT_EQ(attempt.take(step_node(1), Phase::chosen, said(StepSaid::outrun)), Phase::chosen);
   EXPECT_EQ(attempt.record(), own);
 }

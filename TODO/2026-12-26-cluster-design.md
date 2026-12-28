@@ -1063,7 +1063,9 @@ seat sat in before it acknowledges, votes or asks to join under a new one (safet
   "step in flight" until it learns record u+1, whatever that
   turns out to be. A member that is `restored` acknowledges nothing (4.8).
 - The lease. A seat holds the lease at a moment if, for some one version u at or below
-  its newest, a deciding half of u (itself counted while it has not voted out of u) has
+  its newest, a deciding half of u (itself counted as of now while it has not voted out of u; from
+  its vote on, as of a moment taken before the vote was written; and not at all for a
+  vote kept from before it last started, whose moment nobody knows) has
   acknowledged u as of sending times all within the fence time F before that moment by
   its own elapsed-time clock, and the list it holds does not show the seat retired or
   replaced.

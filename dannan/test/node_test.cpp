@@ -3542,74 +3542,132 @@ TEST(Node, ARestoredStateDirectoryRecoversBeforeItsSpacesVote) {
   again.stop();
 }
 
-// A restore that finds a space the restored record names (0.16.0, part 1): the gate recovers that space from its peer
-// before it votes, and recover() reads nothing for recovery_wait, so the gate's deadline must run past that wait. B
-// names "test" (sequence 1) and then "other" (2); its record is put back to the first, and both recover from A.
-TEST(Node, ARestoreRecoversASpaceItsRecordNamesFromItsPeer) {
+// Ids are random, and the first member of a set of two decides alone: this chooses which of two built nodes it is, by
+// swapping their state directories where the ids fell the other way. Gives the set, A's id and then B's.
+std::vector<identity::NodeId> choose_first(Io& io, const std::filesystem::path& dir, const NodeConfig& a_config, const NodeConfig& b_config, bool b_is_first) {
+  auto a_id = Node(io.context, io.root.ports(), a_config).context().identity().id();
+  auto b_id = Node(io.context, io.root.ports(), b_config).context().identity().id();
+  if ((b_id < a_id) != b_is_first) {
+    std::filesystem::rename(dir / "a", dir / "swap");
+    std::filesystem::rename(dir / "b", dir / "a");
+    std::filesystem::rename(dir / "swap", dir / "b");
+    std::swap(a_id, b_id);
+  }
+  return {a_id, b_id};
+}
+
+// A cluster of two, A and B, both serving "test" and "other". B names "test" (sequence 1) and then "other" (2), is
+// stopped, and its record is put back to the first, as a restore of an older copy leaves it.
+struct SpacesRestored {
   Io io;
   test::TempDir dir;
-  storage::PosixFileSystem fs;
-  const auto key = cluster_key(dir.path());
-  auto a_config = config(dir.path() / "a", key);
-  auto b_config = config(dir.path() / "b", key);
-  a_config.agreement_genesis = {Node(io.context, io.root.ports(), a_config).context().identity().id(),
-                                Node(io.context, io.root.ports(), b_config).context().identity().id()};
-  b_config.agreement_genesis = a_config.agreement_genesis;
+  mutable storage::PosixFileSystem fs;
+  NodeConfig b_config;
+  std::unique_ptr<Node> a;
+  std::optional<identity::ServedSpaces> naming_test;
+  bool put_back = false;
+
+  explicit SpacesRestored(bool b_is_first) {
+    const auto key = cluster_key(dir.path());
+    auto a_config = config(dir.path() / "a", key);
+    b_config = config(dir.path() / "b", key);
+    a_config.agreement_genesis = choose_first(io, dir.path(), a_config, b_config, b_is_first);
+    b_config.agreement_genesis = a_config.agreement_genesis;
+    a = std::make_unique<Node>(io.context, io.root.ports(), a_config);
+    a->start();
+    member(*a);
+    serve(*a, "test");
+    serve(*a, "other");
+    b_config.bootstrap = {{"127.0.0.1", a->port()}};
+    {
+      Node b(io.context, io.root.ports(), b_config);
+      b.start();
+      member(b);
+      serve(b, "test");
+      const bool first = eventually(
+          [&] {
+            naming_test = record();
+            return naming_test && naming_test->names("test") && b.context().diagnostics().held_spaces.empty();
+          },
+          30s);
+      EXPECT_TRUE(first) << held(b);
+      if (first) {
+        serve(b, "other");
+        put_back = eventually(
+            [&] {
+              const auto now = record();
+              return now && now->names("other") && now->sequence > naming_test->sequence && b.context().diagnostics().held_spaces.empty();
+            },
+            30s);
+        EXPECT_TRUE(put_back) << held(b);
+      }
+      b.stop();
+    }
+    if (put_back) identity::store_served_spaces(dir.path() / "b", *naming_test, fs);
+  }
+  ~SpacesRestored() { a->stop(); }
+
+  std::optional<identity::ServedSpaces> record() const { return identity::load_served_spaces(dir.path() / "b", fs); }
+
   // What a member of both spaces says of itself: without the capability its peer refuses it the names it recovers.
-  const auto member = [](Node& node) {
+  static void member(Node& node) {
     for (const auto* space : {"test", "other"}) node.context().nodes().advertise(space, {});
-  };
-  Node a(io.context, io.root.ports(), a_config);
-  a.start();
-  member(a);
-  a.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
-  a.context().agreement().serve("other", "other", std::make_shared<MemoryStore>());
-  b_config.bootstrap = {{"127.0.0.1", a.port()}};
-  const auto held = [](Node& node) {
+  }
+  static void serve(Node& node, const std::string& space) { node.context().agreement().serve(space, space, std::make_shared<MemoryStore>()); }
+  static std::string held(const Node& node) {
     std::string out;
     for (const auto& space : node.context().diagnostics().held_spaces) out += space.space + ": " + space.why + "; ";
     return out;
-  };
-  std::optional<identity::ServedSpaces> naming_test;
-  {
-    Node b(io.context, io.root.ports(), b_config);
-    b.start();
-    member(b);
-    b.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
-    ASSERT_TRUE(eventually(
-        [&] {
-          naming_test = identity::load_served_spaces(dir.path() / "b", fs);
-          return naming_test && naming_test->names("test") && b.context().diagnostics().held_spaces.empty();
-        },
-        30s))
-        << held(b);
-    b.context().agreement().serve("other", "other", std::make_shared<MemoryStore>());
-    ASSERT_TRUE(eventually(
-        [&] {
-          const auto record = identity::load_served_spaces(dir.path() / "b", fs);
-          return record && record->names("other") && record->sequence > naming_test->sequence && b.context().diagnostics().held_spaces.empty();
-        },
-        30s))
-        << held(b);
-    b.stop();
   }
-  identity::store_served_spaces(dir.path() / "b", *naming_test, fs);
-  Node b(io.context, io.root.ports(), b_config);
+};
+
+// A restore that finds a space the restored record names (0.16.0, part 1): the gate recovers that space from its peer
+// before it votes, and recover() reads nothing for recovery_wait, so the gate's deadline must run past that wait. A is
+// the set's first member, so A's answer is enough for B to recover both spaces.
+TEST(Node, ARestoreRecoversASpaceItsRecordNamesFromItsPeer) {
+  SpacesRestored restored(false);
+  ASSERT_TRUE(restored.put_back);
+  Node b(restored.io.context, restored.io.root.ports(), restored.b_config);
   b.start();
-  member(b);
-  b.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
-  b.context().agreement().serve("other", "other", std::make_shared<MemoryStore>());
+  SpacesRestored::member(b);
+  SpacesRestored::serve(b, "test");
+  SpacesRestored::serve(b, "other");
   // Recovered, the agreed sequence taken back, then "other" named again above it.
   EXPECT_TRUE(eventually(
       [&] {
-        const auto record = identity::load_served_spaces(dir.path() / "b", fs);
-        return record && record->names("test") && record->names("other") && record->sequence > naming_test->sequence + 1 &&
+        const auto record = restored.record();
+        return record && record->names("test") && record->names("other") && record->sequence > restored.naming_test->sequence + 1 &&
                b.context().diagnostics().held_spaces.empty();
       },
       60s))
-      << "b holds " << held(b) << "\na holds " << held(a);
+      << "b holds " << SpacesRestored::held(b) << "\na holds " << SpacesRestored::held(*restored.a);
   b.stop();
-  a.stop();
+}
+
+// The first of two decides alone (0.16.0), so a restored first member may have decided what its peer never held: both
+// spaces stay held back, each saying why, and its record takes nothing back.
+TEST(Node, ARestoreOfTheFirstOfTwoHoldsItsSpacesBackAndSaysWhy) {
+  SpacesRestored restored(true);
+  ASSERT_TRUE(restored.put_back);
+  Node b(restored.io.context, restored.io.root.ports(), restored.b_config);
+  b.start();
+  SpacesRestored::member(b);
+  SpacesRestored::serve(b, "test");
+  SpacesRestored::serve(b, "other");
+  EXPECT_TRUE(eventually(
+      [&] {
+        const auto spaces = b.context().diagnostics().held_spaces;
+        return spaces.size() == 2 && std::all_of(spaces.begin(), spaces.end(), [](const auto& space) {
+                 return space.why.find("may have decided alone what no other replica holds") != std::string::npos;
+               });
+      },
+      60s))
+      << "b holds " << SpacesRestored::held(b);
+  const auto record = restored.record();
+  ASSERT_TRUE(record);
+  EXPECT_EQ(record->sequence, restored.naming_test->sequence);
+  EXPECT_FALSE(record->names("other"));
+  b.stop();
 }
 
 // The roster as agreed, read through a keeper of the test's own over `node`'s agreement; nothing read past the bound.
@@ -3833,15 +3891,7 @@ struct RosterLost {
     const auto key = cluster_key(dir.path());
     auto a_config = config(dir.path() / "a", key);
     b_config = config(dir.path() / "b", key);
-    auto a_id = Node(io.context, io.root.ports(), a_config).context().identity().id();
-    auto b_id = Node(io.context, io.root.ports(), b_config).context().identity().id();
-    if ((b_id < a_id) != b_is_first) {
-      std::filesystem::rename(dir.path() / "a", dir.path() / "swap");
-      std::filesystem::rename(dir.path() / "b", dir.path() / "a");
-      std::filesystem::rename(dir.path() / "swap", dir.path() / "b");
-      std::swap(a_id, b_id);
-    }
-    a_config.agreement_genesis = {a_id, b_id};
+    a_config.agreement_genesis = choose_first(io, dir.path(), a_config, b_config, b_is_first);
     b_config.agreement_genesis = a_config.agreement_genesis;
     a = std::make_unique<Node>(io.context, io.root.ports(), a_config);
     a->start();

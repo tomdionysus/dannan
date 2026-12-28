@@ -4,6 +4,25 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The use-after-move gate (2026-12-27)
+
+f3f1c866, one squash commit of feature/use-after-move. `tools/ci.sh tidy` runs clang-tidy's `bugprone-use-after-move` over the whole
+tree as a hosted job and any hit fails it; no suppressions. Fourteen places beyond the roster keeper rewritten so the move and the use
+are on separate paths (admin/api, cluster_administrators, sign_on; agree/agreement, file_store; contract/completion.h; net/client (two),
+scheduler; reach/paths; supervise/command). Gates, on the Pis: the step itself RED on roster_keeper.cpp alone with the old by-value
+signature (exit 1, its five uses named), green on that file as mended, and the whole tree at ZERO, 319 sources of 319, in 36 minutes
+on two cores; clang compile with the warning gate, whole build 0; docs target 0; whole suite 3499 of 3499 (build 0, tests 0).
+Hosted run 52171261270: 16 of 16 jobs green; the `tidy` job took 8 minutes of its 60.
+
+## The roster keeper's lost reasons (2026-12-27)
+
+7075ae8b (code in 3a1b90f9). Hosted run 52140788617 of 357414ac: 10 of 15 jobs green, the five x86-64 test jobs red on
+`Node.AnUnfoundedNodeSaysWhyItsRosterWaits`, green on arm64. Cause, in the product: `roster_keeper.cpp` built a failure's words from
+`outcome.why` in the same call that moved `outcome`; gcc makes the last argument first on x86-64. Five messages ended at the colon;
+only words were lost. Mend: `failed` takes the outcome by rvalue reference. Red on arm64 too: clang-tidy names exactly the five calls
+in the old file and none in the mended. Gate: 195 of 195 (`Node.*:Roster*:Served*`), clang compile 0, docs green. The hosted run of the
+mend, 52153804385: 15 of 15 jobs green.
+
 ## The acceptor's clock and the unfounded node's words, (c1) and (u1) (2026-12-27)
 
 Two squashes onto develop from feature/acceptor-clock. 14f3e5f0: agreement.h states that an acceptor's votes never depend on its
