@@ -13,7 +13,7 @@ the founding step alike. (2) A scheduled node, the simulations' kind, never star
 (3) `SimNodes.AForwardedCompareAndSetOverSlowStores...` held every forward, the node's own roster calls among them; it holds its own space's by their bytes, expectation unchanged.
 The same pattern was looked for in agree, placement, cluster, membership and node.cpp: none found. `Node.TwoNodesFoundedLiveServeTheirSpacesWithNoRestart` is two real nodes.
 Red on the old registers: 3 of 13, the three new tests; three break rounds each red. Gates: whole suite 3796 of 3796, build 0, docs 0; clang whole build 0; check 0, tidy 0.
-Hosted run 52370727055: under way at this writing.
+Hosted run 52370727055: red in tsan (x86-64), a fault of the simulator's own (a dial waiting when its node stops); mended on `feature/sim-dial-end`, see the plan.
 
 
 ## The lost goodbye: the owner's last word (2026-12-28)

@@ -39,13 +39,18 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  The registers' genesis set has landed. Next, in order: the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  The registers' genesis set has landed. Next, in order: the simulator's stopped dial (below), the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 5bac3f8a** (the registers' genesis set, COMPLETED.md): hosted run 52370727055 under way.
+- **develop's code head is 5bac3f8a** (the registers' genesis set, COMPLETED.md): hosted run 52370727055 is **RED in tsan (x86-64)**; coverage and both asan jobs still ran at 20:10Z.
+- **IN HAND, AHEAD OF THE SILENT MEMBER: develop back to green (`feature/sim-dial-end`, build/wt-dial, local).** Heap-use-after-free in
+  `SimFounding.ANodeDownAtTheActOrJoiningAfterTheFounderLeftAdopts`. The simulator's fault, not the product's: `SimTransport::place()` (test/fixtures/sim/nodes.h) alone told a dial "connect
+  timed out" without asking whether the calling node still stood, so a node stopped with a dial waiting was called after its end. Older than the founding mend, whose changed schedule reached it.
+  Written, not built: the check, and `SimNodes.ADialWaitingWhenItsNodeStopsIsNeverTold` (red without the check on a plain build). To do: red, green, the whole Sim filter under ASan and TSan, clang,
+  check and tidy, suite, one squash, follow its run.
 - **LEFT by the founding mend, after the silent member's landing or beside it:** (1) read for every place an empty or unserved set reaches a function that throws on the host's thread, and list them
   (the coordinating session's ask, on accepting the landing). BEGUN 2026-12-28; notes in build/empty-sets-read.md. **One hole found by reading, no test yet:** `Agreement::txn_finish()` on
   a node with no genesis set, where `serving` answers no node for the record's slot and that slot is not the one met: `Finishing::set_of` gives the empty set, `Stepping::ask()` has no member
@@ -1790,6 +1795,9 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-28: a branch that touches the simulator or a node's lifetime runs its Sim tests under ASan before it lands (mine).** The founding mend passed a plain suite and turned the hosted run red
+  on a freed node, which a plain build reads without complaint.
 
 - **2026-12-28: a member heard lacking the value is sent the run's own accept at once, and the move's accept to it is ended (mine; narrows the entry below).** Its promise is above the move's ballot, so
   it would refuse the move's accept. Holding back for that one would send the value twice and bring nothing sooner. A member not heard from is still sent nothing beside the move's.
