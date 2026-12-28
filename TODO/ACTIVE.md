@@ -119,11 +119,11 @@ everything below.
   reclaimable request, since `BufferPool::give()` makes one under the pool's own lock, which the pool's shed callback takes (a deadlock). Not
   for foreground, whose reserve idle buffers already keep out of. A holder that gives back on another executor: that reserve is refused as
   `full`, the next gets in. Red tests first, each class and owner.
-  STATE (check and tidy both 0 at 06:35Z with the new tests; break rounds running, build/ledger-breaks.log), `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written; the first seven
-  tests were SEEN RED against the old code (05:27Z, 7 of 74, each for its own fault; build/ledger-red.log). GREEN on the new code (05:54Z, 168 of 168, build 0;
-  build/ledger-green.log). Clang whole build 0 (05:58Z). Three rules had no
-  test and have one since (7383c364): what a try never sheds, an idle pool's ceiling, the three callers under a session's lock. Running: the break
-  rounds (build/ledger-breaks.log), check and tidy (build/tidy-ledger.log). Left: whole suite.
+  STATE, `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written. The first seven tests SEEN RED on the old code (7 of 74); green
+  168 of 168, then 163 of 163 of the narrower set with five more; clang 0 before those five; check 0 and tidy 0 with them (06:35Z). Break rounds
+  running (build/ledger-breaks.log, 23 of 28 at 09:10Z). `l_waitnever` hung a test where it should fail it: three tests waited with no end that a broken rule
+  leaves; each now ends in 5 s and checks the reason (committed 08:35Z, not yet run). LEFT: the rounds read (rounds-check.py), `l_green` and `l_waitnever` again,
+  develop merged in, clang, check and tidy, the whole suite, one squash after the fence.
   ADDED while writing it, with its reason: `try_acquire_under_lock()`, which has only a buffer pool's idle memory shed. Dannan's sessions and
   its request scheduler ask under their own locks, and a program can put its own shed callback on a node's ledger (`Node::memory()`); one
   that takes a lock whose holder is sending on that session would have stopped both for good. The hazard would have been this piece's own.
@@ -151,8 +151,10 @@ everything below.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
 - **Wire version 5 (build/wt-wire5, feature/wire-5), IN PROGRESS, lands BEFORE the fence** (Decisions, 2026-12-28). Written, with its tests
   and docs. GREEN (2026-12-28): clang, whole build 0 over 361 objects; check 0; tidy 0. SEEN RED against the old code: 7 of 35, each on the version. WHOLE SUITE (06:04Z): 3768 of 3769, build 0, docs 0; the one, `Channel.ANodeMaySpeakCertificatesOnly`, still pinned 4 as the least
-  version. Corrected (45ceb2e0, pushed), and `Channel.*`, `Client.*`, `Session.*` green, 118 of 118. LEFT, once the red is mended:
-  one squash onto develop, its hosted run followed, counts to the coordinating session, the record.
+  version. Corrected (45ceb2e0, pushed), and `Channel.*`, `Client.*`, `Session.*` green, 118 of 118. Merged with
+  the mend and pushed (09:10Z). RUNNING on that: clang (build/wire5-clang2.log), the whole suite (build/wire5-suite2.log), check and tidy
+  (build/wire5-ci-steps2.log). LEFT, once the mend's hosted run is green: one squash onto develop, its run followed, counts to the
+  coordinating session, the record.
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
   (520 of 520 named tests, every break round red as meant, 2026-12-28). Step 2 as landed is merged in
   and pushed; `settings_unfit` is in the design's reasons (section 5). LEFT: wire 5 merged in; the whole suite with the docs
@@ -1754,7 +1756,7 @@ once they are on apt.
 
 ## Decisions
 
-- **2026-12-28, a write held by exactly half of an even set is owed (chosen here, sent to the coordinating session at 06:28Z, no answer yet, open to its
+- **2026-12-28, a write held by exactly half of an even set is owed (chosen here, sent to the coordinating session at 06:28Z and landed, no answer yet, open to its
   objection):** such a write is committed, and its slot is owed to the set until more than half hold it. Every member of an even set checks its slots
   once at its start, not the first alone, since any member may have proposed and its book goes with its process. Reason against sending again from
   the write's own run: that would hold the values for a dead member up to the deadline, and nothing would bring them over after it.
