@@ -57,6 +57,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **ASKED by Dagda, 2026-12-28; the coordinating session decides (my recommendation: yes, after the ledger piece): a request's arrival time given to its handler.** Not planned until answered.
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Proposed: the
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
+  Dagda agrees to the shape, the order and the limits (2026-12-28): the stamp makes late work rarer and is NOT a safety; its header comment must say so. Dagda's own checks at the write are the safety.
 - **LEFT by the founding mend, after the silent member's landing or beside it:** (1) read for every place an empty or unserved set reaches a function that throws on the host's thread, and list them
   (the coordinating session's ask, on accepting the landing). BEGUN 2026-12-28; notes in build/empty-sets-read.md. **One hole found by reading, no test yet:** `Agreement::txn_finish()` on
   a node with no genesis set, where `serving` answers no node for the record's slot and that slot is not the one met: `Finishing::set_of` gives the empty set, `Stepping::ask()` has no member
