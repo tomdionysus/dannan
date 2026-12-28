@@ -36,19 +36,23 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-- **Develop is green (468704f8, 15 of 15 hosted jobs, clang among them).** (c1) and the rest of (u1) landed after it (14f3e5f0,
-  357414ac; COMPLETED.md); the hosted run of 357414ac is to be followed to its end and reported.
+- **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
+  "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
+  nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Next: ma12 and si6 (Step 2 below),
+  the fence's last run (claim fence-last), then land step 2. "Both remotes" and "the forge waits" below are history.
+  Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
+  two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
+
+- **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
+  Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
+- **Develop is GREEN at f3f1c866** (hosted run 52171261270, 16 of 16, the use-after-move gate; COMPLETED.md).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. The chain and the deciding half have not been.
-- **History rewrite: DONE on GitHub and on the forge (COMPLETED.md).** Pushes go to both again, fast-forward only; clones from the
-  forge are allowed again. The nine older branches that only the forge had are deleted, and the two hold the same 197 refs. Two closed
-  pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
+- **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
   history was rewritten too: any of its commit ids quoted here is old.
 **THE ORDER NOW (the maintainer, 2026-12-26, relayed by the coordinating session): "get everyone to push, then work on
 exclusively with dannan, dagda, and ilmarinen until we have a stable, working, long term forge."** It goes before
 everything below.
-- **Pushed:** develop and the six live feature branches match on both remotes, main and the tags too. The older
-  branches are below.
 - **One release (the maintainer, relayed 2026-12-26: "Keep one release", "Keep the wait"):** the forge waits for one Dagda
   release with the whole line. The reserved shares it waited for have landed; it still waits for steps 1 to 9 and the gate.
 - **The order, accepted by the coordinating session:**
@@ -59,61 +63,98 @@ everything below.
      is the other order. Both orders green, 15 of 15 (build/roster-order-run.log); with the wrong order
      forced that test alone fails, 14 of 15 (roster-order-break.log). Its breaks are red where meant (eight). It lands only after the founding that keeps
      older nodes out (item 6).
-  2. (g6), the slow heal after a short split: LANDED, d812f818 (COMPLETED.md); Ilmarinen told the cause.
-  3. The admin spread and page base ("Include them", the maintainer, relayed): LANDED, 52085748 and 0650a806, with their gate
-     in COMPLETED.md. Hosted CI is green to 96bd7fc8, mend (c) included.
-  4. (g5), the reserved shares: LANDED, d1c79a57 (COMPLETED.md).
-  4b. Lone-genesis recovery, (p1): LANDED, f84d4f5f (COMPLETED.md); Dagda told. Joined with step 1's rule in 15b6537d
-     (Decisions, "A catching-up read under the deciding half"). FOR THE UPGRADE NOTES: against 0.15, with two nodes a decided
-     write may be on one disk until the second has it; a host that must have both asks for a spread of two (R7, R9).
-  5. The administrators kept by the cluster: LANDED, 0b4bde6e (COMPLETED.md). Starting a seed by name is the operator's loopback route,
-     with step 2.
+  2 to 5. LANDED, each in COMPLETED.md: (g6), the admin spread and page base, (g5), (p1), the administrators kept by the cluster, (c1)
+     and (u1). Starting a seed by name is the operator's loopback route, with step 2.
+     FOR THE UPGRADE NOTES, with step 1: against 0.15, with two nodes a decided write may be on one disk until the second has
+     it; a host that must have both asks for a spread of two (R7, R9).
   6. Steps 1 and 2 of the design: what most of Dagda's steps need. Step 1 not on develop before the founding that
      keeps older nodes out.
   7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were
      run 30 minutes each and ended at the time limit with orders given up past 20,000,001 states, not found broken; 19, 21,
      23 and 29 were stopped unread when the scheduler asked for the core (build/model-run13.log). More time alone does not
      settle 15 and 16: they need a smaller scenario that aims at each. No run is going. Then steps 3 to 9; step 5, the store port, only after the model passes.
-  8. The gate: whole suite, sanitizers, fuzzing, the upgrade from the forge's live line proven on a copy, and the
-     maintainer's fresh yes for the tag.
+  8. The gate: whole suite, sanitizers, fuzzing, the upgrade proven on data written by the released 0.15 line
+     (Decisions, 2026-12-28), and the maintainer's fresh yes for the tag.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
   by a retire, as now). Its 5's rest needs our 4; its 8 our 2 and 6; its 9 our 2 and 9; its 10 our 5 and 6; its 11 our 2
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
+- **Dagda's two asks on the memory ledger (2026-12-27), read against the code, not begun:** (1) A REAL FAULT, by reading, no test yet:
+  `RetainedMemoryLedger::ceiling()` counts only the floors, so durable loader or speculative bytes above what `available_locked()` ever allows them
+  (outside control's and foreground's reserves, and for speculative loader's too) wait to the deadline, or for ever without one, though the header
+  promises an empty answer at once; `try_acquire_or_notify()` keeps its retry in the same way. The mend: the ceiling says what
+  `available_locked()` says (the larger of that budget and the class's own floor; reassembly and reclaimable bytes, idle buffers excepted, as now),
+  red first, for each class and owner. After step 2, in 0.16.0, with the new API
+  (Decisions): a reason and a count for that refusal, and a wait's three ends counted apart. For the hosts' relay when built. (2) NOT A HOLE: a cancel wakes the wait already (set the flag, then `Budget::wake()`), and it counts once;
+  a host checks its largest unit at start with `Budget::declare()`. Dagda never called wake() and mends that itself; the cause of its
+  300 s read is open until it sends that node's extent size, capacity and reserves.
+- **Idle transfer buffers and the forge's 300 s reads (2026-12-27):** in 0.14.2 the pool's idle buffers are ordinary speculative bytes, bound 256 MiB,
+  so on a node whose speculative share is 64 MiB they keep a 16 MiB read out until its deadline. By the code and Dagda's sizes; not reproduced, and
+  the holder not read on the node. ALREADY MENDED on develop (d1c79a57): shed for a waiter of any class. Left, with the ledger's mend: a case with
+  those figures; and `Budget::reserve()`, which never waits, sheds nothing and so is refused for as long as the pool is full (accepted by the
+  coordinating session: mended for loader and speculative, red first, with a test whose holder gives back on another executor than the caller's).
+  Refusing at start a pool bound above its class: withdrawn, as the default bound would refuse every small node and does no harm once shed.
+  The real case for `reserve()`: Dagda's `DistributedStore::enqueue_local_copy`, speculative, which drops its copy when refused. Told Dagda (by
+  the 0.14.2 code, no test): a reply's fragments pass outside the speculative share but count in it, and a full ledger pauses that connection's
+  reading rather than refusing, without asking idle buffers back. Dagda checks whether repair asks for more memory while it holds the reply.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), now in the text of
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
-- **A replica the fast path left behind:** LANDED on develop, 34bf882b (COMPLETED.md). Merged into
-  feature/deciding-half (de9c4e1c), where the test now runs forty seeds, half with two replicas and half with three; its run
-  there is the running suite above. The rest of step 1's
-  mended tests passed, 137 of 138, and the one left (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`) was this.
 - **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop as said at the top.
-- **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole (0e3241a0):** the chain, the found act, joining, silence, standing
-  down, the operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and
-  CHANGELOG. An earlier state of it ran (build/chain-mend-run.log): 449 PASSED, 5 FAILED, all five explained:
-  - `SimClusterList`, three tests: a fault in the node. On a supplied schedule (the simulation) `Node::start` returned before it
-    started the chain driver, the joiner, the silence watch and the leaving. Mended: `Node::start_list()`, called on both paths.
-  - `Node.AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability`: an older copy of the test beside step 1's rule.
-    feature/deciding-half, with the mended test, is merged in.
-  - `ClusterSilence.AfterAStopNothingIsAskedAnsweredOrProposed`: the test counted the questions of the third node, whose own watch
-    still ran. It now counts only the two stopped.
-  Joined with step 1 and develop, docs target green, and four compiler warnings in its tests mended (a8aca699; none of it joined with
-  the reserved shares or develop's clang mend yet). Its whole suite: 3700 of 3710, ten red. 1645c9c4 holds the mends, pushed, NOT RUN:
-  - Two were faults in the tests, mended and since green.
-  - Eight are `LevelZero` tests of relayed circuits (seven then, another in the next run). CAUSE: the joiner. It asks its peers'
-    foundings every heartbeat, so two nodes that meet only through a relay have a CONTROL circuit of their own; with the joiner not
-    started, all of the family passed (build/chain-relay-break.log). A founded member asks the others too, so such a circuit is
-    normal from this step on: the tests now count DATA circuits and DATA ends alone (`data_circuits`, `data_ends`).
-    STILL OPEN: 763045 bytes on that circuit in about 22 s in one test. Measure what they are before landing; if they are the
-    asking's, it costs too much.
-  - One is a fault in the code, whose first mend (118fb2af) did not hold, two tests red (build/chain-relay-run.log): a member that lost
-    its disk never acknowledges the version, no step is sent before a deciding half has, so it was never asked for the vote it would
-    have refused. `note_vote` in the chain driver now reads it from the member's standing, `ChainStanding::acknowledges` and `voted`; the step's own
-    refusal still counts, with a test of its own. The named tests wait for cores (build/chain-vote-run.log, then -break.log without
-    `note_vote`).
-  NEXT, in order: read that run; the `LevelZero` family again; build/chain-breaks.sh, no round of which has run, though every pattern matches the code
-  (build/breaks-check.py asks that; ma1 to ma14 are the
-  lost disk's); the two tests that must be seen red (`ClusterFoundAct.WhereTheTimePassesWhilePeersAreAsked...`,
-  `ClusterJoin.BetweenTwoFoundings...`); the coordinating session told of the join's, the coming back's and the lost disk's
-  decisions.
+- **Step 2 (build/wt-chain, feature/list-chain), WRITTEN whole:** the chain, the found act, joining, silence, standing down, the
+  operator's `join`, a retired node's coming back, and a lost disk's new seat (Decisions), with tests, guide, man page and CHANGELOG.
+  45a5cbd5, pushed, develop merged in to a4af5fb3. The last WHOLE suite, at a8aca699: 3700 of 3710; its ten red are mended since, and
+  named tests at 45a5cbd5 (the driver, join, leaving, silence and `LevelZero`) are 167 of 167. Without `note_vote` exactly
+  its three tests are red (build/chain-vote2-run.log, -break.log).
+  THE BYTES, EXPLAINED (2026-12-27; the landing condition): `LevelZero.AChunkLostWithTheSendersSessionEndsTheCircuitWithinTheBound` held for 20 s
+  (build/measure-held.sh, -out.log, -raw.log) gives the figure again: 758938 bytes on the relay's control circuit, heartbeat 100 ms. All of it is
+  accounted for: 3232 messages of one pair, 565078 bytes of payload and 60 a message of framing. The member exchange 51.7 per cent (a
+  reply of 913 bytes each beat), telemetry 20.5, THE LIST'S ASKING 14.3, revocations 7.2, pings 6.3. Step 2 added only the asking: about 558
+  bytes a beat for a pair, both ways together, so about 220 bytes a second at the fence's founding heartbeat of 2.5 s. Not the cause: no cap.
+  Measured with three nodes only. The coordinating session (2026-12-27): the condition is met, no larger measurement before step 2 lands; THE 0.16.0
+  GATE MEASURES IT: five nodes at the 2.5 s heartbeat, the figure recorded beside the notice time's.
+  THE BREAK ROUNDS are all run (2026-12-28 00:30Z; chain-breaks-out*.log): every meant test red, with the owed rounds and the late tests' own
+  (40 of 40 green, build/chain-late-run.log; committed, 52411d15), BUT TWO: ma12 CRASHED (139; meant `ANodeWhoseSeatIsAnotherDisks...`), and si6 stayed
+  green (one guard of the late second's rule; si4 and si7 do redden `AFirstMemberThatSleptDoesNotMarkASecondThatIsSlowToAnswer`). Each: find why,
+  mend the test or the break, run that round again (`ONLY="si6"` with chain-breaks-owed.sh). `python3 build/rounds-check.py [<script>]` reads them.
+  A test that still stays green is mended or its break is, never explained away (the coordinating session, 2026-12-27).
+- **Step 3, the fence (build/wt-fence, feature/fence, off feature/list-chain, local only).** The design is under Decisions. WRITTEN: the lease as a
+  value (`cluster/fence.h`), the member's lease, the driver's question deadline, `Ports::boot_time`, the settings' rule and the founding's figures, the
+  lease told when gained and lost, the founding's refusal `settings_unfit`, tests for each; README, CHANGELOG, upgrading.md, the guide's clocks and
+  founding pages (the list's times, the shortened heartbeat, the refusal). The `cut_off` state of contract 2 is step 7's.
+  BUILDS: the first (one core) compiled the library; three examples, the node program and the bench named no boot clock, and now do. The second, of
+  the tree as it stands with the founding's refusal: build 0, 409 of 410 named tests (the fence, the chain, the found act, joining, silence, leaving,
+  `Node*`, `SimClusterList`); the one red was the IoC check, rightly: `contract/time_source.cpp` reads the system's clock and was not named as an
+  adapter. It is now. Third run, with that mend: 25 of 25 (the IoC check, the found act, the reasons).
+  BREAK ROUNDS, first pass, 28 (build/fence-breaks-out.log): every meant test red in 23. Five mended (told to the coordinating session):
+  fe2 now breaks both lines of the rule, fe2b is the old break; fe7 and fe7b, the incarnation's two rules apart; fe8, fe8b and fe8c, the version
+  before dropped, forgotten at once, never forgotten (`AVersionLongSupersededIsForgotten` had never been red); fe10, a seat's ending; fm4 had
+  CRASHED (139: the seat is null where the list has none), and fm4b breaks a rule that had no test: `ASeatOfAnEarlierIncarnationIsNotLeasedToALaterOne`
+  is written and committed (ff934aaf, local only). Second pass (build/fence-breaks-out2.log): fe2, fe2b, fe7, fe7b, fe8, fe8b, fe8c and fe9 red as
+  meant; the whole tree with the test, build 0, tests 0, 40 of 40 (build/fence-fourth-run.log). fe10, fm4 and fm4b red as
+  meant too: every round of that pass. feature/lost-list merged in and `BootTimeSource::wake_within` moved out of line (7348ed1b, pushed to both).
+  RUNNING, claim fence-last (one core): the whole rebuild, its named tests (build/fence-fifth-run.log), then ft1 and ft2, the boot clock's two
+  rounds, never seen red (build/fence-last-out.log).
+  LEFT, in order: read those; tell the coordinating session the rounds and both builds; clang; step 2's later test commits merged; docs
+  target; whole suite; `settings_unfit` into the design's list of reasons when it lands.
+  For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
+  The coordinating session has the join's, the coming back's, the lost disk's and the may-not-vote decisions and agrees to all four (2026-12-27).
+  Its two conditions before step 2 lands: (1) a node taken for one of an earlier version (it lost `state/cluster/` alone, or was just upgraded)
+  says so itself: today `Joiner` asks nobody and logs nothing (`ports.older()`, two places in cluster/join.cpp). It is to give
+  the one remedy that applies (Decisions, the mark that a list was held), with tests seen red, and the guide's "A disk that was lost" the same.
+  WRITTEN AND GREEN: feature/lost-list (09aee6ed, pushed; build/wt-lost, off 45a5cbd5): `ChainLog`'s third path (`list-held` in the state path) and
+  `lost()`, `Joiner::Ports::older` naming the stores, `lost`, the two messages; guide and CHANGELOG. Build 0, 71 of 71 of
+  `ClusterChainLog.*:ClusterJoin.*:SimClusterList.*`, the five new tests among them. BREAK ROUNDS (build/lost-breaks-out.log): ll1 to ll7 each red
+  on the test meant (ll2 and ll7 on others of the same rule too), the no-vote test the coordinating session asked for among them, and so is ll8: all eight.
+  CLANG, first compile: RED, two thread-safety errors in step 2's code (chain_member.cpp `paced()`, chain_driver.cpp `expire()`): no race, both hold
+  the lock; clang cannot see that through `may_decide`. Mended by counting from a local set (1435186e), and an unused capture in the found act's tests (16648d2a), both pushed. NOW GREEN:
+  "whole build 0" (build/clang-lost-out3.log); 298 of 298 of `Cluster*:SimClusterList.*`, then the found act's 15 again. feature/fence has it merged.
+  By the code, such a node does not come
+  back by itself: it asks nobody, and records come only in answer to a question that names the founding. So the message and
+  the guide stand. LEFT: merge it into feature/list-chain (free now), and tell the coordinating session. (2) The control
+  circuit's bytes explained by figures: DONE, as above.
+- **Step 2's NEXT:**
+  ma12 and si6; every Cluster* test never seen red (build/chain-red.txt) listed and mended; feature/lost-list and develop merged in (wt-chain is free
+  now); the clang compile; docs target; the whole suite; the coordinating session
+  told of the join's, the coming back's, the lost disk's and the may-not-vote decisions; land.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
@@ -1755,12 +1796,95 @@ once they are on apt.
 
 ## Decisions
 
+- **The gate's upgrade proof runs on made data, not a live copy (2026-12-28, the coordinating session's).** Data written by the released 0.15 line
+  under a long mixed workload (puts, removes, a node lost and rejoined) on a claimed build node, upgraded in place, then checked byte for byte.
+  Reason: the forge was the only live 0.15 host known. A real host with 0.15 data is named to the coordinating session first, which asks its
+  owner; no session copies another host's data without that. How, from the design's 3.1 (no rolling
+  upgrade): all nodes stop, 0.16.0 starts on the old state directories, one operator act founds over them. Compared: every value read back equals the
+  one last written, every removed name stays removed; not the store's files, whose form changes with step 5. Dannan's part covers registers and its own
+  state; objects' puts and removes are Dagda's, so the joint run is one with Dagda. It cannot run before founding over old stores is built.
+  Terms sent to Dagda (2026-12-28): its old sides are its 0.7.0 and 0.8.6, both on 0.14 (no Dagda was released on 0.15), and Dannan runs its own from
+  0.15.0, registers only. Per node first `dannan-custody ceiling` and `upgrade` (new CA and certificates where used), then one act. OWED by Dannan: the act as a
+  command; a checker of its own state (id, seal root, settings, registers, one first record of generation 1, counters and stamps never backwards, no loss
+  mark); the guide's steps from 0.14. The act run from a stale node with all named and up gives the same data; with the others down it must not complete.
+  QUESTION for step 9: a stale node named ALONE, the others down, is not caught, as an old-version cluster has no lease (`majority_in_reach`).
+  Dagda agreed the terms (2026-12-28). Its view on that question: there a removed name can read as present again, so refuse by default, naming the old
+  members not heard, and go on only when the operator says they are lost for good. To weigh against "found-over is the force" (R26) and no
+  nanny code: a question for the maintainer, with a recommendation, before step 9 is built.
+- **0.16.0 keeps its scope without the forge (2026-12-28, the maintainer: "Finish their releases", relayed by the coordinating session).** Steps 1 to 9
+  stay; the coordinating session decides on any step that exists only for the forge. Reason for keeping all nine: each comes from the rules
+  for every project, and Dagda's steps 5 and 8 to 11 wait on ours.
+- **The forge is decommissioned; Dannan's code lives on GitHub alone (2026-12-27, the maintainer's order, relayed by the coordinating session).** It
+  ends the mirror of every push (2026-12-06). No reason was relayed.
+- **`Budget::reserve()` has idle transfer buffers given back too, for loader and speculative work (2026-12-27, the coordinating session's).** In 0.16.0
+  with the ledger's mend. Reason: a host that never waits would be refused for as long as the pool is full. No refusal at start of a pool bound above
+  its class: the default bound would refuse every small node, and it does no harm once idle buffers give way.
+- **0.16.0 says why the memory ledger refused (2026-12-27, the coordinating session's).** A refusal at once for what a class could never hold has
+  a reason of its own and a count; cancelled, deadline passed and stopped are counted apart. Reason: one counter mixes the three and none counts
+  a refusal, so an operator cannot tell a full node from a wrong setting. No readable ceiling: `Budget::declare()` checks a host's unit at start.
+- **A node keeps a mark, outside `cluster/`, that it has held a list (2026-12-27; asked for by the coordinating session).** Written once
+  the first record of a list is durable, with the founding, and never before it: a crash between the two on a node being upgraded would else leave
+  proof of a list it never held. A disk that refuses it is asked again at the next record and start; the record is kept all the same. A node with old stores and no list then says one thing: with the mark, that it lost its
+  list and is to have its whole state removed to join as a new node; without it, that it is of an earlier version, that nothing is to be removed,
+  and to follow upgrading.md. Reason: the only trace of a list was in what is lost, and the served-spaces record is written by 0.15 too; advice to
+  delete beside advice to delete nothing is one wrong reading from a lost node. Where the mark is lost as well the node gives the harmless one.
+- **A break round proves a test only by that test's own failure (2026-12-27).** A round whose program crashed or did not compile counts as not
+  run, and `build/rounds-check.py` says so; every test a branch adds is held against the list of those seen red. Reason: fm4 crashed and looked like a
+  break that changed nothing, and three of the fence's 36 new tests had been in no round's red list.
+- **The boot clock's adapter is named in the IoC check (2026-12-27, feature/fence).** `contract/time_source.cpp` holds `BootTimeSource::now()`,
+  which reads the system's clock that counts the time suspended; the check's clock_gettime rule caught it, as it should, and the file is now
+  listed there as an adapter. Reason: it is the real adapter of a port, made only by a root; the std clocks' adapters in `time_source.h` are
+  listed the same way. Nothing else may read that clock.
+- **How the use-after-move step is shown to work (2026-12-27; the coordinating session's condition).** Before the gate lands, `tools/ci.sh tidy`
+  itself, unchanged, is run on roster_keeper.cpp alone with the old by-value signature and must fail naming the uses, then on the whole tree and
+  must be at zero. Reason: a gate never seen red proves nothing; the one file shows the wiring in minutes, where the whole tree takes 36.
+- **The fence's settings (2026-12-27, feature/fence).** Every version of the list keeps G / r_fast > F / r_slow and F < `dead_after`
+  (`Settings::fence_holds`), and the proposer refuses a `setting` that would break what held (`ChangeCame::breaks_the_fence`). That is
+  4.6's "against both the old and the new value of the others": one setting changes a step, and an opener waits the largest G since the
+  version the lost seat was last acknowledged at, so each version need only hold by itself. A list whose figures do not hold may be mended
+  a setting at a time. A voter never judges a record (safety B11). A fence time of nought holds: nobody has a lease by another's word.
+  A founding takes the design's figures from the configured `dead_after` D: F = D/3, G = 2F, five per cent. The LIST's heartbeat is the configured one or
+  F/4, whichever is shorter: with the default D of six heartbeats F is two of them, and one lost answer would cost the lease.
+  The node logs it where it is the shorter. A founding whose settings cannot carry the fence (no fence time, one that does not hold, or fewer than
+  four heartbeats in it; with these defaults a D under 12 ms) is refused as `settings_unfit`, a new last `cluster::Reason`, naming the setting; the
+  act changes nothing itself. Reason: the coordinating session's condition, refuse by name and never change silently (it accepted this form, 2026-12-27). A configured heartbeat longer
+  than F/4 is not itself refused, as the default configuration is one; the list's heartbeat is a setting of its own.
+
+- **How the fence is built (Dannan, 2026-12-27; design 4.6):**
+  - The lease is kept in `ChainMember`, where every vote and record passes, under its view's lock, so reading it never waits for the disk.
+  - For each version held at a view: its voters in order, its own F, this seat's incarnation, and the latest SENDING time of a question each
+    member acknowledged it to. `heard` is given the time its question was sent. A version is dropped once its F has passed since a newer was learnt.
+  - This node counts itself for a version as of now, until it votes out of it or learns the next, and from then on as of that moment.
+    The design's words end it at the vote; as of the vote is as safe (the acknowledgement is older than the vote, which is all 4.6's proof uses)
+    and does not drop the lease for a round trip at every step. 4.6's wording is owed.
+  - Another incarnation of this seat, a seat the list no longer shows, or another disk's mark: no lease, and what was acknowledged is forgotten.
+    A record this build cannot read adds no version, so the lease runs out by itself.
+  - The clock counts time suspended: CLOCK_BOOTTIME on Linux, CLOCK_MONOTONIC_RAW on macOS, an adapter of `TimeSource` made at the root.
+  - A question's deadline is the lesser of the round and the greater of the heartbeat and F/2, so one lost answer does not cost the lease.
+  - The clock is a port of its own, `Ports::boot_time`, and not the steady one: every other wait is made on timers that stand still in a
+    suspension, and points of the two clocks cannot be compared. Tests that step time give one source for both.
+  - Step 3 holds the lease, shows it in the standing and tells its loss. The data sets' votes check it from steps 4 and 5, when sets are chosen
+    from the list: before that a node not in the list would stop deciding.
+
+- **clang-tidy's `bugprone-use-after-move` becomes a hosted gate, and starts at zero without suppressions (2026-12-27, the coordinating session).**
+  Reason: it finds the fault below on either architecture (five of five in the old file on arm64, none in the mended), where no
+  test on our build machines can.
+
+- **A helper that is given words made from a value and the value itself takes the value by rvalue reference (2026-12-27).** Reason: the
+  order of a call's arguments is the compiler's, and a by-value parameter empties the value before the words are read. Only
+  the hosted x86-64 jobs show it: our build machines are arm64, so a develop push is followed to its end there.
+
+- **A member that answers but may not vote is named among the silent (2026-12-27, on feature/list-chain; to be told with step 2).** Read from its
+  standing: same founding, same version, neither acknowledging nor voted. Reason: no step is sent before a deciding half has
+  acknowledged, so its refusal of a step would never be heard, and a change would end `timed_out` with nobody named. A member that
+  acknowledges again is taken off.
+
 - **Every branch is compiled whole with clang and the warning gate on a Pi before it lands (2026-12-27).** Reason: gcc has neither
   the thread-safety analysis nor clang's -Wshadow check of structured bindings and captures, so two faults reached develop with a green gcc
   suite and turned the hosted run red. A fault it finds is mended, never suppressed. Whether clang becomes a gate compiler of its own
   is open for the maintainer.
 
-- **A member that lost its state takes a new seat before it votes (2026-12-27, written in build/wt-chain, not yet built; to be told to the coordinating session with
+- **A member that lost its state takes a new seat before it votes (2026-12-27, written and tested on feature/list-chain; to be told to the coordinating session with
   step 2).** The hole: a node that kept nothing, or lost `state/cluster/`, asks to join under incarnation 1, is answered `member` where the
   list shows it so, fetches the chain and votes, having forgotten its votes. The design's 4.8 wants `incarnation(node, n+1)`, decided without
   its vote. The mend:
@@ -1781,7 +1905,7 @@ once they are on apt.
   - A node votes and acknowledges on the list only where its seat shows its own mark. Reason: that needs no timing and holds over a crash.
   - A lone node, or the first of a pair, that lost its state has nobody who may decide it: that is founding again (4.9, step 9).
 
-- **A retired node's coming back (2026-12-27, written in build/wt-chain, not yet built; to be told to the coordinating session with step 2).** A node the list
+- **A retired node's coming back (2026-12-27, written and tested on feature/list-chain; to be told to the coordinating session with step 2).** A node the list
   retired as SILENT joins again by itself, at once and without a restart, under the incarnation after the one it was retired with. Reason:
   nodes come and go, and the one that was cut off did not choose to go. A node that STOOD DOWN does not: only an operator's `join` brings
   it back (asked of its own founding; not kept over a restart, so it is run again then). Reason: it was told it may stop for good. The
@@ -1806,7 +1930,6 @@ once they are on apt.
   - Its break rounds are ba1 to ba8 in build/chain-breaks.sh; jo3, jo5, ja2, le1 and le4 there were renewed for the changed code.
   - On whole nodes: `SimClusterList.AMemberRetiredWhileItWasCutOffComesBackByItself`, `SimClusterList.AMemberThatLeftStaysOutOverARestart`,
     and `NodeOperator.TheToolBringsBackANodeThatLeft`, which is also the tool's and the route's test of `join` (rounds nd2 to nd4).
-    The first compile of all of it is going (build/chain-back-run.log). It found a wrong include in `join_act.h`, mended. Then the break rounds.
 - **The operator's `join` (2026-12-27, to be told to the coordinating session with step 2).** It names a peer in reach by its address and
   makes the joiner ask that peer's founding, in place of any asked before, with a warning that names the one asked before. Reason: the
   joiner waits "until told which", and a second asker beside it could ask two foundings at once. A join that ends well answers

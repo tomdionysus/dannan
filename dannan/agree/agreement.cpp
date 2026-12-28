@@ -468,15 +468,14 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     uint64_t id = 0;
     {
       contract::Lock lock(waits_mutex);
-      if (!waits_closed) {
-        id = ++wait_ids;
-        waits.emplace(id, Wait{std::move(task), {}});
+      if (waits_closed) {
+        lock.unlock();
+        end_counts->after_end.fetch_add(1, std::memory_order_relaxed);
+        asio::post(executor, std::move(task));
+        return [] {};
       }
-    }
-    if (id == 0) {
-      end_counts->after_end.fetch_add(1, std::memory_order_relaxed);
-      asio::post(executor, std::move(task));
-      return [] {};
+      id = ++wait_ids;
+      waits.emplace(id, Wait{std::move(task), {}});
     }
     auto cancel = schedule_port(after, [weak = weak_from_this(), id] {
       const auto owner = weak.lock();

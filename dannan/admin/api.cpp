@@ -407,6 +407,7 @@ void Call::write(std::string piece, std::function<void(bool ok)> ready) {
     if (_queued_bytes + piece.size() > _bounds.queue_bytes) {
       // The client takes less than the service says: the stream ends behind the write in flight, and the
       // client reconnects. An end() that came first already queued the end.
+      dropped.push_back(std::move(ready));
       if (_ended.exchange(true)) {
         late = true;
       } else {
@@ -424,12 +425,8 @@ void Call::write(std::string piece, std::function<void(bool ok)> ready) {
     }
     if (!late && !_writing) start = _writing = true;
   }
-  if (late) return refused(std::move(ready));
-  if (overflowed) {
-    ++_counters->stream_overflows;
-    refused(std::move(ready));
-    for (auto& told : dropped) refused(std::move(told));
-  }
+  if (overflowed) ++_counters->stream_overflows;
+  for (auto& told : dropped) refused(std::move(told));
   if (start) pump();
 }
 
