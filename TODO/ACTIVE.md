@@ -48,8 +48,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **DEVELOP IS RED at 6d06b61b (hosted run 52224375928, step 2). NOTHING LANDS UNTIL IT IS GREEN** (the coordinating session: the cause, not a
   mask; no skip, loosened expectation or retry). 13 jobs passed; TSan was killed, ASan ended at 60 minutes on both machines. Two causes, `feature/orders-search` (build/wt-orders):
   1. `ClusterStepOrders`' search holds and visits far more states than it needs (1,431 s under ASan on x86-64). Mend committed on the branch, local: the shrunk
-     key (Decisions). Green 15 of 15 in the release build, and red in both searches under two breaks,
-     `outrun` and `found`; the third, `half`, and a second green round are running (build/orders-rounds.log).
+     key (Decisions). Green 15 of 15 in the release build, and red in both searches under each of three
+     breaks, `outrun`, `found` and `half` (05:58Z, build/orders-rounds.log); a second green round is running.
      Under TSan: running (build/orders-tsan.log).
   2. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (ASan, x86-64): both writes committed on the first node, and neither value reached the
      second in 20 s each. CAUSE NOT PROVEN. By reading: the first of two decides alone (step 1's rule), and `Run::accepted()` returns once the run has finished, so a
@@ -120,7 +120,9 @@ everything below.
   `full`, the next gets in. Red tests first, each class and owner.
   STATE (2026-12-28 04:46Z), `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written; the first seven
   tests were SEEN RED against the old code (05:27Z, 7 of 74, each for its own fault; build/ledger-red.log). GREEN on the new code (05:54Z, 168 of 168, build 0;
-  build/ledger-green.log). Left: a break round for each rule, clang (running, build/clang-ledger.log), check and tidy, whole suite.
+  build/ledger-green.log). Clang whole build 0 (05:58Z). Three rules had no
+  test and have one since (7383c364): what a try never sheds, an idle pool's ceiling, the three callers under a session's lock. Running: the break
+  rounds (build/ledger-breaks.log), check and tidy (build/tidy-ledger.log). Left: whole suite.
   ADDED while writing it, with its reason: `try_acquire_under_lock()`, which has only a buffer pool's idle memory shed. Dannan's sessions and
   its request scheduler ask under their own locks, and a program can put its own shed callback on a node's ledger (`Node::memory()`); one
   that takes a lock whose holder is sending on that session would have stopped both for good. The hazard would have been this piece's own.
