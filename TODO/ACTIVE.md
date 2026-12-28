@@ -54,6 +54,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   whole tree: build 0. Check 0, tidy 0 (361 sources). RUNNING at 21:45Z: the Sim filter
   under ASan (build/dial-asan.log) and TSan (build/dial-tsan.log), the whole suite with docs (claim dial-suite, build/dial-suite.log). To do after them:
   one squash, follow its run to the end, report cause, mend and the green run to the coordinating session, and tell Nightcap that its finding is mended.
+- **ASKED by Dagda, 2026-12-28; the coordinating session decides (my recommendation: yes, after the ledger piece): a request's arrival time given to its handler.** Not planned until answered.
+  The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Proposed: the
+  time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
 - **LEFT by the founding mend, after the silent member's landing or beside it:** (1) read for every place an empty or unserved set reaches a function that throws on the host's thread, and list them
   (the coordinating session's ask, on accepting the landing). BEGUN 2026-12-28; notes in build/empty-sets-read.md. **One hole found by reading, no test yet:** `Agreement::txn_finish()` on
   a node with no genesis set, where `serving` answers no node for the record's slot and that slot is not the one met: `Finishing::set_of` gives the empty set, `Stepping::ask()` has no member
