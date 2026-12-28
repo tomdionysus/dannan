@@ -4,6 +4,20 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Steps 1 and 2 of the cluster design: the deciding half and the list's chain (2026-12-28)
+
+6d06b61b, one squash commit of feature/list-chain, which held feature/deciding-half and feature/lost-list. Step 1: a set of even size also
+decides with exactly half of it where that half has its first member (`cluster/deciding.h`); `ReplicaSet::majority()` is gone. Step 2: the
+cluster's list as a chain of records each decided by the members before it, the found act, joining, silent and retired members, standing down,
+a lost disk's new seat, `list-held`, the operator's loopback route and `dannan-operator`. Step 1 waited for what keeps older nodes out:
+wire version 4 alone is spoken, so a 0.15 node is refused at the handshake. A develop pin from before this commit speaks 4 too and counts
+the old way: the two are not to share a cluster (told to the coordinating session).
+Gates, on the Pis, at 25c3eb69: whole suite 3769 of 3769 (build 0); docs target 0; clang compile with the warning gate, whole build 0;
+`check` 0; `tidy` 0 over 361 sources. Break rounds: every test meant to go red red, in the chain's, the owed, the lost list's and the core's
+22 rounds; weak tests and wrong breaks were mended, none explained away.
+Found on the way: `Node.ARestoreRecoversASpaceItsRecordNamesFromItsPeer` failed by chance. Ids are random, and the first of two that lost its
+state may have decided alone, so its recovery is refused, rightly. The test predated the rule; the order is now chosen and both are tested.
+
 ## The use-after-move gate (2026-12-27)
 
 f3f1c866, one squash commit of feature/use-after-move. `tools/ci.sh tidy` runs clang-tidy's `bugprone-use-after-move` over the whole
