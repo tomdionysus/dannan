@@ -183,10 +183,12 @@ everything below.
   NEXT: the clock mends and this test's `standing` lines land together (`feature/accept-arrives`), as develop needs the mends, and the hosted
   job then names what refuses. It is still red until that is mended: nothing else lands. Beside it, the test alone, 300 times under ASan on a Pi
   (`accept-repeat.log`, build/repeat-on.sh).
-- **Runs under way (2026-12-28), logs under build/:** the hunt's third run, near the end of the suite (`accept-hunt.log`, build/wt-accept, whose two headers
-  are held at their old text for that run only); the clock mend's ASan run with the pause in `fire()` (`mover-green.log`); clang over the goodbye with
-  the clock mend merged in (`goodbye-clang.log`). The clock mend's own clang whole build is 0. The proof of the third clock fault is ready
-  (build/poll-pause.py, build/poll-proof.sh) and follows the clock mend's ASan run on the same tree.
+- **Runs under way (2026-12-28), logs under build/:** the whole suite in release with docs on `feature/accept-arrives` (`accept-gate.log`), the branch that
+  lands: both clock mends and the 64 MiB test's `standing` lines, develop merged in; the clock mend's ASan run with the pause in `fire()`
+  (`mover-green.log`); clang over the goodbye with the mends merged in (`goodbye-clang.log`); the 64 MiB test repeated (`accept-repeat.log`).
+  The hunt's third run ended at its 1,800 s limit inside a long simulation, 3,348 tests passed and none failed before it. The clock mend's own clang
+  whole build is 0. Still owed before the landing: the proof of the third clock fault (build/poll-pause.py, build/poll-proof.sh; after the clock
+  mend's ASan run, on the same tree), and clang, check and tidy on `feature/accept-arrives` itself.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
   later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
