@@ -45,8 +45,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **The 64 MiB red's mend LANDED as 799ea38f** (2026-12-28 15:17Z; COMPLETED.md); its hosted run is 52323815502. Last green: f3f1c866 (run 52171261270). NOTHING
-  ELSE LANDS until that run is green (the coordinating session: the cause, not a mask; no skip, loosened expectation or retry). Then the lost goodbye.
+- **DEVELOP IS GREEN at 799ea38f** (the owed pass's mend, COMPLETED.md): hosted run 52323815502, 16 of 16, 2026-12-28 15:59Z. Next to land: the lost goodbye.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
@@ -151,7 +150,8 @@ everything below.
   Named tests 151 of 151; the old rule fails 5 of the 6; each other break red as meant. The server's, the client's and the log's own tests: 11 of 11,
   each red with its part out (build/goodbye-wiring.sh). develop and the clock mend are merged in.
   Clang whole build 0; check 0, tidy 0. Whole suite with docs: 3789 of 3789, build 0, docs 0 (build/goodbye-gate.log). develop with the owed pass's
-  mend is merged in (f6ece586, a changelog conflict alone); the whole suite with docs runs again over it (build/goodbye-gate2.log, claim goodbye-gate). Then clang, and one squash, after the owed pass's mend and before wire 5.
+  mend is merged in (f6ece586, a changelog conflict alone); whole suite with docs over it 3791 of 3791, build 0, docs 0 (build/goodbye-gate2.log). Clang, check and tidy run
+  again (build/goodbye-clang2.log, goodbye-steps2.log), then one squash, after the owed pass's mend and before wire 5.
   KNOWN BOUND of the rule: a hello made before the goodbye but whose connection this node takes after hearing it is counted as later. It needs the
   goodbye still ahead of this wall when that handshake ends.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.

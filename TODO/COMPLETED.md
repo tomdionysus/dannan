@@ -13,6 +13,7 @@ now (Decisions). The simulated network had dropped the class and asked no route 
 Red on the unmended library: 15 tests, 400 passed; then `Node.WhatTheSecondOfTwoMissedIsBroughtToIt`, corrected, for the right reason. One reply broken:
 `RouteTable.EveryReplyMayTravelWhereverItsRequestMay` and two more. Gates: whole suite 3781 of 3781, build 0, docs 0 (NO other type refused in it); clang whole
 build 0; check 0, tidy 0; ASan 36 of 36, the 64 MiB test among them (4.6 s).
+Hosted run 52323815502: 16 of 16, develop's first green since step 2.
 A test's cost went with it: `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` ran a million events per drain, since an owed pass keeps a timer
 going (561 s in hosted ASan); bounded in the world's time, 32 ms, 74 of 74 named tests after it.
 
