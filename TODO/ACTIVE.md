@@ -133,15 +133,15 @@ everything below.
   Shown on a Pi by prints (build/owed-hunt.py, owed-hunt2.py, in the scratch build/wt-hunt; build/owed-hunt-out.log), three passes of three. The first accept's
   own loss on the hosted runner is not shown; an answer given up after 250 ms without progress was seen under ASan. Not seen before because the
   simulation's network (`test/fixtures/sim/agreement.h:435`) drops the class and asks no route table.
-  MEND, `feature/owed-travels` (build/wt-owed, local). TESTS SEEN RED on the unmended library: 400 passed, 15 failed, and the
-  one type the network refused in them was `agree_names` as speculative (the two-node test failed there for a fault of its own, mended, and is being seen
-  red again, build/owed-red3.log). The simulated network refuses, and fails the
-  test for, what `RouteTable::allowed()` refuses, requests and replies (`test/fixtures/sim/agreement.h`, `carried()`); the route test names `agree_names` and
-  its reply; `Node.WhatTheSecondOfTwoMissedIsBroughtToIt`, two real nodes; `RouteTable.EveryReplyMayTravelWhereverItsRequestMay` walks the table (green on the
-  old table, since both of the pair were wrong together: its red is a break of one reply). THEN: `agree_names` and `agree_names_reply` become `any` in
-  `net/routes.cpp` (74 and 113) with the comment and a changelog line; the whole suite, and EVERY other type the simulated network refuses listed as a finding (the
-  coordinating session's order); clang, check, tidy, docs; one squash; follow its run; report. By reading, a run or a pass sends only prepare, accept,
-  fetch and names in a class not control.
+  MEND, WRITTEN: `feature/owed-travels` (build/wt-owed, local, two commits, head 10ede20d): `agree_names` and `agree_names_reply` are `any`, with the
+  comment and a changelog line. The simulated network keeps to the route table and fails the test for a type it refuses. RED on the unmended library: 15
+  tests (400 passed), then `Node.WhatTheSecondOfTwoMissedIsBroughtToIt` corrected and red for the right reason (the write never reached the second, the slot
+  still owed). GREEN: whole suite with docs 3781 of 3781, build 0, docs 0 (build/owed-gate.log), so NO OTHER TYPE IS REFUSED in the whole suite: the
+  coordinating session's list is empty. One reply broken (`agree_names_reply`): `EveryReplyMayTravelWhereverItsRequestMay` red by name, with two others.
+  A test's cost found and mended: `Simulation.AReplicaThatMissedACommitIsReachedAgainByLaterChanges` took 160 s here and 561 s in hosted asan, since its drain
+  ran a million events while the owed pass's timer never let the queue empty; bounded at a minute of the world's time, 32 ms, 74 of 74 named tests. Clang
+  over the head: whole build 0. STILL RUNNING: check and tidy (build/owed-steps.log), and the 64 MiB and pair tests under ASan (build/owed-asan.log, queued).
+  THEN one squash, its hosted run, the report.
   Dagda is pinned before step 2 and is not touched; its next pin waits for this mend and wire 5.
 - **FINDING, open: why the second node was silent on the first accept** (the coordinating session's item, 2026-12-28: it stays open after the owed pass's mend,
   since a silent member on an ordinary accept may be a fault of its own: a refused class, a lost frame, a session not yet up). EVIDENCE, hosted run
