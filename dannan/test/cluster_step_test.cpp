@@ -302,20 +302,32 @@ class EveryOrder {
     return {_voters, ask_out_of(_chain, ballot_at(counter, node)), next_record(_chain, text)};
   }
 
-  std::string key(const World& world) const {
+  // Which of the few records it is, in one byte.
+  uint8_t which(const std::optional<Bytes>& record) {
+    if (!record) return 0;
+    const auto at = std::ranges::find(_records, *record);
+    if (at != _records.end()) return static_cast<uint8_t>(1 + (at - _records.begin()));
+    _records.push_back(*record);
+    return static_cast<uint8_t>(_records.size());
+  }
+
+  // Only what can change what follows: an attempt takes no answer to a phase it has left, so the asks of
+  // that phase are left out, and worlds that differ in nothing else are one.
+  std::string key(const World& world) {
     net::Writer out;
     for (const StepState& state : world.states) {
-      out.u64(state.promised ? state.promised->counter : 0);
-      out.u64(state.accepted ? state.accepted->ballot.counter : 0);
-      out.bytes(state.accepted ? state.accepted->record : Bytes{});
+      out.u8(state.promised ? static_cast<uint8_t>(state.promised->counter) : 0);
+      out.u8(state.accepted ? static_cast<uint8_t>(state.accepted->ballot.counter) : 0);
+      out.u8(state.accepted ? which(state.accepted->record) : 0);
     }
     for (size_t n = 0; n < world.attempts.size(); ++n) {
-      out.u8(static_cast<uint8_t>(world.attempts[n].phase()));
-      out.bytes(world.attempts[n].record().value_or(Bytes{}));
+      const Phase phase = world.attempts[n].phase();
+      out.u8(static_cast<uint8_t>(phase));
+      out.u8(which(world.attempts[n].record()));
       for (const auto& [asked, came] : world.asked[n]) {
-        out.u8(static_cast<uint8_t>(asked.first));
-        out.u64(asked.second);
-        out.u64(came);
+        if (asked.first != phase) continue;
+        out.u8(static_cast<uint8_t>(asked.second));
+        out.u16(static_cast<uint16_t>(came));
       }
       out.u8(0xff);
     }
@@ -349,6 +361,7 @@ class EveryOrder {
 
   Chain _chain;
   std::vector<NodeId> _voters;
+  std::vector<Bytes> _records;
   std::set<std::string> _seen;
   size_t _by_two = 0;
   bool _one = true;

@@ -39,13 +39,38 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  Next, in order: wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  Next, in order: the hosted red (below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **Develop is GREEN at f3f1c866** (hosted run 52171261270, 16 of 16, the use-after-move gate; COMPLETED.md).
+- **DEVELOP IS RED at 6d06b61b (hosted run 52224375928, step 2). NOTHING LANDS UNTIL IT IS GREEN** (the coordinating session: the cause, not a
+  mask; no skip, loosened expectation or retry). 13 jobs passed; TSan was killed, ASan ended at 60 minutes on both machines. Two causes, `feature/orders-search` (build/wt-orders):
+  1. `ClusterStepOrders`' search holds and visits far more states than it needs (1,431 s under ASan on x86-64). Mend committed on the branch, local: the shrunk
+     key (Decisions). Green 15 of 15 in the release build before and after the breaks, and red in both searches under each of three
+     breaks, `outrun`, `found` and `half` (build/orders-rounds.log).
+     Under the thread sanitizer: `ClusterStep*` 15 of 15, build 0, the longer search 15 s (it was 211 to 344 s without a sanitizer).
+  2. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (ASan, x86-64): both writes committed on the first node, and neither value reached the
+     second in 20 s each. Cause: the first of two decides alone (step 1's rule), and an accept the second lost, refused or asked for whole was never
+     sent again. Three tests seen red for it on the old code (06:22Z). Mended on the branch, by the rule under Decisions (2026-12-28, "owed").
+     (i) An answer after the commit is counted, and a "send it whole" among them is answered (`Run::answered_late`, `Attempt::on_accept`).
+     (ii) When every answer is in and only half hold it, its slot goes in the space's book (`Owed`), and `Agreement::Owing` works the book off in the
+     speculative class: it pages the members that answer, compares, and brings each name over one at a time; a member away waits 1 s, doubled up to 32 s.
+     (iii) At its start every member of an even set checks each of its slots once. (iv) New call `Agreement::owed_slots(space)`.
+     Known limits: a proposer that serves no such space keeps no book (the members' next start covers it); a second of two that proposed, whose own
+     acceptor refused, and that stopped before it was settled, has no record of the slot (the first's next start finds it).
+     GREEN: `DecidingHalf.*` 19 of 19; whole suite 3778 of 3778, build 0, docs 0 (07:12Z); check 0, tidy 0 (07:42Z). The seven breaks each red as meant,
+     19 of 19 before and after. One of them showed the paging test never left the first page (names sort as text) and was itself wrong (it removed a null
+     guard): both corrected, and the test now fails by its own break alone (07:27Z).
+     The whole suite, check and tidy ran before that test's correction.
+     WHY the first accept was lost: NOT PROVEN. 41 runs of the old code under ASan, 40 of them under load, all passed (07:55Z). In the two whose
+     lines were read, the 64 MiB accept's answer was given up after 250 ms without progress (the control lane's rule), yet the second held the value.
+     The hosted log prints neither that nor a refusal, so it settles nothing. The mend covers an accept lost, refused or asked for whole alike.
+     The whole build with clang: 0 (07:52Z), before that test's correction.
+     On the final code: whole suite 3778 of 3778, build 0, docs 0; clang 0; check 0, tidy 0; under ASan both causes' tests 35 of 35, the longer search 27 s.
+  LANDED as 281f2153 (09:08Z). RUNNING: its hosted run 52262970419. Nothing else lands until it is green; then this bullet goes to COMPLETED.md.
+  Last green: f3f1c866 (hosted run 52171261270, 16 of 16).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
@@ -69,7 +94,7 @@ everything below.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
   by a retire, as now). Its 5's rest needs our 4; its 8 our 2 and 6; its 9 our 2 and 9; its 10 our 5 and 6; its 11 our 2
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
-- **Dagda's two asks on the memory ledger (2026-12-27), read against the code, not begun:** (1) A REAL FAULT, by reading, no test yet:
+- **Dagda's two asks on the memory ledger (2026-12-27), read against the code; written on `feature/ledger-refusal`, lands after the fence:** (1) A REAL FAULT, by reading, no test yet:
   `RetainedMemoryLedger::ceiling()` counts only the floors, so durable loader or speculative bytes above what `available_locked()` ever allows them
   (outside control's and foreground's reserves, and for speculative loader's too) wait to the deadline, or for ever without one, though the header
   promises an empty answer at once; `try_acquire_or_notify()` keeps its retry in the same way. The mend: the ceiling says what
@@ -78,6 +103,34 @@ everything below.
   (Decisions): a reason and a count for that refusal, and a wait's three ends counted apart. For the hosts' relay when built. (2) NOT A HOLE: a cancel wakes the wait already (set the flag, then `Budget::wake()`), and it counts once;
   a host checks its largest unit at start with `Budget::declare()`. Dagda never called wake() and mends that itself; the cause of its
   300 s read is open until it sends that node's extent size, capacity and reserves.
+- **The ledger piece's design (2026-12-28; build/wt-ledger, feature/ledger-refusal, off develop; written, see STATE):** by reading
+  `available_locked()`. (1) `ceiling()` takes `reclaimable` too. Control: the capacity. Otherwise `room(owner)` less the floors of the other
+  lower classes, and less the class's own floor as well when reclaimable. Foreground, `rpc_frame`, `bulk_frame` and
+  reclaimable bytes other than `transfer_buffers` stop there. The rest are held to the durable budget: loader to capacity less control's and
+  foreground's reserves, speculative to that less loader's too; but never below the class's own floor (not for reclaimable bytes), which is
+  let in whatever the budget says. (2) One rule in one place: `available_locked()` answers a new `ClassWaits::Fit::never`
+  for a request above the ceiling, and `wait()` ends at once with a new outcome for it. So a waiter that a raised floor (`set_floors()`) makes
+  impossible is refused then, not at its deadline; `acquire()`'s and `try_acquire_or_notify()`'s own ceiling checks go.
+  (3) `ClassWaits::Outcome::gave_up` becomes `stopped`, `cancelled` and `deadline` (looked at in that order), each counted; Dagda may name
+  `gave_up`: tell it, and say so in upgrading.md. (4) The reason: an enum `MemoryRefusal` (none, never_fits, full, deadline, cancelled, stopped) told
+  through a last parameter `MemoryRefusal* why = nullptr` of `acquire()`, `try_acquire()` and `Budget::acquire()` and `reserve()`, so callers
+  compile unchanged; a program that implements `Budget` changes its overrides. `RetainedMemoryStats` gains the count of each.
+  (5) `try_acquire()` sheds for loader and speculative as `try_acquire_or_notify()` does, once, outside the lock, then looks again; NOT for a
+  reclaimable request, since `BufferPool::give()` makes one under the pool's own lock, which the pool's shed callback takes (a deadlock). Not
+  for foreground, whose reserve idle buffers already keep out of. A holder that gives back on another executor: that reserve is refused as
+  `full`, the next gets in. Red tests first, each class and owner.
+  STATE (check and tidy both 0 at 06:35Z with the new tests; break rounds running, build/ledger-breaks.log), `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written; the first seven
+  tests were SEEN RED against the old code (05:27Z, 7 of 74, each for its own fault; build/ledger-red.log). GREEN on the new code (05:54Z, 168 of 168, build 0;
+  build/ledger-green.log). Clang whole build 0 (05:58Z). Three rules had no
+  test and have one since (7383c364): what a try never sheds, an idle pool's ceiling, the three callers under a session's lock. Running: the break
+  rounds (build/ledger-breaks.log), check and tidy (build/tidy-ledger.log). Left: whole suite.
+  ADDED while writing it, with its reason: `try_acquire_under_lock()`, which has only a buffer pool's idle memory shed. Dannan's sessions and
+  its request scheduler ask under their own locks, and a program can put its own shed callback on a node's ledger (`Node::memory()`); one
+  that takes a lock whose holder is sending on that session would have stopped both for good. The hazard would have been this piece's own.
+  `Budget::reserve()` and `try_acquire()` shed everything, and are called under no lock a shed callback takes. Dagda ANSWERED
+  (2026-12-28, by reading its code): it holds no shed callback and implements no `Budget`, so neither change touches it; it names
+  `Outcome::gave_up` in two places and moves to the three outcomes with its pin. OWED to it: the name of the develop commit that removes
+  `gave_up`, when this lands. No alias is kept.
 - **Idle transfer buffers and the forge's 300 s reads (2026-12-27):** in 0.14.2 the pool's idle buffers are ordinary speculative bytes, bound 256 MiB,
   so on a node whose speculative share is 64 MiB they keep a 16 MiB read out until its deadline. By the code and Dagda's sizes; not reproduced, and
   the holder not read on the node. ALREADY MENDED on develop (d1c79a57): shed for a waiter of any class. Left, with the ledger's mend: a case with
@@ -90,16 +143,20 @@ everything below.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), now in the text of
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop as said at the top.
-- **Steps 1 and 2 have LANDED** (6d06b61b, one squash; COMPLETED.md). Hosted run 52224375928 is followed to its end: a red there comes before
-  everything else. Still OWED of them: THE GATE measures the notice time equal to `dead_after` on the build machines under load (a paused node,
+- **Steps 1 and 2 have LANDED** (6d06b61b, one squash; COMPLETED.md). Hosted run 52224375928 is RED: see
+  the top. Still OWED of them: THE GATE measures the notice time equal to `dead_after` on the build machines under load (a paused node,
   a loaded node) with no false retire, and the control circuit's bytes with five nodes at the 2.5 s heartbeat, both figures recorded;
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
+- **Wire version 5 (build/wt-wire5, feature/wire-5), IN PROGRESS, lands BEFORE the fence** (Decisions, 2026-12-28). Written, with its tests
+  and docs. GREEN (2026-12-28): clang, whole build 0 over 361 objects; check 0; tidy 0. SEEN RED against the old code: 7 of 35, each on the version. WHOLE SUITE (06:04Z): 3768 of 3769, build 0, docs 0; the one, `Channel.ANodeMaySpeakCertificatesOnly`, still pinned 4 as the least
+  version. Corrected (45ceb2e0, pushed), and `Channel.*`, `Client.*`, `Session.*` green, 118 of 118. LEFT, once the red is mended:
+  one squash onto develop, its hosted run followed, counts to the coordinating session, the record.
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
-  (520 of 520 named tests, every break round red as meant, 2026-12-28). Step 2 as landed is merged in. LEFT: the whole suite with the docs
-  target, the clang compile, `tools/ci.sh check` and `tidy` (build/branch-ci-steps.sh, on a machine that has `run-clang-tidy`);
-  `settings_unfit` into the design's list of reasons; land as one commit. contract 2's `cut_off` state is step 7's.
+  (520 of 520 named tests, every break round red as meant, 2026-12-28). Step 2 as landed is merged in
+  and pushed; `settings_unfit` is in the design's reasons (section 5). LEFT: wire 5 merged in; the whole suite with the docs
+  target, the clang compile, `tools/ci.sh check` and `tidy` (build/branch-ci-steps.sh, on a machine that has `run-clang-tidy`); land as one commit. contract 2's `cut_off` state is step 7's.
   For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
@@ -1696,6 +1753,16 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-28, a write held by exactly half of an even set is owed (chosen here, sent to the coordinating session at 06:28Z, no answer yet, open to its
+  objection):** such a write is committed, and its slot is owed to the set until more than half hold it. Every member of an even set checks its slots
+  once at its start, not the first alone, since any member may have proposed and its book goes with its process. Reason against sending again from
+  the write's own run: that would hold the values for a dead member up to the deadline, and nothing would bring them over after it.
+
+- **2026-12-28, the order search's key (`ClusterStepOrders`):** a state's key leaves out the asks of a phase its attempt has left, and names each
+  record by one byte. Exact, not a sample: `StepAttempt::take()` ignores an earlier phase's answers, nothing reads what was found once the promises are
+  counted, and the highest ballot heard decides nothing, so what follows depends only on the members' states, the phase, the record and the present
+  phase's answers. No member count, order or expectation is dropped. Reason: the old key made the search too slow and too large for the sanitizers.
 
 - **Two rules for even sets never share a cluster: the wire version is raised to 5 (2026-12-28; asked for by the coordinating session, the
   means chosen here).** A develop pin from before 6d06b61b speaks wire 4 and counts even sets the old way, and the handshake could not tell it

@@ -2062,6 +2062,169 @@ TEST(DecidingHalf, APairCutInTwoChangesOnItsFirstMemberAlone) {
   EXPECT_EQ(read.values[0], reply("first alone"));
 }
 
+// What a pair's first member decided is on one disk until its second has it, so the second is sent it until it has:
+// an accept it missed is not left for whoever next writes the register. Each way of missing one, with nothing written after.
+TEST(DecidingHalf, TheSecondOfTwoIsSentAgainAnAcceptItRefusedForNow) {
+  World world(76);
+  Cluster cluster(world, 2, NetworkFaults{});
+  size_t refusals = 0;
+  cluster.refused = [&](size_t to, net::MessageType type) -> std::optional<net::Message> {
+    if (to != 1 || type != net::message::agree_accept || refusals == 2) return std::nullopt;
+    ++refusals;
+    return net::error_reply(503, "try_later", "its queue is full");
+  };
+  const auto written = changed_in(world, cluster, 0, 0, numbered(0), reply("both"));
+  ASSERT_TRUE(written.committed) << written.why;
+  run_for(world, 5000);
+  EXPECT_EQ(refusals, 2u);
+  EXPECT_EQ(held_by(world, cluster, 1, 0, numbered(0)).value, reply("both"));
+}
+
+TEST(DecidingHalf, TheSecondOfTwoIsSentAgainAnAcceptThatWasLost) {
+  World world(77);
+  Cluster cluster(world, 2, NetworkFaults{});
+  // Lost on the way to the second; the link is whole again well within the change's deadline.
+  cluster.block(0, 1);
+  const auto written = changed_in(world, cluster, 0, 0, numbered(0), reply("both"));
+  ASSERT_TRUE(written.committed) << written.why;
+  EXPECT_FALSE(held_by(world, cluster, 1, 0, numbered(0)).value);
+  cluster.unblock_all();
+  run_for(world, 5000);
+  EXPECT_EQ(held_by(world, cluster, 1, 0, numbered(0)).value, reply("both"));
+}
+
+// Behind by a whole write, it refuses the next one's fast accept: that write is sent it whole, not left for a third.
+TEST(DecidingHalf, TheSecondOfTwoBehindAWriteIsSentTheNextOneWhole) {
+  World world(78);
+  Cluster cluster(world, 2, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("both")).committed);
+  cut_off(cluster, 1);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("first alone")).committed);
+  run_for(world, 6000);
+  cluster.unblock_all();
+  const auto next = changed_in(world, cluster, 0, 0, numbered(0), reply("both again"));
+  ASSERT_TRUE(next.committed) << next.why;
+  run_for(world, 5000);
+  EXPECT_EQ(held_by(world, cluster, 1, 0, numbered(0)).value, reply("both again"));
+}
+
+// Away for far longer than the write's deadline, the second is brought every name it missed once it answers again, a
+// removal among them; until then the slot is counted as owed. Settled, it costs nothing more.
+TEST(DecidingHalf, TheSecondOfTwoLongAwayIsBroughtAllItMissed) {
+  World world(79);
+  Cluster cluster(world, 2, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("both")).committed);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(1), reply("both, then removed")).committed);
+  run_for(world, 5000);
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 0u);
+  cut_off(cluster, 1);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("first alone")).committed);
+  ASSERT_TRUE(changed(world, cluster, 0, numbered(1), [](std::span<const std::optional<Bytes>>) {
+                Changed out;
+                out.values = {std::nullopt};
+                return out;
+              }).committed);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 2, numbered(2), reply("another slot")).committed);
+  run_for(world, 120'000);
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 2u);
+  EXPECT_EQ(held_by(world, cluster, 1, 0, numbered(0)).value, reply("both"));
+  cluster.unblock_all();
+  // The longest wait between two tries is 32 s.
+  run_for(world, 80'000);
+  EXPECT_EQ(held_by(world, cluster, 1, 0, numbered(0)).value, reply("first alone"));
+  EXPECT_FALSE(held_by(world, cluster, 1, 0, numbered(1)).has_value);
+  EXPECT_EQ(held_by(world, cluster, 1, 2, numbered(2)).value, reply("another slot"));
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 0u);
+  cluster.recording = true;
+  run_for(world, 120'000);
+  EXPECT_TRUE(cluster.crossed.empty()) << cluster.crossed.size() << " answers crossed with nothing owed";
+}
+
+// More names than one page of the comparison holds, a few of them behind, on both sides of the page's end.
+TEST(DecidingHalf, TheSecondOfTwoIsBroughtNamesPastOnePage) {
+  World world(80);
+  Cluster cluster(world, 2, NetworkFaults{});
+  // In the pages' order, which is not the numbers'.
+  std::vector<Name> names;
+  for (size_t i = 0; i < max_names_page + 40; ++i) names.push_back(numbered(i));
+  std::sort(names.begin(), names.end(), NameBefore{});
+  for (const auto& name : names) ASSERT_TRUE(changed_in(world, cluster, 0, 0, name, reply("both")).committed);
+  run_for(world, 5000);
+  cut_off(cluster, 1);
+  const std::vector<size_t> missed{0, 500, max_names_page - 1, max_names_page, names.size() - 1};
+  for (const auto i : missed) ASSERT_TRUE(changed_in(world, cluster, 0, 0, names[i], reply("first alone")).committed) << i;
+  run_for(world, 6000);
+  cluster.unblock_all();
+  run_for(world, 20'000);
+  for (const auto i : missed) EXPECT_EQ(held_by(world, cluster, 1, 0, names[i]).value, reply("first alone")) << i;
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 0u);
+}
+
+// What it owed goes with its process: the first of two looks for it when it starts again.
+TEST(DecidingHalf, TheFirstOfTwoStartedAgainStillBringsTheSecondWhatItMissed) {
+  World world(81);
+  Cluster cluster(world, 2, NetworkFaults{});
+  cut_off(cluster, 1);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("first alone")).committed);
+  cluster.crash(0);
+  cluster.unblock_all();
+  EXPECT_FALSE(held_by(world, cluster, 1, 0, numbered(0)).has_value);
+  cluster.restart(0);
+  run_for(world, 5000);
+  EXPECT_EQ(held_by(world, cluster, 1, 0, numbered(0)).value, reply("first alone"));
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 0u);
+}
+
+// Four, cut in two: the first and the last decide, by the last's proposal. The last starts again and the first does not, so
+// the first knows of nothing owed: whichever member proposed looks at its start. More than half is enough to settle it.
+TEST(DecidingHalf, AMemberThatIsNotTheFirstLooksForWhatItOwedToo) {
+  World world(82);
+  Cluster cluster(world, 4, NetworkFaults{});
+  cut_off(cluster, 1);
+  cut_off(cluster, 2);
+  const auto written = changed_in(world, cluster, 3, 0, numbered(0), reply("two of four"));
+  ASSERT_TRUE(written.committed) << written.why;
+  cluster.crash(3);
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 0u);
+  cluster.unblock_all();
+  cut_off(cluster, 2);
+  cluster.restart(3);
+  run_for(world, 60'000);
+  EXPECT_EQ(held_by(world, cluster, 1, 0, numbered(0)).value, reply("two of four"));
+  EXPECT_EQ(cluster.agreement(3).owed_slots(Cluster::space), 0u);
+}
+
+// An odd set always decides with more than half: nothing is ever owed to one, however long a member is away.
+TEST(DecidingHalf, NothingIsOwedToAnOddSet) {
+  World world(83);
+  Cluster cluster(world, 3, NetworkFaults{});
+  cut_off(cluster, 2);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("two of three")).committed);
+  run_for(world, 10'000);
+  for (const size_t i : {size_t{0}, size_t{1}}) EXPECT_EQ(cluster.agreement(i).owed_slots(Cluster::space), 0u) << i;
+  EXPECT_EQ(cluster.agreement(0).owed_slots("no such space"), 0u);
+}
+
+// A slot moved onto two of which only the first took the move: the second is brought the slot's names, with no write after.
+TEST(DecidingHalf, ASlotMovedOntoAPairIsBroughtToItsSecond) {
+  World world(84);
+  Cluster cluster(world, 4, NetworkFaults{}, true, 3);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("moved")).committed);
+  const auto& from = cluster.genesis();
+  const auto to = ReplicaSet::of(cluster.ids({0, 3}), from.version + 1);
+  cut_off(cluster, 3);
+  const auto out = ran(world, [&](auto done) {
+    cluster.agreement(0).transfer(Cluster::space, 0, from.nodes, from.version, to.nodes, to.version, 5000ms, world.io.get_executor(), done);
+  });
+  ASSERT_TRUE(out.committed) << out.why;
+  run_for(world, 10'000);
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 1u);
+  cluster.unblock_all();
+  run_for(world, 80'000);
+  EXPECT_EQ(held_by(world, cluster, 3, 0, numbered(0)).value, reply("moved"));
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 0u);
+}
+
 // A pair loses its first member's state, with what it decided alone: nobody left knows of that write, so no answer
 // from the second is enough. The recovery ends as soon as the second has answered, naming the reason; it hands no
 // register over, and the first member does not vote again as if nothing were lost.
