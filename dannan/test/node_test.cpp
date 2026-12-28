@@ -20,9 +20,11 @@
 #include <cerrno>
 #include <fstream>
 #include <future>
+#include <list>
 #include <map>
 #include <mutex>
 #include <set>
+#include <sstream>
 #include <thread>
 
 #include "dannan/agree/registers.h"
@@ -443,10 +445,8 @@ class MeetingMac final : public crypto::Mac {
 // the change, which the handshake was too early to carry, still reaches the other node.
 TEST(Node, NodesJoinWhileAdvertsChangeAndNothingIsShared) {
   std::atomic<bool> b_started{false};
-  Io io;
-  test::TempDir dir;
-  const auto key = cluster_key(dir.path());
-  const auto& s = io.crypto.suite();
+  const crypto::openssl::StandardSuite crypto;
+  const auto& s = crypto.suite();
   const net::Bytes before{1}, during{2, 2};
   MeetingMac a_tags(s.mac), b_tags(s.mac);
   const auto meeting = [&](const crypto::Mac& mac) {
@@ -454,7 +454,11 @@ TEST(Node, NodesJoinWhileAdvertsChangeAndNothingIsShared) {
   };
   const auto a_suite = meeting(a_tags);
   const auto b_suite = meeting(b_tags);
+  // Before the io, as every node's ports are: a wait of a stopped node may still read its clock there.
   test::RootPorts a_root(a_suite), b_root(b_suite);
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
 
   Node a(io.context, a_root.ports(), config(dir.path() / "a", key));
   a.start();
@@ -832,6 +836,16 @@ TEST(Node, TheExternalAddressIsTheOneAPeerSawTheProbeComeFrom) {
 // Who a node is - its id, its durability epoch and its boot id - is drawn from its own Suite's
 // entropy: two nodes whose roots gave one seed are one another's likeness.
 TEST(Node, WhoItIsIsDrawnFromItsSuitesEntropy) {
+  // Each node's root, kept past the io: a wait of a stopped node may still read its clock there.
+  struct Root {
+    Root(const crypto::Suite& s, uint64_t seed)
+        : entropy(seed), suite{entropy, s.exchange, s.identity, s.verifier, s.frames, s.kdf, s.mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1} {}
+    test::SeededEntropy entropy;
+    const crypto::Suite suite;
+    test::RootPorts ports{suite};
+  };
+  const crypto::openssl::StandardSuite crypto;
+  std::list<Root> roots;
   Io io;
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << "entropy";
@@ -841,11 +855,7 @@ TEST(Node, WhoItIsIsDrawnFromItsSuitesEntropy) {
     bool operator==(const Who&) const = default;
   };
   const auto made = [&](const std::string& name, uint64_t seed) {
-    const auto& s = io.crypto.suite();
-    test::SeededEntropy entropy(seed);
-    const crypto::Suite seeded{entropy, s.exchange, s.identity, s.verifier, s.frames, s.kdf, s.mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1};
-    test::RootPorts root(seeded);
-    Node node(io.context, root.ports(), config(dir.path() / name, key));
+    Node node(io.context, roots.emplace_back(crypto.suite(), seed).ports.ports(), config(dir.path() / name, key));
     node.start();
     EXPECT_TRUE(eventually([&] {
       node.context().telemetry().refresh();
@@ -3183,10 +3193,16 @@ TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
   constexpr net::MessageType news = net::message_type("test/news");
   constexpr net::MessageType held = net::message_type("test/held");
   std::promise<net::CallOutcome> waiting;
+  const net::Bytes told(4096, 1);
+  const crypto::openssl::StandardSuite crypto;
+  const auto& s = crypto.suite();
+  MeetingAead meeting(s.frames, told);
+  const crypto::Suite met_suite{s.entropy, s.exchange, s.identity, s.verifier, meeting, s.kdf, s.mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1};
+  // Before the io, as every node's ports are: a wait of a stopped node may still read its clock there.
+  test::RootPorts a_root(met_suite);
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  const net::Bytes told(4096, 1);
 
   std::promise<void> let_go;
   const auto released = let_go.get_future().share();
@@ -3212,10 +3228,6 @@ TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
                            [](const membership::NodeRecord&, sched::FrameType, const net::Message&) { return net::Handled::processed(); });
   b.start();
 
-  const auto& s = io.crypto.suite();
-  MeetingAead meeting(s.frames, told);
-  const crypto::Suite met_suite{s.entropy, s.exchange, s.identity, s.verifier, meeting, s.kdf, s.mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1};
-  test::RootPorts a_root(met_suite);
   auto a_config = config(dir.path() / "a", key, {{"127.0.0.1", b.port()}});
   a_config.leave_notice = 0ms;  // A stop that says goodbye first would wait for the session held here.
   std::atomic<int> heard{0};
@@ -4158,12 +4170,52 @@ TEST(Node, ASixtyFourMebibyteValueCommitsOnMimirsBudget) {
       return agree::Changed{std::vector<std::optional<agree::Bytes>>(current.size(), agree::Bytes(bytes, 'v')), {}};
     };
   };
+  // What each end says when a value has not arrived: which of them refuses, and why.
+  const auto standing = [&](const agree::Outcome& written) {
+    std::ostringstream out;
+    const auto name = [&](const std::vector<identity::NodeId>& nodes) {
+      std::string named;
+      for (const auto& node : nodes) named += node == a ? " A" : node == b ? " B" : " another";
+      return named.empty() ? std::string(" none") : named;
+    };
+    const auto ended = [&](const char* what, const agree::Outcome& outcome) {
+      out << "\n"
+          << what << ": committed=" << outcome.committed << " attempts=" << outcome.attempts << " fast=" << outcome.fast << " accepted"
+          << name(outcome.accepted) << ", refused" << name(outcome.refused) << ", silent" << name(outcome.silent) << ", why: " << outcome.why;
+    };
+    ended("the write", written);
+    out << "\nowed slots: A " << pair.a->context().agreement().owed_slots("test") << ", B " << pair.b->context().agreement().owed_slots("test");
+    kept->records([&](std::vector<std::pair<agree::Slot, agree::SlotState>> records) {
+      out << "\nB's records: " << records.size();
+      for (const auto& [slot, record] : records)
+        out << "\n  slot " << slot << " served " << (record.served ? std::to_string(record.served->version) : "none") << " of "
+            << (record.served ? record.served->nodes.size() : 0) << ", a move under way: " << record.pending_from.has_value();
+    });
+    // What B refuses before it looks at its store: a sender it does not see advertise the space, and one whose slot table is not its own.
+    out << "\nB sees A advertise the space: " << advertising(*pair.b, a) << ", A sees B: " << advertising(*pair.a, b)
+        << ", one slot table: " << (pair.a->context().agreement().fingerprint() == pair.b->context().agreement().fingerprint());
+    ended("a byte from A", agree_now(*pair.a, {a, b}, 1, put_of(1), 5s, pair.io));
+    out << "\nit reached B: " << eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(1); }, 5s);
+    ended("a byte from B", agree_now(*pair.b, {a, b}, 1, put_of(2), 5s, pair.io));
+    // Last, as neither is a set of the slot's. Neither can end without B's answer, where A alone decides for the two: B's reason for refusing itself, and
+    // whether it answers A at all, which it refuses as no member of the set.
+    ended("a byte from B to B alone", agree_now(*pair.b, {b}, 1, put_of(3), 5s, pair.io));
+    ended("a byte from A to B alone", agree_now(*pair.a, {b}, 1, put_of(3), 5s, pair.io));
+    for (auto* node : {pair.a.get(), pair.b.get()}) {
+      const auto said = node->diagnostics();
+      out << "\n" << (node == pair.a.get() ? "A" : "B") << ": held spaces " << said.held_spaces.size();
+      for (const auto& held : said.held_spaces) out << " (" << held.space << ": " << held.why << ")";
+      out << ", reaches " << node->context().nodes().partition().reachable;
+    }
+    return out.str();
+  };
   // The size that committed for Mimir, then the size that did not.
   for (const size_t bytes : {size_t{8} << 20, size_t{64} << 20}) {
     const auto written = agree_now(*pair.a, {a, b}, 1, put_of(bytes), 20s, pair.io);
     ASSERT_TRUE(written.committed) << bytes << " bytes: " << written.why;
     // A decides for the two; what is tested is that B takes the accept, whose answer is not waited for.
-    EXPECT_TRUE(eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(bytes); }, 20s)) << bytes << " bytes never reached B";
+    const bool arrived = eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(bytes); }, 20s);
+    EXPECT_TRUE(arrived) << bytes << " bytes never reached B" << (arrived ? std::string() : standing(written));
   }
 }
 

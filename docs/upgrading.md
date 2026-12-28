@@ -43,6 +43,10 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   127.0.0.1 that the system picks, written to `cluster/operator-port`. Without key custody it makes a key there too,
   `cluster/operator-key`, mode 0600: whoever can read it may run the operator's acts (docs/guide/founding.md, "The
   cluster's list, and its operator"). Nothing need be founded for what worked before to work.
+- Stated (no behaviour change): what `dannan::Ports` names must outlive the io context's threads, not the node alone. A
+  stopped node's last waits may still read its clock on them, so a program that destroyed a node and its adapters while
+  the io ran on could crash. `run_node_program()` keeps to it. A program with a root of its own declares the adapters
+  before its io context, or stops the io and joins its threads before they go.
 - A schedule returns a `contract::Cancel` (`std::function<void()>`) that takes the task back. Changed:
   `contract::Schedule`, `agree::Agreement::Schedule`, `NodeConfig::schedule`, `sched::WorkerPoolConfig::schedule`
   and `dannan::Time::after`. A schedule or a `Time` of a program's own returns one: the provider's own cancel, or

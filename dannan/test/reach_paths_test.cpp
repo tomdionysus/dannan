@@ -845,6 +845,9 @@ class MovedTime {
 // nodes that take none, both bootstrapped from it.
 struct Cluster {
   Io io;
+  // Where asked for, the nodes' time. After `io`: a move posts what was waiting to its context, so the
+  // moving thread must have ended before that goes. Before the nodes, which read it to their end.
+  std::optional<MovedTime> time;
   test::TempDir dir;
   identity::ClusterKey key;
   std::unique_ptr<Node> hub, a, b;
@@ -854,14 +857,15 @@ struct Cluster {
 
   Cluster(bool relay, std::optional<PathClass> a_class, std::optional<PathClass> b_class, std::chrono::milliseconds upgrade_every = std::chrono::minutes(1),
           size_t relay_data_circuits = 32, std::chrono::milliseconds dead_after = 3s, const std::function<void(NodeConfig&)>& tune = {},
-          const contract::TimeSource* time = nullptr)
+          const contract::TimeSource* source = nullptr, bool moved_time = false)
       : key(test::write_cluster_key(dir.path() / "k", "level zero")), forced_a(a_class.has_value()), forced_b(b_class.has_value()), hub_relays(relay) {
+    if (moved_time) source = time.emplace().source();
     auto hub_config = config(dir.path() / "hub", key, {}, Inbound::yes);
     hub_config.relay = relay;
     hub_config.relay_data_circuits = relay_data_circuits;
     hub_config.dead_after = dead_after;
     if (tune) tune(hub_config);
-    hub = std::make_unique<Node>(io.context, io.root.ports({.time = time}), hub_config);
+    hub = std::make_unique<Node>(io.context, io.root.ports({.time = source}), hub_config);
     hub->start();
     const std::vector<net::Endpoint> seed{{"127.0.0.1", hub->port()}};
     auto a_config = config(dir.path() / "a", key, seed, Inbound::no);
@@ -876,8 +880,8 @@ struct Cluster {
       tune(a_config);
       tune(b_config);
     }
-    a = std::make_unique<Node>(io.context, io.root.ports({.time = time}), a_config);
-    b = std::make_unique<Node>(io.context, io.root.ports({.time = time}), b_config);
+    a = std::make_unique<Node>(io.context, io.root.ports({.time = source}), a_config);
+    b = std::make_unique<Node>(io.context, io.root.ports({.time = source}), b_config);
     for (auto* node : {a.get(), b.get()}) {
       node->context().routes().add({"test/echo_control", net::Lanes::control, net::Frames::any, false}, answer);
       node->context().routes().add({"test/echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
@@ -1718,8 +1722,7 @@ struct LostChunk {
   std::shared_ptr<std::atomic<bool>> muted = std::make_shared<std::atomic<bool>>(false);
   // Last: its nodes' hooks hold the flags above, which must exist when it is made.
   Cluster cluster;
-  explicit LostChunk(bool forwarding, std::chrono::milliseconds finish_wait = 300ms, std::chrono::milliseconds dead_after = 3s,
-                     const contract::TimeSource* time = nullptr)
+  explicit LostChunk(bool forwarding, std::chrono::milliseconds finish_wait = 300ms, std::chrono::milliseconds dead_after = 3s, bool moved_time = false)
       : cluster(
             true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, dead_after,
             [this, forwarding, finish_wait](NodeConfig& c) {
@@ -1736,7 +1739,7 @@ struct LostChunk {
                   return lost;
                 };
             },
-            time) {}
+            nullptr, moved_time) {}
 };
 }  // namespace
 
@@ -1800,9 +1803,9 @@ TEST(LevelZero, CreditIsPaidInWholeBatches) {
 // back over the circuit to tell A's end, and the node's time moves only once the window
 // holds and the session has closed, so no bound can pass before.
 void closes_when_held_by_its_window(bool forwarding, size_t bytes = 8 * 1024 * 1024) {
-  MovedTime time;
-  LostChunk lost(forwarding, 10min, std::chrono::hours(24 * 30), time.source());
+  LostChunk lost(forwarding, 10min, std::chrono::hours(24 * 30), true);
   auto& cluster = lost.cluster;
+  auto& time = *cluster.time;
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
   const auto peer = cluster.record(*cluster.b, *cluster.a);
   ASSERT_TRUE(peer.has_value());
@@ -1841,9 +1844,9 @@ TEST(LevelZero, AnEndHeldByItsWindowWithWindowsStillToReadEndsWithinTheBound) {
 // Both bounds are the node's time, not the machine's: ten minutes of it pass as the test moves it.
 // The nodes are never thought dead, or the circuit would end for that instead.
 void expires_as_the_nodes_time_moves(bool forwarding) {
-  MovedTime time;
-  LostChunk lost(forwarding, 10min, std::chrono::hours(24 * 30), time.source());
+  LostChunk lost(forwarding, 10min, std::chrono::hours(24 * 30), true);
   auto& cluster = lost.cluster;
+  auto& time = *cluster.time;
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
   const auto peer = cluster.record(*cluster.b, *cluster.a);
   ASSERT_TRUE(peer.has_value());
@@ -1873,14 +1876,14 @@ TEST(LevelZero, AFarEndsBoundOnItsLastChunksIsTheNodesTime) { expires_as_the_nod
 // A pair whose move up failed tries again when the interval has passed on the node's time, and
 // not before.
 TEST(LevelZero, TheNextMoveUpWaitsForTheNodesTime) {
-  MovedTime time;
   std::atomic<bool> blocked{true};
   const auto tune = [&](NodeConfig& config) {
     config.punch_window = 300ms;
     // Its own port: no punch there can be completed.
     config.punch_target_hook = [&](uint16_t local_port, const net::Endpoint& target) { return blocked ? net::Endpoint{"127.0.0.1", local_port} : target; };
   };
-  Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, 1h, 32, std::chrono::hours(24 * 30), tune, time.source());
+  Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, 1h, 32, std::chrono::hours(24 * 30), tune, nullptr, true);
+  auto& time = *cluster.time;
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
   // Both lanes relayed first, so each sweep that tries, tries two.
   for (const bool data : {false, true}) ASSERT_TRUE(eventually([&] { return cluster.echo(*cluster.a, *cluster.b, data).reply.has_value(); }));
@@ -1902,6 +1905,27 @@ TEST(LevelZero, TheNextMoveUpWaitsForTheNodesTime) {
   blocked = false;
   time.move(31min);
   EXPECT_TRUE(eventually([&] { return tried() == 4; })) << tried();
+}
+
+// A wait on the moved time posts to the cluster's context from the moving thread, so that thread must have
+// ended before the context goes (hosted arm64 ASan: a wait fired into a freed context). What a pending
+// timer's handler holds goes with the context; what a watcher holds goes with the clock.
+TEST(LevelZero, TheMovedTimeEndsBeforeTheContextItsWaitsPostTo) {
+  struct AtTheContextsEnd {
+    std::weak_ptr<int> clocks;
+    std::optional<bool>& clock_ended;
+    ~AtTheContextsEnd() { clock_ended = clocks.expired(); }
+  };
+  std::optional<bool> clock_ended;
+  {
+    Cluster cluster(false, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, std::chrono::hours(24 * 30), {}, nullptr, true);
+    auto held = std::make_shared<int>(0);
+    auto at_end = std::shared_ptr<AtTheContextsEnd>(new AtTheContextsEnd{held, clock_ended});
+    ASSERT_NE(cluster.time->source()->watch([held = std::move(held)] {}), 0u);
+    auto timer = std::make_shared<asio::steady_timer>(cluster.io.context, 1h);
+    timer->async_wait([timer, at_end = std::move(at_end)](const boost::system::error_code&) {});
+  }
+  EXPECT_EQ(clock_ended, true) << "the clock was still moving when the context went";
 }
 
 TEST(Paths, NeedTheNodesTime) {

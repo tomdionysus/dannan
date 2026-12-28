@@ -37,7 +37,10 @@ namespace dannan::contract {
 /// under TSan (Dagda, 2026-11-20).
 ///
 /// Ownership: the wait keeps itself until it fires or is cancelled, as a pending timer does, so a
-/// caller may drop the pointer start() returns. The TimeSource must outlive it.
+/// caller may drop the pointer start() returns. The TimeSource must outlive it, and on a source that
+/// does not say when it moves that is longer than cancel(): the wait's timer may be reading the source
+/// on another thread as cancel() returns, or have one look still queued. So the source outlives the
+/// executor's last handler: stop the io_context and join its threads first.
 ///
 /// Thread safety: every member may be called from any thread; nothing waits. The wait's own work
 /// (its timer, armed and cancelled) runs on a strand it makes over the executor given, so a
@@ -56,7 +59,7 @@ class DANNAN_API TimeWait : public std::enable_shared_from_this<TimeWait> {
  public:
   /// Begins a wait.
   /// @param executor where `fn` is posted when the time is reached.
-  /// @param time the source the point is in; it must outlive the wait.
+  /// @param time the source the point is in; it must outlive the wait, as the class says.
   /// @param at the point: a time already reached fires at once, still posted.
   /// @param fn the task, run at most once.
   /// @return the wait, for cancel(); it need not be kept.

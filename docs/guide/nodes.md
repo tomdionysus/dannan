@@ -17,6 +17,10 @@ keys and counters. Two nodes never share one.
 
 A process may run several nodes, of one cluster or of several (one daemon on two clusters, say). Give
 each its own state directory, port, cluster key and root dannan::Ports; they may share an io context.
+What the Ports name (the clock, the files, the log, the cryptography) must outlive the io context's
+threads, not the node alone: a stopped node's last waits may still read its clock there. So declare
+them before the io context, or stop it and join its threads before they go; a node ended and made again on an io
+context that runs on keeps its first Ports, or leaves them alive.
 Nodes hold nothing in common beyond what their roots hand them: no roster, log line or stop of one
 reaches another.
 
