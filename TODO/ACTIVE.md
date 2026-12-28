@@ -133,12 +133,14 @@ everything below.
   Shown on a Pi by prints (build/owed-hunt.py, owed-hunt2.py, in the scratch build/wt-hunt; build/owed-hunt-out.log), three passes of three. The first accept's
   own loss on the hosted runner is not shown; an answer given up after 250 ms without progress was seen under ASan. Not seen before because the
   simulation's network (`test/fixtures/sim/agreement.h:435`) drops the class and asks no route table.
-  MEND, `feature/owed-travels` (build/wt-owed, from dc549b32, nothing written yet). Red first: (a) the simulation's call refuses what
-  `RouteTable::allowed()` refuses, which should turn the `DecidingHalf` tests of the owed pass red; (b) `RouteTable.AgreementsRoundsTravelInAnyClassOnControlAlone`
-  names `agree_names` and its reply; (c) a test in node_test.cpp of two real nodes: B's accepts refused once by `call_fault` (not a 413, which is for good), then
-  the value reaches B and `owed_slots` is 0. Then `agree_names` and `agree_names_reply` registered `any`. Then clang, check, tidy, whole suite, land, follow.
-  To check while there: every other type a Run or a pass sends in a class not control. A node before the mend refuses the speculative
-  question by the same table: no released version is concerned, as wire 4 is spoken by develop pins only.
+  MEND, `feature/owed-travels` (build/wt-owed, local). TESTS WRITTEN, being seen red (build/owed-red.log): the simulated network refuses, and fails the
+  test for, what `RouteTable::allowed()` refuses, requests and replies (`test/fixtures/sim/agreement.h`, `carried()`); the route test names `agree_names` and
+  its reply; `Node.WhatTheSecondOfTwoMissedIsBroughtToIt`, two real nodes; `RouteTable.EveryReplyMayTravelWhereverItsRequestMay` walks the table (green on the
+  old table, since both of the pair were wrong together: its red is a break of one reply). THEN: `agree_names` and `agree_names_reply` become `any` in
+  `net/routes.cpp` (74 and 113) with the comment and a changelog line; the whole suite, and EVERY other type the simulated network refuses listed as a finding (the
+  coordinating session's order); clang, check, tidy, docs; one squash; follow its run; report. By reading, a run or a pass sends only prepare, accept,
+  fetch and names in a class not control.
+  Dagda is pinned before step 2 and is not touched; its next pin waits for this mend and wire 5.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
   later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
@@ -1758,6 +1760,12 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-28, a page of names and its answer travel in any class (this session's; the finding accepted by the coordinating session).** An owed pass is background work
+  and begins with one. Not chosen: asking it as control, which would put background work in the class everything else waits on. The rule beside it
+  (the coordinating session): no type is sent in a class its route refuses; the simulated network now keeps to the real table, so its tests catch it.
+- **2026-12-28, accepted by the coordinating session:** the owed rule, the check at each start and `Agreement::owed_slots()`; the owner's last word (once its tests
+  are green and each break red, as they are); how long the ports live (to go on the 0.16.0 relay list).
+
 - **How long the ports live (2026-12-28, this session's; open to the coordinating session's objection).** What `dannan::Ports` names, and the source
   of a `contract::TimeWait`, outlives the io context's threads, not the node or the wait alone. Reason: `cancel()` waits on nothing, so a wait
   may be reading the clock on an io thread as its owner goes, and some waits (a push's bound for each peer) are let run out. Not chosen: a stop that
@@ -1770,8 +1778,7 @@ once they are on apt.
   is still replaced by the owner's next word, which is not older than its last. A ping's answer and a push follow their session's handshake, so for
   them the stamp alone decides. Not chosen: ordering direct copies by stamp only, which would shut out a node whose fast clock was mended until its
   clock caught up.
-- **2026-12-28, a write held by exactly half of an even set is owed (chosen here, sent to the coordinating session at 06:28Z and landed, no answer yet, open to its
-  objection):** such a write is committed, and its slot is owed to the set until more than half hold it. Every member of an even set checks its slots
+- **2026-12-28, a write held by exactly half of an even set is owed (chosen here, sent to the coordinating session at 06:28Z and landed, no answer yet):** such a write is committed, and its slot is owed to the set until more than half hold it. Every member of an even set checks its slots
   once at its start, not the first alone, since any member may have proposed and its book goes with its process. Reason against sending again from
   the write's own run: that would hold the values for a dead member up to the deadline, and nothing would bring them over after it.
 
