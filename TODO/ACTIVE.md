@@ -39,13 +39,22 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  Next, in order: the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  Next, in order: the registers' genesis set (the finding below, from Nightcap), the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **develop's code head is 1e28a896** (the lost goodbye, COMPLETED.md): hosted run 52340530214 under way; 799ea38f before it was green, 16 of 16.
+- **FINDING, confirmed by reading (Nightcap, 2026-12-28, at f84d4f5f; the same on 1e28a896): a cluster founded while its nodes run serves no space until
+  each node is restarted.** `agree::Registers` copies `Agreement::table()` in its constructor (`registers.cpp`, `Shared::table`), and `Agreement::adopt()` tells
+  no one. The node makes the roster's registers before any founding, so their genesis set stays empty, every roster call fails ("the space is not yet
+  founded"), and the served gate never opens. A host's own `Registers` made before the founding are the same.
+  WHY NO TEST SAW IT: every node test that serves a space configures its genesis set; and `SimNodes` writes a node's id with no served-spaces record beside it, so
+  the gate takes it for an id older than the record and opens at once. No simulation has tested the gate.
+  MEND (build/wt-regs, feature/registers-genesis; Decisions): the registers ask the agreement's core for the genesis set at each use. LEFT: the code; red first, one node
+  founded live whose served space and own registers then work, and three simulated nodes with the record a new node has; gates; one squash.
+  AFTER IT: `SimNodes` writes the served-spaces record as a new node's first start does, for every simulation, and what that turns up is read.
 - **The silent second member (feature/accept-lives, build/wt-lives):** the mend, its docs and ten tests are written: eight in the simulator, one over
   real nodes, one of `Progress::counted_under()`. The eight's red run on the unmended code and the mended build's first run are both under way
   (build/accept-red.log, build/accept-green.log). The first copy of the test over real nodes ends wrongly (a stall released is a failed call, not a
@@ -1755,6 +1764,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The registers read the genesis set, they do not keep it (2026-12-28).** `agree::Registers` asks the agreement's core at each use. Why not remake the
+  roster's registers when a record is adopted: that mends the node's own and leaves every host's, and calls under way hold the old ones. The set changes
+  once, from none to one, so a read under the core's lock is all it costs. The slot count is fixed at construction and is still copied. It lands before wire
+  version 5, so the next pin has it: founding a running cluster is what 0.16.0 is for.
 
 - **2026-12-28, the accept's mend, two points settled while writing it (mine, under the coordinating session's ruling):**
   (1) The owed pass needs no flag of its own. A debt carries a note for each accept still on its way, till that accept's
