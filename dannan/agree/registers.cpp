@@ -51,7 +51,7 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   // For found_on() alone. Every other call holds the core while it runs, and nothing does between.
   Agreement& agreement;
   const std::weak_ptr<Agreement::Core> core;
-  const Agreement::Table table;
+  const uint32_t slots;
   const uint32_t most_moves;
   // How long a member forwarded a compare-and-set may move nothing before the next is asked.
   const std::chrono::milliseconds first_round;
@@ -64,7 +64,7 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   const SlotFn slot_fn;
   const std::optional<uint8_t> separator;
   mutable contract::Mutex mutex;
-  // Learned from refusals; a slot absent is on the genesis set.
+  // Learned from refusals; a slot absent is on the genesis set, asked of the core each time: it may be founded after this is made.
   std::map<Slot, ReplicaSet> sets DANNAN_GUARDED_BY(mutex);
   // Whether the last whole pass of misplaced() found nothing: until then no prefix is guarded by.
   bool in_place DANNAN_GUARDED_BY(mutex) = false;
@@ -72,7 +72,7 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   Shared(Agreement& a, std::weak_ptr<Agreement::Core> held, std::string s, const contract::TimeSource* t, TxnClock c, SlotFn f, std::optional<uint8_t> by)
       : agreement(a),
         core(std::move(held)),
-        table(a.table()),
+        slots(a.table().slots),
         most_moves(a.tuning().registers_moves),
         first_round(a.tuning().first_round),
         page_wait(a.tuning().page_wait),
@@ -87,9 +87,9 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   // error, and no call is made of it.
   std::variant<Slot, std::string> place(std::span<const uint8_t> name) const {
     const auto part = separator ? name.first(static_cast<size_t>(std::find(name.begin(), name.end(), *separator) - name.begin())) : name;
-    const auto slot = slot_fn(part, table.slots);
-    if (slot < table.slots) return slot;
-    return "the space's slot function placed a name in slot " + std::to_string(slot) + ", past the table's " + std::to_string(table.slots) + " slots";
+    const auto slot = slot_fn(part, slots);
+    if (slot < slots) return slot;
+    return "the space's slot function placed a name in slot " + std::to_string(slot) + ", past the table's " + std::to_string(slots) + " slots";
   }
 
   // The slot that holds every name under `prefix`, as place(): the separator in it ends the part that places them all.
@@ -115,9 +115,11 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   }
 
   ReplicaSet serving(Slot slot) const {
-    contract::Lock lock(mutex);
-    const auto found = sets.find(slot);
-    return found == sets.end() ? table.genesis : found->second;
+    {
+      contract::Lock lock(mutex);
+      if (const auto found = sets.find(slot); found != sets.end()) return found->second;
+    }
+    return Agreement::genesis_on(core);
   }
   Agreement::Serving servings() {
     return [shared = shared_from_this()](Slot slot) { return shared->serving(slot); };
@@ -126,7 +128,8 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   void learn(Slot slot, const ReplicaSet& set) {
     contract::Lock lock(mutex);
     const auto found = sets.find(slot);
-    const auto known = found == sets.end() ? table.genesis.version : found->second.version;
+    // The genesis set is version 0.
+    const auto known = found == sets.end() ? uint64_t{0} : found->second.version;
     if (set.version > known) sets[slot] = set;
   }
 
@@ -152,9 +155,16 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
     return "the space is not yet founded: its replica set has no member, so no node serves slot " + std::to_string(slot);
   }
 
-  // Runs `attempt` on the slot's set, and again on a newer set a refusal names, within `until`.
-  void run(Slot slot, Try attempt, contract::TimePoint until, uint32_t moves, std::function<void(Outcome)> done) {
+  // Runs `attempt` on the slot's set, and again on a newer set a refusal names, within `until`. A set with no
+  // member is told on `executor`.
+  void run(Slot slot, Try attempt, contract::TimePoint until, uint32_t moves, asio::any_io_executor executor, std::function<void(Outcome)> done) {
     const auto set = serving(slot);
+    if (set.nodes.empty()) {
+      Outcome out;
+      out.serving = set;
+      out.why = unserved(slot);
+      return asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
+    }
     // The acceptors refuse a proposer outside the set, so it is told at once rather than asking
     // again: forwarding is the caller's.
     if (moves > 0 && !set.contains(self)) {
@@ -163,12 +173,12 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
       out.why = not_served(slot);
       return done(std::move(out));
     }
-    auto next = [shared = shared_from_this(), slot, attempt, until, moves, done = std::move(done), set](Outcome out) mutable {
+    auto next = [shared = shared_from_this(), slot, attempt, until, moves, executor, done = std::move(done), set](Outcome out) mutable {
       const bool moved = !out.committed && !out.declined && !out.unknown && out.serving && out.serving->version > set.version;
       if (moved) shared->learn(slot, *out.serving);
       // Sets move rarely, and a call chasing them past the tuning's bound is better told why.
       if (moved && moves < shared->most_moves && shared->left(until).count() > 0)
-        return shared->run(slot, std::move(attempt), until, moves + 1, std::move(done));
+        return shared->run(slot, std::move(attempt), until, moves + 1, executor, std::move(done));
       done(std::move(out));
     };
     attempt(set, left(until), std::move(next));
@@ -289,9 +299,9 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
     // Known to be outside the set: asked of a member at once, rather than refused by its acceptors first.
     if (op) {
       auto set = shared->serving(slot);
-      if (!set.contains(shared->self)) return forward(std::move(set));
+      if (!set.nodes.empty() && !set.contains(shared->self)) return forward(std::move(set));
     }
-    shared->run(slot, attempt, until, 0, [self = shared_from_this()](Outcome out) { self->answered(std::move(out)); });
+    shared->run(slot, attempt, until, 0, executor, [self = shared_from_this()](Outcome out) { self->answered(std::move(out)); });
   }
 
   void forward(ReplicaSet set) {
@@ -512,6 +522,7 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
   void begin() {
     for (auto& part : parts) {
       auto set = shared->serving(part.slot);
+      if (set.nodes.empty()) return refuse(Shared::unserved(part.slot), TxnEnded::unreached);
       part.replicas = std::move(set.nodes);
       part.version = set.version;
     }
@@ -639,8 +650,7 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
   size_t reading = 0;
 
   void start() {
-    if (slot >= shared->table.slots)
-      return finish(false, "slot " + std::to_string(slot) + " is past the table's " + std::to_string(shared->table.slots) + " slots");
+    if (slot >= shared->slots) return finish(false, "slot " + std::to_string(slot) + " is past the table's " + std::to_string(shared->slots) + " slots");
     if (!core) return finish(false, "this node's agreement has ended");
     round();
   }
@@ -757,9 +767,9 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
       if (moves++ < shared->most_moves) return round();
       return late("slot " + std::to_string(slot) + " moved more often than the tuning's registers_moves while it was paged");
     }
-    // A replica on an older record holds names that may not count; one mid-move is paged again once
+    // A replica on an older record (none: the genesis set, version 0) holds names that may not count; one mid-move is paged again once
     // the move has settled, as a name not yet carried to the new set would go unlisted.
-    std::erase_if(got, [this](const auto& each) { return (each.second.served ? each.second.served->version : shared->table.genesis.version) != set.version; });
+    std::erase_if(got, [this](const auto& each) { return (each.second.served ? each.second.served->version : uint64_t{0}) != set.version; });
     const bool in_move = std::any_of(got.begin(), got.end(), [](const auto& each) { return each.second.pending; });
     const bool mine = std::any_of(got.begin(), got.end(), [this](const auto& each) { return each.first == shared->self; });
     const auto paged = [this](const identity::NodeId& node) {
@@ -1002,7 +1012,7 @@ struct Registers::Placing : std::enable_shared_from_this<Placing> {
       out.misplaced.push_back(Misplaced{slot, std::move(name), at ? std::optional<Slot>(*at) : std::nullopt});
     }
     if (got.more) return page(std::move(got.last));
-    if (++slot < shared->table.slots) return page(std::nullopt);
+    if (++slot < shared->slots) return page(std::nullopt);
     out.checked = true;
     shared->proved(out.misplaced.empty());
     done(std::move(out));
@@ -1090,7 +1100,7 @@ void Registers::read_prefix(Bytes prefix, std::chrono::milliseconds deadline, as
     Agreement::read_prefix_on(core, shared->space, slot, prefix, set.nodes, set.version, remaining, executor, std::move(next),
                               [shared](const Intent&) -> std::optional<uint64_t> { return shared->judged_at(); });
   };
-  _shared->run(slot, std::move(attempt), _shared->time->now() + deadline, 0, std::move(done));
+  _shared->run(slot, std::move(attempt), _shared->time->now() + deadline, 0, executor, std::move(done));
 }
 
 void Registers::apply(RegisterOp op, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
@@ -1164,9 +1174,10 @@ struct Registers::FoundingOn : std::enable_shared_from_this<FoundingOn> {
   }
 
   void step() {
-    if (next >= shared->table.slots) return finish({});
+    if (next >= shared->slots) return finish({});
     const auto slot = next;
     const auto from = shared->serving(slot);
+    if (from.nodes.empty()) return finish(Shared::unserved(slot));
     if (from.nodes == set) {
       ++next;
       return asio::post(executor, [self = shared_from_this()] { self->step(); });

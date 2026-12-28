@@ -241,6 +241,8 @@ class SimNetwork {
     Leg leg = Leg::request;
     std::optional<size_t> from = std::nullopt;
     std::optional<size_t> to = std::nullopt;
+    // Of those, only the messages whose bytes this says yes to: one space's calls, where a node's own go by the same type.
+    std::function<bool(const net::Bytes&)> only = nullptr;
   };
   // A new hold, open from now; its id names it to the calls below.
   size_t hold(HoldRule rule) {
@@ -264,10 +266,11 @@ class SimNetwork {
   // Takes no more messages; what it keeps stays until released or dropped.
   void end(size_t id) { _holds.at(id).open = false; }
   // For the transports: whether an open hold takes this message, keeping `arrive` for its release.
-  bool held_back(net::MessageType type, Leg leg, size_t from, size_t to, const std::function<void()>& arrive) {
+  bool held_back(net::MessageType type, Leg leg, size_t from, size_t to, const net::Bytes& payload, const std::function<void()>& arrive) {
     for (auto& hold : _holds) {
       const auto& rule = hold.rule;
       if (!hold.open || rule.type != type || rule.leg != leg || (rule.from && *rule.from != from) || (rule.to && *rule.to != to)) continue;
+      if (rule.only && !rule.only(payload)) continue;
       hold.kept.push_back({from, to, arrive});
       return true;
     }
@@ -433,7 +436,7 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
       *last = std::max(*last, network.world().now_ms());
       moving.note();
     };
-    if (network.held_back(net::message::call_progress, SimNetwork::Leg::request, *to, from, arrive)) return;
+    if (network.held_back(net::message::call_progress, SimNetwork::Leg::request, *to, from, {}, arrive)) return;
     if (network.lost(*to, from)) return;
     network.world().after(network.delay(*to, from, sizeof(uint64_t)), std::move(arrive));
   };
@@ -491,13 +494,13 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
                 done({std::move(reply), {}, record});
               });
             };
-            if (network.held_back(type, SimNetwork::Leg::answer, to, from, back)) return;
+            if (network.held_back(type, SimNetwork::Leg::answer, to, from, answered->payload, back)) return;
             if (network.lost(to, from)) return;
             network.world().after(network.delay(to, from, answered->payload.size()), std::move(back));
           },
           progress);
     };
-    if (network.held_back(type, SimNetwork::Leg::request, from, *to, arrive)) continue;
+    if (network.held_back(type, SimNetwork::Leg::request, from, *to, payload, arrive)) continue;
     if (network.lost(from, *to)) continue;
     network.world().after(network.delay(from, *to, payload.size()), std::move(arrive));
   }
@@ -561,7 +564,7 @@ inline bool SimTransport::send(const identity::NodeId& peer, net::Lane, const ne
       if (caller && !refused(*caller, from, sender, *server).empty()) return;
       server->serve(sender, frame, message, {});
     };
-    if (network.held_back(message.type, SimNetwork::Leg::request, from, *to, arrive)) continue;
+    if (network.held_back(message.type, SimNetwork::Leg::request, from, *to, message.payload, arrive)) continue;
     if (network.lost(from, *to)) continue;
     network.world().after(network.delay(from, *to, message.payload.size()), std::move(arrive));
   }

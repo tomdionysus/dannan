@@ -32,6 +32,9 @@
   caller's executor, run after the destructor returns, so its owner stops or drains that executor, or keeps what
   the completions capture alive, before destroying it. Not checked: Dannan cannot see a caller's captures, and
   AddressSanitizer finds the fault. See docs/upgrading.md.
+- Mended, in no release (found by Nightcap on a develop pin): a cluster founded while its nodes run serves its spaces with
+  no restart. `agree::Registers` kept the genesis set as it was when made, so one made before the founding, the node's
+  own for the roster among them, never had one. It asks the agreement each time now.
 - A register's refusal where no node serves its slot now begins "the space is not yet founded".
 - Mended: on x86-64 the roster keeper's failures lost their reason and ended at the colon ("the roster could not be
   read: "), in five messages, `Diagnostics::roster_why` among them: the outcome was moved away before its reason was

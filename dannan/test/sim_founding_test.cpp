@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -21,6 +22,9 @@
 #include <vector>
 
 #include "dannan/agree/founding.h"
+#include "dannan/agree/registers.h"
+#include "dannan/identity/served_spaces.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/sim/models.h"
 #include "dannan/test/fixtures/sim/nodes.h"
@@ -149,6 +153,50 @@ TEST(SimFounding, ARunningClusterIsFoundedLiveAndEveryNodeAdopts) {
     EXPECT_TRUE((*out)->committed) << "through node " << i << ": " << (*out)->why;
   }
   EXPECT_FALSE(watch.left) << *watch.left;
+}
+
+// Nightcap's report: the same, of nodes as this build draws them, whose served-spaces gate is a real one (the harness writes
+// an id without the record, which opens the gate at once). The space opens on every node after the founding, and the
+// registers each host made before it commit, with no restart.
+TEST(SimFounding, ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart) {
+  World world(1611);
+  SimNodes nodes(world, 3, {}, 0, 0, false);
+  nodes.configure = [](size_t, NodeConfig& config) {
+    config.agreement_slots = slots;
+    storage::PosixFileSystem disk;
+    if (identity::load_served_spaces(config.state_path, disk)) return;
+    std::filesystem::create_directories(config.state_path);
+    identity::store_served_spaces(config.state_path, {}, disk);
+  };
+  std::vector<std::shared_ptr<Store>> stores(nodes.size());
+  for (auto& store : stores) store = std::make_shared<Store>(true);
+  std::vector<std::unique_ptr<agree::Registers>> registers(nodes.size());
+  const std::string space = "founded";
+  nodes.host = [&](size_t i, Node& node, bool) {
+    node.context().agreement().serve(space, space, stores[i]);
+    node.context().nodes().advertise(space, {});
+    registers[i] = std::make_unique<agree::Registers>(node.context().agreement(), space, &nodes.clock(i));
+  };
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until([&] { return know(nodes, all(nodes)); }, steps));
+  const auto held_back = [&](size_t i) { return nodes.node(i).context().diagnostics().held_spaces; };
+  for (size_t i = 0; i < nodes.size(); ++i) ASSERT_FALSE(held_back(i).empty()) << "node " << i << "'s gate is not a real one";
+  const auto act = found(world, nodes, 0);
+  ASSERT_TRUE(world.run_until([&] { return act->has_value(); }, steps));
+  ASSERT_TRUE((*act)->founded) << (*act)->why;
+  const auto open = world.run_until([&] { return held_back(0).empty() && held_back(1).empty() && held_back(2).empty(); }, steps);
+  for (size_t i = 0; i < nodes.size(); ++i)
+    for (const auto& still : held_back(i)) ADD_FAILURE() << "node " << i << " holds back " << still.space << ": " << still.why;
+  ASSERT_TRUE(open);
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    // Shared, as an early return leaves the call to be answered during ~SimNodes.
+    const auto out = std::make_shared<std::optional<agree::Outcome>>();
+    registers[i]->change(
+        agree::Name{static_cast<uint8_t>('a' + i)}, [](std::optional<agree::Bytes>) { return agree::Changed{{agree::Bytes{'v'}}, {}}; }, 10000ms,
+        world.io.get_executor(), [out](agree::Outcome outcome) { *out = std::move(outcome); });
+    ASSERT_TRUE(world.run_until([&] { return out->has_value(); }, steps));
+    EXPECT_TRUE((*out)->committed) << "through node " << i << ": " << (*out)->why;
+  }
 }
 
 // 2. A rolling upgrade: a node that neither answers founding nor fetches (a 0.15 node's shape) blocks the act while it is

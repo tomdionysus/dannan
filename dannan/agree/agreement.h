@@ -1251,6 +1251,8 @@ class DANNAN_API Agreement {
   friend class Registers;
   // The core, or null once its Agreement has gone: work under way may hold a closed one a while longer.
   static std::shared_ptr<Core> open_core(const std::weak_ptr<Core>& held);
+  // The genesis set as it is now: empty until founded, and once the core has gone.
+  static ReplicaSet genesis_on(const std::weak_ptr<Core>& held);
   // txn_finish() for a transaction too, which holds only the core; without `now`, whatever the expiry.
   // `early`: told once the names met are resolved, the rest going on within the deadline. No `met`: a
   // sweep's, which found the record itself. `record_only`: the record is aborted if it may be, and nothing resolved.

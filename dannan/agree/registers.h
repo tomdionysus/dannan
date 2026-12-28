@@ -120,7 +120,8 @@ struct DANNAN_API PlacementCheck {
 ///
 /// A name's slot is slot_of(name) over the cluster's table, or the caller's own function's answer. Its set is found, not named: the
 /// genesis set (version 0) until an acceptor's refusal names another, then that one, kept per slot,
-/// and the call retried on it within its deadline. So a hosted system never handles a set: Lugh's
+/// and the call retried on it within its deadline. It may be made before the cluster is founded: a call then fails, saying so,
+/// and one made after the founding finds the set. So a hosted system never handles a set: Lugh's
 /// TOTP steps, Louhi's revisions. A space with its own slot scheme (Mimir's hash slots) gives its
 /// function, and every call, transactions included, places names by it.
 ///

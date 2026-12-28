@@ -1249,7 +1249,7 @@ void Node::start() {
 
   if (_config.schedule) {
     _members.defer_observed_writes([this] { _roster_wanted.store(true); });
-    start_list();
+    start_founded();
     return schedule_loops();
   }
   contract::Lock loops(_loops_mutex);
@@ -1266,10 +1266,15 @@ void Node::start() {
     _roster_wake.notify_all();
   });
   _loops.emplace_back([this](std::stop_token stop) { _threads.loop("cluster-roster", stop, [this, stop] { roster_loop(stop); }); });
+  start_founded();
+  serve_operator();
+}
+
+// Of a node on threads and of a scheduled one alike.
+void Node::start_founded() {
   // The record kept, published and adopted; or one adopted from a holder already advertising it.
   _founding->start();
   start_list();
-  serve_operator();
   // A roster store lost under a kept id recovers before anything here counts on it.
   if (!_roster_store->ready()) recover_roster();
   // The agreed sequence is read once the roster space answers: before the founding, each read fails and is tried again.

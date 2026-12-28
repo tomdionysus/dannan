@@ -1206,6 +1206,40 @@ TEST(Registers, AForwardedChangeWhereNoNodeServesTheSlotSaysSo) {
   EXPECT_TRUE(out->serving->nodes.empty());
 }
 
+// Every other call is told the same way, on the caller's executor and never within the call: none throws at its host.
+TEST(Registers, EveryCallWhereNoNodeServesTheSlotSaysSoOnTheCallersExecutor) {
+  Unserved u;
+  Registers clocked(u.agreement, "unfounded", &u.time, TxnClock{[] { return uint64_t{1}; }, 1000});
+  const auto executor = u.io.get_executor();
+  const auto set_it = [](std::optional<Bytes>) { return Changed{{reply("v")}, {}}; };
+  using Done = std::function<void(Outcome)>;
+  const std::vector<std::pair<std::string, std::function<void(Done)>>> calls{
+      {"change", [&](Done done) { u.registers.change(Name{'k'}, set_it, 5000ms, executor, std::move(done)); }},
+      {"apply", [&](Done done) { u.registers.apply(RegisterOp::set(Name{'k'}, reply("v")), 5000ms, executor, std::move(done)); }},
+      {"read", [&](Done done) { u.registers.read(Name{'k'}, 5000ms, executor, std::move(done)); }},
+      {"forget", [&](Done done) { u.registers.forget(Name{'k'}, 5000ms, executor, std::move(done)); }},
+      {"forget_if_absent", [&](Done done) { u.registers.forget_if_absent(Name{'k'}, 5000ms, executor, std::move(done)); }},
+      {"transact",
+       [&](Done done) {
+         clocked.transact({Name{'k'}}, [](std::span<const std::optional<Bytes>>) { return Changed{{reply("v")}, {}}; }, 5000ms, executor, std::move(done));
+       }},
+      {"found_on", [&](Done done) { u.registers.found_on({node(1)}, 5000ms, executor, std::move(done)); }},
+  };
+  for (const auto& [call, make] : calls) {
+    std::optional<Outcome> out;
+    ASSERT_NO_THROW(make([&](Outcome outcome) { out = std::move(outcome); })) << call;
+    EXPECT_FALSE(out) << call << " was told within the call";
+    u.io.restart();
+    ASSERT_NO_THROW(u.io.poll()) << call;
+    ASSERT_TRUE(out) << call;
+    EXPECT_FALSE(out->committed) << call;
+    EXPECT_FALSE(out->declined) << call;
+    EXPECT_FALSE(out->unknown) << call;
+    EXPECT_NE(out->why.find("not yet founded"), std::string::npos) << call << ": " << out->why;
+  }
+  EXPECT_EQ(u.asked, 0u);
+}
+
 TEST(Registers, APageOfNamesWhereNoNodeServesTheSlotSaysSo) {
   Unserved u;
   std::optional<NamesPage> page;

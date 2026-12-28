@@ -123,6 +123,20 @@ TEST(SimHold, HeldMessagesAreReleasedInTheOrderTheyWereSent) {
   EXPECT_EQ(bed.served[0], (std::vector<uint8_t>{1, 2, 3, 4, 5}));
 }
 
+TEST(SimHold, ARuleOnTheBytesKeepsOnlyTheMessagesItNames) {
+  Bed bed;
+  ASSERT_TRUE(bed.joined);
+  const auto requests = bed.nodes.network().hold({echo, Leg::request, {}, {}, [](const net::Bytes& bytes) { return bytes == net::Bytes{2}; }});
+  const auto answers = bed.nodes.network().hold({echo, Leg::answer, {}, {}, [](const net::Bytes& bytes) { return bytes == net::Bytes{3}; }});
+  for (uint8_t byte = 1; byte <= 3; ++byte) {
+    (void)bed.call(1, 0, echo, byte);
+    bed.run_for(100);
+  }
+  EXPECT_EQ(bed.served[0], (std::vector<uint8_t>{1, 3}));
+  EXPECT_EQ(bed.nodes.network().held(requests), 1u);
+  EXPECT_EQ(bed.nodes.network().held(answers), 1u);
+}
+
 TEST(SimHold, ACountReleasesTheFirstAndKeepsTheRest) {
   Bed bed;
   ASSERT_TRUE(bed.joined);

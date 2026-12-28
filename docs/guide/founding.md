@@ -54,7 +54,8 @@ Context::founding() (dannan::agree::Founding):
 
 - Until it is founded, a node logs at INFO why its roster and its served spaces wait: once, and again only when the
   reason changes. The reason says that the space is not yet founded, and
-  `diagnostics().roster_why` and `held_spaces` say the same. Nothing founds on its own: the hosted program, or an
+  `diagnostics().roster_why` and `held_spaces` say the same. Once it is founded the served spaces open by themselves,
+  with no restart, and an `agree::Registers` made before the founding works as it is. Nothing founds on its own: the hosted program, or an
   operator through it, calls `found()` on any one node.
 - The act does not ask whether a majority of the nodes you meant is there. Two sides of a cut network, each of which has
   dropped the other as dead (`NodeConfig::dead_after`), can each be founded, and are then two clusters that refuse

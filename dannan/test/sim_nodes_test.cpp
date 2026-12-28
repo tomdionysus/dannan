@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "dannan/agree/registers.h"
+#include "dannan/agree/wire.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/net/routes.h"
 #include "dannan/test/fixtures/sim/history.h"
@@ -740,8 +741,11 @@ TEST(SimNodes, AForwardedCompareAndSetOverSlowStoresIsMadeByTheFirstMemberAsked)
       },
       2'000'000));
   agree::Registers outside(nodes.node(3).context().agreement(), space, &nodes.clock(3));
-  // Every forward is kept as it is sent and only the first let go, so one more asked is one kept.
-  const auto forwards = nodes.network().hold({net::message::agree_forward, SimNetwork::Leg::request, 3});
+  // Every forward of the space is kept as it is sent and only the first let go, so one more asked is one kept. The
+  // node's own roster calls, forwarded too, go by.
+  const auto forwards = nodes.network().hold({net::message::agree_forward, SimNetwork::Leg::request, 3, {}, [&space](const net::Bytes& bytes) {
+                                                return agree::decode_forward(bytes).space == space;
+                                              }});
   const auto began = world.now_ms();
   outside.apply(agree::RegisterOp::compare_and_set(agree::Name{'k'}, std::nullopt, agree::Bytes{'v'}), 20000ms, world.io.get_executor(),
                 [&](agree::Outcome outcome) { out = std::move(outcome); });

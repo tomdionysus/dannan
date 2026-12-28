@@ -5935,6 +5935,11 @@ void Agreement::transact_on(const std::shared_ptr<Core>& core, std::string space
   asio::post(txn->steps, [txn] { txn->start(); });
 }
 
+ReplicaSet Agreement::genesis_on(const std::weak_ptr<Core>& held) {
+  const auto core = held.lock();
+  return core ? core->current_genesis() : ReplicaSet{};
+}
+
 std::shared_ptr<Agreement::Core> Agreement::open_core(const std::weak_ptr<Core>& held) {
   auto core = held.lock();
   if (!core) return nullptr;

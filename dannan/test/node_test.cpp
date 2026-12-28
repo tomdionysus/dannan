@@ -14,6 +14,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/strand.hpp>
@@ -3537,6 +3539,98 @@ TEST(Node, AServedSpaceIsNamedAndAcknowledgedBeforeItVotes) {
   }
   Node again(io.context, io.root.ports(), cfg);
   EXPECT_FALSE(again.context().fresh("test"));
+}
+
+// Founded while it runs (0.16.0; Nightcap's report): a space served before the founding votes after it, and registers
+// made before it find the set, with no restart. The node is new, so its served-spaces gate is a real one.
+TEST(Node, ASpaceServedBeforeALiveFoundingVotesAfterIt) {
+  Io io;
+  test::TempDir dir;
+  Node node(io.context, io.root.ports(), config(dir.path() / "n", cluster_key(dir.path())));
+  node.start();
+  node.context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+  node.context().nodes().advertise("test", {});
+  const contract::SteadyTimeSource steady;
+  agree::Registers registers(node.context().agreement(), "test", &steady);
+  const auto put = [&] {
+    return told_within([&](auto done) {
+      registers.change(
+          agree::Name{'k'}, [](std::optional<agree::Bytes>) { return agree::Changed{{agree::Bytes{'v'}}, {}}; }, 10s, io.context.get_executor(),
+          std::move(done));
+    });
+  };
+  const auto early = put();
+  EXPECT_FALSE(early.committed);
+  EXPECT_NE(early.why.find("not yet founded"), std::string::npos) << early.why;
+  ASSERT_FALSE(node.context().diagnostics().held_spaces.empty());
+
+  auto told = std::make_shared<std::promise<agree::Founded>>();
+  auto answer = told->get_future();
+  node.context().founding().found({}, 10s, io.context.get_executor(), [told](agree::Founded founded) { told->set_value(std::move(founded)); });
+  ASSERT_EQ(answer.wait_for(20s), std::future_status::ready);
+  const auto founded = answer.get();
+  ASSERT_TRUE(founded.founded) << founded.why;
+  EXPECT_TRUE(eventually([&] { return node.context().diagnostics().held_spaces.empty(); }))
+      << (node.context().diagnostics().held_spaces.empty() ? std::string() : node.context().diagnostics().held_spaces.front().why);
+  const auto after = put();
+  EXPECT_TRUE(after.committed) << after.why;
+  node.stop();
+}
+
+// The same of two nodes over real sessions, founded by one of them: a space served before the founding and one served
+// after it both open on both nodes, and each node's registers commit, those made before the founding among them.
+TEST(Node, TwoNodesFoundedLiveServeTheirSpacesWithNoRestart) {
+  Pair pair;
+  pair.b->start();
+  const std::array<Node*, 2> nodes{pair.a.get(), pair.b.get()};
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  ASSERT_TRUE(eventually([&] { return knows(*pair.a, b) && knows(*pair.b, a); }));
+  const contract::SteadyTimeSource steady;
+  const auto serve = [&](const std::string& space) {
+    std::vector<agree::Registers> out;
+    for (auto* node : nodes) {
+      node->context().agreement().serve(space, space, std::make_shared<MemoryStore>());
+      node->context().nodes().advertise(space, {});
+      out.emplace_back(node->context().agreement(), space, &steady);
+    }
+    return out;
+  };
+  const auto open = [&] { return std::all_of(nodes.begin(), nodes.end(), [](Node* node) { return node->context().diagnostics().held_spaces.empty(); }); };
+  const auto advertised = [&](const std::string& space) {
+    return std::all_of(nodes.begin(), nodes.end(), [&](Node* node) {
+      const auto roster = node->context().nodes().active();
+      return std::count_if(roster.begin(), roster.end(), [&](const membership::NodeRecord& record) { return record.adverts.contains(space); }) == 2;
+    });
+  };
+  // Each node's registers change a name of their own.
+  const auto put = [&](agree::Registers& registers, uint8_t name) {
+    return told_within([&](auto done) {
+      registers.change(
+          agree::Name{name}, [](std::optional<agree::Bytes>) { return agree::Changed{{agree::Bytes{'v'}}, {}}; }, 10s, pair.io.context.get_executor(),
+          std::move(done));
+    });
+  };
+  auto before = serve("before");
+  ASSERT_FALSE(open());
+
+  auto told = std::make_shared<std::promise<agree::Founded>>();
+  auto answer = told->get_future();
+  pair.a->context().founding().found({}, 10s, pair.io.context.get_executor(), [told](agree::Founded founded) { told->set_value(std::move(founded)); });
+  ASSERT_EQ(answer.wait_for(20s), std::future_status::ready);
+  const auto founded = answer.get();
+  ASSERT_TRUE(founded.founded) << founded.why;
+  ASSERT_TRUE(founded.record);
+  EXPECT_EQ(founded.record->set.size(), 2u);
+
+  auto after = serve("after");
+  ASSERT_TRUE(eventually([&] { return open() && advertised("before") && advertised("after"); }, 30s))
+      << "a: " << pair.a->context().diagnostics().roster_why << "; b: " << pair.b->context().diagnostics().roster_why;
+  for (auto* registers : {&before, &after})
+    for (size_t i = 0; i < nodes.size(); ++i) {
+      const auto written = put((*registers)[i], static_cast<uint8_t>('a' + i));
+      EXPECT_TRUE(written.committed) << (registers == &before ? "before" : "after") << ", through node " << i << ": " << written.why;
+    }
 }
 
 // A state directory restored from before a space was named (0.16.0, part 1): its record's sequence is lower than the
