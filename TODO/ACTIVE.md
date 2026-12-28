@@ -140,10 +140,9 @@ everything below.
   for foreground, whose reserve idle buffers already keep out of. A holder that gives back on another executor: that reserve is refused as
   `full`, the next gets in. Red tests first, each class and owner.
   STATE, `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written. The first seven tests SEEN RED on the old code (7 of 74); green
-  168 of 168, then 163 of 163 of the narrower set with five more; clang 0 before those five; check 0 and tidy 0 with them (06:35Z). Break rounds
-  running (build/ledger-breaks.log, 23 of 28 at 09:10Z). `l_waitnever` hung a test where it should fail it: three tests waited with no end that a broken rule
-  leaves; each now ends in 5 s and checks the reason (committed 08:35Z, not yet run). LEFT: the rounds read (rounds-check.py), `l_green` and `l_waitnever` again,
-  develop merged in, clang, check and tidy, the whole suite, one squash after the fence.
+  168 of 168, then 163 of 163 of the narrower set with five more; clang 0 before those five; check 0 and tidy 0 with them (06:35Z). Every break
+  round red as meant (ledger-breaks.log, ledger-breaks2.log), those that hung now fail in seconds. LEFT: develop merged in, clang, check and
+  tidy again, the whole suite, one squash after the fence.
   ADDED while writing it, with its reason: `try_acquire_under_lock()`, which has only a buffer pool's idle memory shed. Dannan's sessions and
   its request scheduler ask under their own locks, and a program can put its own shed callback on a node's ledger (`Node::memory()`); one
   that takes a lock whose holder is sending on that session would have stopped both for good. The hazard would have been this piece's own.
@@ -169,33 +168,33 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
-- **A third clock fault, found by the hunt (2026-12-28), open:** the suite in the hosted order under ASan on a Pi aborted in
-  `Node.NodesJoinWhileAdvertsChangeAndNothingIsShared` (`TimeWait::poll()`, time_wait.cpp:59, on a time source already gone): the
-  test's ports are declared after its io, so they die while the io's threads still run. The test keeps to what node.h says
-  ("Everything `ports` names must outlive the node"), and that is too weak: a wait may be reading the clock on an io thread as it is
-  cancelled, and a wait whose pointer was dropped may still be armed. OWED: which wait outlives a stopped node; the contract
-  in node.h and the guide put right (the ports outlive the io's last handler too); the tests of the same order (node_test.cpp 458,
-  591, 848, 3219; node_operator_test.cpp 164 to check); LDC told, for the hosts' relay list. It lands with the clock mend.
-- **Runs under way (2026-12-28), logs under build/:** the hunt again without that test (`accept-hunt.log`); the goodbye's breaks and
-  wiring breaks (`goodbye-breaks.log`); the clock mend's ASan run with the pause on (`mover-green.log`) and its clang build
-  (`mover-clang.log`); the three ledger rounds that hung, again (`ledger-breaks2.log`; every other round was red as meant).
+- **A third clock fault, found by the hunt (2026-12-28): mend WRITTEN on `feature/mover-ends-first`, NOT YET PROVEN** (Decisions, "how long
+  the ports live"). The suite in the hosted order under ASan on a Pi aborted twice in `TimeWait::poll()` (time_wait.cpp:59), the clock already gone:
+  in `Node.NodesJoinWhileAdvertsChangeAndNothingIsShared` and `Node.ARestartOnASharedIoContextLeavesNothingBehind`, whose ports were declared after
+  the io. Both, and a third test of that order (the seeded identities, node_test.cpp), now declare them first; the words are put right in
+  node.h, time_wait.h, docs/guide/nodes.md, docs/upgrading.md and the changelog. The programs, the bench and the examples were read: they
+  join the io's threads first. OWED: the three tests under ASan with a pause in `poll()` between its `_over` check and `now()`, red with the old
+  order (build/wt-hunt) and green with the new. It lands with the clock mend. The coordinating session is told, for the hosts' relay list.
+- **Runs under way (2026-12-28), logs under build/:** the hunt's third run, whole suite with the mended tests (`accept-hunt.log`, build/wt-accept; the
+  two headers there are held at their old text for that run only, so nothing is rebuilt for a comment); the clock mend's ASan run with the
+  pause in `fire()` (`mover-green.log`); its clang build (`mover-clang.log`); clang over the goodbye with the clock mend merged in (`goodbye-clang.log`).
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
   later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
   in none of the 117 that passed): `Membership::observe()` lets an owner's direct copy replace a held one stamped ahead of this wall; a change is
   stamped a millisecond ahead, and a handshake's older copy is offered as its session opens and again at each ping answered
   (`ClientOptions::alive`). The guide allows this "until the next exchange"; a stopped node has none.
-  MEND WRITTEN in build/wt-stamp (committed there, local), NOT YET PROVEN (Decisions, 2026-12-28, "the owner's last word"): `Membership::observe()` takes when the
+  MEND in build/wt-stamp (committed there, local), its rule PROVEN (Decisions, 2026-12-28, "the owner's last word"): `Membership::observe()` takes when the
   connection was begun, `net::Established::began` carries it, the guide, header comments and changelog say it. Six `LastWord.*` tests; break rounds
   are build/goodbye-breaks.sh (the old rule and each part of the new one; build/goodbye-breaks.log).
-  Tests that the server and the client set `began`, and that a stop's log names a peer that did not hear it leave, are written and committed there,
-  not yet built (build/goodbye-wiring.sh runs them green and broken).
-  STILL TO DO: those runs; clang, check, tidy, whole suite; one squash, before wire 5.
+  Named tests 151 of 151; the old rule fails 5 of the 6; each other break red as meant. The server's, the client's and the log's own tests: 11 of 11,
+  each red with its part out (build/goodbye-wiring.sh). develop and the clock mend are merged in.
+  STILL TO DO: clang read; check, tidy, whole suite; one squash, after the clock mend and before wire 5.
   KNOWN BOUND of the rule: a hello made before the goodbye but whose connection this node takes after hearing it is counted as later. It needs the
   goodbye still ahead of this wall when that handshake ends.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.
   SEEN RED on the old code: 7 of 35, each on the version. Merged with develop's mend and pushed; on that: check 0, tidy 0; the whole suite as above;
-  clang RUNNING (build/wire5-clang2.log). LEFT: clang read; the goodbye's mend merged in and the whole suite green; the hosted run
+  clang whole build 0. LEFT: the goodbye's mend merged in and the whole suite green; the hosted run
   of 281f2153 green; one squash onto develop, its run followed, counts to the coordinating session, the record.
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
   (520 of 520 named tests, every break round red as meant, 2026-12-28). Step 2 as landed is merged in
@@ -1798,6 +1797,10 @@ once they are on apt.
 
 ## Decisions
 
+- **How long the ports live (2026-12-28, this session's; open to the coordinating session's objection).** What `dannan::Ports` names, and the source
+  of a `contract::TimeWait`, outlives the io context's threads, not the node or the wait alone. Reason: `cancel()` waits on nothing, so a wait
+  may be reading the clock on an io thread as its owner goes, and some waits (a push's bound for each peer) are let run out. Not chosen: a stop that
+  waits for every wait's last look, which would make `cancel()` block, or hang on an io that has stopped.
 - **The owner's last word (2026-12-28, this session's; refines "The owner's record" of 2026-12-25; open to the coordinating session's objection).** A
   direct copy of a node's record is outdated when its session began no later than the owner's last direct word was heard AND the owner's own stamp on
   it, before any clamp, is older than that word's. An outdated copy proves the node alive and changes nothing else. Every other copy keeps the rule as
