@@ -99,8 +99,10 @@ everything below.
   ADDED while writing it, with its reason: `try_acquire_under_lock()`, which has only a buffer pool's idle memory shed. Dannan's sessions and
   its request scheduler ask under their own locks, and a program can put its own shed callback on a node's ledger (`Node::memory()`); one
   that takes a lock whose holder is sending on that session would have stopped both for good. The hazard would have been this piece's own.
-  `Budget::reserve()` and `try_acquire()` shed everything, and are called under no lock a shed callback takes. ASKED of Dagda: whether it
-  names `gave_up`, implements `Budget`, or calls `reserve()` under such a lock.
+  `Budget::reserve()` and `try_acquire()` shed everything, and are called under no lock a shed callback takes. Dagda ANSWERED
+  (2026-12-28, by reading its code): it holds no shed callback and implements no `Budget`, so neither change touches it; it names
+  `Outcome::gave_up` in two places and moves to the three outcomes with its pin. OWED to it: the name of the develop commit that removes
+  `gave_up`, when this lands. No alias is kept.
 - **Idle transfer buffers and the forge's 300 s reads (2026-12-27):** in 0.14.2 the pool's idle buffers are ordinary speculative bytes, bound 256 MiB,
   so on a node whose speculative share is 64 MiB they keep a 16 MiB read out until its deadline. By the code and Dagda's sizes; not reproduced, and
   the holder not read on the node. ALREADY MENDED on develop (d1c79a57): shed for a waiter of any class. Left, with the ledger's mend: a case with
