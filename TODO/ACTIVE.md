@@ -53,8 +53,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   WHY NO TEST SAW IT: every node test that serves a space configures its genesis set; and `SimNodes` writes a node's id with no served-spaces record beside it, so
   the gate takes it for an id older than the record and opens at once. No simulation has tested the gate.
   ROUNDS (2026-12-28, build/regs-rounds.log): on the old registers 3 of 13 fail, the three new tests. On the mended code 455 pass and TWO STILL FAIL, so it does NOT land yet:
-  `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt` (an exception, 17 ms) and `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart` (sim_founding_test.cpp 189
-  and 190); cause not known, output in build/regs-green-tests.log. The clang build is running.
+  (1) `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt`: a REAL fault. `Registers::Shared::run()` hands an empty set (not yet founded) on to a call that throws "a replica set
+  has at least one node" at the host; mend: `run()` answers with `unserved(slot)`, as a forwarded operation already does, and every other use of `serving()` in registers.cpp
+  (lines 404, 517, 599, 653, 1024, 1171) is read for the same.
+  (2) `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart`: a scheduled node (`NodeConfig::schedule`, simulations) never starts its served-spaces gate, founding
+  or roster driver: `Node::start()` returns at `schedule_loops()` (node.cpp 1250 to 1254) before `_gate->start()` (1276). So no simulation has ever run a real gate. The scheduled
+  path should start them as the threaded one does; each simulation that then turns red is looked at.
+  The clang build is running; it is run again after these mends.
   MEND, WRITTEN (build/wt-regs, feature/registers-genesis, local; Decisions): the registers ask the agreement's core for the genesis set at each use. Tests:
   `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt` (a real node) and `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart` (three simulated nodes,
   real gates). The first round (17:15Z) compiled neither: `Names::judge()` still read the removed copy (a page with no record counts as the genesis set, version 0). Mended;
@@ -75,6 +80,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   1. `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`: THE SIMULATOR'S GAP, not the mend's. A real session notes each part it writes (`Session::write_next()`);
      the simulated transport noted a request only once it had arrived whole. It now notes the bytes as they leave, when a link has a speed.
   2. The second of two, and the acceptor slow to keep: the look-through every member of an even set makes once at its start was still to come. The tests now begin after it.
+     SECOND RUN of the mended code (2026-12-28, build/accept-green2.log, build/accept-green2-tests.log): 25 pass, 7 `AcceptLives` tests FAIL. The accept still ends early at its
+     sender (none waiting 4.5 s into a 5 s deadline) and the slot is looked through while it should be on its way, so the start's look-through was NOT the whole cause given before.
+     The finished-move tests' own set-up fails: "the sender is not in the replica set named". Causes being looked for; none is known yet.
      A FINDING from this, to mend here (ruled by the coordinating session: no doubled large sends side by side): a debt's note is made only when a round ends, so while a value is
      leaving, a pass at its sender, or at the member it is going to, sends or fetches it a second time. Tests written, their red run under way (build/leaving-red.log); the rule is in
      build/lives-leaving-code.py, NOT YET APPLIED (run once from wt-lives, when that run has synced; then clang-format). LEFT by it: a write begun at the other member after its page
