@@ -65,11 +65,22 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   is on the relay list below.
   AFTER IT: `SimNodes` writes the served-spaces record as a new node's first start does, for every simulation, and what that turns up is read.
 - **The silent second member (feature/accept-lives, build/wt-lives, local):** the mend, its docs and its tests are written: ten `AcceptLives.*` in the simulator, one over
-  real nodes (`Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`), one of `Progress::counted_under()`. RED on the unmended code (build/accept-red.log): 5 of the 7
-  tests it can hold. The two that pass there (`APrepareGivenUpForItsRoundCostsOnlyThatRound`, `OneNeverSentByItsDeadlineIsOwedAndBrought`) are proven by break rounds or not at all. The mended build ended at three tests' own call functions, which returned nothing
-  where `Agreement::Call` now returns a `contract::Cancel` (seven places in agree_registers_test.cpp and sim_agreement_test.cpp, found in two rounds); a host that makes its own `Agreement` meets
-  the same (docs/upgrading.md says so). Mended, and the build is under way (build/accept-green.log). LEFT: its result, all green; a break round for each rule (build/lives-breaks.sh, its nine edits checked against the code);
-  clang, check and tidy, whole suite, one squash, one report (with prepares and fetches) to the coordinating session.
+  real nodes (`Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`), one of `Progress::counted_under()`. A host that makes its own `Agreement` returns a
+  `contract::Cancel` from its call function (docs/upgrading.md says so). RED on the unmended code (build/accept-red.log): 5 of the 7 tests it can hold, to be looked at
+  again, since some of the 5 fail on the mended code too.
+  THE MENDED CODE (2026-12-28, build 0; build/accept-green.log): 405 passed, NINE FAILED. The causes below are guesses from reading, to be proved before any edit:
+  1. `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`: a value taking 6 s a link is not committed in 10 s. Likely a real fault of the mend: the quiet wait sees no movement
+     (an accept now passes no silence limit, and progress may be noted only where one is set), so a retry takes the moving accept back and sends it whole again.
+  2. `AcceptLives.OneStillAtItsSenderAfterItsRoundReachesTheSecondOfTwoAndSettlesWhatWasOwed` and `OneItsAcceptorIsSlowToKeepIsNotTakenForLost`: a names page is asked, and in the
+     first the value crosses twice; perhaps the check each member makes at its start, not the debt.
+  3. `OneNeverSentByItsDeadlineIsOwedAndBrought`: one call still waits unsent; perhaps the owed pass's own accept, held by the test's filter.
+  4. `ANewerOneTakesTheOlderOnesPlace`: the change ended within 4 s with neither accept away; its reason is not printed yet.
+  5. `OneArrivingAfterALaterChangeAltersNothing`: the late accept never arrived; who ended the call is not known.
+  6. `AFinishedMovesStillAtItsSenderSettlesWhatTheMoveOwed` and `AFinishedMovesNeverSentIsOwedAndBrought`: the set-up's unfinished move never shows at the first member.
+  7. `DecidingHalf.TheSecondOfTwoIsSentAgainAnAcceptThatWasLost` (not new): an accept lost with no word is brought only after the change's own deadline (5 s, when the
+     test looks). It follows from the accepted rule, but the test is not loosened before the coordinating session is told.
+  LEFT: those; the changed tests' red again; a break round for each rule (build/lives-breaks.sh, none run); clang, check and tidy, whole suite, one squash, one report (with
+  prepares and fetches) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
   replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
