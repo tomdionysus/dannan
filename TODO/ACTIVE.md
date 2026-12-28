@@ -52,14 +52,26 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   founded"), and the served gate never opens. A host's own `Registers` made before the founding are the same.
   WHY NO TEST SAW IT: every node test that serves a space configures its genesis set; and `SimNodes` writes a node's id with no served-spaces record beside it, so
   the gate takes it for an id older than the record and opens at once. No simulation has tested the gate.
-  MEND (build/wt-regs, feature/registers-genesis; Decisions): the registers ask the agreement's core for the genesis set at each use. LEFT: the code; red first, one node
-  founded live whose served space and own registers then work, and three simulated nodes with the record a new node has; gates; one squash.
+  MEND, WRITTEN (build/wt-regs, feature/registers-genesis, local; Decisions): the registers ask the agreement's core for the genesis set at each use. Tests:
+  `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt` (a real node) and `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart` (three simulated nodes,
+  real gates). Under way: both on registers that keep a copy (red expected), then on the mend with their neighbours (build/regs-rounds.log).
+  THE SAME PATTERN ELSEWHERE (the coordinating session's ask), read 2026-12-28 in agree, placement, cluster, membership and node.cpp: none found. Runs, transactions,
+  pagers and sweeps take the set as each begins; admission copies the slot count alone, which is fixed; the roster keeper holds the node's registers; the founded-table
+  advert is set again at adoption; the served gate holds no set. LEFT: the runs; two or more REAL nodes founded live, then served, with no restart (the coordinating
+  session's ask; the node test is one node); clang, check and tidy, whole suite, one squash. The workaround for older hosts (restart each node once after the founding)
+  is on the relay list below.
   AFTER IT: `SimNodes` writes the served-spaces record as a new node's first start does, for every simulation, and what that turns up is read.
 - **The silent second member (feature/accept-lives, build/wt-lives):** the mend, its docs and ten tests are written: eight in the simulator, one over
-  real nodes, one of `Progress::counted_under()`. The eight's red run on the unmended code and the mended build's first run are both under way
+  real nodes, one of `Progress::counted_under()`. The eight's red run (its first build ran out of time; resumed) and the mended build's first run are both under way
   (build/accept-red.log, build/accept-green.log). The first copy of the test over real nodes ends wrongly (a stall released is a failed call, not a
-  delivered one); corrected on the branch after that build began. LEFT: a test of a finished transfer's accepts (the code's `leave_transfer()`), all green,
+  delivered one); corrected on the branch after that build began. The two tests of a finished transfer's accepts (`leave_transfer()`) are written, not yet compiled. LEFT: all green,
   a break round for each rule, clang, check and tidy, whole suite, one squash, one report (with prepares and fetches) to the coordinating session.
+- **RELAY LIST for the hosts at 0.16.0 (given to the coordinating session with the release):** `Ports::boot_time`, a new last member with no default (the fence);
+  `cluster::Reason::settings_unfit` (the fence); wire version 5; the memory ledger's refusal reason and counters, `Outcome::gave_up` split, `try_acquire()` and `reserve()`
+  shedding on the caller's thread, `try_acquire_under_lock()` (the ledger's piece); `Agreement::owed_slots()`; `Membership::observe()`'s third parameter and
+  `Established::began`; how long the ports must live; `Agreement::Call` returning a `contract::Cancel`, `silence` zero meaning none (the silent member); with two
+  nodes, a decided write may be on one disk (docs/upgrading.md); and, for a host pinned to a develop commit before the registers' genesis mend: restart every node
+  once after founding a running cluster.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
