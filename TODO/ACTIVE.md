@@ -45,12 +45,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 5bac3f8a** (the registers' genesis set, COMPLETED.md): hosted run 52370727055 is **RED in tsan (x86-64)**; coverage and both asan jobs still ran at 20:10Z.
+- **develop's code head is 5bac3f8a** (the registers' genesis set, COMPLETED.md): hosted run 52370727055 ended **RED in tsan (x86-64) and both asan jobs**, all three
+  at the same test and the same freed read; every other job green. Each stopped there, so the tests after it ran under no sanitizer: the mend's run is read to its end for them.
 - **IN HAND, AHEAD OF THE SILENT MEMBER: develop back to green (`feature/sim-dial-end`, build/wt-dial, local).** Heap-use-after-free in
   `SimFounding.ANodeDownAtTheActOrJoiningAfterTheFounderLeftAdopts`. The simulator's fault, not the product's: `SimTransport::place()` (test/fixtures/sim/nodes.h) alone told a dial "connect
   timed out" without asking whether the calling node still stood, so a node stopped with a dial waiting was called after its end. Older than the founding mend, whose changed schedule reached it.
-  Written, not built: the check, and `SimNodes.ADialWaitingWhenItsNodeStopsIsNeverTold` (red without the check on a plain build). To do: red, green, the whole Sim filter under ASan and TSan, clang,
-  check and tidy, suite, one squash, follow its run.
+  Committed on the branch: the check, and `SimNodes.ADialWaitingWhenItsNodeStopsIsNeverTold`. Plain build: red without the check (its own expectation), green with it, `Sim*` 143 of 143. RUNNING since 20:51Z:
+  the Sim filter under ASan (build/dial-asan.log). QUEUED: clang, then check and tidy (build/dial-clang.log, dial-ci.log). To do after them: the Sim filter under TSan, the whole suite, one squash, follow its run.
 - **LEFT by the founding mend, after the silent member's landing or beside it:** (1) read for every place an empty or unserved set reaches a function that throws on the host's thread, and list them
   (the coordinating session's ask, on accepting the landing). BEGUN 2026-12-28; notes in build/empty-sets-read.md. **One hole found by reading, no test yet:** `Agreement::txn_finish()` on
   a node with no genesis set, where `serving` answers no node for the record's slot and that slot is not the one met: `Finishing::set_of` gives the empty set, `Stepping::ask()` has no member
