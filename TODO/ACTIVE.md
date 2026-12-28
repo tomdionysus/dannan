@@ -65,7 +65,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      Read on the way: `Attempt::on_accept` answers a "send it whole" after the commit only for a transfer, so a plain write's is dropped too.
      Cause 1's proof under the thread sanitizer (2026-12-28 06:50Z): `ClusterStep*` 15 of 15, build 0; the longer search 15 s, where it was 211 to 344 s
      without a sanitizer.
-     THE MEND, proposed to the coordinating session (06:28Z, no answer yet), WRITTEN in build/wt-orders with six more tests and build/owed-breaks.sh, first build running: a write committed by
+     THE MEND, proposed to the coordinating session (06:28Z, no answer yet), WRITTEN in build/wt-orders and GREEN (07:12Z): `DecidingHalf.*` 19 of 19 (three of them red before it), whole suite 3778 of 3778, build 0, docs 0: a write committed by
      exactly half of an even set is OWED to the set until more than half hold it.
      (i) An answer after the commit is counted, and a "send it whole" among them is answered (`Run::answered_late`, `Attempt::on_accept`).
      (ii) When every answer is in and still only half hold it, its slot goes in the space's book (`Owed`: slots only, no value, bounded by the slot
@@ -76,8 +76,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      be the proposer and its list is lost with its process; to tell the coordinating session). (iv) New call `Agreement::owed_slots(space)`.
      Why not resend from the run: it would hold values for a dead member up to the deadline, and nothing would bring them over after it.
      Known limit: a proposer that serves no such space itself keeps no book; the members' check at their next start covers it.
-     NEXT: `DecidingHalf.*` on a Pi (`TREE=wt-wire5` from build/wt-orders), then tests for each part (a late "send it whole", a member away past the deadline,
-     a restart, four members, the second as proposer, a removed name), break rounds, docs/upgrading.md and the changelog, clang, check and tidy, whole suite.
+     RUNNING (07:13Z): the seven break rounds (build/owed-breaks.log; the first two red as meant), clang (build/owed-clang.log), check and tidy
+     (build/owed-ci-steps.log), the hunt for why the hosted accept was lost (build/hunt-asan.log).
+     NEXT: these read, one squash onto develop, push, its hosted run followed to green; cause, mend and run to the coordinating session.
+     Known limit too: a second of two that proposed, whose own acceptor refused, and that stopped before it was settled, has no record of that slot
+     to look at; the first's next start finds it.
      Settled by reading, for the writing of it: `Run::accepted()` drops every answer after the finish, so (i) must act there and in `Attempt::on_accept`;
      a whole-value identity change always sends its accepts to every member (only a value-less change may end as read only), so it does write to one behind;
      it too commits by the first alone, so the task compares again after each round and never trusts the commit. `Agreement::seed()` cannot carry the
