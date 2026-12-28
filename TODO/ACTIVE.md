@@ -54,20 +54,20 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   the gate takes it for an id older than the record and opens at once. No simulation has tested the gate.
   MEND (build/wt-regs, feature/registers-genesis, local; Decisions): the registers ask the agreement's core for the genesis set at each use.
   ROUNDS (2026-12-28, build/regs-rounds.log): on the old registers 3 of 13 fail, the three new tests. On the mended code 455 pass and TWO STILL FAIL, so it does not land yet. Both causes are
-  known, neither mend is written:
+  known, and both mends are WRITTEN and committed on the branch; their run is under way (build/regs-green2.log), every simulation in it:
   (1) `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt`: a REAL fault. `Registers::Shared::run()` hands an empty set (not yet founded) on to a call that throws "a replica set
-  has at least one node" at the host. It should answer with `unserved(slot)`, posted to the caller's executor. The other uses of `serving()` are read: a forwarded operation and a
-  forwarded names page answer already; `Together::begin()` (a transaction) names the exception's text as a missing stamp, and `FoundingOn::step()` hands an empty set to `transfer()`: both
-  to be mended and tested too.
+  has at least one node" at the host. It now answers with `unserved(slot)`, posted to the caller's executor. The other uses of `serving()` are read: a forwarded operation and a
+  forwarded names page answer already; `Together::begin()` (a transaction) named the exception's text as a missing stamp, and `FoundingOn::step()` handed an empty set to `transfer()`: both
+  answer alike now. Test `Registers.EveryCallWhereNoNodeServesTheSlotSaysSoOnTheCallersExecutor`; its three break rounds are build/regs-unfounded-breaks.sh, not run.
   (2) `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart`: a scheduled node (`NodeConfig::schedule`, simulations) never starts its served-spaces gate, founding
   or roster driver: `Node::start()` returns at `schedule_loops()` (node.cpp 1250 to 1254) before `_gate->start()` (1276). So no simulation has ever run a real gate. The scheduled
-  path should start them as the threaded one does; each simulation that then turns red is looked at. To be told to the coordinating session with the counts.
+  path now starts them as the threaded one does (`Node::start_founded()`); each simulation that then turns red is looked at. To be told to the coordinating session with the counts.
   The clang build of the code before these mends is running (build/regs-clang.log); it is run again after them.
   THE SAME PATTERN ELSEWHERE (the coordinating session's ask), read 2026-12-28 in agree, placement, cluster, membership and node.cpp: none found. Runs, transactions,
   pagers and sweeps take the set as each begins; admission copies the slot count alone, which is fixed; the roster keeper holds the node's registers; the founded-table
   advert is set again at adoption; the served gate holds no set. No copied roster either: paths, routes and the fanout ask through functions, the keeper reads per
   call, the watchers' last-told roster is a comparison. WRITTEN, in that run: `Node.TwoNodesFoundedLiveServeTheirSpacesWithNoRestart`, two real nodes, a space
-  served before the founding and one after (green). LEFT: the two mends, their run; clang, check and tidy, whole suite, one squash. The workaround for older hosts (restart each node once after the founding)
+  served before the founding and one after (green). LEFT: that run, the break rounds; clang, check and tidy, whole suite, one squash. The workaround for older hosts (restart each node once after the founding)
   is on the relay list below.
   AFTER IT: `SimNodes` writes the served-spaces record as a new node's first start does, for every simulation, and what that turns up is read.
 - **The silent second member (feature/accept-lives, build/wt-lives, local):** the mend, its docs and its tests are written: ten `AcceptLives.*` in the simulator, one over
