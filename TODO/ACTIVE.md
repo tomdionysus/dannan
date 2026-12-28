@@ -52,6 +52,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   founded"), and the served gate never opens. A host's own `Registers` made before the founding are the same.
   WHY NO TEST SAW IT: every node test that serves a space configures its genesis set; and `SimNodes` writes a node's id with no served-spaces record beside it, so
   the gate takes it for an id older than the record and opens at once. No simulation has tested the gate.
+  RED SHOWN on the old registers (2026-12-28, build/regs-rounds.log): 3 of 13 fail, the three new tests; the green round and the clang build are running.
   MEND, WRITTEN (build/wt-regs, feature/registers-genesis, local; Decisions): the registers ask the agreement's core for the genesis set at each use. Tests:
   `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt` (a real node) and `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart` (three simulated nodes,
   real gates). The first round (17:15Z) compiled neither: `Names::judge()` still read the removed copy (a page with no record counts as the genesis set, version 0). Mended;
@@ -72,13 +73,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   1. `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`: THE SIMULATOR'S GAP, not the mend's. A real session notes each part it writes (`Session::write_next()`);
      the simulated transport noted a request only once it had arrived whole. It now notes the bytes as they leave, when a link has a speed.
   2. The second of two, and the acceptor slow to keep: the look-through every member of an even set makes once at its start was still to come. The tests now begin after it.
-     LEFT OPEN by this: a pass already under way when a write is made may send that write's value a second time, since the debt's note is made only at the round.
-     Harmless, one value, at a start or on a slot already owed; look whether the pass should check for accepts on their way before each name (`Owing::bring()`).
+     A FINDING from this, to mend here (ruled by the coordinating session: no doubled large sends side by side): a pass already under way when a write is made may
+     send that write's value a second time, as the debt's note is made only at the round. The pass is to check the slot before it sends (`Owing::bring()`), red test first.
   3. The accept never sent: what waited was the owed pass's own accept, caught by the test's filter. The test now shows the first never arrived.
   4. `ANewerOneTakesTheOlderOnesPlace` and 5. `OneArrivingAfterALaterChangeAltersNothing`: NOT KNOWN; the tests now print the reason and where the call ended.
   6. The two of a finished move: the set-up held all of the mover's calls, so perhaps its move never got to the accept; now only its accepts are held, and its reason is printed.
   7. `DecidingHalf.TheSecondOfTwoIsSentAgainAnAcceptThatWasLost` (not new): an accept lost with no word may still arrive until the change's deadline (5 s), so it is sent again
-     only then. No session loses one with no word. The test now asks for the debt before the deadline and the value after it; TO BE TOLD to the coordinating session before landing.
+     only then. No session loses one with no word. ACCEPTED by the coordinating session, with: both times taken from the deadline's constant, a line saying why the time moved, and a
+     new case where the session breaks (the calls end at once, and the debt is brought without waiting for the deadline).
   LEFT: those; the changed tests' red again; a break round for each rule (build/lives-breaks.sh, none run); clang, check and tidy, whole suite, one squash, one report (with
   prepares and fetches) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
