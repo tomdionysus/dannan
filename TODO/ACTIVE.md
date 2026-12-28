@@ -85,7 +85,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   5. A real fault, ruled to be mended here (no doubled large sends side by side): a pass sent or fetched a value whose accept was still leaving. A names page now tells which names are on
      their way, and a pass leaves those to a later one (Decisions). LEFT by it: a write begun at the other member after its page was read, on a name already behind, may still be doubled.
   THIRD ROUND, on d22eaf52 (build/accept-green3.log and -tests.log, 2026-12-28 18:22Z): build 0, 416 passed, FIVE FAILED. The two unexplained reds, and the resent accept, pass: their cause
-  is confirmed (the test's `run_for()`). The five, by reading; no mend is written yet:
+  is confirmed (the test's `run_for()`). The five, by reading. The tests
+  are corrected and the red tests for (i) and (ii) written (`AFinishedMovesNamesAreToldAsOnTheirWay`, `AValueAFinishedMoveIsBringingIsNotSentBesideIt`); neither fault is mended yet, and they run first without it (build/move-red.log):
   a. `ALookThroughTheSlotAtItsSender...`, `...AtItsAcceptor...`: the test's. A start looks through only the slots its store holds, and the store held none. Another name of slot 0 is to be
      written, and settled, before the restart (waiting off till then).
   b. `OneNeverSentByItsDeadlineIsOwedAndBrought` (2 accepts, 1 expected): the test counts messages. A proposer takes a member it has not heard from to hold the value and sends the ballot only;
