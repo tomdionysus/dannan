@@ -46,13 +46,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **DEVELOP IS RED at 281f2153 too (hosted run 52262970419), for ANOTHER fault: a test clock that outlives its io context. NOTHING LANDS BUT ITS MEND.**
-  asan (arm64): heap-use-after-free in `LevelZero.AnEndHeldByItsWindowClosesWhenItsSessionDoesAtTheFarEnd`. asan and tsan (x86-64) were still going
-  at 10:01Z, every other job green. Cause: `MovedTime` (reach_paths_test.cpp:825) is made before the cluster, so its thread still moves time while the
+  asan (arm64): heap-use-after-free in `LevelZero.AnEndHeldByItsWindowClosesWhenItsSessionDoesAtTheFarEnd`. The run ENDED red: asan (x86-64) failed too, for the older fault
+  (the 64 MiB test, the next bullet); the other 14 jobs are green. Cause: `MovedTime` (reach_paths_test.cpp:825) is made before the cluster, so its thread still moves time while the
   cluster's io context is destroyed, and a wait caught in `TimeWait::fire()` posts to a freed context. The order is the fixture's; three users
   (lines 1803, 1844, 1876).
   SEEN RED on the unmended code under ASan with a 300 ms pause put in `fire()` before its post (build/mover-delay.py on, scratch, NEVER committed;
   build/mover-red.log): the same fault at the same line.
-  MEND WRITTEN on `feature/mover-ends-first` (build/wt-mover, local work in progress), NOT YET PROVEN: the moved clock is a member of `Cluster`, after
+  MEND WRITTEN on `feature/mover-ends-first` (build/wt-mover, local work in progress), PROVEN in the release build (2026-12-28: 8 of 8, and its test red with the members swapped); the ASan run with the pause on is still owed: the moved clock is a member of `Cluster`, after
   the io context and before the nodes (its last constructor flag), so its thread has ended before the context goes; a clock given by pointer stays as
   it was. Its test, `LevelZero.TheMovedTimeEndsBeforeTheContextItsWaitsPostTo`, must fail on every run with the two members swapped
   (build/mover-prove.sh does both; build/mover-prove.log).
@@ -82,7 +82,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      The hosted log prints neither that nor a refusal, so it settles nothing. The mend covers an accept lost, refused or asked for whole alike.
      The whole build with clang: 0 (07:52Z), before that test's correction.
      On the final code: whole suite 3778 of 3778, build 0, docs 0; clang 0; check 0, tidy 0; under ASan both causes' tests 35 of 35, the longer search 27 s.
-  LANDED as 281f2153 (09:08Z). RUNNING: its hosted run 52262970419. Nothing else lands until it is green; then this bullet goes to COMPLETED.md.
+  LANDED as 281f2153 (09:08Z). ITS HOSTED RUN 52262970419: cause 1 is cured (the search passes everywhere); CAUSE 2 IS NOT. The 64 MiB test failed
+  again on asan (x86-64) only, and neither the 8 MiB value nor the 64 MiB one reached B in 40 s, so the owed book did not bring them
+  either: something refuses each time, it is not one lost accept. The mend stays (it is right for a lost accept) but it is not this red's mend.
+  Not yet known: what refuses. The Pi hunts ran the test alone; the hosted job runs it after some 2,500 others in one process.
   Last green: f3f1c866 (hosted run 52171261270, 16 of 16).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
@@ -168,11 +171,12 @@ everything below.
   in none of the 117 that passed): `Membership::observe()` lets an owner's direct copy replace a held one stamped ahead of this wall; a change is
   stamped a millisecond ahead, and a handshake's older copy is offered as its session opens and again at each ping answered
   (`ClientOptions::alive`). The guide allows this "until the next exchange"; a stopped node has none.
-  MEND WRITTEN in build/wt-stamp, uncommitted, NOT YET PROVEN (Decisions, 2026-12-28, "the owner's last word"): `Membership::observe()` takes when the
+  MEND WRITTEN in build/wt-stamp (committed there, local), NOT YET PROVEN (Decisions, 2026-12-28, "the owner's last word"): `Membership::observe()` takes when the
   connection was begun, `net::Established::began` carries it, the guide, header comments and changelog say it. Six `LastWord.*` tests; break rounds
   are build/goodbye-breaks.sh (the old rule and each part of the new one; build/goodbye-breaks.log).
-  STILL TO DO: tests that the server and the client set `began`, and that a stop's log names a peer that did not hear it leave (drafted in
-  build/goodbye-tests.py, not applied); clang, check, tidy, whole suite; one squash, before wire 5.
+  Tests that the server and the client set `began`, and that a stop's log names a peer that did not hear it leave, are written and committed there,
+  not yet built (build/goodbye-wiring.sh runs them green and broken).
+  STILL TO DO: those runs; clang, check, tidy, whole suite; one squash, before wire 5.
   KNOWN BOUND of the rule: a hello made before the goodbye but whose connection this node takes after hearing it is counted as later. It needs the
   goodbye still ahead of this wall when that handshake ends.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.
