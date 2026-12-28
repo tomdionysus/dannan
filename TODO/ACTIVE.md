@@ -168,13 +168,6 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
-- **A third clock fault, found by the hunt (2026-12-28): mend WRITTEN on `feature/mover-ends-first`, NOT YET PROVEN** (Decisions, "how long
-  the ports live"). The suite in the hosted order under ASan on a Pi aborted twice in `TimeWait::poll()` (time_wait.cpp:59), the clock already gone:
-  in `Node.NodesJoinWhileAdvertsChangeAndNothingIsShared` and `Node.ARestartOnASharedIoContextLeavesNothingBehind`, whose ports were declared after
-  the io. Both, and a third test of that order (the seeded identities, node_test.cpp), now declare them first; the words are put right in
-  node.h, time_wait.h, docs/guide/nodes.md, docs/upgrading.md and the changelog. The programs, the bench and the examples were read: they
-  join the io's threads first. OWED: the three tests under ASan with a pause in `poll()` between its `_over` check and `now()`, red with the old
-  order (build/wt-hunt) and green with the new. It lands with the clock mend. The coordinating session is told, for the hosts' relay list.
 - **The 64 MiB red, cause STILL NOT KNOWN (2026-12-28 11:15Z).** The hunt's third run reached the test and it PASSED on a Pi under ASan in the hosted
   order (3,963 ms), with the first node the first of the two, as in both hosted failures; so the order of the ids is not the cause by itself.
   Both failures were on asan (x86-64). Ruled out by reading: a member with no record of the slot refusing the write (`admitted()`, caspaxos.cpp:76).
@@ -190,13 +183,13 @@ everything below.
   (`accept-clang.log`), check and tidy (`accept-tidy.log`). On the goodbye with the mends merged in: check and tidy (`goodbye-tidy.log`).
 - **Proven since:** the clock mend under ASan with the pause in `fire()`, 7 of 7, where the old code is red; clang whole build 0 for the clock mend and
   for the goodbye with both mends merged in.
-- **The third clock fault (a wait of a stopped node reads a clock already gone), PROVEN FOR ONE TEST OF THREE.** With a 300 ms pause in `TimeWait::poll()`,
-  `Node.WhoItIsIsDrawnFromItsSuitesEntropy` is red in the old order (ASan, stack-use-after-return, time_wait.cpp poll()) and green in the new. The
-  other two failed in BOTH orders without ASan: the pause slows every wait, so their nodes never meet. That is the hunt's fault and shows nothing.
-  NEXT: hold ONE look at the first node's clock only (scratch, build/wt-hunt, never committed): an atomic in time_wait.cpp names the clock, the
-  test arms it just before that node's stop, waits until a look is held, and it is held past the test's locals: about 3 s in the join test, longer
-  than the rest of the test in the restart test, whose first node stops long before the end. Red in the old order, then green in the new.
-- **Before the landing, still owed:** that proof for the two tests; the 64 MiB test's failure lines seen printed by a forced failure (on the suite's
+- **The third clock fault (a cancelled wait of a stopped node still looks at a clock already gone), mended on `feature/mover-ends-first` and in the
+  landing branch; PROVEN FOR TWO TESTS OF THREE** (Decisions, "how long the ports live"). Three tests declared their ports after the io and now
+  declare them first. Under ASan and UBSan, old order red and new order green: `Node.WhoItIsIsDrawnFromItsSuitesEntropy` (a 300 ms pause in
+  `poll()`), `Node.ARestartOnASharedIoContextLeavesNothingBehind` (one look at the first node's clock held 8 s; red at the call on the gone
+  clock). `Node.NodesJoinWhileAdvertsChangeAndNothingIsShared` passed in the old order: the stop waited for the look that was held. NEXT: hold
+  only a look whose wait is already cancelled (build/hold-proof.sh, build/poll-hold.py, build/wt-hunt; scratch, never committed).
+- **Before the landing, still owed:** that proof for the join test; the 64 MiB test's failure lines seen printed by a forced failure (on the suite's
   own built tree once it ends, `TREE=accept-gate` with named-on.sh, which also builds the newest lines); the four runs above read.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
