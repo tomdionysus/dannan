@@ -178,9 +178,11 @@ everything below.
 - **The 64 MiB red, cause STILL NOT KNOWN (2026-12-28 11:15Z).** The hunt's third run reached the test and it PASSED on a Pi under ASan in the hosted
   order (3,963 ms), with the first node the first of the two, as in both hosted failures; so the order of the ids is not the cause by itself.
   Both failures were on asan (x86-64). Ruled out by reading: a member with no record of the slot refusing the write (`admitted()`, caspaxos.cpp:76).
-  The test draws its ids at random and proves the owed path only when the first node's is the smaller: it is to fix them (`choose_first`).
-  NEXT: the test alone, repeated under ASan with its `standing` lines, on a Pi (build/repeat-on.sh; the built tree must be at its own path with
-  its `libdannan.so`); if it never fails there, what an x86-64 host does differently, then breaks that make each remaining refusal happen.
+  `Pair` already makes the first node the first of the two: so it was in all nine hosted jobs read of 281f2153 and 6d06b61b, and seven of them
+  passed, on both machines (release, deb, clang, coverage, TSan). Only asan (x86-64) fails; asan (arm64) has not reached the test.
+  NEXT: the clock mends and this test's `standing` lines land together (`feature/accept-arrives`), as develop needs the mends, and the hosted
+  job then names what refuses. It is still red until that is mended: nothing else lands. Beside it, the test alone, 300 times under ASan on a Pi
+  (`accept-repeat.log`, build/repeat-on.sh).
 - **Runs under way (2026-12-28), logs under build/:** the hunt's third run, near the end of the suite (`accept-hunt.log`, build/wt-accept, whose two headers
   are held at their old text for that run only); the clock mend's ASan run with the pause in `fire()` (`mover-green.log`); clang over the goodbye with
   the clock mend merged in (`goodbye-clang.log`). The clock mend's own clang whole build is 0. The proof of the third clock fault is ready
