@@ -168,30 +168,29 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
-- **The 64 MiB red, cause STILL NOT KNOWN (2026-12-28 11:15Z).** The hunt's third run reached the test and it PASSED on a Pi under ASan in the hosted
-  order (3,963 ms), with the first node the first of the two, as in both hosted failures; so the order of the ids is not the cause by itself.
-  Both failures were on asan (x86-64). Ruled out by reading: a member with no record of the slot refusing the write (`admitted()`, caspaxos.cpp:76).
-  `Pair` already makes the first node the first of the two: so it was in all nine hosted jobs read of 281f2153 and 6d06b61b, and seven of them
-  passed, on both machines (release, deb, clang, coverage, TSan). Only asan (x86-64) fails; asan (arm64) has not reached the test.
-  NEXT: the clock mends and this test's `standing` lines land together (`feature/accept-arrives`), as develop needs the mends, and the hosted
-  job then names what refuses. It is still red until that is mended: nothing else lands. In both failures A committed at once (about 0.2 s and
-  1 s) and B had neither value 20 s later. On failure the test now also says whether each sees the other advertise, whether the slot tables agree,
-  and the end of a change only B can answer; these lines are to be seen printed once, by a forced failure, before the landing.
-  The test alone, 300 times under ASan on a Pi: 300 passed (2.9 to 4.2 s), so it is not a fault of the test alone there.
-- **Runs under way (2026-12-28 11:50Z), logs under build/:** on `feature/accept-arrives`, the branch that lands (both clock mends, the 64 MiB test's
-  `standing` lines, develop merged in): the whole suite in release with docs (`accept-gate.log`, begun before the test's last lines), clang
-  (`accept-clang.log`), check and tidy (`accept-tidy.log`). On the goodbye with the mends merged in: check and tidy (`goodbye-tidy.log`).
-- **Proven since:** the clock mend under ASan with the pause in `fire()`, 7 of 7, where the old code is red; clang whole build 0 for the clock mend and
-  for the goodbye with both mends merged in.
+- **The 64 MiB red (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`), cause NOT KNOWN, with a LEAD (2026-12-28 12:45Z).** Red on hosted asan (x86-64)
+  only, twice: A committed at once and B had neither value 20 s later. Seven other hosted jobs of 281f2153 passed it; asan (arm64) has not reached
+  it. On a Pi under ASan it passed 300 of 300 alone, and once in the whole suite in the hosted order. Ruled out by reading: the memory budget, the served
+  gate, an acceptor with no or an older record (`admitted()`, caspaxos.cpp:76), the order of the ids, `Attempt::due()`.
+  THE LEAD: with the test's own wait taken away (`arrived` forced false), a release build on a Pi shows a value slow to arrive, twice of two: A writes
+  8 MiB and one byte straight after (`fast=1`, decided by A alone), and B does not hold the byte 5 s later. In the second round it does arrive.
+  B serves the slot's set and answers A by then, sees A advertise, and has the same slot table. NOT YET KNOWN: whether this is the hosted fault, and
+  what B holds in those 5 s (the 8 MiB value, or nothing). To check: a member behind refuses a fast accept, so B gets the byte only from A's
+  owed pass (`Agreement::Owing`, agreement.cpp:4334), first due after `page_wait` (1 s): is the byte owed at once, does the first pass miss, and
+  why; each miss doubles the wait (1, 2, 4, 8, 16, 32 s). NEXT: a scratch hunt in build/wt-hunt that prints B's answer to each request and each owed pass's
+  end with its time, on that forced sequence; then a red test for what it shows, then the mend.
+- **The landing branch, `feature/accept-arrives` (build/wt-accept): both clock mends and that test's failure lines; READY but for its last line.** Whole
+  suite 3779 of 3779, build 0, docs 0; clang whole build 0; check 0, tidy 0. The failure lines were seen printed by a forced failure, and the test
+  passes unbroken (2.2 s). One line was added after those runs (a byte from B to B alone, which shows B's own reason) and seen printed too: owed for it,
+  clang (about a minute, on the same tree) and the test unbroken. Then one squash onto develop, pushed, its hosted run followed to its end and
+  reported. asan (x86-64) may stay red with it: nothing else lands until that is mended. The coordinating session was told so and has not objected.
+- **The clock mend is PROVEN:** under ASan with a pause in `fire()`, 7 of 7, where the old code is red.
 - **The third clock fault (a cancelled wait of a stopped node still looks at a clock already gone): mended in the landing branch and PROVEN**
   (Decisions, "how long the ports live"). Three tests declared their ports after the io and now declare them first. Under ASan and UBSan, red in the
   old order at the look in `poll()` and green in the new: `Node.WhoItIsIsDrawnFromItsSuitesEntropy` (a 300 ms pause in every look),
   `Node.ARestartOnASharedIoContextLeavesNothingBehind` (one look held 8 s), `Node.NodesJoinWhileAdvertsChangeAndNothingIsShared` (one look of a
   cancelled wait held 3 s). Of the last, three runs of each order: such a look was caught in one of each, red and green as meant; the other four
   ended at the hunt's own check, that no look was held, and say nothing.
-- **Check and tidy on the landing branch: 0 and 0** (`accept-tidy.log`, with the test's newest lines).
-- **Before the landing, still owed:** the 64 MiB test's failure lines seen printed by a forced failure (`forced-lines.log`, under ASan, running); the
-  whole suite with docs and clang read.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
   later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
@@ -203,7 +202,7 @@ everything below.
   are build/goodbye-breaks.sh (the old rule and each part of the new one; build/goodbye-breaks.log).
   Named tests 151 of 151; the old rule fails 5 of the 6; each other break red as meant. The server's, the client's and the log's own tests: 11 of 11,
   each red with its part out (build/goodbye-wiring.sh). develop and the clock mend are merged in.
-  STILL TO DO: clang read; check, tidy, whole suite; one squash, after the clock mend and before wire 5.
+  Clang whole build 0; check 0, tidy 0. STILL TO DO: the whole suite with docs; one squash, after the clock mend and before wire 5.
   KNOWN BOUND of the rule: a hello made before the goodbye but whose connection this node takes after hearing it is counted as later. It needs the
   goodbye still ahead of this wall when that handshake ends.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.
