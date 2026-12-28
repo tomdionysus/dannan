@@ -94,11 +94,13 @@ everything below.
   reclaimable request, since `BufferPool::give()` makes one under the pool's own lock, which the pool's shed callback takes (a deadlock). Not
   for foreground, whose reserve idle buffers already keep out of. A holder that gives back on another executor: that reserve is refused as
   `full`, the next gets in. Red tests first, each class and owner.
-  STATE (2026-12-28 04:50Z): the tests are written (`sched_memory_test.cpp`, `sched_buffer_pool_test.cpp`) and run red against the old code
-  first; the code is written, not yet built. Left: the reasons' own tests (each `MemoryRefusal` through the ledger and `Budget`, each counter),
-  `sched_class_waits_test.cpp` moved from `gave_up` to the three outcomes and a case for `never_fits`, CHANGELOG, upgrading.md, LLMS.yaml if it
-  names them; then green, a break round for each rule, clang, check and tidy, whole suite. TELL Dagda: `gave_up` gone, `reserve()` may now
-  run its shed callbacks on the caller's thread, so no lock they take may be held there.
+  STATE (2026-12-28 04:55Z), `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written, not yet built; the first seven
+  tests run against the old code first, to be seen red. Left: green, a break round for each rule, clang, check and tidy, whole suite.
+  ADDED while writing it, with its reason: `try_acquire_under_lock()`, which has only a buffer pool's idle memory shed. Dannan's sessions and
+  its request scheduler ask under their own locks, and a program can put its own shed callback on a node's ledger (`Node::memory()`); one
+  that takes a lock whose holder is sending on that session would have stopped both for good. The hazard would have been this piece's own.
+  `Budget::reserve()` and `try_acquire()` shed everything, and are called under no lock a shed callback takes. ASKED of Dagda: whether it
+  names `gave_up`, implements `Budget`, or calls `reserve()` under such a lock.
 - **Idle transfer buffers and the forge's 300 s reads (2026-12-27):** in 0.14.2 the pool's idle buffers are ordinary speculative bytes, bound 256 MiB,
   so on a node whose speculative share is 64 MiB they keep a 16 MiB read out until its deadline. By the code and Dagda's sizes; not reproduced, and
   the holder not read on the node. ALREADY MENDED on develop (d1c79a57): shed for a waiter of any class. Left, with the ledger's mend: a case with
