@@ -181,8 +181,10 @@ everything below.
   `Pair` already makes the first node the first of the two: so it was in all nine hosted jobs read of 281f2153 and 6d06b61b, and seven of them
   passed, on both machines (release, deb, clang, coverage, TSan). Only asan (x86-64) fails; asan (arm64) has not reached the test.
   NEXT: the clock mends and this test's `standing` lines land together (`feature/accept-arrives`), as develop needs the mends, and the hosted
-  job then names what refuses. It is still red until that is mended: nothing else lands. Beside it, the test alone, 300 times under ASan on a Pi
-  (`accept-repeat.log`, build/repeat-on.sh).
+  job then names what refuses. It is still red until that is mended: nothing else lands. In both failures A committed at once (about 0.2 s and
+  1 s) and B had neither value 20 s later. On failure the test now also says whether each sees the other advertise, whether the slot tables agree,
+  and the end of a change only B can answer; these lines are to be seen printed once, by a forced failure, before the landing.
+  The test alone, 300 times under ASan on a Pi: 300 passed (2.9 to 4.2 s), so it is not a fault of the test alone there.
 - **Runs under way (2026-12-28), logs under build/:** the whole suite in release with docs on `feature/accept-arrives` (`accept-gate.log`), the branch that
   lands: both clock mends and the 64 MiB test's `standing` lines, develop merged in; the clock mend's ASan run with the pause in `fire()`
   (`mover-green.log`); clang over the goodbye with the mends merged in (`goodbye-clang.log`); the 64 MiB test repeated (`accept-repeat.log`).
