@@ -88,7 +88,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   SIXTH ROUND (build/lives-late.log, 22:10Z): build 0, 217 passed, 3 failed; both old reds and the new test green. The three (`AFinishedMovesStillAtItsSender...`, `...NamesAreTold...`, `...NeverSentIsOwed...`)
   share a set-up whose new second also promised the read late: its accept from the move was doomed and is now ended, so two accepts wait and a pass runs, where the set-up expects neither. What they
   check at the end (crossed once, both names held, nothing owed) passed. The set-up now makes that member truly unheard, its expectations unchanged; the heard case is a test of its own,
-  `AFinishedMoveItsMemberNowRefusesIsEndedAndEveryNameBrought`. Rerun going (build/lives-late2.log).
+  `AFinishedMoveItsMemberNowRefusesIsEndedAndEveryNameBrought`. 
+  SEVENTH ROUND (build/lives-late2.log, 22:13Z): build 0, 219 passed, 2 failed, both read as the tests' own, to be shown by the next round:
+  - `...NamesAreToldAsOnTheirWay` (seed 311): the set-up refuses the new second's prepares only once the settle has reached it, and there the read's prepare may overtake the settle and be promised.
+    To do: refuse every plain prepare (one with no `to`) at that member, told apart by its payload in `arriving`.
+  - `...StillAtItsSenderSettles...` (seed 308): one page asked within 60 s of letting go. My added check (no page at all) is too wide: a pass may compare and find nothing. To do: check at 100 ms after letting go
+    that the name the read never gave is held with no page asked, which only the move's accept can do. First see why a pass runs there at all: an accept that settled the debt should leave none.
   3. build/lives-breaks.sh: a round 18 that drops the late note, red in the new test.
   The points, as settled before that round:
   a. `AFinishedMovesNeverSentIsOwedAndBrought`: the two waiting accepts are two names, one accept each, the ballot alone, and the value then crosses once. The mend holds; the test's count was
