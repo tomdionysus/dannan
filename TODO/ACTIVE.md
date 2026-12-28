@@ -52,9 +52,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   (lines 1803, 1844, 1876).
   SEEN RED on the unmended code under ASan with a 300 ms pause put in `fire()` before its post (build/mover-delay.py on, scratch, NEVER committed;
   build/mover-red.log): the same fault at the same line.
-  MEND, on `feature/mover-ends-first` (build/wt-mover), NOT YET WRITTEN: the clock becomes a member of `Cluster`, after the io context and before the
-  nodes, so its thread has ended before the context goes. With a test that fails on every run in a plain build when the two members are swapped: a
-  guard held by a pending timer's handler dies with the context and looks whether the clock has already let go of its watchers.
+  MEND WRITTEN on `feature/mover-ends-first` (build/wt-mover, local work in progress), NOT YET PROVEN: the moved clock is a member of `Cluster`, after
+  the io context and before the nodes (its last constructor flag), so its thread has ended before the context goes; a clock given by pointer stays as
+  it was. Its test, `LevelZero.TheMovedTimeEndsBeforeTheContextItsWaitsPostTo`, must fail on every run with the two members swapped
+  (build/mover-prove.sh does both; build/mover-prove.log).
   OPEN: does a stopped node leave a wait armed? Print the clock's watchers after the nodes stop. If it does, that is the library's.
   THEN: `mover-delay.py off`; the same ASan run with the pause on is green; clang, check, tidy, whole suite; land; follow the run.
 - **DEVELOP IS RED at 6d06b61b (hosted run 52224375928, step 2). NOTHING LANDS UNTIL IT IS GREEN** (the coordinating session: the cause, not a
@@ -167,11 +168,13 @@ everything below.
   in none of the 117 that passed): `Membership::observe()` lets an owner's direct copy replace a held one stamped ahead of this wall; a change is
   stamped a millisecond ahead, and a handshake's older copy is offered as its session opens and again at each ping answered
   (`ClientOptions::alive`). The guide allows this "until the next exchange"; a stopped node has none.
-  MEND, designed, NOT WRITTEN (Decisions, 2026-12-28, "the owner's last word"). NEXT: a Membership test red every time; then `Known` keeps
-  the owner's last direct word (its own stamp unclamped, and when), `observe()` takes when the session began, `net::Established`
-  (net/channel.h:199) carries it, set where the server accepts and where the client dials or adopts; the guide's "which copy wins", the comments in
-  membership.h (lines 61 to 69 and 124 to 133) and the changelog; clang, check, tidy, whole suite; land before wire 5.
-  DONE on the branch: a stop logs each peer that did not hear it leave, and why (needs its test).
+  MEND WRITTEN in build/wt-stamp, uncommitted, NOT YET PROVEN (Decisions, 2026-12-28, "the owner's last word"): `Membership::observe()` takes when the
+  connection was begun, `net::Established::began` carries it, the guide, header comments and changelog say it. Six `LastWord.*` tests; break rounds
+  are build/goodbye-breaks.sh (the old rule and each part of the new one; build/goodbye-breaks.log).
+  STILL TO DO: tests that the server and the client set `began`, and that a stop's log names a peer that did not hear it leave (drafted in
+  build/goodbye-tests.py, not applied); clang, check, tidy, whole suite; one squash, before wire 5.
+  KNOWN BOUND of the rule: a hello made before the goodbye but whose connection this node takes after hearing it is counted as later. It needs the
+  goodbye still ahead of this wall when that handshake ends.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.
   SEEN RED on the old code: 7 of 35, each on the version. Merged with develop's mend and pushed; on that: check 0, tidy 0; the whole suite as above;
   clang RUNNING (build/wire5-clang2.log). LEFT: clang read; the goodbye's mend merged in and the whole suite green; the hosted run
