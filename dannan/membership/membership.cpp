@@ -229,7 +229,7 @@ bool Membership::inbound_capable(const identity::NodeId& id) const {
   return found == _nodes.end() || found->second.record.inbound_capable();
 }
 
-void Membership::observe(NodeRecord record, bool direct) {
+void Membership::observe(NodeRecord record, bool direct, std::optional<contract::TimePoint> began) {
   if (record.host.empty() || !record.port) return;
   Encoded roster;
   std::function<void()> wake;
@@ -237,7 +237,8 @@ void Membership::observe(NodeRecord record, bool direct) {
     contract::Lock lock(_mutex);
     if (record.id == _self.id) return;
     const auto wall = _wall->unix_ms();
-    record.seen_unix_ms = std::min(record.seen_unix_ms, stamp_limit(wall, _limits.stamp_tolerance));
+    const auto stamp = record.seen_unix_ms;
+    record.seen_unix_ms = std::min(stamp, stamp_limit(wall, _limits.stamp_tolerance));
     for (const auto& [_, reset] : _resets) {
       if (!reset.matches_endpoint(record.host, record.port) || !reset.matches_node(record.id)) continue;
       // Only the node itself, or gossip newer than the reset, brings it back.
@@ -257,6 +258,7 @@ void Membership::observe(NodeRecord record, bool direct) {
       const auto id = record.id;
       auto& known =
           _nodes.emplace(id, Known{std::move(record), spoke, direct ? std::optional<contract::TimePoint>(now) : std::nullopt, spoke_ms, 0}).first->second;
+      if (direct) known.said = Word{stamp, now};
       if (now - known.seen <= _dead_after) known.arrival = ++_arrivals;
       changed = true;
     } else {
@@ -268,7 +270,13 @@ void Membership::observe(NodeRecord record, bool direct) {
       // The newer stamp wins. A stamp ahead of this wall no owner gave yet (a forger's, held at
       // the wall plus the tolerance, or a fast clock's): the owner's own record replaces it. A
       // handshake's copy older than honest gossip held is not taken, so nothing goes back.
-      const bool newer = record.seen_unix_ms > known.record.seen_unix_ms || (direct && known.record.seen_unix_ms > wall);
+      // Nor is one the owner made before its last direct word: a slow handshake's, or the copy a
+      // session opened with, offered again by a ping. A connection begun after that word is the
+      // exception, whatever its stamp: the owner may have come back with its clock behind.
+      const bool outdated = direct && known.said && stamp < known.said->stamp && (!began || *began <= known.said->at);
+      const bool newer = !outdated && (record.seen_unix_ms > known.record.seen_unix_ms || (direct && known.record.seen_unix_ms > wall));
+      // A word heard again keeps the time it was first heard.
+      if (direct && !outdated && !(known.said && known.said->stamp == stamp)) known.said = Word{stamp, now};
       if (newer) {
         known.record = std::move(record);
         known.seen = std::max(known.seen, spoke);

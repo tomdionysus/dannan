@@ -1860,6 +1860,30 @@ TEST(Client, ADialHookRefusesADial) {
   }
 }
 
+// A dialled session says when its dial began, not when its handshake was done.
+TEST(Client, ADialledSessionSaysWhenItsDialBegan) {
+  Io io;
+  test::SteppedTime time;
+  const auto start = time.now();
+  std::mutex mutex;
+  std::vector<std::optional<contract::TimePoint>> began;
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.dial_hook = [&](const Endpoint&, Lane) {
+    time.advance(1s);
+    return std::string();
+  };
+  tuning.established = [&](const Established& session) {
+    std::lock_guard lock(mutex);
+    began.push_back(session.began);
+  };
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  std::lock_guard lock(mutex);
+  ASSERT_FALSE(began.empty());
+  EXPECT_EQ(began.front(), start);
+}
+
 // The transport's remaining lines, level and words (first cutover, section 5).
 TEST(Journal, LaneMaintenanceSaysWhyItCouldNotOpenALane) {
   Io io;
@@ -2547,6 +2571,30 @@ TEST(LevelZeroWaits, AnAdoptedPathsHandshakeTimesOutOnTheClientsTime) {
   ASSERT_EQ(told.wait_for(10s), std::future_status::ready) << "the step did not end the handshake";
   EXPECT_EQ(told.get(), "handshake timed out");
   EXPECT_EQ(a.client->stats().paths_adopted, 0u);
+}
+
+// As a dialled session does, one on an adopted stream says when it was begun: when it was given to the client.
+TEST(LevelZeroWaits, AnAdoptedPathSaysWhenItWasGiven) {
+  Io io;
+  test::SteppedTime time;
+  std::promise<std::optional<contract::TimePoint>> began;
+  ClientOptions tuning;
+  tuning.time = &time;
+  tuning.connect_timeout = 10min;
+  tuning.established = [&](const Established& session) { began.set_value(session.began); };
+  Node a(io, tuning), b(io);
+  asio::ip::tcp::acceptor listener(io.context, {asio::ip::make_address("127.0.0.1"), 0});
+  asio::ip::tcp::socket far(io.context);
+  far.connect(listener.local_endpoint());
+  asio::ip::tcp::socket near = listener.accept();
+  const int family = near.local_endpoint().protocol().family();
+  const auto given = time.now();
+  a.client->adopt(near.release(), family, b.self.id, Lane::control, Role::acceptor, Purpose::relayed, PathToken{}, [](const std::string&) {});
+  time.advance(1min);
+  b.client->adopt(far.release(), family, a.self.id, Lane::control, Role::dialler, Purpose::relayed, PathToken{}, [](const std::string&) {});
+  auto said = began.get_future();
+  ASSERT_EQ(said.wait_for(30s), std::future_status::ready) << "the stream was not adopted";
+  EXPECT_EQ(said.get(), given);
 }
 
 TEST(LevelZeroWaits, ACallsWaitForAPathEndsOnTheClientsTime) {

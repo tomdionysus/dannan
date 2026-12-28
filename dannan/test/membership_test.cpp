@@ -484,6 +484,100 @@ TEST(Membership, AnOwnerAheadWithinTheToleranceRegressesOnlyUntilTheWallPassesIt
   EXPECT_EQ(held(members, fresh.id).advert_u64("used"), 2u) << "once this wall passes the held stamp, nothing goes back";
 }
 
+// A node that leaves clears its adverts and says so on its own connections, and says nothing after
+// (Node.ACleanStopGivesUpTheVoteBeforeItCloses under load: an older copy undid the goodbye, for good).
+// A change is stamped a millisecond past the one before, so the goodbye is held ahead of this wall.
+class LastWord : public ::testing::Test {
+ protected:
+  LastWord() : members(make(clocks)), owner(node(2, "10.0.0.2"), 30s, &clocks.steady, &clocks.wall) {
+    owner.set_advert("vote", u64_advert(1));
+    before = owner.self();
+    opened = clocks.steady.now();
+    owner.clear_advert("vote");
+    goodbye = owner.self();
+  }
+  bool votes() const { return held(members, before.id).advert_u64("vote").has_value(); }
+
+  Clocks clocks;
+  Membership members;
+  Membership owner;
+  NodeRecord before;   // as a session's handshake carried it
+  NodeRecord goodbye;  // as pushed after
+  contract::TimePoint opened;
+};
+
+TEST_F(LastWord, ACopyAPingOffersAgainNeverUndoesIt) {
+  members.observe(before, true, opened);
+  EXPECT_TRUE(votes());
+  members.observe(goodbye, true);
+  ASSERT_FALSE(votes());
+  ASSERT_GT(held(members, before.id).seen_unix_ms, clocks.wall.unix_ms()) << "ahead of this wall, where a direct copy replaces";
+  members.observe(before, true);
+  EXPECT_FALSE(votes()) << "the copy the session opened with undid the goodbye";
+}
+
+TEST_F(LastWord, AHandshakeBegunBeforeItNeverUndoesIt) {
+  members.observe(goodbye, true);  // the first this node hears of it
+  members.observe(before, true, opened);
+  EXPECT_FALSE(votes()) << "a slow handshake undid the goodbye";
+  clocks.steady.advance(5ms);
+  members.observe(goodbye, true);
+  members.observe(before, true, clocks.steady.now());
+  EXPECT_TRUE(votes()) << "one begun after the word was first heard counts, though the word was repeated since";
+}
+
+TEST_F(LastWord, AnOutdatedCopyStillProvesTheNodeAlive) {
+  members.observe(goodbye, true);
+  clocks.steady.advance(31s);
+  ASSERT_FALSE(members.directly_reachable(before.id));
+  members.observe(before, true);
+  EXPECT_TRUE(members.directly_reachable(before.id));
+  EXPECT_EQ(members.active().size(), 2u);
+  EXPECT_FALSE(votes());
+}
+
+// Past the tolerance both stamps are held back to this wall's limit, which moves on: an old copy
+// clamped later looks newer than the word clamped before it. The owner's own stamps still order them.
+TEST_F(LastWord, TheOwnersOwnStampsOrderTheCopiesOfAClockFarAhead) {
+  const auto ahead = static_cast<uint64_t>(RosterLimits{}.stamp_tolerance.count()) * 10;
+  before.seen_unix_ms += ahead;
+  goodbye.seen_unix_ms += ahead;
+  members.observe(goodbye, true);
+  clocks.wall.advance(1s);
+  members.observe(before, true, opened);
+  EXPECT_FALSE(votes());
+}
+
+// A node restarted with its clock set back speaks by a connection begun after its last word.
+TEST_F(LastWord, ANodeBackWithItsClockBehindIsHeardAndItsNextWordsAreOrderedFromThere) {
+  members.observe(goodbye, true);
+  clocks.steady.advance(1s);
+  auto back = before;
+  back.seen_unix_ms -= 20000;
+  members.observe(back, true, clocks.steady.now());
+  EXPECT_TRUE(votes());
+  EXPECT_EQ(held(members, before.id).seen_unix_ms, back.seen_unix_ms);
+  auto changed = goodbye;
+  changed.seen_unix_ms = back.seen_unix_ms + 1;
+  members.observe(changed, true);
+  EXPECT_FALSE(votes()) << "its next word is newer than its last, wherever its clock now stands";
+}
+
+// Gossip is no word of the owner's: forged ahead of this wall, it still gives way to the owner's
+// current record, which is not older than its last word.
+TEST_F(LastWord, ForgedGossipStillGivesWayToTheOwnersRecord) {
+  members.observe(goodbye, true);
+  auto forged = before;
+  forged.seen_unix_ms = clocks.wall.unix_ms() + 30000;
+  members.observe(forged);
+  ASSERT_TRUE(votes());
+  members.observe(before, true);
+  EXPECT_TRUE(votes()) << "an outdated copy replaces nothing";
+  EXPECT_EQ(held(members, before.id).seen_unix_ms, forged.seen_unix_ms);
+  members.observe(goodbye, true);
+  EXPECT_FALSE(votes());
+}
+
 // The stamp a record is held by.
 uint64_t held_stamp(const Membership& members, const identity::NodeId& id) {
   for (const auto& record : members.all())

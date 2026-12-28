@@ -205,11 +205,16 @@ void Server::admit(asio::ip::tcp::socket tcp) {
   }
   if (applied.error != 0 && !_warned_of_congestion_control.exchange(true))
     _log.warn(congestion_control_unavailable(applied.error, _options.socket.congestion_control));
-  asio::dispatch(connection->strand, [this, connection, bound] {
+  // Before the peer's record is read, so a word of its owner heard meanwhile is known to be later.
+  const auto began = _options.time->now();
+  asio::dispatch(connection->strand, [this, connection, bound, began] {
     connection->bound = contract::TimeWait::start(connection->strand, *_options.time, bound, [connection] { connection->close(); });
     try {
       async_accept_handshake(connection->socket, _options.credentials, _options.local(), _options.max_frame, connection->remote,
-                             [this, connection](std::exception_ptr error, Established session) { established(connection, error, std::move(session)); });
+                             [this, connection, began](std::exception_ptr error, Established session) {
+                               session.began = began;
+                               established(connection, error, std::move(session));
+                             });
     } catch (...) {
       established(connection, std::current_exception(), {});
     }

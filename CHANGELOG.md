@@ -5,10 +5,11 @@
   of odd size are as they were. The rule is `cluster::may_decide()` (`dannan/cluster/deciding.h`), asked through
   `ReplicaSet::may_decide()` and `may_block()`; `ReplicaSet::majority()` is removed, and `agree::merge()` over prefix
   answers takes who gave each answer and the set. See docs/upgrading.md. With two nodes, a decided write may be on
-  one disk until the second has it. What exactly half of an even set decided is owed to the set: it is brought to the
-  others in the background until more than half hold it, and `Agreement::owed_slots()` counts the slots still owed. That work
-  begins with a page of names, so `agree_names` and its reply travel in any class, on the control lane. So `Agreement::recover()` on the first of two, its state lost, ends not committed
-  and says why once the second has answered, and its store does not vote.
+  one disk until the second has it. So `Agreement::recover()` on the first of two, its state lost, ends not committed
+  and says why once the second has answered, and its store does not vote. What exactly half of an even set decided is
+  owed to the set: it is brought to the others in the background until more than half hold it, and
+  `Agreement::owed_slots()` counts the slots still owed. That work begins with a page of names, so `agree_names` and
+  its reply travel in any class, on the control lane.
 - Added: the cluster's list, as a chain of records each decided by the members before it (`dannan/cluster/`), kept
   under `cluster/` in the state path, with the founding named beside it in `list-held`, so that a node which lost its
   list alone is told from one of an earlier version and its log gives the one remedy that applies. An operator founds it once on one node, the others join by themselves, and a
@@ -133,6 +134,12 @@
   `recovery_wait`, then the step, so that none falls within the wait, where `recover` refuses it at once),
   `FileStoreOptions::before_first_keep`, `identity::roster_kept` and `identity::mark_roster_kept`. See
   docs/guide/founding.md, "Losing state, and recovering alone".
+- Fixed: a node that stopped could go on being counted by a peer that had heard it leave, until it was silent for
+  `dead_after` and then as a member lost, not one that left. An older copy of its record, from a slow handshake or offered
+  again as a session's ping was answered, replaced the goodbye where that was stamped ahead of the peer's clock, as a change
+  is by a millisecond. A direct copy its owner made before its last direct word now changes nothing.
+  `Membership::observe()` takes when the connection the copy came by was begun; `net::Established::began` says it.
+- Added: a node that stops says in its log which peers did not hear it leave, and why.
 - Fixed: a node whose state directory was put back from an older copy could vote with no memory in a space it had served
   since the copy was made. The record of the spaces it has served did not name such a space, so the node took it for a
   new one and voted in it from an empty store. The record now says, for good, that the node was restored

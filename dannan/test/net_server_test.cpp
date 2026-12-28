@@ -618,6 +618,36 @@ TEST(ServerWaits, StopEndsAHandshakeOnAClockThatNeverMoves) {
   ::close(fd);
 }
 
+// The peer's record may have been made as early as its connection was taken, however long the
+// handshake then was: the session says that time, not the one it was done at.
+TEST(ServerWaits, ASessionSaysWhenItsConnectionWasTaken) {
+  Io io;
+  test::SteppedTime time;
+  const auto key = key_from(io, "cluster");
+  auto opts = options(key);
+  opts.time = &time;
+  opts.handshake_timeout = 10min;
+  std::promise<std::optional<contract::TimePoint>> began;
+  Server server(io.context, "127.0.0.1", 0, opts, members_reply(),
+                [&](const std::shared_ptr<Session>& session) { began.set_value(session->established().began); });
+  server.start();
+  const auto taken = time.now();
+  const auto watched = time.watched();
+  asio::ip::tcp::socket tcp(io.context);
+  tcp.connect({asio::ip::address_v4::loopback(), server.bound_port()});
+  ASSERT_TRUE(time.await_watched(watched + 1, 30s)) << "the connection was not taken";
+  time.advance(1min);
+  auto socket = std::make_shared<Session::Socket>(io.context, Session::Socket::protocol_type(AF_INET, SOCK_STREAM), tcp.release());
+  async_dial_handshake(*socket, key, record("127.0.0.2"), 65536, Lane::control, [socket](std::exception_ptr, const Established&) {});
+  auto said = began.get_future();
+  const auto done = said.wait_for(30s);
+  EXPECT_EQ(done, std::future_status::ready);
+  if (done == std::future_status::ready) {
+    EXPECT_EQ(said.get(), taken);
+  }
+  server.stop();
+}
+
 TEST(ServerWaits, AnAcceptPauseEndsOnTheStepOfItsTime) {
   Io io;
   test::SteppedTime time;

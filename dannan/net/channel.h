@@ -210,6 +210,9 @@ struct DANNAN_API Established {
   SessionKeys keys;
   /// The Suite the handshake was made with; the frames are sealed and opened under it.
   const crypto::Suite* suite = nullptr;
+  /// When this end took or began to open the connection, on its own time: the peer's record may have
+  /// been made as early as that. The server and the client set it; none for a handshake made by hand.
+  std::optional<contract::TimePoint> began;
 };
 
 // Throws std::invalid_argument unless 4 KiB <= size <= 4 MiB.

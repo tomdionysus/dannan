@@ -1075,7 +1075,9 @@ void Node::start() {
     hooks.serve = [this](const NodeRecord& peer, sched::FrameType frame, net::Message request, net::Answer& answer) {
       return handle(peer, frame, std::move(request), answer);
     };
-    hooks.heard = [this](const NodeRecord& peer) { observe_direct(peer); };
+    // The transport does not say when its connection began: taken as begun now, so a node that
+    // came back with its clock behind is always heard.
+    hooks.heard = [this](const NodeRecord& peer) { observe_direct(peer, _steady->now()); };
     hooks.admit = _credentials.admit;
     hooks.routes = _frozen;
     hooks.control_no_progress = _config.control_no_progress;
@@ -1108,7 +1110,7 @@ void Node::start() {
         [this](const std::shared_ptr<net::Session>& session) {
           if (_client) _client->admit(session);
           note_certificate(session->established());
-          observe_direct(session->peer());
+          observe_direct(session->peer(), session->established().began);
         });
 
     net::ClientOptions client_options;
@@ -1141,7 +1143,7 @@ void Node::start() {
     client_options.alive = [this](const NodeRecord& peer) { observe_direct(peer); };
     client_options.established = [this](const net::Established& session) {
       note_certificate(session);
-      observe_direct(session.peer);
+      observe_direct(session.peer, session.began);
     };
     client_options.inbound.request = [this](std::shared_ptr<const NodeRecord> peer, net::Frame frame, net::Reply reply) {
       _server->scheduler().submit(peer, std::move(frame), std::move(reply));
@@ -1581,15 +1583,17 @@ void Node::stop() {
 void Node::say_leaving() {
   if (_config.leave_notice <= std::chrono::milliseconds::zero()) return;
   status::ScopedLogger(_log, "node").info("stopping: this node gives up its vote and tells its peers");
-  auto said = std::make_shared<std::promise<void>>();
+  auto said = std::make_shared<std::promise<membership::Pushed>>();
   auto future = said->get_future();
   push_advert(membership::leaving_advert, net::Bytes{1}, _config.leave_notice, std::nullopt, _io.get_executor(),
-              [said](membership::Pushed) { said->set_value(); });
+              [said](membership::Pushed pushed) { said->set_value(std::move(pushed)); });
   topology_changed(true);
   // A stop that cannot say so in time leaves this node silent to the peers not told, which is safe:
   // they count it until they hear otherwise.
   if (future.wait_for(_config.leave_notice) != std::future_status::ready)
-    status::ScopedLogger(_log, "node").info("stopping before every peer answered that it heard this node leave");
+    return status::ScopedLogger(_log, "node").info("stopping before every peer answered that it heard this node leave");
+  for (const auto& [peer, why] : future.get().missed)
+    status::ScopedLogger(_log, "node").info("stopping: peer=" + to_string(peer).substr(0, 12) + " did not hear this node leave: " + why);
 }
 
 void Node::refresh_public_connectivity(bool probe, bool force_probe, asio::any_io_executor executor,
@@ -1958,12 +1962,12 @@ std::optional<identity::Certificate> Node::peer_certificate(const identity::Node
   return out;
 }
 
-void Node::observe_direct(const NodeRecord& peer) {
+void Node::observe_direct(const NodeRecord& peer, std::optional<contract::TimePoint> began) {
   const auto before = _members.active();
   const auto previous = std::find_if(before.begin(), before.end(), [&](const NodeRecord& n) { return n.id == peer.id; });
   const bool met = previous == before.end();
   const bool changed = met || shape_changed(*previous, peer);
-  _members.observe(peer, true);
+  _members.observe(peer, true, began);
   if (_net && peer.id != _identity.id) _net->note_peer(peer);
   if (changed) topology_changed();
   signal_telemetry();

@@ -22,7 +22,11 @@ wall plus `RosterLimits::stamp_tolerance` (a minute by default, in `NodeConfig::
 stamp at or behind the wall is honest, so a handshake carrying an older copy (the record as it was when the
 handshake began) never undoes newer gossip. The bounded exception: a node whose wall runs ahead of this
 one's, by less than the tolerance, has its gossip held ahead of this wall, and a stale handshake of its can
-replace that copy until the next exchange; it stops once this wall passes the held stamp. A node whose
+replace that copy until the next exchange; it stops once this wall passes the held stamp. What the node said
+on its own connection is never undone that way: a direct copy it stamped before its last direct word, off a
+connection begun no later than that word was heard, proves the node alive and changes nothing else. A node that
+is leaving has no next exchange, so its goodbye rests on this. A connection begun after the last word counts
+whatever its stamp, so a node restarted with its clock behind is heard at once. A node whose
 wall runs further ahead than the tolerance has its stamps held back, so two of its changes reaching a
 peer within one millisecond of the peer's wall keep the first until the next. A member re-sending forged
 stamps alternates with the owner's word; signed records end that. In

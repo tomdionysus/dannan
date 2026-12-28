@@ -58,7 +58,8 @@ struct DANNAN_API RosterLimits {
   uint64_t max_bytes = 16ull * 1024 * 1024;
   // What a record is held to: this node's own by the setters, and every record the roster file
   // holds (the same on every node of a cluster; net::Credentials carries it to the handshake).
-  RecordLimits records;  // How far ahead of this node's wall a record's stamp is taken; a stamp past it, gossiped or
+  RecordLimits records;
+  // How far ahead of this node's wall a record's stamp is taken; a stamp past it, gossiped or
   // loaded from the roster file, is held at the wall plus this. A record stamped far ahead,
   // by a forger or by a node whose clock once ran fast, would otherwise outrank the owner's
   // own records until the owner's wall passed it (Dagda's finding). The trade: a node whose
@@ -66,7 +67,7 @@ struct DANNAN_API RosterLimits {
   // two of its changes gossiped within one millisecond of the receiver's wall keep the first.
   // The owner's own record, direct, replaces a held stamp ahead of the wall. A node whose wall
   // runs ahead by less than this can have a stale handshake replace its newer gossip, until the
-  // receiver's wall passes the held stamp.
+  // receiver's wall passes the held stamp; never a newer word it gave this node itself.
   std::chrono::milliseconds stamp_tolerance{std::chrono::minutes(1)};
 };
 
@@ -125,12 +126,17 @@ class DANNAN_API Membership {
   // (`direct`) or from gossip. Its stamp is held to the wall plus
   // RosterLimits::stamp_tolerance. The newer (by seen_unix_ms) wins; the
   // owner's direct record also replaces a held stamp ahead of this wall, so a
-  // handshake's older copy never undoes honest gossip. Gossip counts
+  // handshake's older copy never undoes honest gossip. Nor does an outdated direct
+  // copy undo the owner's last direct word: one the owner stamped before that word, off
+  // a connection begun no later than the word was heard. It proves the node alive and
+  // changes nothing else. `began`: when the connection the copy came by was begun, on
+  // this node's time; none when its handshake was heard already, and then the owner's
+  // stamp alone decides. Gossip counts
   // the node as heard when it last spoke for itself (its record's stamp, on
   // this node's wall, never later than now), so a node dead for hours is not
   // made active by a relay; it assumes the walls agree to well within
   // dead_after. A record without an address, or this node's own, is ignored.
-  void observe(NodeRecord record, bool direct = false);
+  void observe(NodeRecord record, bool direct = false, std::optional<contract::TimePoint> began = std::nullopt);
 
   // Applies a reset newer than any held for its endpoint: drops the stale
   // members and persists the tombstone. False if it was not newer.
@@ -158,6 +164,12 @@ class DANNAN_API Membership {
   bool all_known_reachable() const;
 
  private:
+  // What a node said of itself on its own connection: the stamp it gave, before any clamp, and
+  // when this node first heard it.
+  struct Word {
+    uint64_t stamp = 0;
+    contract::TimePoint at;
+  };
   struct Known {
     NodeRecord record;
     contract::TimePoint seen;
@@ -167,6 +179,8 @@ class DANNAN_API Membership {
     uint64_t persisted_heard_unix_ms = 0;
     // Which arrival it is, or was last, active by; zero until it is first active.
     uint64_t arrival = 0;
+    // The owner's last direct word since this node started; none if it gave none.
+    std::optional<Word> said{};
   };
   struct Encoded {
     uint64_t sequence = 0;

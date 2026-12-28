@@ -575,7 +575,9 @@ class DANNAN_API Node final : public Context {
   friend class RoutesNoun;
 
   net::Handled handle(const membership::NodeRecord& peer, sched::FrameType frame, net::Message request, net::Answer& answer);
-  void observe_direct(const membership::NodeRecord& peer);
+  // A peer's own record, off a connection of its own. `began`: when that connection was begun, for a
+  // handshake's; none for what follows one already heard.
+  void observe_direct(const membership::NodeRecord& peer, std::optional<contract::TimePoint> began = std::nullopt);
   // Sends this node's current record to `peer` in the members push; the answer is not awaited.
   void push_record_to(const membership::NodeRecord& peer);
   void merge(std::span<const uint8_t> payload);

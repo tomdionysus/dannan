@@ -2438,6 +2438,27 @@ TEST(Node, ACleanStopGivesUpTheVoteBeforeItCloses) {
   EXPECT_EQ(alone.members, 2u) << "still a member";
 }
 
+// A peer that did not hear the goodbye counts this node until it is silent, so a stop names it.
+TEST(Node, AStopSaysWhichPeerDidNotHearItLeave) {
+  auto log = std::make_shared<test::RecordingSink>();
+  auto deaf = std::make_shared<std::atomic<bool>>(false);
+  Pair pair(
+      [deaf](NodeConfig& config) {
+        config.leave_notice = 30s;
+        config.call_fault = [deaf](const std::optional<identity::NodeId>&, const net::Endpoint&, net::MessageType type) {
+          return deaf->load() && type == net::message::members ? net::CallFault::refuse("deaf") : net::CallFault{};
+        };
+      },
+      {}, false, {.log = log.get()});
+  pair.b->start();
+  ASSERT_TRUE(eventually([&] { return pair.b->context().nodes().partition().reachable == 2; }));
+  EXPECT_EQ(log->count(status::LogLevel::info, "did not hear this node leave"), 0u);
+  deaf->store(true);
+  pair.b->stop();
+  const auto peer = to_string(pair.a->context().identity().id()).substr(0, 12);
+  EXPECT_EQ(log->count(status::LogLevel::info, "stopping: peer=" + peer + " did not hear this node leave: deaf"), 1u) << log->text();
+}
+
 // The partition design (2026-12-08), step 4: a peer's record saying dannan.leaving takes its vote
 // out of this node's reading, a drain under a worse health included, and a newer record without it
 // gives the vote back. The member stays in the roster throughout.

@@ -978,7 +978,8 @@ class EndsOperation {
 void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<Session>, std::string)> finished) {
   auto attempt = std::make_shared<Dialling>(_io);
   // On the client's time (0.16.0); taken before anything, so a step after the call always counts.
-  const auto at = _options.time->now() + _options.connect_timeout;
+  const auto began = _options.time->now();
+  const auto at = began + _options.connect_timeout;
   bool stopped = false;
   {
     contract::Lock lock(_mutex);
@@ -1021,7 +1022,7 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
     attempt->abort();
     complete(nullptr, "dial to " + address + " failed: " + stage + error);
   };
-  asio::dispatch(attempt->strand, [this, attempt, target, lane, complete, failed, address, at] {
+  asio::dispatch(attempt->strand, [this, attempt, target, lane, complete, failed, address, began, at] {
     // stop() came before this stage: nothing was open for it to close, so the dial ends here.
     if (attempt->aborted) return complete(nullptr, "client stopped");
     attempt->end = [complete](std::string why) { complete(nullptr, std::move(why)); };
@@ -1031,13 +1032,13 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
       attempt->end_now("dial to " + address + " failed: timed out");
     });
     // The name's answer, from Asio's resolver or from the one the options name: on the strand either way.
-    ClientOptions::Resolved resolved = [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& error,
-                                                                                                const std::vector<asio::ip::tcp::endpoint>& endpoints) {
+    ClientOptions::Resolved resolved = [this, attempt, target, lane, complete, failed, address, began](const boost::system::error_code& error,
+                                                                                                       const std::vector<asio::ip::tcp::endpoint>& endpoints) {
       if (attempt->finished) return;
       if (error) return failed("resolve: ", error.message());
       asio::async_connect(
           attempt->tcp, endpoints,
-          [this, attempt, target, lane, complete, failed, address](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
+          [this, attempt, target, lane, complete, failed, address, began](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
             if (attempt->finished) return;
             if (connect_error) return failed("", connect_error.message());
             const auto applied = peer_socket_options(attempt->tcp.native_handle(), _options.socket);
@@ -1045,7 +1046,7 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
               _log.warn(congestion_control_unavailable(applied.error, _options.socket.congestion_control));
             attempt->socket.emplace(attempt->strand, Session::Socket::protocol_type(to.protocol().family(), SOCK_STREAM), attempt->tcp.release());
             async_dial_handshake(*attempt->socket, _options.credentials, _options.local(), _options.max_frame, lane,
-                                 [this, attempt, target, lane, complete, failed, address](std::exception_ptr refusal, Established established) {
+                                 [this, attempt, target, lane, complete, failed, address, began](std::exception_ptr refusal, Established established) {
                                    if (attempt->finished) return;
                                    if (refusal) {
                                      try {
@@ -1074,6 +1075,7 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
                                      attempt->abort();
                                      return complete(nullptr, "");
                                    }
+                                   established.began = began;
                                    auto handlers = handlers_for(established.peer);
                                    auto session = Session::create(std::move(*attempt->socket), std::move(established), Role::dialler, _options.routes,
                                                                   std::move(handlers), session_options());
@@ -1372,8 +1374,9 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
   };
   // On the client's time, as the path that brought the stream was bounded (0.16.0); taken now, so
   // a step after this call always counts.
-  const auto at = _options.time->now() + _options.connect_timeout;
-  asio::dispatch(attempt->strand, [this, attempt, finish, descriptor, family, peer, lane, role, purpose, token, at] {
+  const auto began = _options.time->now();
+  const auto at = began + _options.connect_timeout;
+  asio::dispatch(attempt->strand, [this, attempt, finish, descriptor, family, peer, lane, role, purpose, token, began, at] {
     // stop() came before this stage: the stream is still this call's to close, and the adoption ends here.
     if (attempt->aborted) {
       ::close(descriptor);
@@ -1392,7 +1395,7 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
       if (attempt->finished) return;
       attempt->end_now("handshake timed out");
     });
-    auto handshaken = [this, attempt, finish, peer, role](std::exception_ptr refusal, Established established) {
+    auto handshaken = [this, attempt, finish, peer, role, began](std::exception_ptr refusal, Established established) {
       if (attempt->finished) return;
       if (refusal) {
         attempt->abort();
@@ -1406,6 +1409,7 @@ void Client::adopt(int descriptor, int family, const identity::NodeId& peer, Lan
         attempt->abort();
         return finish("reached node " + to_string(established.peer.id) + ", not " + to_string(peer));
       }
+      established.began = began;
       auto handlers = handlers_for(established.peer);
       auto session = Session::create(std::move(*attempt->socket), std::move(established), role, _options.routes, std::move(handlers), session_options());
       attempt->socket.reset();
