@@ -918,6 +918,18 @@ struct Cluster {
   }
 };
 
+// The circuits a relay carries, and those a node is an end of, by lane. The nodes ask each other's
+// chains by CONTROL calls of their own, at any time, so a test of DATA counts DATA alone.
+size_t circuits_of(Node& relay, net::Lane lane) {
+  const auto circuits = relay.diagnostics().paths.circuits;
+  return static_cast<size_t>(std::ranges::count(circuits, lane, &CircuitStats::lane));
+}
+size_t data_circuits(Node& relay) { return circuits_of(relay, net::Lane::data); }
+size_t data_ends(Node& node) {
+  const auto ends = node.diagnostics().paths.end_circuits;
+  return static_cast<size_t>(std::ranges::count(ends, net::Lane::data, &CircuitEndStats::lane));
+}
+
 // Neither takes inbound connections; both are punchable: the hub brokers a
 // simultaneous open, the handshake proves the token, and the pair calls
 // each other on both lanes over punched sessions.
@@ -959,9 +971,10 @@ TEST(LevelZero, TwoNodesMeetThroughARelayWhenAPunchCannotWork) {
   EXPECT_EQ(cluster.a->context().nodes().path(b, net::Lane::data), net::Purpose::relayed);
   const auto back = cluster.echo(*cluster.b, *cluster.a, true);
   ASSERT_TRUE(back.reply) << back.failure;
+  // Both may have opened a CONTROL circuit at once, and one of the two is then retired.
+  EXPECT_TRUE(eventually([&] { return circuits_of(*cluster.hub, net::Lane::control) == 1 && data_circuits(*cluster.hub) == 1; }));
   const auto relay = cluster.hub->diagnostics().paths;
-  EXPECT_EQ(relay.circuits_relayed, 2u);
-  ASSERT_EQ(relay.circuits.size(), 2u);
+  EXPECT_GE(relay.circuits_relayed, 2u);
   EXPECT_GT(relay.relayed_bytes, 0u);
   for (const auto& circuit : relay.circuits) EXPECT_GT(circuit.bytes, 0u);
 }
@@ -1133,13 +1146,13 @@ TEST(LevelZero, ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp) {
     }));
     const auto first = waits.run([&] { return cluster.echo(*cluster.a, *cluster.b, true); });
     ASSERT_TRUE(first.reply) << first.failure;
-    const auto data_circuits = [&] {
+    const auto data_ids = [&] {
       std::vector<uint64_t> out;
       for (const auto& circuit : cluster.hub->diagnostics().paths.circuits)
         if (circuit.lane == net::Lane::data) out.push_back(circuit.circuit);
       return out;
     };
-    const auto opened = data_circuits();
+    const auto opened = data_ids();
     ASSERT_EQ(opened.size(), 1u);
     // The relay's toward the opener and toward the other end, then the opener's own and the other end's.
     const auto carriers = [&] {
@@ -1171,7 +1184,7 @@ TEST(LevelZero, ACircuitBegunOnControlMovesItsBulkOntoDataOnceItIsUp) {
     ASSERT_TRUE(bulk.reply) << bulk.failure;
     EXPECT_EQ(bulk.reply->payload, payload);
     // Still the one circuit, now on DATA at every hop.
-    EXPECT_EQ(data_circuits(), opened);
+    EXPECT_EQ(data_ids(), opened);
     EXPECT_EQ(carriers(), Carriers(4, data));
   }
 }
@@ -1355,12 +1368,12 @@ TEST(LevelZero, StopEndsAnOpenersHandshakeWaitOnAClockThatNeverMoves) {
   }));
   const auto peer = cluster.record(*cluster.b, *cluster.a);
   ASSERT_TRUE(peer.has_value());
-  const auto ends = cluster.a->diagnostics().paths.ends;
+  const auto ends = data_ends(*cluster.a);
   mute->store(true);
   auto call = std::async(std::launch::async,
                          [&] { return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes{1}, sched::FrameType::foreground, 5min); });
   // The opener's end is made and its hello is lost: the worker is in the handshake's wait.
-  ASSERT_TRUE(eventually([&] { return cluster.a->diagnostics().paths.ends > ends && dropped->load() > 0; }, 30s));
+  ASSERT_TRUE(eventually([&] { return data_ends(*cluster.a) > ends && dropped->load() > 0; }, 30s));
   EXPECT_NE(call.wait_for(0s), std::future_status::ready) << "the call ended with nothing to end it";
   auto stopping = std::async(std::launch::async, [&] { cluster.a->stop(); });
   // Real time only bounds a fault; the step after it ends a red that would otherwise hang.
@@ -1414,7 +1427,7 @@ TEST(LevelZero, AnEndWhoseSessionNeverDrainsEndsItsCircuitOnTheFinishBound) {
     ++steps;
     ended = eventually([&] { return cluster.a->diagnostics().paths.closes_unknown > unknown; }, 10s);
   }
-  EXPECT_TRUE(ended) << "a session that never drained did not end the circuit; ends left: " << cluster.a->diagnostics().paths.ends;
+  EXPECT_TRUE(ended) << "a session that never drained did not end the circuit; ends left: " << data_ends(*cluster.a);
   EXPECT_LE(steps, 2);
   full->store(false);
   cluster.a->stop();
@@ -1521,13 +1534,6 @@ TEST(LevelZero, WithoutABrokerOrARelayThereIsNoPath) {
 }
 
 namespace {
-size_t data_circuits(Node& relay) {
-  size_t out = 0;
-  for (const auto& circuit : relay.diagnostics().paths.circuits)
-    if (circuit.lane == net::Lane::data) ++out;
-  return out;
-}
-
 // A node's level 0 counters and the circuits it relays, for a failure's message: a bound's test
 // that fails says which way out was not taken.
 std::string paths_of(const char* name, Node& node) {
@@ -1574,7 +1580,7 @@ TEST(LevelZero, AChunkLostWithTheSendersSessionEndsTheCircuitWithinTheBound) {
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
   const auto peer = cluster.record(*cluster.b, *cluster.a);
   ASSERT_TRUE(peer.has_value());
-  const auto ends_before = cluster.b->diagnostics().paths.ends;
+  const auto ends_before = data_ends(*cluster.b);
   auto transfer = std::async(std::launch::async, [&] {
     return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes(32 * 1024 * 1024, 7), sched::FrameType::foreground, 60s);
   });
@@ -1587,7 +1593,7 @@ TEST(LevelZero, AChunkLostWithTheSendersSessionEndsTheCircuitWithinTheBound) {
            paths_of("hub", *cluster.hub) + paths_of("b", *cluster.b);
   };
   EXPECT_TRUE(eventually([&] { return data_circuits(*cluster.hub) == 0; }, 20s)) << state();
-  EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.ends <= ends_before; }, 20s)) << state();
+  EXPECT_TRUE(eventually([&] { return data_ends(*cluster.b) <= ends_before; }, 20s)) << state();
   EXPECT_TRUE(loss_accounted(cluster)) << state();
 }
 
@@ -1599,7 +1605,7 @@ TEST(LevelZero, AChunkLostOnTheWayToTheFarEndEndsItWithinTheBound) {
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
   const auto peer = cluster.record(*cluster.b, *cluster.a);
   ASSERT_TRUE(peer.has_value());
-  const auto ends_before = cluster.b->diagnostics().paths.ends;
+  const auto ends_before = data_ends(*cluster.b);
   auto transfer = std::async(std::launch::async, [&] {
     return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes(32 * 1024 * 1024, 7), sched::FrameType::foreground, 60s);
   });
@@ -1613,7 +1619,7 @@ TEST(LevelZero, AChunkLostOnTheWayToTheFarEndEndsItWithinTheBound) {
            paths_of("hub", *cluster.hub) + paths_of("b", *cluster.b);
   };
   EXPECT_TRUE(eventually([&] { return data_circuits(*cluster.hub) == 0; }, 20s)) << state();
-  EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.ends <= ends_before; }, 20s)) << state();
+  EXPECT_TRUE(eventually([&] { return data_ends(*cluster.b) <= ends_before; }, 20s)) << state();
   EXPECT_TRUE(loss_accounted(cluster)) << state();
 }
 
@@ -1659,8 +1665,8 @@ TEST(LevelZero, AnEndThatClosesWithoutItsCarrierStillTellsTheRelay) {
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
   const auto peer = cluster.record(*cluster.b, *cluster.a);
   ASSERT_TRUE(peer.has_value());
-  const auto a_ends = cluster.a->diagnostics().paths.ends;
-  const auto b_ends = cluster.b->diagnostics().paths.ends;
+  const auto a_ends = data_ends(*cluster.a);
+  const auto b_ends = data_ends(*cluster.b);
   auto call = std::async(std::launch::async, [&] {
     return cluster.a->context().routes().call_and_wait(*peer, held_data, net::Bytes(64 * 1024, 7), sched::FrameType::foreground, 60s);
   });
@@ -1672,10 +1678,10 @@ TEST(LevelZero, AnEndThatClosesWithoutItsCarrierStillTellsTheRelay) {
   const auto hub = cluster.hub->context().identity().id();
   cluster.b->close_route(hub, net::Lane::data, "severed by the test");
   cluster.b->close_route(cluster.a->context().identity().id(), net::Lane::data, "closed by the test");
-  ASSERT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.ends <= b_ends; }));
+  ASSERT_TRUE(eventually([&] { return data_ends(*cluster.b) <= b_ends; }));
   const auto state = [&] { return paths_of("a", *cluster.a) + paths_of("hub", *cluster.hub) + paths_of("b", *cluster.b); };
   EXPECT_TRUE(eventually([&] { return data_circuits(*cluster.hub) == 0; }, 10s)) << state();
-  EXPECT_TRUE(eventually([&] { return cluster.a->diagnostics().paths.ends <= a_ends; }, 10s)) << state();
+  EXPECT_TRUE(eventually([&] { return data_ends(*cluster.a) <= a_ends; }, 10s)) << state();
   EXPECT_EQ(cluster.hub->diagnostics().paths.relay_ends_lost, 0u) << "the relay found it by its own failed send, not by the end's close\n" << state();
   gate.release();
   const auto outcome = call.get();
@@ -1742,7 +1748,7 @@ TEST(LevelZero, ARelayLetsACountedCloseGoWhenItsChunksNeverCome) {
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
   const auto peer = cluster.record(*cluster.b, *cluster.a);
   ASSERT_TRUE(peer.has_value());
-  const auto ends_before = cluster.b->diagnostics().paths.ends;
+  const auto ends_before = data_ends(*cluster.b);
   *lost.armed = true;
   auto transfer = std::async(std::launch::async, [&] {
     return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes(8 * 1024 * 1024, 7), sched::FrameType::foreground, 30s);
@@ -1753,7 +1759,7 @@ TEST(LevelZero, ARelayLetsACountedCloseGoWhenItsChunksNeverCome) {
   const auto ended = transfer.get();
   EXPECT_TRUE(eventually([&] { return cluster.hub->diagnostics().paths.relay_closes_expired == 1; }, 10s)) << counters(cluster) << ended.failure;
   EXPECT_TRUE(eventually([&] { return data_circuits(*cluster.hub) == 0; }, 10s));
-  EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.ends <= ends_before; }, 10s));
+  EXPECT_TRUE(eventually([&] { return data_ends(*cluster.b) <= ends_before; }, 10s));
 }
 
 // The relay forwards a counted close but a chunk toward the far end is lost: the far end
@@ -1764,7 +1770,7 @@ TEST(LevelZero, AFarEndStopsWaitingForAChunkThatNeverComes) {
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
   const auto peer = cluster.record(*cluster.b, *cluster.a);
   ASSERT_TRUE(peer.has_value());
-  const auto ends_before = cluster.b->diagnostics().paths.ends;
+  const auto ends_before = data_ends(*cluster.b);
   *lost.armed = true;
   auto transfer = std::async(std::launch::async, [&] {
     return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes(8 * 1024 * 1024, 7), sched::FrameType::foreground, 30s);
@@ -1773,7 +1779,7 @@ TEST(LevelZero, AFarEndStopsWaitingForAChunkThatNeverComes) {
   cluster.a->close_route(cluster.b->context().identity().id(), net::Lane::data, "closed by the test");
   const auto ended = transfer.get();
   EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.finishes_expired == 1; }, 10s)) << counters(cluster) << ended.failure;
-  EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.ends <= ends_before; }, 10s));
+  EXPECT_TRUE(eventually([&] { return data_ends(*cluster.b) <= ends_before; }, 10s));
 }
 
 // Chunks that arrive while a credit is being written make an odd amount owing. Only its whole
@@ -1800,7 +1806,7 @@ void closes_when_held_by_its_window(bool forwarding, size_t bytes = 8 * 1024 * 1
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
   const auto peer = cluster.record(*cluster.b, *cluster.a);
   ASSERT_TRUE(peer.has_value());
-  const auto ends_before = cluster.b->diagnostics().paths.ends;
+  const auto ends_before = data_ends(*cluster.b);
   *lost.mute_a = true;
   *lost.armed = true;
   auto transfer = std::async(std::launch::async, [&] {
@@ -1817,7 +1823,7 @@ void closes_when_held_by_its_window(bool forwarding, size_t bytes = 8 * 1024 * 1
     return expired() == 1;
   })) << counters(cluster)
       << ended.failure;
-  EXPECT_TRUE(eventually([&] { return data_circuits(*cluster.hub) == 0 && cluster.b->diagnostics().paths.ends <= ends_before; })) << counters(cluster);
+  EXPECT_TRUE(eventually([&] { return data_circuits(*cluster.hub) == 0 && data_ends(*cluster.b) <= ends_before; })) << counters(cluster);
   EXPECT_EQ(lost.highest->load(), last_in_window) << "nothing past the window was sent";
 }
 
@@ -1841,7 +1847,7 @@ void expires_as_the_nodes_time_moves(bool forwarding) {
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
   const auto peer = cluster.record(*cluster.b, *cluster.a);
   ASSERT_TRUE(peer.has_value());
-  const auto ends_before = cluster.b->diagnostics().paths.ends;
+  const auto ends_before = data_ends(*cluster.b);
   *lost.armed = true;
   auto transfer = std::async(std::launch::async, [&] {
     return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes(8 * 1024 * 1024, 7), sched::FrameType::foreground, 30s);
@@ -1857,7 +1863,7 @@ void expires_as_the_nodes_time_moves(bool forwarding) {
     return expired() == 1;
   })) << counters(cluster)
       << ended.failure;
-  EXPECT_TRUE(eventually([&] { return data_circuits(*cluster.hub) == 0 && cluster.b->diagnostics().paths.ends <= ends_before; })) << counters(cluster);
+  EXPECT_TRUE(eventually([&] { return data_circuits(*cluster.hub) == 0 && data_ends(*cluster.b) <= ends_before; })) << counters(cluster);
 }
 
 TEST(LevelZero, ARelaysBoundOnACountedCloseIsTheNodesTime) { expires_as_the_nodes_time_moves(false); }

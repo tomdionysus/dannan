@@ -762,11 +762,14 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
     std::erase_if(got, [this](const auto& each) { return (each.second.served ? each.second.served->version : shared->table.genesis.version) != set.version; });
     const bool in_move = std::any_of(got.begin(), got.end(), [](const auto& each) { return each.second.pending; });
     const bool mine = std::any_of(got.begin(), got.end(), [this](const auto& each) { return each.first == shared->self; });
-    const auto need = set.nodes.size() - set.majority() + 1;
-    if (in_move || !mine || got.size() < need) {
+    const auto paged = [this](const identity::NodeId& node) {
+      return std::any_of(got.begin(), got.end(), [&node](const auto& each) { return each.first == node; });
+    };
+    // Fewer could miss a name decided by a deciding half none of them is in.
+    if (in_move || !mine || !set.may_block(paged)) {
       last_why = in_move ? "slot " + std::to_string(slot) + " is moving, and its move did not settle within the deadline"
-                         : "slot " + std::to_string(slot) + ": " + std::to_string(got.size()) + " of the " + std::to_string(need) +
-                               " replicas needed, this node among them, answered for its names";
+                         : "slot " + std::to_string(slot) + ": " + std::to_string(got.size()) + " of its " + std::to_string(set.nodes.size()) +
+                               " replicas answered for its names, too few to know every name, or not this node";
       return Agreement::pause_on(core, looks++, shared->left(until), executor, [self = shared_from_this()] { self->round(); });
     }
     for (const auto& [node, answer] : got)
@@ -788,12 +791,12 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
         if (each.at && *each.at != answer.changed_at[i]) each.one_ballot = false;
         each.at = answer.changed_at[i];
       }
-    const bool majority = got.size() >= set.majority();
+    const bool deciding = set.may_decide(paged);
     std::vector<Name> to_check;
     for (const auto& [name, each] : seen) {
       if (is_reserved(name)) continue;
       std::optional<bool> listed;
-      if (majority && each.pages == got.size() && each.one_ballot) {
+      if (deciding && each.pages == got.size() && each.one_ballot) {
         if (each.valued == 0) listed = false;
         if (each.valued == got.size()) to_check.push_back(name);
       }

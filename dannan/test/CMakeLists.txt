@@ -37,6 +37,20 @@ add_executable(dannan_tests
   encoding_zlib_test.cpp
   contract_completion_test.cpp
   cluster_contract_test.cpp
+  cluster_chain_log_test.cpp
+  cluster_chain_driver_test.cpp
+  cluster_found_act_test.cpp
+  cluster_join_test.cpp
+  cluster_operator_desk_test.cpp
+  cluster_operator_route_test.cpp
+  node_operator_test.cpp
+  cluster_leaving_test.cpp
+  cluster_silence_test.cpp
+  cluster_chain_member_test.cpp
+  cluster_chain_wire_test.cpp
+  cluster_change_test.cpp
+  cluster_deciding_test.cpp
+  cluster_step_test.cpp
   contract_test.cpp
   config_node_settings_test.cpp
   crypto_openssl_test.cpp
@@ -139,6 +153,7 @@ add_executable(dannan_tests
   sim_clock_test.cpp
   sim_peer_address_test.cpp
   sim_convergence_test.cpp
+  sim_cluster_list_test.cpp
   sim_founding_test.cpp
   sim_hold_test.cpp
   sim_isolation_test.cpp
@@ -194,11 +209,12 @@ target_compile_definitions(dannan_tests PRIVATE DANNAN_TEST_PLUGIN_DIR="${DANNAN
 set_target_properties(dannan_tests PROPERTIES ENABLE_EXPORTS ON)
 
 # The two-process test runs dannan-node as a child, the custody tool's
-# test dannan-custody, and the admin tool's test dannan-admin.
+# test dannan-custody, the admin tool's test dannan-admin, and the operator's test dannan-operator.
 target_compile_definitions(dannan_tests PRIVATE DANNAN_NODE_BINARY="$<TARGET_FILE:dannan-node>" DANNAN_CA_BINARY="$<TARGET_FILE:dannan-ca>"
                                                 DANNAN_CUSTODY_BINARY="$<TARGET_FILE:dannan-custody>"
-                                                DANNAN_ADMIN_BINARY="$<TARGET_FILE:dannan-admin>")
-add_dependencies(dannan_tests dannan-node dannan-ca dannan-custody dannan-admin)
+                                                DANNAN_ADMIN_BINARY="$<TARGET_FILE:dannan-admin>"
+                                                DANNAN_OPERATOR_BINARY="$<TARGET_FILE:dannan-operator>")
+add_dependencies(dannan_tests dannan-node dannan-ca dannan-custody dannan-admin dannan-operator)
 
 # The node-program helper's probe (item 14): a node binary made of the helper alone, run as a
 # child by supervise_node_program_test.cpp.

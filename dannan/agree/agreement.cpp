@@ -2192,10 +2192,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
         if (std::none_of(made.begin(), made.end(), [&node](const auto& each) { return each.first == node; })) joining.push_back(node);
       look(made_for(joining, accept));
     }
-    const auto stuck = [&larger](const ReplicaSet& set) {
-      const auto over = static_cast<size_t>(std::count_if(set.nodes.begin(), set.nodes.end(), [&larger](const auto& node) { return larger.contains(node); }));
-      return set.nodes.size() - over < set.majority();
-    };
+    const auto stuck = [&larger](const ReplicaSet& set) { return set.may_block([&larger](const identity::NodeId& node) { return larger.contains(node); }); };
     if (larger.empty() || (!stuck(accept.set) && !(accept.to && stuck(*accept.to)))) return std::nullopt;
     size_t most = 0;
     for (const auto& [_, size] : larger) most = std::max(most, size);
@@ -2242,12 +2239,10 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     standing_why = std::move(why);
   }
 
-  // Whether the current attempt's set can no longer make a majority of acceptors that would take what it sends.
+  // Whether the current attempt's set can no longer make a deciding half of acceptors that would take what it sends.
   bool no_majority_left() const {
     if (standing.empty()) return false;
-    const auto& set = attempt->prepare().set;
-    const auto refusing = static_cast<size_t>(std::count_if(set.nodes.begin(), set.nodes.end(), [this](const auto& each) { return standing.contains(each); }));
-    return set.nodes.size() - refusing < set.majority();
+    return attempt->prepare().set.may_block([this](const identity::NodeId& node) { return standing.contains(node); });
   }
 
   void accepted(uint64_t at, const identity::NodeId& node, const std::optional<net::Bytes>& answer) {
@@ -2785,6 +2780,7 @@ struct Agreement::PrefixReading : std::enable_shared_from_this<PrefixReading> {
   uint32_t looks = 0;
   size_t outstanding = 0;
   std::vector<PrefixHeld> answers;
+  std::vector<identity::NodeId> answered;
   bool settled_move = false;
   std::string why;
 
@@ -2803,31 +2799,33 @@ struct Agreement::PrefixReading : std::enable_shared_from_this<PrefixReading> {
     if (late()) return fail("the prefix was not read within the deadline" + (why.empty() ? std::string() : ": " + why));
     const auto at = ++looks;
     answers.clear();
+    answered.clear();
     settled_move = false;
     outstanding = set.nodes.size();
     const auto round = std::min(core->tuning.first_round * (int64_t{1} << std::min<uint32_t>(at - 1, core->tuning.round_doublings)), left());
     for (const auto& node : set.nodes)
       ask_prefix(core, node, PrefixMessage{space, core->current_fingerprint(), set, slot, prefix, {}, max_names_page}, until, round, steps, moving,
-                 [self = shared_from_this(), at](PrefixTold told) { self->told(at, std::move(told)); });
+                 [self = shared_from_this(), at, node](PrefixTold told) { self->told(at, node, std::move(told)); });
   }
 
-  void told(uint32_t at, PrefixTold told) {
+  void told(uint32_t at, const identity::NodeId& node, PrefixTold told) {
     if (!done || at != looks || outstanding == 0) return;
     --outstanding;
     if (told.held) {
       answers.push_back(std::move(*told.held));
+      answered.push_back(node);
       // Settled at one node, a move is committed, and what the new set holds is all there is.
       settled_move = settled_move || !told.pending;
     } else {
       why = std::move(told.why);
       if (told.serving && told.serving->version > set.version) return moved(std::move(*told.serving));
     }
-    if (answers.size() < set.majority()) {
+    if (!set.may_decide(answered)) {
       if (outstanding == 0) again();
       return;
     }
-    auto merged = merge(answers, set.majority());
-    // A node behind the others leaves a name short of a majority: the rest may have it.
+    auto merged = merge(answered, answers, set);
+    // A node behind the others leaves a name short of a deciding half: the rest may have it.
     if ((!merged.uncertain.empty() || !settled_move) && outstanding > 0) return;
     outstanding = 0;
     auto unsettled = std::move(merged.uncertain);
@@ -3532,15 +3530,14 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
                             sched::WorkClass as) {
   check_slot(slot, core->table);
   const auto set = ReplicaSet::of(std::move(replicas), version);
-  // This node's store refuses to vote while catching up, so it is asked nothing, and the read commits on size - majority
-  // + 1 of the others (Attempt::catching_up(), where the argument is: those others meet every majority of the set, so
-  // nothing that committed is missed, and the read's ballot is above every promise they hold). A majority of the set
-  // for an odd size, as before 0.16.0; one fewer for an even size, so a wiped node of two recovers from its one peer.
-  // Nothing of this node's own is counted, so a store that kept its promises catches up by the same rule. Alone in
-  // its set it has no other to read from, and the read is refused at once by its own store, as before. No fast path:
-  // a read before a restart says nothing of what the others hold now. What committed is installed here at its ballot,
-  // and the slot recorded as served by the set, which the committed read proves.
-  const bool others = set.nodes.size() > 1 && set.contains(core->self);
+  // This node's store refuses to vote while catching up, so it is asked nothing, and the read commits once the others may
+  // decide without it (Attempt::catching_up(), where the argument is: they meet every deciding half, so nothing that was
+  // decided is missed, and the read's ballot is above every promise they hold). Nothing of this node's own is counted, so
+  // a store that kept its promises catches up by the same rule. Where this node may decide by itself, the first of two or
+  // one alone, the others cannot tell what it decided, and the read is refused at once by its own store. No fast path: a
+  // read before a restart says nothing of what the others hold now. What committed is installed here at its ballot, and
+  // the slot recorded as served by the set, which the committed read proves.
+  const bool others = set.contains(core->self) && !set.may_decide({core->self});
   auto make = [set, slot, names, others, self = core->self, genesis = core->current_genesis()](Ballot ballot) {
     Attempt attempt(set, slot, ballot, names, identity_change(), {}, genesis);
     if (others) attempt.catching_up(self);
@@ -3614,8 +3611,9 @@ namespace {
 // first name; a slot that moves while paged is paged again. Holds itself through each step.
 // For a node that lost its state one replica is not enough (Pages::every_name): what committed on
 // the lost node and one other is unknown to the rest. So it pages as many of the set as meet every
-// majority this node can have been in, and answers with every name any of them holds. The rest are
-// asked again until the deadline, as replicas that restarted together are not ready at once.
+// deciding half, and answers with every name any of them holds. The rest are asked again until the
+// deadline, as replicas that restarted together are not ready at once; where this node was a deciding
+// half by itself, all of them are not enough, and it says so.
 enum class Pages : uint8_t { one, every_name };
 struct SlotPage {
   // One replica's: its own. Every name's: the newest set the slot may be caught up under, which is
@@ -3698,8 +3696,11 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
   }
 
   std::string too_few() const {
-    const auto [have, need] = enough();
-    return "slot " + std::to_string(slot) + ": " + std::to_string(have) + " of the " + std::to_string(need) + " replicas needed answered for its names";
+    const auto set = serving();
+    const auto heard = std::count_if(set.nodes.begin(), set.nodes.end(), [this](const auto& node) { return was_paged(node); });
+    const auto others = set.nodes.size() - (set.contains(core->self) ? 1 : 0);
+    return "slot " + std::to_string(slot) + ": " + std::to_string(heard) + " of the " + std::to_string(others) +
+           " other replicas answered for its names, too few to know every one";
   }
 
   // Too few were paged: the rest once more, after a pause.
@@ -3742,7 +3743,8 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     }
     if (pages == Pages::one) return done(std::move(page), {});
     gather();
-    if (const auto [have, need] = enough(); have >= need) return done(std::move(held), {});
+    if (enough()) return done(std::move(held), {});
+    if (all_paged()) return done(std::nullopt, lost_alone());
     ++peer;
     restart();
   }
@@ -3784,13 +3786,21 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
   // The set the slot is served by, as far as is known: unrecorded, the genesis set.
   ReplicaSet serving() const { return held.record ? *held.record : core->current_genesis(); }
 
-  // How many of the set's other replicas were paged, and how many it takes to share a node with
-  // every majority this node can have been in.
-  std::pair<size_t, size_t> enough() const {
-    const auto& set = serving();
-    const auto others = set.nodes.size() - (set.contains(core->self) ? 1 : 0);
-    const auto have = static_cast<size_t>(std::count_if(paged_from.begin(), paged_from.end(), [&set](const auto& node) { return set.contains(node); }));
-    return {have, std::min(others, set.nodes.size() - set.majority() + 1)};
+  bool was_paged(const identity::NodeId& node) const { return std::find(paged_from.begin(), paged_from.end(), node) != paged_from.end(); }
+
+  // Whether the replicas paged share a node with every deciding half, this node's own state counted as lost: nothing
+  // was decided that none of them holds.
+  bool enough() const { return serving().may_block(paged_from); }
+
+  bool all_paged() const {
+    const auto set = serving();
+    return std::all_of(set.nodes.begin(), set.nodes.end(), [this](const auto& node) { return node == core->self || was_paged(node); });
+  }
+
+  // Not enough(), though every other replica was paged: this node by itself is a deciding half (the first of two, or
+  // the only one), and what it decided so went with its state. No later answer can tell it.
+  std::string lost_alone() const {
+    return "slot " + std::to_string(slot) + ": this node lost its state and may have decided alone what no other replica holds";
   }
 };
 

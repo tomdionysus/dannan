@@ -4,8 +4,15 @@
 
 dannan::agree::Registers is one space's names over the node's Agreement. Each name is a **register**:
 `change` runs a function over its value and commits the new one, `read` is a strict read, which only a
-majority answers, and `forget` deletes it. A hosted system never handles a replica set: the facade finds
+**deciding half** of its replicas answers (below), and `forget` deletes it. A hosted system never handles a replica set: the facade finds
 the one that serves the name's slot and follows it when it moves.
+
+**What decides** (0.16.0): more than half of the replica set, or, in a set of even size, exactly half of it with the
+set's first member. Any two such parts share a node, so what one decided the next finds. A set of two therefore goes
+on with its first member alone, and never with its second alone; in a set of four, two decide where one of them is the
+first. The first is the first of `ReplicaSet::nodes`, one order on every node. A set of odd size needs what it always
+did. This page says "a majority" for it. The rule tells what may be decided, not how safe it is: `Outcome::accepted`
+says how many replicas hold a change, and a pair's change can be held by one.
 
 A name's slot is `agree::slot_of(name, slots)` unless the facade is given its own function (0.16.0), the last
 argument of its constructor: Mimir places a key by its Valkey hash slot. Every call places names by it,

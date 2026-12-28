@@ -100,25 +100,27 @@ Ballot highest_under(const Held& loaded) {
   return highest;
 }
 
-PrefixMerged merge(const std::vector<PrefixHeld>& answers, size_t majority) {
+PrefixMerged merge(const std::vector<identity::NodeId>& from, const std::vector<PrefixHeld>& answers, const ReplicaSet& set) {
+  if (from.size() != answers.size()) throw std::invalid_argument("each answer has the one node it is from");
   PrefixMerged out;
-  // Each name's highest accepted, and how many answers hold it.
-  std::map<Name, std::pair<PrefixEntry, size_t>, NameBefore> highest;
-  for (const auto& answer : answers) {
+  // Each name's highest accepted, and who holds it.
+  std::map<Name, std::pair<PrefixEntry, std::vector<identity::NodeId>>, NameBefore> highest;
+  for (size_t i = 0; i < answers.size(); ++i) {
+    const auto& answer = answers[i];
     out.forget_floor = std::max(out.forget_floor, answer.forget_floor);
     for (const auto& entry : answer.entries) {
-      auto& [held, count] = highest[entry.name];
-      if (count == 0 || entry.accepted > held.accepted) {
+      auto& [held, holders] = highest[entry.name];
+      if (holders.empty() || entry.accepted > held.accepted) {
         held = entry;
-        count = 1;
+        holders = {from[i]};
       } else if (entry.accepted == held.accepted) {
-        ++count;
+        holders.push_back(from[i]);
       }
     }
   }
   for (auto& [name, held] : highest) {
     if (!counts(held.first, out.forget_floor)) continue;
-    if (held.second < majority) out.uncertain.push_back(name);
+    if (!set.may_decide(held.second)) out.uncertain.push_back(name);
     out.entries.push_back(std::move(held.first));
   }
   return out;

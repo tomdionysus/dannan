@@ -34,6 +34,15 @@ PrefixEntry live(const std::string& at, uint64_t changed, uint64_t accepted = 0)
 }
 PrefixEntry cleared(const std::string& at, uint64_t changed) { return {name(at), ballot(changed), ballot(changed), false, false}; }
 
+identity::NodeId node(uint8_t which) {
+  identity::NodeId out;
+  out.bytes[0] = which;
+  return out;
+}
+
+// A set of three, which any two decide for.
+ReplicaSet three() { return ReplicaSet::of({node(1), node(2), node(3)}, 1); }
+
 struct PrefixRevision : ::testing::Test {
   crypto::openssl::EvpHash hash{crypto::algorithm::sha3_256};
   Bytes of(const PrefixHeld& held, const std::string& prefix = "a/", Slot slot = 3) const { return revision(hash, name(prefix), slot, held); }
@@ -135,7 +144,8 @@ TEST(PrefixHeldUnder, IsWhatWasAcceptedUnderTheSetInByteOrder) {
 }
 
 TEST(PrefixMerge, TakesEachNamesHighestAcceptedInByteOrder) {
-  const auto out = merge({{ballot(1), {live("a/b", 4), live("a/d", 3)}}, {ballot(2), {live("a/b", 7), live("a/c", 3), live("a/d", 3)}}}, 2);
+  const auto out =
+      merge({node(1), node(2)}, {{ballot(1), {live("a/b", 4), live("a/d", 3)}}, {ballot(2), {live("a/b", 7), live("a/c", 3), live("a/d", 3)}}}, three());
   EXPECT_EQ(out.forget_floor, ballot(2));
   EXPECT_EQ(out.entries, (std::vector<PrefixEntry>{live("a/b", 7), live("a/c", 3), live("a/d", 3)}));
   EXPECT_EQ(out.uncertain, (std::vector<Name>{name("a/b"), name("a/c")}));
@@ -144,19 +154,29 @@ TEST(PrefixMerge, TakesEachNamesHighestAcceptedInByteOrder) {
 TEST(PrefixMerge, ANameReadAgainAtAHigherBallotIsUncertainUntilAMajorityHoldsIt) {
   const PrefixHeld old{{}, {live("a/b", 4)}};
   const PrefixHeld repaired{{}, {live("a/b", 4, 9)}};
-  EXPECT_EQ(merge({old, repaired}, 2).uncertain, std::vector<Name>{name("a/b")});
-  EXPECT_TRUE(merge({repaired, old, repaired}, 2).uncertain.empty());
+  EXPECT_EQ(merge({node(1), node(2)}, {old, repaired}, three()).uncertain, std::vector<Name>{name("a/b")});
+  EXPECT_TRUE(merge({node(1), node(2), node(3)}, {repaired, old, repaired}, three()).uncertain.empty());
 }
 
 TEST(PrefixMerge, APurgeHalfDoneLeavesNothingUncertain) {
   // One acceptor has erased the cleared name and raised its floor; the other has yet to.
-  const auto out = merge({{ballot(6), {}}, {{}, {cleared("a/b", 6)}}}, 2);
+  const auto out = merge({node(1), node(2)}, {{ballot(6), {}}, {{}, {cleared("a/b", 6)}}}, three());
   EXPECT_EQ(out.forget_floor, ballot(6));
   EXPECT_TRUE(out.entries.empty());
   EXPECT_TRUE(out.uncertain.empty());
 }
 
 TEST(PrefixMerge, OfNothingIsNothing) {
-  EXPECT_TRUE(merge({}, 1).entries.empty());
-  EXPECT_TRUE(merge({{}, {}}, 2).uncertain.empty());
+  EXPECT_TRUE(merge({}, {}, three()).entries.empty());
+  EXPECT_TRUE(merge({node(1), node(2)}, {{}, {}}, three()).uncertain.empty());
 }
+
+TEST(PrefixMerge, OfAPairWhatTheFirstMemberHoldsIsDecidedAndWhatTheSecondAloneHoldsIsNot) {
+  const auto pair = ReplicaSet::of({node(1), node(2)}, 1);
+  const PrefixHeld behind;
+  const PrefixHeld ahead{{}, {live("a/b", 4)}};
+  EXPECT_TRUE(merge({node(1), node(2)}, {ahead, behind}, pair).uncertain.empty());
+  EXPECT_EQ(merge({node(1), node(2)}, {behind, ahead}, pair).uncertain, std::vector<Name>{name("a/b")});
+}
+
+TEST(PrefixMerge, RefusesAnswersWithoutTheirNodes) { EXPECT_THROW(merge({node(1)}, {{}, {}}, three()), std::invalid_argument); }

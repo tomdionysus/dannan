@@ -456,13 +456,15 @@ Run simulate(uint64_t seed, Mode mode) {
     prepare.names = {agree::Name{'c'}};
     const auto payload = agree::encode(agree::PrepareMessage{Cluster::space, prepare, table});
     auto promised = std::make_shared<std::vector<agree::NameState>>();
+    auto from = std::make_shared<std::vector<identity::NodeId>>();
     for (const size_t to : {2, 3, 4})
-      cluster.call(r, to, net::message::agree_prepare, payload, 500ms, [&, promised, set, prepare, r](std::optional<net::Bytes> reply, std::string) {
-        if (!reply || promised->size() >= set.majority()) return;
+      cluster.call(r, to, net::message::agree_prepare, payload, 500ms, [&, promised, from, set, prepare, r, to](std::optional<net::Bytes> reply, std::string) {
+        if (!reply || set.may_decide(*from)) return;
         const auto answer = agree::decode_prepare_answer(*reply);
         if (answer.refused || answer.states.size() != 1) return;
         promised->push_back(answer.states[0]);
-        if (promised->size() < set.majority()) return;
+        from->push_back(cluster.id(to));
+        if (!set.may_decide(*from)) return;
         // The highest of its own majority's answers, changed.
         const auto base = std::max_element(promised->begin(), promised->end(), [](const auto& a, const auto& b) { return a.accepted < b.accepted; });
         agree::Accept accept;
@@ -643,13 +645,13 @@ Run grow(uint64_t seed) {
   // Every slot is on the five at a majority of them.
   const auto five = agree::ReplicaSet::of(cluster.ids(), cluster.size() - 1);
   for (agree::Slot slot = 0; slot < Cluster::slots; ++slot) {
-    size_t holding = 0;
+    std::vector<identity::NodeId> holding;
     for (size_t i = 0; i < cluster.size(); ++i) {
       const auto record = cluster.store(i).slot(slot);
-      if (record && record->served == five) ++holding;
+      if (record && record->served == five) holding.push_back(cluster.id(i));
     }
-    if (holding < five.majority()) {
-      run.violation = "slot " + std::to_string(slot) + " is on the five at only " + std::to_string(holding) + " nodes";
+    if (!five.may_decide(holding)) {
+      run.violation = "slot " + std::to_string(slot) + " is on the five at only " + std::to_string(holding.size()) + " nodes";
       return finished(run, invariants);
     }
   }
@@ -2583,12 +2585,15 @@ TEST(Simulation, TheFastPathIsTakenUncontendedAndLeftWhenContended) {
 
 // A replica that could not take one commit is not left behind by the fast path: the others decide without it, and once it
 // votes again, refusing a base it never had, the change after that reaches it, whether its refusal comes before the
-// commit or after. While it takes no votes it costs the others nothing: they stay on the fast path.
+// commit or after. While it takes no votes it costs the others nothing: they stay on the fast path. Of two,
+// the first decides alone; of three, any two do.
 TEST(Simulation, AReplicaThatMissedACommitIsReachedAgainByLaterChanges) {
-  for (uint64_t seed = 1; seed <= 20; ++seed) {
+  for (uint64_t seed = 1; seed <= 40; ++seed) {
     SCOPED_TRACE(seed);
     World world(seed);
-    Cluster cluster(world, 3, NetworkFaults{});
+    const size_t size = 2 + seed % 2;
+    const size_t last = size - 1;
+    Cluster cluster(world, size, NetworkFaults{});
     const auto increment_once = [&] {
       std::optional<agree::Outcome> out;
       cluster.agreement(0).change(Cluster::space, counter_slot, {agree::Name{'c'}}, cluster.ids(), Cluster::genesis_version, increment(), {}, 2000ms,
@@ -2603,18 +2608,18 @@ TEST(Simulation, AReplicaThatMissedACommitIsReachedAgainByLaterChanges) {
       return state && state->value ? std::optional(decode(*state->value)) : std::nullopt;
     };
     ASSERT_TRUE(increment_once().committed);
-    ASSERT_EQ(held(2), std::optional<uint64_t>(1));
+    ASSERT_EQ(held(last), std::optional<uint64_t>(1));
 
-    cluster.store(2).set_ready(false);
+    cluster.store(last).set_ready(false);
     for (int i = 0; i < 3; ++i) {
       const auto without = increment_once();
       ASSERT_TRUE(without.committed) << without.why;
       EXPECT_TRUE(without.fast) << "a replica that takes no votes cost a round";
     }
     ASSERT_EQ(held(0), std::optional<uint64_t>(4));
-    ASSERT_EQ(held(2), std::optional<uint64_t>(1)) << "it took a change while it could not vote";
+    ASSERT_EQ(held(last), std::optional<uint64_t>(1)) << "it took a change while it could not vote";
 
-    cluster.store(2).set_ready(true);
+    cluster.store(last).set_ready(true);
     // The first finds it behind; the second goes the full way and reaches it; the third is one round again, and there too.
     const auto found = increment_once();
     ASSERT_TRUE(found.committed) << found.why;
@@ -2622,11 +2627,11 @@ TEST(Simulation, AReplicaThatMissedACommitIsReachedAgainByLaterChanges) {
     ASSERT_TRUE(reached.committed) << reached.why;
     EXPECT_FALSE(reached.fast);
     EXPECT_EQ(held(0), std::optional<uint64_t>(6));
-    EXPECT_EQ(held(2), std::optional<uint64_t>(6)) << "left behind while it votes and answers";
+    EXPECT_EQ(held(last), std::optional<uint64_t>(6)) << "left behind while it votes and answers";
     const auto after = increment_once();
     ASSERT_TRUE(after.committed) << after.why;
     EXPECT_TRUE(after.fast);
-    EXPECT_EQ(held(2), std::optional<uint64_t>(7));
+    EXPECT_EQ(held(last), std::optional<uint64_t>(7));
   }
 }
 
@@ -3147,10 +3152,11 @@ TEST(Agreement, AKeepCompletedAfterItsAgreementHasGoneReachesNothingOfTheOwners)
 TEST(Agreement, ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts) {
   World world(1);
   Time time(world);
+  // The peer is first in the new set, so without it this node, half of the two, does not decide.
   identity::NodeId self;
-  self.bytes[15] = 1;
+  self.bytes[15] = 2;
   identity::NodeId peer;
-  peer.bytes[15] = 2;
+  peer.bytes[15] = 1;
   size_t read = 0;
   const auto deadline = 10'000ms;
   // The tries waiting to be made: all that is scheduled for sooner than the transfer's own deadline.

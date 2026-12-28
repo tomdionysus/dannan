@@ -234,6 +234,7 @@ struct SpaceSettings {
   /// The spread asked for, by name.
   std::string spread;
   std::vector<std::string> capabilities_needed;
+  bool operator==(const SpaceSettings&) const = default;
 };
 
 /// A block of numbers that belongs to this node alone, or a number decided in one agreed order.
@@ -483,7 +484,8 @@ struct Acted {
 /// reaches a running node, a waiting one included (it holds the state directory, so nothing else
 /// may open it), over the node's own listener on the loopback address. The node always answers there,
 /// and the port is read from its state directory. The caller shows it is the operator by reading the
-/// node's key and signing the node's challenge with it, an Ed25519 key and never RSA. This class is
+/// node's key and signing the node's challenge with it, by the Suite's identity algorithm and never
+/// RSA. This class is
 /// the asking half and is in the library, so a host's own command can ask as the tool does.
 class Operator {
  public:

@@ -933,11 +933,11 @@ class DANNAN_API Agreement {
   void forget(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
               std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// For a store that restarted without its state (the design's restart rule): a strict read of
-  /// `names` at size - majority + 1 of the other replicas, installed into this node's store for `space` at the
-  /// committing ballot, with the slot recorded as served by `replicas`. That is a majority of the set from the
-  /// others for an odd size, and one fewer for an even size, so a node of two recovers from its one peer (0.16.0;
-  /// before, a majority of the set from the others, which two could never give): those others meet every majority
-  /// of the set, so nothing committed is missed (Attempt::catching_up()). A node alone in its set is refused at once. The store says ready() once
+  /// `names` at enough of the other replicas to decide without this one, installed into this node's store for `space`
+  /// at the committing ballot, with the slot recorded as served by `replicas`. Those others meet every deciding half of
+  /// the set, so nothing decided is missed (Attempt::catching_up()); the second of two so recovers from the first
+  /// (0.16.0). A node that may decide by itself, the first of two or one alone, is refused at once: what it decided so,
+  /// no other can tell. The store says ready() once
   /// every name it serves has caught up, by this or by its own transfer.
   ///
   /// The store must not be voting on `names` while the call runs, as one catching up is not: the
@@ -1199,10 +1199,14 @@ class DANNAN_API Agreement {
   /// told caught_up() at the end.
   ///
   /// The names are those any of enough ready replicas holds, promises included: enough that one of
-  /// them was in every majority this node voted in (both others of three, three others of five;
-  /// 0.15.0). So it needs that many of the slot's other replicas ready: a cluster whose every node
+  /// them is in every part of the set that may decide (both others of three, three others of five, all
+  /// three others for the first of four; 0.16.0). So it needs that many of the slot's other replicas ready: a cluster whose every node
   /// lost its state recovers nothing. One that fails, or is silent for AgreementTuning::page_wait, is
   /// left for the next; while too few have answered, the rest are asked again until the deadline.
+  ///
+  /// A node that is a deciding half by itself, the first of a set of two or the only one of its set, may have decided
+  /// what no other holds: with every other replica paged it ends at once, not committed, and `why` says so
+  /// (0.16.0). The store stays as it was, not voting.
   ///
   /// It waits recovery_wait before it reads anything (0.15.0), except where this node is the only one
   /// there is: a promise given before the restart is forgotten here, and may be counted until then. A

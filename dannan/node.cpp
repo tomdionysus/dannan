@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -23,6 +24,9 @@
 
 #include "dannan/agree/file_store.h"
 #include "dannan/agree/wire.h"
+#include "dannan/cluster/operator_acts.h"
+#include "dannan/cluster/operator_files.h"
+#include "dannan/cluster/operator_route.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/identity/clock_ceiling.h"
 #include "dannan/identity/signing.h"
@@ -654,6 +658,8 @@ namespace {
 NodeConfig prepared(NodeConfig config) {
   // Refused before anything is built, rather than when start() builds level 0's paths.
   if (config.path_workers == 0 || config.path_observers == 0) throw std::invalid_argument("level 0's paths need at least one worker and one observer");
+  if (config.found_at_each_start && !config.bootstrap.empty())
+    throw std::invalid_argument("a node that founds at each start has no peers configured: with peers, one of them founds once and the others join it");
   // A finished retirement waits for the peer's close no longer than the peer may be silent before it is taken for dead,
   // on both the sessions it dials and those it accepts.
   if (!config.session_limits.retire_linger) config.session_limits.retire_linger = config.dead_after;
@@ -935,6 +941,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   founding.log = status::ScopedLogger(_log, "found");
   founding.round = _config.agreement_tuning.first_round;
   _founding = std::make_unique<agree::Founding>(std::move(founding));
+  open_chain(agreement_call);
   // The agreed roster (0.16.0, the placement paper, section 1): its space is served on every node, on
   // disk, and advertised so the others take this node's votes and writes in it. Every keep is synced
   // before it is answered, and the id's roster mark before the first (identity::roster_kept): so an
@@ -1240,6 +1247,7 @@ void Node::start() {
 
   if (_config.schedule) {
     _members.defer_observed_writes([this] { _roster_wanted.store(true); });
+    start_list();
     return schedule_loops();
   }
   contract::Lock loops(_loops_mutex);
@@ -1258,12 +1266,239 @@ void Node::start() {
   _loops.emplace_back([this](std::stop_token stop) { _threads.loop("cluster-roster", stop, [this, stop] { roster_loop(stop); }); });
   // The record kept, published and adopted; or one adopted from a holder already advertising it.
   _founding->start();
+  start_list();
+  serve_operator();
   // A roster store lost under a kept id recovers before anything here counts on it.
   if (!_roster_store->ready()) recover_roster();
   // The agreed sequence is read once the roster space answers: before the founding, each read fails and is tried again.
   _gate->start();
   // Founded, joined and placed in turn, each tried again until it holds; on a restart each is found done.
   _roster_driver->start();
+}
+
+void Node::start_list() {
+  _chain_driver->start();
+  _joiner->start();
+  _silence->start();
+  _leaving->start();
+  if (_config.found_at_each_start) found_at_start();
+}
+
+void Node::found_at_start() {
+  _found_act->run(std::chrono::seconds(10), _io.get_executor(), [log = status::ScopedLogger(_log, "list")](const contract::Outcome<cluster::Found>& came) {
+    if (!came.ok()) log.error("this node founds at each start, and could not: " + came.message);
+  });
+}
+
+void Node::open_chain(const agree::Agreement::Call& call) {
+  const storage::Path directory = _config.state_path / "cluster";
+  _files.make_directories(directory).or_throw();
+  _chain_log = std::make_unique<cluster::ChainLog>(_files, directory / "chain", _config.state_path / "list-held");
+  identity::NodeId fresh;
+  _suite.entropy.fill(fresh.bytes);
+  _chain_log->open(fresh).or_throw();
+  // Its own list says which incarnation it has since; a node that holds none begins at 1.
+  constexpr uint64_t incarnation = 1;
+  _chain_member = std::make_unique<cluster::ChainMember>(*_chain_log, *_steady, _identity.id, incarnation, _identity.durability_epoch, true);
+
+  const contract::Schedule schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { return after(wait, std::move(task)); };
+  cluster::ChainDriver::Ports driver;
+  driver.executor = _io.get_executor();
+  driver.self = _identity.id;
+  driver.member = _chain_member.get();
+  driver.schedule = schedule;
+  const cluster::ChainDriver::Call ask = [call](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
+                                                std::function<void(std::optional<net::Bytes>, std::string)> done) {
+    call(to, type, std::move(payload), deadline, deadline, {}, sched::WorkClass::control,
+         [done = std::move(done)](std::optional<net::Bytes> reply, const agree::Unanswered& why) { done(std::move(reply), why.why); });
+  };
+  driver.call = ask;
+  driver.random = [this](uint64_t below) {
+    std::array<uint8_t, 8> drawn{};
+    _suite.entropy.fill(drawn);
+    uint64_t value = 0;
+    for (const uint8_t byte : drawn) value = value << 8 | byte;
+    return below == 0 ? 0 : value % below;
+  };
+  driver.differs = [log = status::ScopedLogger(_log, "list")](const identity::NodeId& node) {
+    log.warn("the list's chain of node " + identity::to_string(node) + " differs from this node's: one of them was put back from a copy, or damaged");
+  };
+  driver.heard = [this](const identity::NodeId& node) { _silence->heard(node); };
+  driver.moved = [this](const std::shared_ptr<const cluster::ChainView>&) { _joiner->moved(); };
+  driver.round = _config.agreement_tuning.first_round;
+  _chain_driver = std::make_unique<cluster::ChainDriver>(std::move(driver));
+
+  cluster::FoundAct::Ports act;
+  act.executor = _io.get_executor();
+  act.schedule = schedule;
+  act.member = _chain_member.get();
+  act.driver = _chain_driver.get();
+  act.entropy = &_suite.entropy;
+  act.stamp = [this] { return _hlc->now(); };
+  const auto self = [id = _identity.id, mark = _chain_log->mark()] {
+    return cluster::FoundedChange::First{.node = id, .incarnation = incarnation, .systems = {}, .mark = mark};
+  };
+  act.self = self;
+  act.settings = [this] {
+    cluster::Settings settings;
+    settings.heartbeat = _config.heartbeat;
+    settings.dead_after = _config.dead_after;
+    // Long enough for a host to place its hold first.
+    settings.notice = _config.dead_after;
+    settings.automatic_retire = true;
+    return settings;
+  };
+  act.joining = [this] { return _joiner->asked().has_value(); };
+  // What this node keeps of an earlier version's agreement. A space is named in the served-spaces record before this node
+  // first votes in it, and an id is never on disk without that record unless an older build drew it. With a configured set
+  // the roster is founded in it as the node starts. Hosts' other stores are named once they are bound (the design, 4.8).
+  const auto stores = [this] {
+    std::vector<std::string> out;
+    if (const auto old = _founding->record()) out.push_back("the agreement founded as " + identity::to_string(old->id));
+    if (!_config.agreement_genesis.empty()) out.push_back("the agreement of the configured set");
+    const auto served = identity::load_served_spaces(_config.state_path, _files);
+    if (!served) out.push_back("a node id of an earlier version");
+    if (served)
+      for (const std::string& space : served->spaces) out.push_back("the agreed space " + space);
+    return out;
+  };
+  act.stores = stores;
+  const auto peers = [this] {
+    std::vector<identity::NodeId> out;
+    for (const auto& record : _members.active())
+      if (record.id != _identity.id) out.push_back(record.id);
+    return out;
+  };
+  act.peers = peers;
+  _found_act = std::make_unique<cluster::FoundAct>(std::move(act));
+
+  cluster::JoinDesk::Ports desk;
+  desk.executor = _io.get_executor();
+  desk.self = _identity.id;
+  desk.member = _chain_member.get();
+  desk.driver = _chain_driver.get();
+  desk.stamp = [this] { return _hlc->now(); };
+  _join_desk = std::make_unique<cluster::JoinDesk>(std::move(desk));
+
+  cluster::Joiner::Ports joiner;
+  joiner.executor = _io.get_executor();
+  joiner.schedule = schedule;
+  joiner.member = _chain_member.get();
+  joiner.driver = _chain_driver.get();
+  joiner.files = &_files;
+  joiner.file = directory / "joining";
+  joiner.call = ask;
+  joiner.self = self;
+  joiner.peers = peers;
+  joiner.older = stores;
+  joiner.lost = _chain_log->lost();
+  joiner.held_up = [log = status::ScopedLogger(_log, "list")](const std::string& why) { log.warn(why); };
+  joiner.every = _config.heartbeat;
+  _joiner = std::make_unique<cluster::Joiner>(std::move(joiner));
+
+  cluster::JoinAct::Ports join;
+  join.executor = _io.get_executor();
+  join.schedule = schedule;
+  join.member = _chain_member.get();
+  join.driver = _chain_driver.get();
+  join.joiner = _joiner.get();
+  join.self = _identity.id;
+  join.find = [this](const std::string& address) -> std::optional<identity::NodeId> {
+    for (const auto& record : _members.active())
+      if (record.id != _identity.id && record.host + ":" + std::to_string(record.port) == address) return record.id;
+    return std::nullopt;
+  };
+  join.stores = stores;
+  join.every = _config.heartbeat;
+  _join_act = std::make_unique<cluster::JoinAct>(std::move(join));
+
+  cluster::SilenceWatch::Ports silence;
+  silence.executor = _io.get_executor();
+  silence.self = _identity.id;
+  silence.time = _steady;
+  silence.member = _chain_member.get();
+  silence.driver = _chain_driver.get();
+  silence.schedule = schedule;
+  silence.call = ask;
+  silence.stamp = [this] { return _hlc->now(); };
+  silence.every = _config.heartbeat;
+  silence.round = _config.agreement_tuning.first_round;
+  _silence = std::make_unique<cluster::SilenceWatch>(std::move(silence));
+
+  cluster::Leaving::Ports leaving;
+  leaving.executor = _io.get_executor();
+  leaving.self = _identity.id;
+  leaving.member = _chain_member.get();
+  leaving.driver = _chain_driver.get();
+  leaving.schedule = schedule;
+  leaving.call = ask;
+  leaving.stamp = [this] { return _hlc->now(); };
+  // No set is formed over the list yet, so no formation is open.
+  leaving.free = [] { return true; };
+  leaving.stood_down = [log = status::ScopedLogger(_log, "list")] {
+    log.info("this node is retired from the list, and those that stay hold that: it may stop");
+  };
+  leaving.every = _config.heartbeat;
+  leaving.round = _config.agreement_tuning.first_round;
+  _leaving = std::make_unique<cluster::Leaving>(std::move(leaving));
+  open_operator_desk();
+}
+
+void Node::open_operator_desk() {
+  // The operator is whoever can read the node's key: the custody's, or without custody one made here for this alone.
+  cluster::OperatorDesk::Ports desk;
+  if (_custody) {
+    desk.public_key = _custody->public_key();
+    desk.sign = [&custody = *_custody](std::span<const uint8_t> message) { return custody.sign(message); };
+  } else {
+    cluster::OperatorKey key = cluster::operator_key(_files, _config.state_path, _suite, true);
+    desk.public_key = std::move(key.public_key);
+    desk.sign = std::move(key.sign);
+  }
+  desk.schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { return after(wait, std::move(task)); };
+  desk.time = _steady;
+  desk.entropy = &_suite.entropy;
+  desk.mac = &_suite.mac;
+  desk.verifier = &_suite.verifier;
+  desk.node = _identity.id;
+  _operator_desk = std::make_unique<cluster::OperatorDesk>(std::move(desk));
+
+  cluster::OperatorAct found_here;
+  found_here.name = cluster::acts::found_here;
+  found_here.about = "Makes this node a cluster of one.";
+  found_here.run = [this](const cluster::Bytes&, contract::Deadline deadline, contract::Done<contract::Outcome<cluster::Bytes>> done) {
+    // A little less than was given, so that the act says how it ended before the desk says that the time is up.
+    _found_act->run(deadline - deadline / 10, _io.get_executor(), [done = std::move(done)](const contract::Outcome<cluster::Found>& came) {
+      done({.fault = came.fault, .message = came.message, .value = cluster::encode_found(came.value)});
+    });
+  };
+  cluster::OperatorAct join;
+  join.name = cluster::acts::join;
+  join.about = "Joins the founding of the member at an address.";
+  join.run = [this](const cluster::Bytes& request, contract::Deadline deadline, contract::Done<contract::Outcome<cluster::Bytes>> done) {
+    cluster::JoinTerms terms = cluster::decode_join_terms(request);
+    if (terms.leave_first)
+      return done(contract::Outcome<cluster::Bytes>::failure(contract::Fault::refused, "this version does not leave one founding for another"));
+    _join_act->run(std::move(terms.address), deadline - deadline / 10, _io.get_executor(),
+                   [done = std::move(done)](const contract::Outcome<cluster::Found>& came) {
+                     done({.fault = came.fault, .message = came.message, .value = cluster::encode_found(came.value)});
+                   });
+  };
+  _operator_acts = _operator_desk->add({}, {std::move(found_here), std::move(join)}, _io.get_executor());
+}
+
+void Node::serve_operator() {
+  listen::ListenerConfig config;
+  config.name = "operator";
+  config.host = "127.0.0.1";
+  _operator_listener = std::make_unique<listen::StreamListener>(_io, std::move(config), _steady);
+  http::Router router;
+  cluster::add_operator_route(router, *_operator_desk, _io.get_executor());
+  http::ServerOptions options;
+  options.time = _steady;
+  _operator_server = std::make_unique<http::Server>(_io.get_executor(), std::move(options), std::move(router), nullptr, status::ScopedLogger(_log, "operator"));
+  _operator_server->serve(*_operator_listener);
+  cluster::write_operator_port(_files, _config.state_path, _operator_listener->port());
 }
 
 void Node::cancel_outbound_calls() {
@@ -1293,8 +1528,16 @@ void Node::stop() {
   // First, while everything still runs: the vote given up and said (partition step 5).
   say_leaving();
   _stopping = true;
+  // No operator's act starts from here.
+  if (_operator_acts) _operator_acts();
+  if (_operator_server) _operator_server->stop();
+  if (_operator_listener) _operator_listener->stop();
   // A founding act in flight ends, unfounded; nothing more is answered.
   _founding->stop();
+  _leaving->stop();
+  _silence->stop();
+  _joiner->stop();
+  _chain_driver->stop();
   // No scheduled step starts from here.
   _scheduled->store(false);
   request_stop();
@@ -1519,6 +1762,32 @@ net::Handled Node::handle(const NodeRecord& peer, sched::FrameType frame, net::M
   if (type == m::found_prepare || type == m::found_accept || type == m::found_fetch) {
     auto later = std::make_shared<net::Answer>(std::move(answer));
     _founding->serve(peer.id, request, [later](net::Message reply) { (*later)(std::move(reply)); });
+    return net::Handled::deferred();
+  }
+  if (type == m::chain_silence) {
+    auto payload = _silence->serve(request.payload);
+    if (!payload)
+      return answer(net::error_reply(400, "bad_request", "a question of the list's that this node does not read, or it is stopping")), net::Handled::deferred();
+    net::Message out;
+    out.type = m::chain_silence_reply;
+    out.payload = std::move(*payload);
+    answer(std::move(out));
+    return net::Handled::deferred();
+  }
+  if (type == m::chain_step || type == m::chain_question || type == m::chain_join) {
+    auto later = std::make_shared<net::Answer>(std::move(answer));
+    const net::MessageType reply = type == m::chain_step ? m::chain_step_reply : type == m::chain_question ? m::chain_question_reply : m::chain_join_reply;
+    auto give = [later, reply](std::optional<net::Bytes> payload) {
+      if (!payload) return (*later)(net::error_reply(400, "bad_request", "a message of the list's chain that this node does not read, or it is stopping"));
+      net::Message out;
+      out.type = reply;
+      out.payload = std::move(*payload);
+      (*later)(std::move(out));
+    };
+    if (type == m::chain_join)
+      _join_desk->serve(peer.id, request.payload, std::move(give));
+    else
+      _chain_driver->serve(peer.id, type, std::move(request.payload), std::move(give));
     return net::Handled::deferred();
   }
   // Held shared across the call: unbind waits for it.

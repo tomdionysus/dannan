@@ -24,7 +24,7 @@ On Debian 13 (x86-64 or arm64), from the tomcully.com apt repository:
 sudo curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
 sudo apt update
 sudo apt install libdannan-dev    # the library, its headers and CMake package
-sudo apt install dannan-tools     # dannan-ca, dannan-custody, dannan-import-macha, dannan-version
+sudo apt install dannan-tools     # dannan-admin, dannan-ca, dannan-custody, dannan-import-macha, dannan-operator, dannan-version
 ```
 
 Elsewhere, build it (below) and install it:

@@ -45,10 +45,10 @@ identity::NodeId node(uint8_t b) {
 Bytes text(const std::string& of) { return Bytes(of.begin(), of.end()); }
 
 // One node, its own genesis set unless told another, nobody to call: a peer's call is answered at once with nothing, or with
-// `answering` false dropped unanswered. Every wait it schedules is kept and never run, as a deadline's timer is that has not yet
-// come due.
+// `answering` false dropped unanswered. It is the second member of a set of two, so with its peer silent it does not decide. Every wait it schedules is kept
+// and never run, as a deadline's timer is that has not yet come due.
 struct OneNode {
-  explicit OneNode(std::vector<identity::NodeId> set = {node(1)}) : genesis(std::move(set)) { agreement.serve("s", "s", store); }
+  explicit OneNode(std::vector<identity::NodeId> set = {node(2)}) : genesis(std::move(set)) { agreement.serve("s", "s", store); }
 
   std::vector<identity::NodeId> genesis;
   bool answering = true;
@@ -57,7 +57,7 @@ struct OneNode {
   std::vector<std::function<void()>> waits;
   std::shared_ptr<MemoryStore> store = std::make_shared<MemoryStore>(io.get_executor(), true);
   Agreement agreement{io.get_executor(),
-                      node(1),
+                      node(2),
                       node(9),
                       Agreement::Table{default_slots, ReplicaSet::of(genesis, 0)},
                       [this](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
@@ -135,7 +135,7 @@ TEST(RunRelease, ACallNothingAnswersIsStillToldAtItsDeadline) {
       },
       600s, two.io.get_executor(), [&](Outcome out) { told = std::move(out); });
   two.io.run();
-  ASSERT_FALSE(told) << "a quorum of two was reached with the peer silent";
+  ASSERT_FALSE(told) << "a set of two decided with its first member silent";
   two.time.advance(601s);
   auto waits = std::move(two.waits);
   for (auto& wait : waits) wait();

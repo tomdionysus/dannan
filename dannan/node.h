@@ -24,11 +24,22 @@
 
 #include "dannan/agree/file_store.h"
 #include "dannan/agree/registers.h"
+#include "dannan/cluster/chain_driver.h"
+#include "dannan/cluster/chain_log.h"
+#include "dannan/cluster/chain_member.h"
+#include "dannan/cluster/found_act.h"
+#include "dannan/cluster/join.h"
+#include "dannan/cluster/join_act.h"
+#include "dannan/cluster/leaving.h"
+#include "dannan/cluster/operator_desk.h"
+#include "dannan/cluster/silence.h"
 #include "dannan/context.h"
 #include "dannan/crypto/suite.h"
 #include "dannan/export.h"
+#include "dannan/http/server.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/identity/sealed_counters.h"
+#include "dannan/listen/listener.h"
 #include "dannan/membership/agreed_roster.h"
 #include "dannan/membership/clock_offsets.h"
 #include "dannan/membership/membership.h"
@@ -76,6 +87,9 @@ struct DANNAN_API NodeConfig {
   std::string node_name;
   /// Seeds, not masters: exchanged with every heartbeat.
   std::vector<net::Endpoint> bootstrap;
+  /// For a kind of node that keeps nothing on disk, and only for it: found a cluster of one at each start, by the
+  /// found act and under its refusals (the cluster design, 4.4). Refused beside any `bootstrap` peer.
+  bool found_at_each_start = false;
   /// Whether the node accepts inbound connections: yes, no, or found out by dial-back.
   reach::Inbound inbound = reach::Inbound::automatic;
   /// The node's key custody (identity/key_custody.h), opened at start; it must have been made
@@ -450,6 +464,12 @@ class DANNAN_API Node final : public Context {
 
   /// The roster beneath the Context, for a hosted system's facade.
   membership::Membership& membership() noexcept { return _members; }
+  /// The act that founds a cluster with this node alone in it (the cluster design, 4.4).
+  const cluster::FoundAct& found_act() const noexcept { return *_found_act; }
+  /// This member's own going from the list (the cluster design, 4.5). Not stop(), which changes no membership.
+  const cluster::Leaving& leaving() const noexcept { return *_leaving; }
+  /// The list as this node holds it, and the chain it is read from.
+  std::shared_ptr<const cluster::ChainView> chain_view() const { return _chain_member->view(); }
   /// Every member of the agreed roster with its vote (0.16.0, for the admin kit's members list): an
   /// operator's stand-down, a member's own word that it is leaving, and this node's drain or stop at
   /// once, as partition() reads it. A member silent past NodeConfig::silent_vote_timeout keeps its vote
@@ -621,6 +641,16 @@ class DANNAN_API Node final : public Context {
   void wake_loops();
   // stop()'s first act: dannan.leaving set and pushed, waited for at most leave_notice.
   void say_leaving();
+  /// Starts what moves the list, on a supplied schedule as on the node's own threads.
+  void start_list();
+  /// NodeConfig::found_at_each_start.
+  void found_at_start();
+  /// Opens the list's chain and builds what moves it (the constructor's, once).
+  void open_chain(const agree::Agreement::Call& call);
+  /// The operator's desk with the node's own acts, its key the custody's or its own (open_chain's, once).
+  void open_operator_desk();
+  /// Serves the desk on the loopback address and writes the port to the state directory; never in a simulated node.
+  void serve_operator();
   void advertise(const reach::PublicConnectivityStatus& status);
   void refresh_public_connectivity(bool probe, bool force_probe, boost::asio::any_io_executor executor,
                                    std::function<void(std::optional<reach::PublicConnectivityStatus>)> done);
@@ -752,6 +782,23 @@ class DANNAN_API Node final : public Context {
   std::unique_ptr<agree::Agreement> _agreement;
   // Founding: declared after the agreement it adopts into, so it goes first.
   std::unique_ptr<agree::Founding> _founding;
+  // The list's chain (the cluster design, 4.1): its file, this node's part in it, what moves it, and
+  // the act that founds it, each after the one it uses.
+  std::unique_ptr<cluster::ChainLog> _chain_log;
+  std::unique_ptr<cluster::ChainMember> _chain_member;
+  std::unique_ptr<cluster::ChainDriver> _chain_driver;
+  std::unique_ptr<cluster::FoundAct> _found_act;
+  std::unique_ptr<cluster::JoinDesk> _join_desk;
+  std::unique_ptr<cluster::Joiner> _joiner;
+  std::unique_ptr<cluster::JoinAct> _join_act;
+  std::unique_ptr<cluster::SilenceWatch> _silence;
+  std::unique_ptr<cluster::Leaving> _leaving;
+  // The operator's route (the cluster design, 3.12), after the acts it runs, so it goes first: the desk, what withdraws
+  // Dannan's own acts from it, and the server on the loopback address, none in a simulated node.
+  std::unique_ptr<cluster::OperatorDesk> _operator_desk;
+  contract::Cancel _operator_acts;
+  std::unique_ptr<listen::StreamListener> _operator_listener;
+  std::unique_ptr<http::Server> _operator_server;
   // The roster space's store (0.16.0), held to tell whether it votes; this node's roster proposal, advertised once it does.
   std::shared_ptr<agree::FileStore> _roster_store;
   net::Bytes _roster_proposal;

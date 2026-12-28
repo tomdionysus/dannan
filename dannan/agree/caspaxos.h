@@ -16,14 +16,20 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "dannan/cluster/deciding.h"
 #include "dannan/export.h"
 #include "dannan/identity/node_id.h"
 
 // Leaderless per-key agreement's rules (TODO/2026-11-15-agreement-design.md): CASPaxos
 // (Rystsov, 2018), a linearizable register per name changed by a function of its current
 // value and committed by a majority of a replica set, with no leader and no log.
+//
+// "A majority" here and in the engine is any part of a set that may decide for it (0.16.0): more than
+// half, or exactly half with the set's first member (cluster/deciding.h). ReplicaSet::may_decide()
+// is the one place that says so; nothing counts for itself.
 //
 // This file is the protocol's pure core: the acceptor's rules over the state the hosted
 // system keeps, and one proposer's attempt over the answers it receives. Neither does
@@ -56,7 +62,21 @@ struct DANNAN_API ReplicaSet {
 
   // Sorted and deduplicated; throws std::invalid_argument for an empty set.
   static ReplicaSet of(std::vector<identity::NodeId> nodes, uint64_t version);
-  size_t majority() const noexcept { return nodes.size() / 2 + 1; }
+  /// Whether the members `answered` says yes to may decide for the set: more than half, or exactly half
+  /// with the set's first member (cluster/deciding.h). `nodes` has one order on every node.
+  template <typename Answered>
+    requires std::predicate<Answered&, const identity::NodeId&>
+  bool may_decide(Answered answered) const {
+    return cluster::may_decide(nodes, std::move(answered));
+  }
+  /// Whether every part of the set that may decide has a member `with` says yes to.
+  template <typename With>
+    requires std::predicate<With&, const identity::NodeId&>
+  bool may_block(With with) const {
+    return !may_decide([&with](const identity::NodeId& node) { return !with(node); });
+  }
+  bool may_decide(const std::vector<identity::NodeId>& answered) const;
+  bool may_block(const std::vector<identity::NodeId>& with) const;
   bool contains(const identity::NodeId& node) const noexcept;
 };
 
@@ -586,14 +606,14 @@ class DANNAN_API Attempt {
                              const std::vector<Bytes>& summaries, const std::vector<Ballot>& changed_at, bool local, identity::NodeId self,
                              const std::vector<std::vector<Ballot>>& ancestry = {});
   /// A catching-up node's read (0.16.0). `self`'s store refuses to vote while it catches up, so `self` is asked
-  /// nothing, and the attempt commits on size - majority + 1 of the set's other nodes: a majority of the set for an
-  /// odd size, as before; one fewer for an even one, so a wiped node of two recovers from its one peer. Safety: any
-  /// majority of the set holds at least majority - 1 others, and those with the size - majority + 1 make more than
-  /// the size - 1 others there are, so every majority meets them, whether or not `self` is in it. Each value
-  /// committed is therefore seen, and once they have promised at this ballot no ballot below it commits; any two
-  /// catching-up nodes' reads meet in the same way. `self`'s own state, wiped or kept, is never counted, so a store
-  /// that kept its promises across a restart catches up by the same rule. Throws std::invalid_argument for a
-  /// transfer, a `self` outside the set or alone in it, or once answered.
+  /// nothing, and the attempt commits once the others that answered may decide without it. Safety: any two groups
+  /// that may decide share a member (cluster/deciding.h), so the others that answered meet every deciding half,
+  /// whether or not `self` is in it. Each value committed is therefore seen, and once they have promised at this
+  /// ballot no ballot below it commits; any two catching-up nodes' reads meet in the same way. `self`'s own state,
+  /// wiped or kept, is never counted, so a store that kept its promises across a restart catches up by the same rule.
+  /// The second of two so recovers from the first. Throws std::invalid_argument for a transfer, a `self` outside the
+  /// set or that may decide by itself (the first of two, or one alone: what it decided so, no other can tell), or
+  /// once answered.
   void catching_up(const identity::NodeId& self);
   // Whether this attempt is on the fast path.
   bool is_fast() const noexcept { return _accept && _accept->fast_from.has_value(); }
@@ -786,8 +806,6 @@ class DANNAN_API Attempt {
   std::vector<identity::NodeId> _recipients;
   // catching_up()'s node, asked nothing and never counted.
   std::optional<identity::NodeId> _catching_up;
-  // How many of `set`'s nodes that answer make enough: a majority, or for a catching-up read size - majority + 1 of the others.
-  size_t needed(const ReplicaSet& set) const;
   Change _change;
   Reduce _reduce;
   ReplicaSet _genesis;
@@ -832,6 +850,7 @@ class DANNAN_API Attempt {
   std::optional<std::vector<PrefixEntry>> _before;
   std::vector<identity::NodeId> _comparing;
   std::vector<PrefixHeld> _told_held;
+  std::vector<identity::NodeId> _told_by;  // whose each of _told_held is
   Bytes _prefix_found;
   bool _prefix_failed = false;
   Phase _phase = Phase::preparing;

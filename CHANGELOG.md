@@ -1,5 +1,23 @@
 # Unreleased
 
+- NOTICE, a change in what decides: a replica set of even size also decides with exactly half of it, where that half
+  has the set's first member. A set of two goes on with its first member alone, and never with its second alone. Sets
+  of odd size are as they were. The rule is `cluster::may_decide()` (`dannan/cluster/deciding.h`), asked through
+  `ReplicaSet::may_decide()` and `may_block()`; `ReplicaSet::majority()` is removed, and `agree::merge()` over prefix
+  answers takes who gave each answer and the set. See docs/upgrading.md. With two nodes, a decided write may be on
+  one disk until the second has it. So `Agreement::recover()` on the first of two, its state lost, ends not committed
+  and says why once the second has answered, and its store does not vote.
+- Added: the cluster's list, as a chain of records each decided by the members before it (`dannan/cluster/`), kept
+  under `cluster/` in the state path, with the founding named beside it in `list-held`, so that a node which lost its
+  list alone is told from one of an earlier version and its log gives the one remedy that applies. An operator founds it once on one node, the others join by themselves, and a
+  member nobody hears is marked silent, then retired, and joins again by itself when it is back. One whose disk lost the
+  chain gives no vote until the others have decided its next incarnation. A member goes for good by `Node::leaving()`.
+  Nothing else in Dannan reads the list yet. New messages: 39 to 42, answered by 125, 126, 128 and 129.
+- Added: `dannan-operator`, the acts an operator runs on a running node (`found-here`, `join`, `acts`, `run`), over a signed
+  route on a loopback port that each node now opens. The operator is whoever can read the node's key: the
+  custody's, or without custody `cluster/operator-key`, mode 0600, which the node makes. See
+  docs/guide/founding.md.
+- Added: `NodeConfig::found_at_each_start`, for a node that keeps nothing on disk and has no configured peer.
 - Stated (no behaviour change, for Mimir): an acceptor's votes never depend on its node's clocks. An Agreement is
   given no wall clock and its acceptor reads no hybrid stamp, so a node out of bounds, or not issuing stamps, still
   promises and accepts and its peers' changes commit on it; its own transactions are refused at their beginning.
@@ -118,10 +136,11 @@
 - Fixed: a restored space could never finish its recovery through the served-spaces gate, whose deadline fell within the
   wait `Agreement::recover` makes before it reads. The gate now gives `agree::recovery_deadline(deadline)`, so
   `placement::ServedGatePorts::deadline` is the time for the reads alone.
-- Fixed: a node of two that lost its store can recover from its one peer. The catching-up read of
+- Fixed: the second node of two that lost its store can recover from the first. The catching-up read of
   `Agreement::catch_up` and `Agreement::recover` counted the node that is catching up among those it needs, and that
-  node cannot answer, so with two nodes it never committed. It now asks the others alone and needs the set's size
-  less a majority, plus one, of them: enough to meet every majority. For an odd size that is the number it was.
+  node cannot answer, so with two nodes it never committed. It now asks the others alone and commits once those that
+  answered may decide without it, so they meet every part of the set that may decide. For an odd size that is the
+  number it was. The first of two, which may decide alone, is refused.
 - Changed: `Identity::derive_local_v1`, `crypto::Suite::kdf_v1` and `identity::cluster_key_v1`, announced as
   going in 0.16.0, stay through 0.16.x, so a hosted store can still open state sealed under them until it has
   re-sealed. They are for reading existing state only.

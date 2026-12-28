@@ -2046,6 +2046,100 @@ TEST(Recovery, ARegisterOnlyOneSurvivorHoldsIsRecovered) {
   }
 }
 
+// The deciding half in the engine (the cluster design, 4.2): cut off from the other, a pair's first member still
+// changes a register, and its second does not.
+TEST(DecidingHalf, APairCutInTwoChangesOnItsFirstMemberAlone) {
+  World world(71);
+  Cluster cluster(world, 2, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 1, 0, numbered(0), reply("both")).committed);
+  cut_off(cluster, 1);
+  const auto first = changed_in(world, cluster, 0, 0, numbered(0), reply("first alone"));
+  EXPECT_TRUE(first.committed) << first.why;
+  EXPECT_FALSE(changed_in(world, cluster, 1, 0, numbered(0), reply("second alone")).committed);
+  cluster.unblock_all();
+  const auto read = changed(world, cluster, 1, numbered(0), declining());
+  ASSERT_EQ(read.values.size(), 1u) << read.why;
+  EXPECT_EQ(read.values[0], reply("first alone"));
+}
+
+// A pair loses its first member's state, with what it decided alone: nobody left knows of that write, so no answer
+// from the second is enough. The recovery ends as soon as the second has answered, naming the reason; it hands no
+// register over, and the first member does not vote again as if nothing were lost.
+TEST(DecidingHalf, TheFirstOfTwoNeverRecoversByItself) {
+  World world(74);
+  Cluster cluster(world, 2, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 1, 0, numbered(0), reply("both")).committed);
+  cut_off(cluster, 1);
+  const auto alone = changed_in(world, cluster, 0, 0, numbered(0), reply("first alone"));
+  ASSERT_TRUE(alone.committed) << alone.why;
+  cluster.crash(0);
+  cluster.restart(0, true, false);
+  cluster.unblock_all();
+  const auto began = world.now_ms();
+  Recovered into;
+  const auto out = recovered(world, cluster, 0, into);
+  EXPECT_FALSE(out.committed);
+  EXPECT_NE(out.why.find("may have decided alone"), std::string::npos) << out.why;
+  EXPECT_LT(world.now_ms() - began, static_cast<uint64_t>(recovery_wait.count()) + 5000u) << "no later answer can help";
+  EXPECT_TRUE(into.registers.empty());
+  EXPECT_FALSE(cluster.store(0).ready());
+}
+
+// Its second member decided nothing without the first, so the first alone tells it everything.
+TEST(DecidingHalf, TheSecondOfTwoRecoversFromTheFirst) {
+  World world(75);
+  Cluster cluster(world, 2, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 1, 0, numbered(0), reply("both")).committed);
+  cut_off(cluster, 1);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(1), reply("first alone")).committed);
+  cluster.crash(1);
+  cluster.restart(1, true, false);
+  cluster.unblock_all();
+  Recovered into;
+  const auto out = recovered(world, cluster, 1, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ((into.registers[{0, numbered(0)}].first), reply("both"));
+  EXPECT_EQ((into.registers[{0, numbered(1)}].first), reply("first alone"));
+  EXPECT_TRUE(cluster.store(1).ready());
+}
+
+// Four lose their first member's state. What it decided with one other is held by that other alone, so the names
+// two of the three survivors tell are not every name: it recovers only once the third has answered too.
+TEST(DecidingHalf, TheFirstOfFourRecoversOnlyFromAllThreeOthers) {
+  World world(72);
+  Cluster cluster(world, 4, NetworkFaults{});
+  cut_off(cluster, 1);
+  cut_off(cluster, 2);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(1), reply("first and fourth")).committed);
+  cluster.unblock_all();
+  cluster.crash(0);
+  cluster.restart(0, true, false);
+  cut_off(cluster, 3);
+  Recovered early;
+  EXPECT_FALSE(recovered(world, cluster, 0, early, 3000ms).committed) << "the one survivor holding it never answered";
+  EXPECT_FALSE(cluster.store(0).ready());
+  cluster.unblock_all();
+  Recovered into;
+  const auto out = recovered(world, cluster, 0, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ((into.registers[{0, numbered(1)}].first), reply("first and fourth"));
+}
+
+// Another of the four needs two survivors, the first among them or not: the two it was not told by cannot have
+// decided without one it was.
+TEST(DecidingHalf, TheLastOfFourRecoversFromTheFirstAndOneOther) {
+  World world(73);
+  Cluster cluster(world, 4, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("everywhere")).committed);
+  cluster.crash(3);
+  cluster.restart(3, true, false);
+  cut_off(cluster, 2);
+  Recovered into;
+  const auto out = recovered(world, cluster, 3, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ((into.registers[{0, numbered(0)}].first), reply("everywhere"));
+}
+
 // A promise counts as a value does: one given for a name never written, in a slot nothing was ever
 // committed in, is held by the other promiser alone, and the recovered node keeps it. Without it an
 // accept under a ballot since passed could be taken over a later commit.
@@ -2095,7 +2189,7 @@ TEST(Recovery, OneReplicaOfThreeIsNotEnoughToKnowTheNames) {
   Recovered into;
   const auto out = recovered(world, cluster, 2, into, 30000ms);
   EXPECT_FALSE(out.committed);
-  EXPECT_NE(out.why.find("1 of the 2 replicas needed"), std::string::npos) << out.why;
+  EXPECT_NE(out.why.find("1 of the 2 other replicas answered"), std::string::npos) << out.why;
   EXPECT_FALSE(cluster.store(2).ready());
 }
 
@@ -2172,8 +2266,8 @@ TEST(Recovery, TheDerivedDeadlineLeavesTheStepAfterTheWait) {
   EXPECT_TRUE(cluster.store(2).ready());
 }
 
-// A wiped node of a set of two recovers from its one peer (0.16.0, a lone-genesis pair): every majority it was in held
-// that peer, so the peer alone tells it everything that counted.
+// The second of a set of two recovers from the first (0.16.0, a lone-genesis pair): every deciding half holds the first, so
+// it alone tells everything that counted.
 TEST(Recovery, AWipedNodeOfTwoRecoversFromItsOnePeer) {
   World world(62);
   Cluster cluster(world, 2, NetworkFaults{});
@@ -3805,7 +3899,7 @@ TEST(Recovery, ASecondMoveLeftUnfinishedWithItsMoverLostWaitsAndSaysSo) {
   Recovered into;
   const auto out = recovered(world, cluster, lost, into, 20000ms);
   EXPECT_FALSE(out.committed);
-  EXPECT_NE(out.why.find("1 of the 2 replicas needed answered for its names"), std::string::npos) << out.why;
+  EXPECT_NE(out.why.find("1 of the 2 other replicas answered for its names"), std::string::npos) << out.why;
   EXPECT_FALSE(cluster.store(lost).ready());
   EXPECT_FALSE(cluster.store(lost).slot(0));
 }
@@ -4018,7 +4112,7 @@ TEST(Recovery, NoReplicaAnsweringEndsItSayingSo) {
   const auto out = recovered(world, cluster, 2, into, 30000ms);
   EXPECT_FALSE(out.committed);
   EXPECT_NE(out.why.find("slot 0"), std::string::npos) << out.why;
-  EXPECT_NE(out.why.find("0 of the 2 replicas needed"), std::string::npos) << out.why;
+  EXPECT_NE(out.why.find("0 of the 2 other replicas answered"), std::string::npos) << out.why;
   EXPECT_FALSE(cluster.store(2).ready());
 }
 

@@ -1555,14 +1555,14 @@ TEST(GuardedEvidence, AGuardedOneThatWritesNamesItsRecordsRound) {
   const auto written = g.set(slot, bytes("g"), bytes("one"));
   const auto in_round = g.transact({Guard{bytes("g"), written.changed_at.at(0)}});
   ASSERT_TRUE(in_round.committed) << in_round.why;
-  EXPECT_GE(in_round.accepted.size(), g.cluster.genesis().majority());
+  EXPECT_TRUE(g.cluster.genesis().may_decide(in_round.accepted));
   EXPECT_EQ(all_said(in_round), in_order(g.cluster.genesis().nodes));
 
   GuardedSlots s;
   const auto elsewhere = s.set(1, bytes("h"), bytes("one"));
   const auto before = s.run({s.part(0, {bytes("k")}), s.part(1, {}, {Guard{bytes("h"), elsewhere.changed_at.at(0)}})});
   ASSERT_TRUE(before.committed) << before.why;
-  EXPECT_GE(before.accepted.size(), s.cluster.genesis().majority());
+  EXPECT_TRUE(s.cluster.genesis().may_decide(before.accepted));
   EXPECT_EQ(all_said(before), in_order(s.cluster.genesis().nodes));
 }
 
@@ -1572,7 +1572,7 @@ TEST(GuardedEvidence, GuardsAloneInOneSlotNameAMajorityOfItsSet) {
   const auto one = g.set(0, bytes("g"), bytes("one"));
   const auto out = g.run({g.part(0, {}, {Guard{bytes("g"), one.changed_at.at(0)}})});
   ASSERT_TRUE(out.committed) << out.why;
-  EXPECT_GE(out.accepted.size(), g.cluster.genesis().majority());
+  EXPECT_TRUE(g.cluster.genesis().may_decide(out.accepted));
   EXPECT_EQ(all_said(out), in_order(g.cluster.genesis().nodes));
 }
 

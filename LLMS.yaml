@@ -370,9 +370,11 @@ interfaces:
     kind: command-line
     direction: provides
     description: >-
-      dannan-ca, dannan-custody, dannan-import-macha and dannan-version: a
+      dannan-admin, dannan-ca, dannan-custody, dannan-import-macha,
+      dannan-operator and dannan-version: a token or a user of the admin API, a
       cluster's certificates, a node's sealed key and its clock's ceiling,
-      moving a node over from Macha, and the installed version.
+      moving a node over from Macha, an operator's act on a running node, and
+      the installed version.
     specification:
       path: docs/man/
       authority: reference

@@ -1,0 +1,127 @@
+.\" Dannan - The Distributed Substrate
+.\" Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+.\" Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+.TH DANNAN-OPERATOR 1 2026-12-27 Dannan "Dannan tools"
+.SH NAME
+dannan-operator \- run an operator's act on a running node
+.SH SYNOPSIS
+.B dannan-operator found-here \-\-state
+.I DIR
+.RI [ KEY ]
+.RB [ \-\-wait
+.IR SECONDS ]
+.br
+.B dannan-operator join \-\-state
+.I DIR
+.B \-\-address
+.I HOST:PORT
+.RI [ KEY ]
+.RB [ \-\-wait
+.IR SECONDS ]
+.br
+.B dannan-operator acts \-\-state
+.I DIR
+.RI [ KEY ]
+.RB [ \-\-wait
+.IR SECONDS ]
+.br
+.B dannan-operator run \-\-state
+.I DIR
+.B \-\-system
+.I NAME
+.B \-\-act
+.I NAME
+.RB [ \-\-request
+.I TEXT
+|
+.B \-\-request\-file
+.IR FILE ]
+.RI [ KEY ]
+.RB [ \-\-wait
+.IR SECONDS ]
+.SH DESCRIPTION
+Runs an act on a node of this machine, a node that waits to be founded
+included. The node listens for it on the loopback address alone, at a port it
+picks at each start and writes in its state directory. The command signs each
+request with the operator's key and checks the node's signature on the answer.
+.PP
+The operator is whoever can read the node's key. Without key custody that is
+the file
+.I cluster/operator-key
+in the state directory, which the node makes at its first start, readable by
+its own user alone. With key custody the key is in the custody file, and
+.I KEY
+says how that is opened.
+.TP
+.B found-here
+Makes the node a cluster of one. Other nodes then join it. It prints one JSON
+object with the result,
+.B founded
+or
+.BR already_founded ,
+and the founding's id. A node founded already is an answer, not a failure.
+.TP
+.B join
+Makes the node ask to join the founding of the member at
+.BR \-\-address ,
+whatever it asked before. A node joins by itself; this is for one whose peers
+hold more than one founding, and for one that left and is to come back. It prints
+.B already_founded
+and the founding's id once the node is a member. When the time passes first, the
+node goes on asking.
+.TP
+.B acts
+Prints every act the node will run, the hosted systems' own among them, one
+JSON object to a line.
+.TP
+.B run
+Runs one act of a hosted system and prints its answer's bytes as they are.
+.SH OPTIONS
+.TP
+.BI \-\-address " HOST:PORT"
+.RB ( join )
+The member, as this node knows its address; it must be in reach.
+.TP
+.BI \-\-state " DIR"
+The node's state directory.
+.TP
+.BI \-\-system " NAME"
+.RB ( run )
+The hosted system.
+.TP
+.BI \-\-act " NAME"
+.RB ( run )
+The act, as
+.B acts
+prints it.
+.TP
+.BI \-\-request " TEXT"
+.RB ( run )
+What the act is asked, as text; nothing when left out.
+.TP
+.BI \-\-request\-file " FILE"
+.RB ( run )
+The same, as the bytes of a file.
+.TP
+.BI \-\-wait " SECONDS"
+How long to wait for the end, a whole number, 1 or more; 30 when left out.
+.SS KEY
+Only for a node with key custody:
+.TP
+.BI \-\-credential " NAME"
+The systemd credential that opens the custody file.
+.TP
+.BI \-\-credentials\-dir " DIR"
+Where that credential is; the service's own credentials directory when left
+out.
+.TP
+.BI \-\-passphrase\-env " VAR"
+The environment variable that holds the passphrase. A passphrase is never
+taken from an argument.
+.SH EXIT STATUS
+0 when the act was done; 1 when it was refused or could not be asked, so
+nothing was done; 2 for a usage error; 3 when the act was sent and how it
+ended is not known: ask again, or look at the node.
+.SH SEE ALSO
+.BR dannan-custody (1),
+.BR dannan-version (1)

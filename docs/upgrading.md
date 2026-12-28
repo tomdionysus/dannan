@@ -26,6 +26,20 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- **A replica set of even size also decides with exactly half of it, where that half has the set's first member**
+  (docs/guide/transactions.md, "What decides"). A set of two goes on with its first member alone, where before it
+  needed both; one of four with two, where before it needed three. Sets of odd size are as they were. A host that
+  took `committed` in a pair to mean both hold it counts `Outcome::accepted` instead. With two nodes, a decided
+  write may be on one disk until the second has it; ask for a spread of two if you must have both. A first member of
+  two that comes back with its state lost is not caught up by `Agreement::recover()`: what it decided alone is on no
+  other disk, so the recovery ends saying so and the store does not vote. `ReplicaSet::majority()` is gone:
+  ask `ReplicaSet::may_decide(nodes)` whether some nodes are enough, or `may_block(nodes)` whether every deciding part
+  has one of them. `agree::merge()` over prefix answers takes who gave each answer and the set, not a count. The rule
+  itself is `cluster::may_decide()` in `dannan/cluster/deciding.h`.
+- Each node keeps the cluster's list under `cluster/` in its state path, and listens for its operator on a port of
+  127.0.0.1 that the system picks, written to `cluster/operator-port`. Without key custody it makes a key there too,
+  `cluster/operator-key`, mode 0600: whoever can read it may run the operator's acts (docs/guide/founding.md, "The
+  cluster's list, and its operator"). Nothing need be founded for what worked before to work.
 - A schedule returns a `contract::Cancel` (`std::function<void()>`) that takes the task back. Changed:
   `contract::Schedule`, `agree::Agreement::Schedule`, `NodeConfig::schedule`, `sched::WorkerPoolConfig::schedule`
   and `dannan::Time::after`. A schedule or a `Time` of a program's own returns one: the provider's own cancel, or
