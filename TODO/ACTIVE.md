@@ -95,9 +95,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   - The first is confirmed the test's own (build/unheard-trace.log): mended in the set-up, its expectations as they were.
   - `...StillAtItsSenderSettles...` (seed 308) is a FAULT IN THE CODE, not the check (traced). A finished move's accept goes as the ballot alone to a member not heard; the member asks for both names
     whole; the run, which has left the move, takes that for "not held" and sends nothing. The read's own accept brings the name it gave, and a pass must bring the rest. Where the move is widely held
-    without that member (two of three), nothing is owed, so by reading nothing brings the rest at all: `AFinishedMovesAcceptAskedForWholeBringsEveryName` is to show it red.
+    without that member (two of three), nothing is owed, nothing brings the rest at all: shown red by `AFinishedMovesAcceptAskedForWholeBringsEveryName` (its first form was green on the old code: its member had promised the move; now it is never heard).
     MEND: an accept left on its way keeps its attempt, which answers the member with the names whole (`Run::sent_whole`); not to one heard lacking the value since, which would refuse it.
-    Red run in build/whole-red.log, then the mended code in build/whole-green.log. Owed: a break round 19 for the mend, and one for its known-lacking guard.
+    Without the mend 2 of 17 `AcceptLives` red (build/whole-red2.log); with it 242 of 242 of `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*` (whole-green2.log, branch at 5b1c1c78).
+    Going, 22:32Z: the Sim and Node round (build/lives-wide.log); break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log), 19 the mend, 20 its known-lacking guard, which may have no test yet.
   3. build/lives-breaks.sh: a round 18 that drops the late note, red in the new test.
   The points, as settled before that round:
   a. `AFinishedMovesNeverSentIsOwedAndBrought`: the two waiting accepts are two names, one accept each, the ballot alone, and the value then crosses once. The mend holds; the test's count was
