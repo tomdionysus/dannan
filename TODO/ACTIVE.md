@@ -37,8 +37,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 ## Resume here
 
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
-  "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (told
-  to the coordinating session). OPEN with it: the gate's "upgrade from the forge's live line" needs another host's copy, or goes. Next: read the
+  "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
+  nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Next: read the
   two runs in hand (claims chain-breaks and fence-last), then land step 2. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
@@ -1799,6 +1799,10 @@ once they are on apt.
 
 ## Decisions
 
+- **The gate's upgrade proof runs on made data, not a live copy (2026-12-28, the coordinating session's).** Data written by the released 0.15 line
+  under a long mixed workload (puts, removes, a node lost and rejoined) on a claimed build node, upgraded in place, then checked byte for byte.
+  Reason: the forge was the only live 0.15 host known. A real host with 0.15 data is named to the coordinating session first, which asks its
+  owner; no session copies another host's data without that. It replaces "upgrade from the forge's live line proven on a copy" wherever that stands.
 - **0.16.0 keeps its scope without the forge (2026-12-28, the maintainer: "Finish their releases", relayed by the coordinating session).** Steps 1 to 9
   stay; the coordinating session decides on any step that exists only for the forge. Reason for keeping all nine: each comes from the rules
   for every project, and Dagda's steps 5 and 8 to 11 wait on ours.
