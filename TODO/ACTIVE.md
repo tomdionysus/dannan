@@ -39,13 +39,22 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  Next, in order: wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  Next, in order: the hosted red (below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **Develop is GREEN at f3f1c866** (hosted run 52171261270, 16 of 16, the use-after-move gate; COMPLETED.md).
+- **DEVELOP IS RED at 6d06b61b (hosted run 52224375928, step 2). NOTHING LANDS UNTIL IT IS GREEN** (the coordinating session: the cause, not a
+  mask; no skip, loosened expectation or retry). 13 jobs passed; TSan was killed, ASan ended at 60 minutes on both machines. Two causes, `feature/orders-search` (build/wt-orders):
+  1. `ClusterStepOrders`' search holds and visits far more states than it needs (1,431 s under ASan on x86-64). Mend written, not committed: the shrunk
+     key (Decisions). Being proven: green, then red under three breaks (build/orders-rounds.log), and under TSan (build/orders-tsan.log).
+  2. `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (ASan, x86-64): both writes committed on the first node, and neither value reached the
+     second in 20 s each. CAUSE NOT PROVEN. By reading: the first of two decides alone (step 1's rule), and `Run::accepted()` returns once the run has finished, so a
+     refusal or a missing answer from the second is never acted on and that accept is not sent again; the next write's fast path is then
+     refused as behind. OPEN: why the first accept was missed, and whether anything (repair, `catch_up`) brings the second up to date
+     by itself; if nothing does, it is a hole in "until the second has it", not a test's fault. Next: settle that by a test that fails every time.
+  Last green: f3f1c866 (hosted run 52171261270, 16 of 16).
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
@@ -78,7 +87,7 @@ everything below.
   (Decisions): a reason and a count for that refusal, and a wait's three ends counted apart. For the hosts' relay when built. (2) NOT A HOLE: a cancel wakes the wait already (set the flag, then `Budget::wake()`), and it counts once;
   a host checks its largest unit at start with `Budget::declare()`. Dagda never called wake() and mends that itself; the cause of its
   300 s read is open until it sends that node's extent size, capacity and reserves.
-- **The ledger piece's design (2026-12-28; build/wt-ledger, feature/ledger-refusal, off develop, nothing written yet):** by reading
+- **The ledger piece's design (2026-12-28; build/wt-ledger, feature/ledger-refusal, off develop; written, see STATE):** by reading
   `available_locked()`. (1) `ceiling()` takes `reclaimable` too. Control: the capacity. Otherwise `room(owner)` less the floors of the other
   lower classes, and less the class's own floor as well when reclaimable. Foreground, `rpc_frame`, `bulk_frame` and
   reclaimable bytes other than `transfer_buffers` stop there. The rest are held to the durable budget: loader to capacity less control's and
@@ -115,8 +124,8 @@ everything below.
 - **Dagda's review of the store port:** it can implement it. Three answers given (Decisions), now in the text of
   `dannan/cluster/store.h` and in the design's 4.7 (the opening's steps).
 - **Hosted CI:** main (80c2d952) and its CodeQL green, every job; develop as said at the top.
-- **Steps 1 and 2 have LANDED** (6d06b61b, one squash; COMPLETED.md). Hosted run 52224375928 is followed to its end: a red there comes before
-  everything else. Still OWED of them: THE GATE measures the notice time equal to `dead_after` on the build machines under load (a paused node,
+- **Steps 1 and 2 have LANDED** (6d06b61b, one squash; COMPLETED.md). Hosted run 52224375928 is RED: see
+  the top. Still OWED of them: THE GATE measures the notice time equal to `dead_after` on the build machines under load (a paused node,
   a loaded node) with no false retire, and the control circuit's bytes with five nodes at the 2.5 s heartbeat, both figures recorded;
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
@@ -1724,6 +1733,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-28, the order search's key (`ClusterStepOrders`):** a state's key leaves out the asks of a phase its attempt has left, and names each
+  record by one byte. Exact, not a sample: `StepAttempt::take()` ignores an earlier phase's answers, nothing reads what was found once the promises are
+  counted, and the highest ballot heard decides nothing, so what follows depends only on the members' states, the phase, the record and the present
+  phase's answers. No member count, order or expectation is dropped. Reason: the old key made the search too slow and too large for the sanitizers.
 
 - **Two rules for even sets never share a cluster: the wire version is raised to 5 (2026-12-28; asked for by the coordinating session, the
   means chosen here).** A develop pin from before 6d06b61b speaks wire 4 and counts even sets the old way, and the handshake could not tell it
