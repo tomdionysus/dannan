@@ -47,10 +47,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **DEVELOP IS GREEN at 799ea38f** (the owed pass's mend, COMPLETED.md): hosted run 52323815502, 16 of 16, 2026-12-28 15:59Z. Next to land: the lost goodbye.
 - **The lost goodbye, merged with develop (feature/stamp-once):** check 0, tidy 0; clang's whole build under way. Green, it lands as one squash.
-- **The silent second member (feature/accept-lives, build/wt-lives):** eight tests written, their red run under way on the unmended code; the
-  mend and its docs written 2026-12-28, not yet built. LEFT: build and green, a test over real nodes that a silence of zero reaches the client as
-  none, a unit test of `Progress::counted_under()`, a break round for each rule, clang, check and tidy, whole suite, one squash, one report
-  (with prepares and fetches) to the coordinating session.
+- **The silent second member (feature/accept-lives, build/wt-lives):** the mend, its docs and ten tests are written: eight in the simulator, one over
+  real nodes, one of `Progress::counted_under()`. The eight's red run on the unmended code and the mended build's first run are both under way
+  (build/accept-red.log, build/accept-green.log). The first copy of the test over real nodes ends wrongly (a stall released is a failed call, not a
+  delivered one); corrected on the branch after that build began. LEFT: a test of a finished transfer's accepts (the code's `leave_transfer()`), all green,
+  a break round for each rule, clang, check and tidy, whole suite, one squash, one report (with prepares and fetches) to the coordinating session.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
