@@ -38,8 +38,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
-  nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Next: ma12 and si6 (Step 2 below),
-  the fence's last run (claim fence-last), then land step 2. "Both remotes" and "the forge waits" below are history.
+  nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Next: step 2's red restore
+  test and the core's break rounds (Step 2 below), then land step 2. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
@@ -115,8 +115,7 @@ everything below.
   (40 of 40 green, build/chain-late-run.log; committed, 52411d15), but two, both explained and mended. ma12 crashed because the break took away a
   null guard as well: the break now keeps it. si6 stayed green because a message in flight when the first member fell asleep was heard on waking:
   both sleeping tests now let the line go quiet first (29854741). feature/lost-list and develop are merged in (5277b2ff, pushed).
-  RUNNING, claim chain-merged (two cores): the merged tree's build and named tests (build/chain-merged-run.log), then ma12 and si6 again
-  (build/chain-merged-out.log). `python3 build/rounds-check.py [<script>]` reads the rounds.
+  Both ran red as meant on the merged tree (2026-12-28). `python3 build/rounds-check.py [<script>]` reads the rounds.
   A test that still stays green is mended or its break is, never explained away (the coordinating session, 2026-12-27).
 - **Step 3, the fence (build/wt-fence, feature/fence, off feature/list-chain, local only).** The design is under Decisions. WRITTEN: the lease as a
   value (`cluster/fence.h`), the member's lease, the driver's question deadline, `Ports::boot_time`, the settings' rule and the founding's figures, the
@@ -154,10 +153,14 @@ everything below.
   the guide stand. Merged into feature/list-chain. (2) The control
   circuit's bytes explained by figures: DONE, as above.
 - **Step 2's NEXT:**
-  (1) read chain-merged; (2) break rounds for the 78 tests of the core that no kept log shows red (build/never-red.txt: the chain, the step, the
-  change, the log, the wire, the driver, the deciding half; build/chain-core-breaks.sh), agreed with the coordinating session on 2026-12-28 as due
-  before landing; (3) the clang compile; (4) docs target; (5) the whole suite; (6) land as one commit, follow the hosted run, and send the
-  coordinating session the counts.
+  (1) OPEN FAULT: the merged tree's named tests ran 486 passed, 1 FAILED: `Node.ARestoreRecoversASpaceItsRecordNamesFromItsPeer`, its last wait
+  of 60 s run out. Cause not known; the log kept no message. It is being repeated with its output kept (build/restore-hunt.sh, build/restore-1.log,
+  build/restore-2.log). Nothing lands until the cause is found and mended, or shown to be on develop too and reported.
+  (2) the core's break rounds, written, not run: build/chain-core-breaks.sh <ip> wt-chain3 (22 rounds, the found act and the node's wiring
+  included), read by rounds-check.py. `ClusterStepAttempt.ProposesItsOwn...` was too weak to see a promise counted as an acceptance: mended,
+  uncommitted until its build is read. (3) the clang compile, running, claim clang-develop (build/clang-chain-out.log, "whole build 0" is green);
+  (4) docs target: green (one link in the founding guide mended); (5) the whole suite; (6) land as one commit, follow the hosted run, and send
+  the coordinating session the counts.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
