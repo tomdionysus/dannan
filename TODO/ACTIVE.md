@@ -55,11 +55,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   MEND, WRITTEN (build/wt-regs, feature/registers-genesis, local; Decisions): the registers ask the agreement's core for the genesis set at each use. Tests:
   `Node.ASpaceServedBeforeALiveFoundingVotesAfterIt` (a real node) and `SimFounding.ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart` (three simulated nodes,
   real gates). The first round (17:15Z) compiled neither: `Names::judge()` still read the removed copy (a page with no record counts as the genesis set, version 0). Mended;
-  nothing has run yet. Next: all three tests on registers that keep a copy (red expected), then on the mend with their neighbours (build/regs-rounds.sh).
+  UNDER WAY since 17:15Z: all three tests on registers that keep a copy (red expected), then on the mend with their neighbours (build/regs-rounds.log); and the
+  clang build of the branch (build/regs-clang.log).
   THE SAME PATTERN ELSEWHERE (the coordinating session's ask), read 2026-12-28 in agree, placement, cluster, membership and node.cpp: none found. Runs, transactions,
   pagers and sweeps take the set as each begins; admission copies the slot count alone, which is fixed; the roster keeper holds the node's registers; the founded-table
   advert is set again at adoption; the served gate holds no set. No copied roster either: paths, routes and the fanout ask through functions, the keeper reads per
-  call, the watchers' last-told roster is a comparison. WRITTEN, not yet compiled: `Node.TwoNodesFoundedLiveServeTheirSpacesWithNoRestart`, two real nodes, a space
+  call, the watchers' last-told roster is a comparison. WRITTEN, in that run: `Node.TwoNodesFoundedLiveServeTheirSpacesWithNoRestart`, two real nodes, a space
   served before the founding and one after. LEFT: the runs; clang, check and tidy, whole suite, one squash. The workaround for older hosts (restart each node once after the founding)
   is on the relay list below.
   AFTER IT: `SimNodes` writes the served-spaces record as a new node's first start does, for every simulation, and what that turns up is read.
@@ -69,6 +70,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   where `Agreement::Call` now returns a `contract::Cancel` (two in agree_registers_test.cpp, one in sim_agreement_test.cpp); a host that makes its own `Agreement` meets
   the same (docs/upgrading.md says so). Mended, and the build is under way (build/accept-green.log). LEFT: its result, all green; a break round for each rule (build/lives-breaks.sh, its nine edits checked against the code);
   clang, check and tidy, whole suite, one squash, one report (with prepares and fetches) to the coordinating session.
+- **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
+  requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
+  replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
+  at 1 and 8 spaces. A queue per slot is looked at only if those show the queue to be the limit on real hardware.
 - **A branch is compiled with clang and the warning gate before it lands** (build/clang-develop.sh): gcc makes neither check, and
   that is how 3e5fd5e6 got through. It gets the hosted `check` and `tidy` steps too (build/branch-ci-steps.sh).
 - **History rewrite: DONE (COMPLETED.md).** Two closed pull requests still reach old commits on GitHub: the maintainer's to settle. Commit ids quoted in TODO are the new ones. Dagda's
