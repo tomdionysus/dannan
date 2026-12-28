@@ -78,6 +78,15 @@ everything below.
   (Decisions): a reason and a count for that refusal, and a wait's three ends counted apart. For the hosts' relay when built. (2) NOT A HOLE: a cancel wakes the wait already (set the flag, then `Budget::wake()`), and it counts once;
   a host checks its largest unit at start with `Budget::declare()`. Dagda never called wake() and mends that itself; the cause of its
   300 s read is open until it sends that node's extent size, capacity and reserves.
+- **The ledger piece's design (2026-12-28; build/wt-ledger, feature/ledger-refusal, off develop, nothing written yet):** by reading
+  `available_locked()`. (1) `ceiling()` takes `reclaimable` too. Control: the capacity. Otherwise `room(owner)` less the floors of the other
+  lower classes, and less the class's own floor as well when reclaimable. Foreground, `rpc_frame`, `bulk_frame` and
+  reclaimable bytes other than `transfer_buffers` stop there. The rest are held to the durable budget: loader to capacity less control's and
+  foreground's reserves, speculative to that less loader's too; but never below the class's own floor (not for reclaimable bytes), which is
+  let in whatever the budget says. (2) A waiter whose request a raised floor (`set_floors()`) makes impossible is refused then, not
+  at its deadline: the ceiling is asked again where the wait asks whether the ledger stops. (3) `ClassWaits::Outcome::gave_up` is split
+  into cancelled, deadline and stopped (class_waits.h, whose tests name `gave_up`), each counted. (4) Still to choose: how `acquire()`
+  and `Budget` (contract; node.cpp:492) tell the refusal's reason. Red tests first, each class and owner.
 - **Idle transfer buffers and the forge's 300 s reads (2026-12-27):** in 0.14.2 the pool's idle buffers are ordinary speculative bytes, bound 256 MiB,
   so on a node whose speculative share is 64 MiB they keep a 16 MiB read out until its deadline. By the code and Dagda's sizes; not reproduced, and
   the holder not read on the node. ALREADY MENDED on develop (d1c79a57): shed for a waiter of any class. Left, with the ledger's mend: a case with
@@ -96,10 +105,15 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
+- **Wire version 5 (build/wt-wire5, feature/wire-5), IN PROGRESS, lands BEFORE the fence** (Decisions, 2026-12-28). Written with its docs and the
+  wire spec's note, committed on the branch, not pushed. The tests name version 4 as the refused peer (`WireVersions.*`, `Channel.*`).
+  Running, 2026-12-28 from 04:31Z: the tests against the OLD code, to be seen red (build/wire5-red.log); the clang compile
+  (build/clang-wire5.log); `check` and `tidy` (build/tidy-wire5.log). Then the same named tests green, the whole suite with docs, one
+  squash onto develop, the counts to the coordinating session, and develop merged into feature/fence.
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
-  (520 of 520 named tests, every break round red as meant, 2026-12-28). Step 2 as landed is merged in. LEFT: the whole suite with the docs
-  target, the clang compile, `tools/ci.sh check` and `tidy` (build/branch-ci-steps.sh, on a machine that has `run-clang-tidy`);
-  `settings_unfit` into the design's list of reasons; land as one commit. contract 2's `cut_off` state is step 7's.
+  (520 of 520 named tests, every break round red as meant, 2026-12-28). Step 2 as landed is merged in
+  and pushed; `settings_unfit` is in the design's reasons (section 5). LEFT: wire 5 merged in; the whole suite with the docs
+  target, the clang compile, `tools/ci.sh check` and `tidy` (build/branch-ci-steps.sh, on a machine that has `run-clang-tidy`); land as one commit. contract 2's `cut_off` state is step 7's.
   For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
