@@ -1764,20 +1764,27 @@ once they are on apt.
   accept is to live to the change's own deadline; the round only tells the run when to stop waiting for it and retry or ask another member, since one dead
   member would else hold every retry to the deadline. RED FIRST, in the three places of the finding (Resume here). To settle in the tests: an accept that
   outlives its attempt or its committed change does no harm, and a large value is not sent twice side by side. Prepares and fetches use the same timer: check.
-  THE SHAPE, from reading (2026-12-28, `feature/accept-lives`, build/wt-lives, nothing written yet; agreement.cpp unless said):
+  THE SHAPE, from reading (2026-12-28, `feature/accept-lives`, build/wt-lives, tests written, the mend not; agreement.cpp unless said):
   - The cancel reaches the accept because `Run::send_accept_to()` passes `round()` as the call's `silence`, which node.cpp's `agreement_call` gives the
     client as `no_progress`. `silence` zero is documented as "only the deadline", but node.cpp then leaves the watch unset, so a configured
     control_no_progress still cancels: zero must be passed on as zero.
   - The run keeps its own quiet timer for each accept (time since its Progress last moved, no longer than `round()`): when it fires, the recipient counts as
     given up for this attempt (`outstanding`, settle_or_retry()), and the call lives on. Its answer is still counted by `tally()`.
-  - After a commit: the spread is told at the quiet timer, as now; the owed pass begins only when every accept has truly ended (answered, failed, or the
-    deadline), so it does not send a large value beside one still queued.
-  - A retry that sends the same node a newer accept cancels the older one then (superseded, not timed out), so no large value goes twice side by side; a run
-    that fails cancels what it still has out. This needs a cancel from the Call port, which returns nothing today: to be settled (a returned
-    contract::Cancel changes every fixture's Call).
-  - The simulated networks (test/fixtures/sim/agreement.h, nodes.h) deliver a request whose caller has given up, so they hide this fault: a call cancelled
-    before it is carried must never arrive there. `Cluster::hold()`/`release()` then forces places (a) and (b); a store that holds its keep, place (c).
-  - Prepares and fetches (1956, 2088) pass `round()` the same way; compare() and the owed pass too. A lost prepare or fetch loses no data, only a round.
+  - Bytes moving restart that timer: each accept gets a Progress of its own that also notes the run's `moving` (net::Progress needs a parent).
+  - After a commit: at the quiet timer the spread is told and the slot counted as owed, but due only at the change's deadline. When the accepts have
+    truly ended: more than half hold it, and what this run noted is struck off with no pass; else it is due at once. owe() needs a due time and a
+    note to strike off.
+  - The owed pass's own runs (`Owing::bring()`) each begin at a first round again, so one moving nothing in 250 ms would be given up for ever: their
+    spread waits for the accept's true end (bounded by `longest`), never the quiet timer, or the next pass would send the value beside it.
+  - A retry's accept to a node cancels its older one still out (superseded, not timed out), so no large value waits there twice. A failing run cancels
+    nothing: its accept may still arrive, and its outcome already says unknown. `Agreement::Call` and Core::send() return a contract::Cancel (relay
+    list); every fixture's Call changes with it.
+  - `silence` zero means no cancel but the deadline's, passed on as zero by node.cpp (today it falls back to the lane's own setting).
+  - Prepares, fetches and compare() keep the round's cancel: a newer attempt ignores their late answers, and a fetch goes to another holder, so nothing
+    is lost but the round (`AcceptLives.APrepareGivenUpForItsRoundCostsOnlyThatRound`).
+  - Tests: `AcceptLives.*` in agree_registers_test.cpp, eight, over the simulated cluster's new `unsent`/`sent_on()` (a request still at its sender when its
+    call ends never leaves; hold() stays one already on its way). To be seen red first, the later-change and prepare ones being guards that may be
+    green. Then one over real nodes for node.cpp's zero: a stalled accept is still held once the slot is counted as owed.
 - **2026-12-28, a page of names and its answer travel in any class (this session's; the finding accepted by the coordinating session).** An owed pass is background work
   and begins with one. Not chosen: asking it as control, which would put background work in the class everything else waits on. The rule beside it
   (the coordinating session): no type is sent in a class its route refuses; the simulated network now keeps to the real table, so its tests catch it.
