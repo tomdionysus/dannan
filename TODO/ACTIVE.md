@@ -58,10 +58,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   unanswered, by name, before `look()`; red test first. COMMITTED on
   feature/empty-set-step (8a661947, develop merged as a44774db; build/wt-empty, LOCAL), with its CHANGELOG line: the answer is posted, and an earlier silence is still told as unknown.
   `Registers.FinishingATransactionWhereNoNodeServesItsRecordSaysSo`, which also covers a met part given with an empty set, is red with either half of the mend taken out; `Registers*:Agree*:Transact*`
-  243 of 243 (build/empty-step.log). Clang running (build/empty-clang.log). Then check and tidy, the whole suite, its landing. Read and clean: the sweep, `transact()`, `txn_begin()`, `Admission`, `Registers`, the wire's decoder. Refused on the caller's own thread, by contract,
+  243 of 243 (build/empty-step.log); clang 0. RUNNING: whole suite and docs, with the quiet-command change merged in (ae45344f, build/empty-suite.log). Then check and tidy, its landing. Read and clean: the sweep, `transact()`, `txn_begin()`, `Admission`, `Registers`, the wire's decoder. Refused on the caller's own thread, by contract,
   where the caller itself gives an empty set: `change()`, `read()`, `transfer()`, `forget()` and their kind. The rest is read and clean too: `RosterKeeper::place()` (its roster came from a served slot), a founding record (an empty set is refused), `seed()`
   (the caller's own thread), a recovery between unfounded nodes (caught up with nothing read, harmless: none has promised), and the two other callers of `finish_on()`, which this one mend covers. (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
-  simulation, and what that turns up is read. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
+  simulation: WRITTEN on feature/sim-served-record (build/wt-dial, off develop, LOCAL). 164 passed, 5 red (build/served-record.log), each read, none a product fault: two want a node of an earlier
+  version (they now ask for one, `drawn_by_an_earlier_build`); two begin a change before the space's gate has opened, are refused and tried again, so count more than one attempt (they now wait for
+  the gate); one read node 0's advert at node 1 before it had come (it now waits for it). To run green, then clang, check and tidy, land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, LOCAL, 5b1c1c78):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
   when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
   242 of 242, build 0 (build/whole-green2.log); the wider round's one red is explained below. Do not edit the worktree while a round syncs from it.
@@ -81,9 +83,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   DEVELOP has it too: 48 of the same 3000 seeds, every odd element a failed command's own and on one or two of the five nodes, never a majority; none is in the 40 seeds the suite runs. So the
   fault is older than this branch, which only moved the schedule. Told to the coordinating session. The test mend's gates: whole suite 3797 of 3797, build 0, docs 0, clang 0; check and tidy
   running (build/quiet-ci.log). When both are 0: land it, merge develop in here, and run the wider round again.
-  RUNNING: break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log, claim lives-rounds), red as meant to round 12, save 11, which is guarded twice
-  and goes red with 10 (round 12 is both). **Round 13 stayed green (123 passed): the check in `agreement.cpp` that a leaving accept is still listed; a test for it, or it goes.** Round 20 (the
-  known-lacking guard in `sent_whole`) may stay green: then it needs a test, or the guard goes.
+  RUNNING: break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log, claim lives-rounds), red as meant, 1 to 19, save two. Round 11 is
+  guarded twice and goes red with 10 (round 12 is both). Round 13 stayed green: the check that a leaving accept is still listed matters only where two accepts that name nothing leave one slot at
+  once; `Leaving` is to count name by name on both sides, so the check is not needed and goes (Decisions). Round 20 (the known-lacking guard in `sent_whole`) is the last, running; if green it
+  needs a test, or the guard goes.
   LEFT: develop merged in; the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
   (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
@@ -1799,6 +1802,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A guard no test can reach is removed by its cause, not kept (2026-12-28).** `Leaving`'s look for an entry already gone (break round 13 green) covers a bare move's accept, which names nothing
+  yet made an entry. Counting by name makes none for it. Why: a rule that cannot be seen red is not proven, and here the simpler code needs no rule.
+- **Simulated nodes are nodes of this build (2026-12-28).** `SimNodes` writes the served-spaces record before the id, as a node's first start does; a test that wants an earlier version's node says
+  so. Why: without the record the gate opened at once, and no simulation ran the real one (the founding fault Nightcap found was hidden so).
 
 - **2026-12-28: an accept of a finished move, left on its way, still answers a member that asks for names whole (mine).** The move has committed and the run has gone on, but nothing else is sure to
   bring that member the names its own change did not give: a set of three that holds the move widely owes nothing. The same accept is sent again whole, within the change's deadline, and what is held back behind
