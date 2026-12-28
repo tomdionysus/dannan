@@ -175,9 +175,16 @@ everything below.
   node.h, time_wait.h, docs/guide/nodes.md, docs/upgrading.md and the changelog. The programs, the bench and the examples were read: they
   join the io's threads first. OWED: the three tests under ASan with a pause in `poll()` between its `_over` check and `now()`, red with the old
   order (build/wt-hunt) and green with the new. It lands with the clock mend. The coordinating session is told, for the hosts' relay list.
-- **Runs under way (2026-12-28), logs under build/:** the hunt's third run, whole suite with the mended tests (`accept-hunt.log`, build/wt-accept; the
-  two headers there are held at their old text for that run only, so nothing is rebuilt for a comment); the clock mend's ASan run with the
-  pause in `fire()` (`mover-green.log`); its clang build (`mover-clang.log`); clang over the goodbye with the clock mend merged in (`goodbye-clang.log`).
+- **The 64 MiB red, cause STILL NOT KNOWN (2026-12-28 11:15Z).** The hunt's third run reached the test and it PASSED on a Pi under ASan in the hosted
+  order (3,963 ms), with the first node the first of the two, as in both hosted failures; so the order of the ids is not the cause by itself.
+  Both failures were on asan (x86-64). Ruled out by reading: a member with no record of the slot refusing the write (`admitted()`, caspaxos.cpp:76).
+  The test draws its ids at random and proves the owed path only when the first node's is the smaller: it is to fix them (`choose_first`).
+  NEXT: the test alone, repeated under ASan with its `standing` lines, on a Pi (build/repeat-on.sh; the built tree must be at its own path with
+  its `libdannan.so`); if it never fails there, what an x86-64 host does differently, then breaks that make each remaining refusal happen.
+- **Runs under way (2026-12-28), logs under build/:** the hunt's third run, near the end of the suite (`accept-hunt.log`, build/wt-accept, whose two headers
+  are held at their old text for that run only); the clock mend's ASan run with the pause in `fire()` (`mover-green.log`); clang over the goodbye with
+  the clock mend merged in (`goodbye-clang.log`). The clock mend's own clang whole build is 0. The proof of the third clock fault is ready
+  (build/poll-pause.py, build/poll-proof.sh) and follows the clock mend's ASan run on the same tree.
 - **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
   3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
   later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
