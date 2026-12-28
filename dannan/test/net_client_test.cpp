@@ -2143,10 +2143,10 @@ TEST(WireVersions, AnAcceptorTellsAProvenPeerAndWarnsOnce) {
   old.id = identity::NodeId::random();
   old.host = "127.0.0.1";
   old.port = 1;
-  const auto line = "node " + to_string(old.id).substr(0, 12) + " at 127.0.0.1 refused: it speaks wire version 3..3, this node 4..4";
+  const auto line = "node " + to_string(old.id).substr(0, 12) + " at 127.0.0.1 refused: it speaks wire version 4..4, this node 5..5";
   for (uint64_t dials = 1; dials <= 3; ++dials) {
-    const auto hello = test::hello_speaking(key, old, {3, 3});
-    EXPECT_EQ(answer_to(io, here, hello), test::with_length(test::refusal_naming(key, hello, {4, 4})));
+    const auto hello = test::hello_speaking(key, old, {4, 4});
+    EXPECT_EQ(answer_to(io, here, hello), test::with_length(test::refusal_naming(key, hello, {5, 5})));
     EXPECT_EQ(here.traffic->wire_mismatches.load(), dials);
     EXPECT_EQ(log->count(status::LogLevel::warn, line), 1u);
   }
@@ -2156,10 +2156,10 @@ TEST(WireVersions, AnAcceptorTellsAProvenPeerAndWarnsOnce) {
   {
     asio::ip::tcp::socket socket(io.context);
     socket.connect({asio::ip::make_address("127.0.0.1"), here.self.port});
-    asio::write(socket, asio::buffer(test::with_length(test::hello_speaking(key, old, {4, 4}))));
+    asio::write(socket, asio::buffer(test::with_length(test::hello_speaking(key, old, {5, 5}))));
     ASSERT_TRUE(eventually([&] { return here.client->has_route(old.id, Lane::control); }));
   }
-  (void)answer_to(io, here, test::hello_speaking(key, old, {3, 3}));
+  (void)answer_to(io, here, test::hello_speaking(key, old, {4, 4}));
   EXPECT_EQ(here.traffic->wire_mismatches.load(), 4u);
   EXPECT_EQ(log->count(status::LogLevel::warn, line), 2u);
 }
@@ -2193,14 +2193,14 @@ TEST(WireVersions, ADiallerToldTheVersionsWarnsOnce) {
   record.host = "127.0.0.1";
   const auto far = FarEnd::start(io, [&upgraded, key, record](std::span<const uint8_t> hello) {
     if (upgraded) return server_handshake(key, record, 65536, hello, {"127.0.0.1", 1}).response_blob;
-    return test::with_length(test::refusal_naming(key, hello, {3, 3}));
+    return test::with_length(test::refusal_naming(key, hello, {4, 4}));
   });
   record.port = far->record.port;
-  const auto line = "the node at 127.0.0.1:" + std::to_string(record.port) + " refused this one: it speaks wire version 3..3, this node 4..4";
+  const auto line = "the node at 127.0.0.1:" + std::to_string(record.port) + " refused this one: it speaks wire version 4..4, this node 5..5";
   for (uint64_t dials = 1; dials <= 3; ++dials) {
     const auto outcome = call(here, record);
     EXPECT_FALSE(outcome.reply);
-    EXPECT_NE(outcome.failure.find("no common wire version: ours 4..4, theirs 3..3"), std::string::npos) << outcome.failure;
+    EXPECT_NE(outcome.failure.find("no common wire version: ours 5..5, theirs 4..4"), std::string::npos) << outcome.failure;
     EXPECT_EQ(here.traffic->wire_mismatches.load(), dials);
     EXPECT_EQ(log->count(status::LogLevel::warn, line), 1u);
   }
@@ -2238,7 +2238,7 @@ TEST(WireVersions, ADiallerClosedOnWithoutAWordSaysItsOwnVersions) {
   ASSERT_EQ(warnings.size(), 1u) << log->text();
   EXPECT_NE(warnings[0].find("the node at 127.0.0.1:" + std::to_string(far->record.port) + " closed the handshake without saying why"), std::string::npos)
       << warnings[0];
-  EXPECT_NE(warnings[0].find("this node speaks wire version 4..4: possibly a node before 0.16.0"), std::string::npos) << warnings[0];
+  EXPECT_NE(warnings[0].find("this node speaks wire version 5..5: possibly a node before 0.16.0"), std::string::npos) << warnings[0];
 }
 
 // Neither refusal is a reason to dial sooner: lane upkeep waits the backoff out each time, 250 ms doubling

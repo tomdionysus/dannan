@@ -1,5 +1,9 @@
 # Unreleased
 
+- Breaking, wire: version 5 alone. The messages are version 4's, which no release spoke; the number is raised because
+  a node now counts a replica set of even size by another rule (the next entry), and one that counts by the older rule
+  must be refused at the handshake, by name, not trusted to be kept out. A cluster on a build of `develop` that spoke
+  version 4 stops and starts again together, as one on 0.15 does.
 - NOTICE, a change in what decides: a replica set of even size also decides with exactly half of it, where that half
   has the set's first member. A set of two goes on with its first member alone, and never with its second alone. Sets
   of odd size are as they were. The rule is `cluster::may_decide()` (`dannan/cluster/deciding.h`), asked through
@@ -402,7 +406,7 @@
 - Fixed: an end of a relayed circuit pays credit in whole batches. Chunks that landed while a credit was being
   written were paid as an odd amount, so where a sender held by its window stopped depended on timing, up to seven
   chunks short of the window. Nothing was lost, and the wire is unchanged.
-- Breaking, wire: version 4 alone, so every node of a cluster stops and starts again together (docs/upgrading.md). A
+- Breaking, wire: version 5 alone, so every node of a cluster stops and starts again together (docs/upgrading.md). A
   message type is 64 bits, in a header of 32 bytes (a frame costs 60 bytes, where it cost 56).
 - Breaking, API: a hosted system registers its message types by name, `system/message`, and the name gives the 64-bit
   number (`net::message_type(name)`, a constant). `Routes::add(registration, handler)` returns the type and

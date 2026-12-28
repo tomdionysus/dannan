@@ -255,20 +255,20 @@ TEST_F(Channel, AlteredHandshakeBytesAreRefused) {
   EXPECT_THROW(client.finish(body(reply.response_blob)), HandshakeRefused);
 }
 
-// The wire is version 4 alone (the maintainer, 2026-12-20: no mixing): message types are 64 bits, and nothing
-// translates between them and wire 3's 16. A cluster key and a certificate prove the same version. A range this
-// build does not speak is refused as it is built.
-TEST_F(Channel, TheWireIsVersionFour) {
-  EXPECT_EQ(min_wire_version, 4);
-  EXPECT_EQ(max_wire_version, 4);
+// The wire is version 5 alone (the maintainer, 2026-12-20: no mixing). Version 4 was never released: a node of it
+// decides for a set of even size by the older rule, so the two are never to share a cluster. A cluster key and a certificate prove the same version. A range
+// this build does not speak is refused as it is built.
+TEST_F(Channel, TheWireIsVersionFive) {
+  EXPECT_EQ(min_wire_version, 5);
+  EXPECT_EQ(max_wire_version, 5);
   const auto k = key("cluster");
   const auto pair = handshake(k, 65536, k, 65536);
-  EXPECT_EQ(pair.client.version, 4);
-  EXPECT_EQ(pair.server.version, 4);
+  EXPECT_EQ(pair.client.version, 5);
+  EXPECT_EQ(pair.server.version, 5);
   EXPECT_FALSE(pair.client.peer_certificate);
   EXPECT_EQ(pair.client.suite, &suite());
   EXPECT_EQ(pair.server.suite, &suite());
-  for (const auto range : {WireVersions{1, 2}, WireVersions{3, 3}, WireVersions{5, 9}})
+  for (const auto range : {WireVersions{1, 2}, WireVersions{3, 3}, WireVersions{4, 4}, WireVersions{6, 9}})
     EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, range), std::invalid_argument) << range.max;
   EXPECT_FALSE(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{1, 9}).hello_blob().empty());
 }
@@ -276,20 +276,20 @@ TEST_F(Channel, TheWireIsVersionFour) {
 // The hand-made hello is a good one but for its range: the same made with this build's own is answered.
 TEST_F(Channel, AHelloWithNoCommonVersionIsRefused) {
   const auto k = key("cluster");
-  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, test::hello_speaking(k, node("10.0.0.1"), {4, 4}), {"192.0.2.7", 1}).session.version, 4);
-  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, test::hello_speaking(k, node("10.0.0.1"), {3, 9}), {"192.0.2.7", 1}).session.version, 4);
-  for (const auto range : {WireVersions{3, 3}, WireVersions{5, 6}}) {
+  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, test::hello_speaking(k, node("10.0.0.1"), {5, 5}), {"192.0.2.7", 1}).session.version, 5);
+  EXPECT_EQ(server_handshake(k, node("10.0.0.2"), 65536, test::hello_speaking(k, node("10.0.0.1"), {3, 9}), {"192.0.2.7", 1}).session.version, 5);
+  for (const auto range : {WireVersions{3, 3}, WireVersions{4, 4}, WireVersions{6, 7}}) {
     const auto from = node("10.0.0.1");
     const auto hello = test::hello_speaking(k, from, range);
     const auto refused = mismatch_of([&] { (void)server_handshake(k, node("10.0.0.2"), 65536, hello, {"192.0.2.7", 1}); });
     ASSERT_TRUE(refused) << range.min;
     EXPECT_EQ(to_string(refused->theirs), to_string(range));
-    EXPECT_EQ(to_string(refused->ours), "4..4");
+    EXPECT_EQ(to_string(refused->ours), "5..5");
     ASSERT_TRUE(refused->peer);
     EXPECT_EQ(*refused->peer, from.id);
-    EXPECT_NE(std::string(refused->what()).find("no common wire version: ours 4..4, theirs " + to_string(range)), std::string::npos) << refused->what();
+    EXPECT_NE(std::string(refused->what()).find("no common wire version: ours 5..5, theirs " + to_string(range)), std::string::npos) << refused->what();
     // Byte for byte what the wire's description lays out, its u32 length first.
-    EXPECT_EQ(refused->refusal, test::with_length(test::refusal_naming(k, hello, {4, 4})));
+    EXPECT_EQ(refused->refusal, test::with_length(test::refusal_naming(k, hello, {5, 5})));
   }
 }
 
@@ -321,7 +321,7 @@ TEST_F(Channel, AStrangerWithAnotherRangeIsAPlainRefusal) {
   const Credentials client(suite(), cluster.credential(a));
   const Credentials server(suite(), cluster.credential(b));
   const ClientHandshake hello(client, a, 65536, Lane::control);
-  const auto later = [&] { (void)server_handshake(server, b, 65536, body(hello.hello_blob()), {"h", 1}, nullptr, WireVersions{5, 9}); };
+  const auto later = [&] { (void)server_handshake(server, b, 65536, body(hello.hello_blob()), {"h", 1}, nullptr, WireVersions{6, 9}); };
   EXPECT_TRUE(mismatch_of(later));
   cluster.revoked.push_back(cluster.revoke(a.id, 1, "lost"));
   EXPECT_FALSE(mismatch_of(later));
@@ -335,7 +335,7 @@ TEST_F(Channel, ADiallerBelievesAProvenRefusal) {
   const auto told = mismatch_of([&] { (void)by_key.finish(test::refusal_naming(k, body(by_key.hello_blob()), {3, 3})); });
   ASSERT_TRUE(told);
   EXPECT_EQ(to_string(told->theirs), "3..3");
-  EXPECT_EQ(to_string(told->ours), "4..4");
+  EXPECT_EQ(to_string(told->ours), "5..5");
 
   Cluster cluster(suite());
   const auto a = node("a");
@@ -343,13 +343,13 @@ TEST_F(Channel, ADiallerBelievesAProvenRefusal) {
   const Credentials client(suite(), cluster.credential(a));
   const Credentials server(suite(), cluster.credential(b));
   ClientHandshake by_certificate(client, a, 65536, Lane::control);
-  const auto certified = mismatch_of([&] { (void)by_certificate.finish(test::refusal_naming(server, body(by_certificate.hello_blob()), {5, 7})); });
+  const auto certified = mismatch_of([&] { (void)by_certificate.finish(test::refusal_naming(server, body(by_certificate.hello_blob()), {6, 7})); });
   ASSERT_TRUE(certified);
-  EXPECT_EQ(to_string(certified->theirs), "5..7");
+  EXPECT_EQ(to_string(certified->theirs), "6..7");
 
   for (const auto& [mine, record, theirs] : {std::tuple(k, a, k), std::tuple(client, a, server)}) {
     ClientHandshake dialler(mine, record, 65536, Lane::control);
-    const auto sent = mismatch_of([&] { (void)server_handshake(theirs, b, 65536, body(dialler.hello_blob()), {"h", 1}, nullptr, WireVersions{5, 9}); });
+    const auto sent = mismatch_of([&] { (void)server_handshake(theirs, b, 65536, body(dialler.hello_blob()), {"h", 1}, nullptr, WireVersions{6, 9}); });
     ASSERT_TRUE(sent);
     EXPECT_TRUE(mismatch_of([&] { (void)dialler.finish(body(sent->refusal)); }));
   }
@@ -387,9 +387,9 @@ TEST_F(Channel, AForgedOrReplayedRefusalIsNotBelieved) {
   const Credentials client(suite(), cluster.credential(a));
   const Credentials server(suite(), cluster.credential(b));
   const Credentials stranger(suite(), other.credential(b));
-  const auto by_server = [&](auto hello) { return test::refusal_naming(server, hello, {5, 7}); };
+  const auto by_server = [&](auto hello) { return test::refusal_naming(server, hello, {6, 7}); };
   EXPECT_TRUE(believed(client, a, by_server));
-  EXPECT_FALSE(believed(client, a, [&](auto hello) { return test::refusal_naming(stranger, hello, {5, 7}); })) << "another cluster's certificate";
+  EXPECT_FALSE(believed(client, a, [&](auto hello) { return test::refusal_naming(stranger, hello, {6, 7}); })) << "another cluster's certificate";
   EXPECT_FALSE(believed(k, a, by_server)) << "a certificate, to a node that holds none";
   EXPECT_FALSE(believed(client, a, [&](auto hello) { return test::refusal_naming(k, hello, {3, 3}); })) << "a key, to a node that holds none";
   EXPECT_FALSE(believed(client, a, [&](auto hello) {
@@ -603,8 +603,8 @@ TEST_F(Channel, CertificatesProveTheHandshake) {
   const auto a = node("10.0.0.1");
   const auto b = node("10.0.0.2");
   const auto pair = handshake(Credentials(suite(), cluster.credential(a)), a, Credentials(suite(), cluster.credential(b)), b);
-  EXPECT_EQ(pair.client.version, 4);
-  EXPECT_EQ(pair.server.version, 4);
+  EXPECT_EQ(pair.client.version, 5);
+  EXPECT_EQ(pair.server.version, 5);
   ASSERT_TRUE(pair.client.peer_certificate && pair.server.peer_certificate);
   EXPECT_EQ(pair.client.peer_certificate->node_id(), b.id);
   EXPECT_EQ(pair.server.peer_certificate->node_id(), a.id);
@@ -632,8 +632,8 @@ TEST_F(Channel, ANodeWithBothMeetsEither) {
   EXPECT_TRUE(by_certificate(handshake(both(a), a, Credentials(suite(), cluster.credential(b)), b)));
   ClientHandshake certificate_only(Credentials(suite(), cluster.credential(a)), a, 65536, Lane::control);
   EXPECT_THROW(server_handshake(Credentials(k), b, 65536, body(certificate_only.hello_blob()), {"h", 1}), HandshakeRefused);
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{5, 4}), std::invalid_argument);
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{0, 4}), std::invalid_argument);
+  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{6, 5}), std::invalid_argument);
+  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{0, 5}), std::invalid_argument);
   EXPECT_THROW(Credentials().versions(), std::logic_error);
 }
 
@@ -788,7 +788,7 @@ WireFragment roundtrip(FrameSealer& sealer, FrameOpener& opener, uint64_t id, Fr
 // payload and counted in the frame's limit; the opener lifts it off. No other fragment carries one.
 TEST_F(Frames, AtWireFourAFirstFragmentTellsItsMessagesTotal) {
   const auto pair = established();
-  ASSERT_EQ(pair.client.version, 4);
+  ASSERT_EQ(pair.client.version, 5);
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   FrameSealer sealer(pair.client, routes);
   FrameOpener opener(pair.server, routes);

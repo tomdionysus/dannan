@@ -145,6 +145,12 @@ Core (Dannan's, 1 to 511; a hosted system's from 512, registered freely):
 | 107 | relay_offer_reply | control, control | u8 accepted, string why |
 | 127 | error | both, any | string message, u16 status, string code |
 
+### Wire 5 (0.16.0; 2026-12-28)
+
+Wire 4's bytes unchanged, under another number: a node of 5 counts a replica set of even size by the deciding-half rule and one
+of 4 by more than half, so the handshake must refuse the pair. A change in what decides is a change of version, whatever the bytes.
+Wire 4 was never released. The headings below that say "from wire 4" hold for 5.
+
 ### Hosted types from wire 4 (0.16.0; the maintainer, 2026-12-20)
 
 A type is a u64. 1 to 511 stay Dannan's, as above; a hosted system's type is its name's number, and no list of them is kept
