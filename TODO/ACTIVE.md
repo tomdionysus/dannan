@@ -81,11 +81,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   command's own element on one node (two in one seed), never a merge write acknowledged. MEND: a quiet command from each node in turn, the expectation unchanged: 0 of 3000, `Simulation.*` 41 of 41,
   the broken reducer still refused (build/trace-mended.log).
   DEVELOP had it too (48 of the same 3000 seeds), so it is older than this branch; the mend has LANDED as 77fcc7ba (COMPLETED.md). To do here: merge develop in, run the wider round again.
-  RUNNING: break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log, claim lives-rounds), red as meant, 1 to 19, save two. Round 11 is
-  guarded twice and goes red with 10 (round 12 is both). Round 13 stayed green: the check that a leaving accept is still listed matters only where two accepts that name nothing leave one slot at
-  once; `Leaving` is to count name by name on both sides, so the check is not needed and goes (Decisions). Round 20 (the known-lacking guard in `sent_whole`) stayed green too, and
-  its case can happen: the node promises the read, lacking the value, while the read waits for another promise, and only then its "send it whole" to the left accept arrives. Its test
-  first stayed green with the guard broken (of three, the read waited for no other promise); it now uses five, and runs both ways (build/lives-late-green2.log, -red2.log).
+  Break rounds 1 to 20 are done (build/lives-rounds.log): red as meant, save 11 (guarded twice, red together with 10), 13 (a check no case needs: gone, `Leaving` counts by name) and 20. Round 20's
+  missing test (`...AskedForWholeByAMemberHeardLackingTheValueIsNotSentAgain`, a set of five) FOUND A HOLE in this branch, red with the guard in place: while the run still gathers promises it
+  has settled no value, so the guard says "not lacking", and the value goes once in the move's accept, which the node refuses, and again in the run's own. MEND in hand (Decisions): a node that has
+  promised above a finished move's accept is not sent that accept whole. Then the test green, and red with the mend taken out.
   LEFT: develop merged in; the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
   (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
@@ -1801,6 +1800,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A finished move's accept is not sent whole to a node that has promised above it since (2026-12-29).** It was withheld only from one heard lacking the value, which a run knows only once enough
+  have promised. Why: an acceptor refuses a move's accept, every name of it, under any higher promise, so what it lacks does not matter and the value would cross for nothing. A promise that comes
+  after its own round was given up counts too; an answer to the move's own prepare does not.
 
 - **A guard no test can reach is removed by its cause, not kept (2026-12-28).** `Leaving`'s look for an entry already gone (break round 13 green) covers a bare move's accept, which names nothing
   yet made an entry. Counting by name makes none for it. Why: a rule that cannot be seen red is not proven, and here the simpler code needs no rule.
