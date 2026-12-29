@@ -1933,6 +1933,14 @@ once they are on apt.
   is still replaced by the owner's next word, which is not older than its last. A ping's answer and a push follow their session's handshake, so for
   them the stamp alone decides. Not chosen: ordering direct copies by stamp only, which would shut out a node whose fast clock was mended until its
   clock caught up.
+- **Said plainly (2026-12-29, audit finding B1): 6d06b61b changed what decides in every even set.** A replica set of even size decides with exactly
+  half of it where that half has the set's first member: a pair decides on its first member alone, a set of four on two that include the first.
+  Odd sets are unchanged. Its commit message did not say so; the CHANGELOG's NOTICE did, and still does. Reason for the rule: the ruled
+  deciding-half function (step 1). Consequences: a decided write in a pair may be on one disk until the second has it (the owed-slot entry
+  below), and wire 5 keeps the two rules out of one cluster. Tests check that a pair's evidence names the first exactly once, not that
+  both accepted. `Leaving::Ports::free` answers true by fact until step 5, since no set is formed over the list before it; step 5 owes the
+  formations' own answer there.
+
 - **2026-12-28, a write held by exactly half of an even set is owed (chosen here, sent to the coordinating session at 06:28Z and landed, no answer yet):** such a write is committed, and its slot is owed to the set until more than half hold it. Every member of an even set checks its slots
   once at its start, not the first alone, since any member may have proposed and its book goes with its process. Reason against sending again from
   the write's own run: that would hold the values for a dead member up to the deadline, and nothing would bring them over after it.
