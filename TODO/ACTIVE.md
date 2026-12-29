@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-29 23:23Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
+**State, 2026-12-29 23:30Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
 ("continue development autonomously please. Ask me interactively if there is something you need my direction on."); his
 rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECISIONS.md.
 
@@ -91,9 +91,12 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
   REPAIR JOB. Red not yet run (next Pi build). Design found: existing anti-entropy (0.13.0) repairs notices, not replicas;
   repair reads use the default `Reduce{}`, which would drop a merge write; 77fcc7ba's evidence is that a merging identity command
   from the node holding the divergence converges every seed. Ruled: replica repair on by default (DECISIONS.md).
-  Uncommitted there: `ServeOptions::merge` and `repair` (agreement.h, no repair behind them yet), a `Cluster` constructor
-  parameter for serving options, and the rule 7 case `Simulation.ReplicasLeftApartConvergeWithNoLaterCommand`
-  (`merge_class(seed, false, true)`: no quiet command, 30 s of repair alone). Next: compile, see it red, write the repair.
+  Written, not yet built, on the branch: e8870c25 (the job, `Agreement::Replicas` in agreement.cpp beside `Repair`;
+  `ServeOptions::merge` and `repair`, 60 s by default; names pages carry summaries when asked, flag 4; wire tests; the
+  CHANGELOG, upgrading and rules entries, gap 7 marked closed) and b5d46b75 (the merge class always served with `uniting`
+  and repair at 2 s, judged after 30 s; the new case `Simulation.ReplicasLeftApartConvergeWithNoLaterCommand` sends no quiet
+  command). Next: build on a Pi; proof is red with `start_replica_repair`'s call broken (named-on.sh's sed break), green
+  without; then the whole suite, since every space now repairs by default (sim seeds may shift); clang; land.
 - **Running:** fix 4's batch on corvus-saturn (claim `fix4-suite`, `build/fix4-batch.sh`, log `build/fix4-batch.log`): the
   whole suite, B8 red with the mend undone, then fix 6's red on the same tree.
 - **Hosted run** for 182c4ec8 (52629301390): still rate-limited at 23:21Z; a single read is set for about 00:17Z.
@@ -106,7 +109,7 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
 1. Fix 3: read the suite's counts, release the claim; if green, commit cleanly, push `feature/wait-cancel-cause`, send red, green
    and TSan with the two open points to the coordinating session, clang check on a Pi, land on develop.
 2. Fix 4: the batched proof, clang check, land.
-3. Fix 6: the red on a Pi, then the repair job test first (`ServeOptions::merge` and `repair`), land with the undo.
+3. Fix 6: build, the red with the call broken and the green, the whole suite, clang, land with the undo.
 4. Then the order to 0.16.0 from the small tasks.
 
 **Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):
