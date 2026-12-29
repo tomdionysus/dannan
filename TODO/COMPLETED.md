@@ -4,6 +4,13 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Wire version 5 alone (2026-12-29)
+
+761c66b4, one squash of feature/wire-5. Since step 2 a node counts an even set by another rule than builds of develop that also spoke version 4, and two nodes that count one set by different rules could each
+decide a different value: they are refused at the handshake, by name. A version over a rule bit (Decisions, 2026-12-28). The names page's flag for an accept on its way, new in 4337915c, cannot be read by
+version 4 either. No release spoke 4. The operator's loopback route has its own version, untouched. Seen red on the old code: 7 of 35, each on the version. Gates on the commit that landed: whole suite
+3824 of 3824, build 0, docs 0, clang 0, check 0, tidy 0.
+
 ## An accept lives to its change's deadline: the silent second member (2026-12-29)
 
 4337915c, one squash of feature/accept-lives. A call that had moved nothing in its first round (250 ms) was cancelled, so a slow dial lost the accept, and each pass that brought the debt began again at the
