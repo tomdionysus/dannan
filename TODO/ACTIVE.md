@@ -47,7 +47,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **develop's code head is 751c9b07** (the simulator's served-spaces record, COMPLETED.md); its hosted run is followed to its end. The run before it, 52416549459 (5cf124ab), was green in all 16 jobs.
   (Nightcap knows its finding is mended by 5bac3f8a and that its pin waits for wire 5.)
-- **ASKED by Dagda, 2026-12-28; the coordinating session decides (my recommendation: yes, after the ledger piece): a request's arrival time given to its handler.** Not planned until answered.
+- **PLANNED, after the ledger piece (asked by Dagda; decided 2026-12-29, see Decisions): a request's arrival time given to its handler.**
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Proposed: the
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
   Dagda agrees to the shape, the order and the limits (2026-12-28): the stamp makes late work rarer and is NOT a safety; its header comment must say so. Dagda's own checks at the write are the safety.
@@ -55,12 +55,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **FIRST, a red on develop: nothing lands until it is mended.** Hosted run 52431628439 (code 751c9b07): 15 of 16 jobs green, deb (x86-64) red, 3798 of 3799. The one:
   `LevelZero.ARelayedPairMovesUpToAPunch` (reach_paths_test.cpp:1500), 117 ms in: the echo from A to B was answered, then A's `path()` to B read nothing where the test wants `relayed`
   (log: build/hosted-52431628439-deb.log). The landed change touches only the simulator's nodes.
-  CAUSE BY READING, NOT YET SHOWN: each node also calls the other on its own account (chains, by CONTROL), so both may open a relay at once; both ends keep the session the lower node id dialled
-  (`Client::reconcile_locked()`). The higher end's own session can be retired by the peer before the peer's is registered here, and `path_of()` then finds no usable one. `Client::place()` names that
-  window and makes a call wait through it (`await_peers_session()`); the test reads the path at one instant.
-  NEXT: force it, on a scratch copy: the higher end admits the peer's session late, both ends calling at once. If it is shown, and calls made in the window are seen to succeed, the test waits for
-  the path, as it already does for the punched one, and the other tests here that read `path()` once after a call do too (lines 950, 974, 1462, 1479). If it is not, the cause is something else. No rerun
-  stands as proof.
+  CAUSE, SHOWN: each node also calls the other on its own account (chains, by CONTROL), so both may open a relay at once; both ends keep the session the lower node id dialled
+  (`Client::reconcile_locked()`), and the higher end's own is retired before it has admitted the other, so for a moment `path_of()` finds none. With that admission made 300 ms late the test failed 4 of 30
+  runs, each at the same line with the same empty path; the call before it was answered in all 30 (build/relay-gap1.log). Calls already wait through the gap; the test read the path at one instant.
+  MEND on `feature/relayed-path-waits` (build/wt-relaypath, LOCAL), tests only: `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` holds the gap open and shows a call waits through it;
+  the four relay tests that read a CONTROL path once now wait for the same path. RUNNING, do not start again: the four against the widened gap, a break of the new test, whole suite and docs
+  (build/relay-gap2.log, relay-gap3.log, relay-suite.log); clang, check and tidy (relay-clang.log, relay-ci.log). NEXT: green, one squash onto develop, push, follow its hosted run.
 - **IN HAND: the silent second member (feature/accept-lives, build/wt-lives, LOCAL, final commit e036e871, off develop's code head).** An accept lives to its change's deadline; the round only
   decides when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md).
   GATES on e036e871: whole suite 3823 of 3823, build 0, docs 0 (build/lives-suite2.log); clang 0, check 0, tidy 0; ASan of the simulator's, the founding's and `AcceptLives.*`
@@ -1772,6 +1772,9 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-29, a request's arrival time is given to its handler in 0.16.0 (the coordinating session's).** Taken when the first fragment's header is read, from the injected clock, carried on the `Frame`; built
+  after the ledger piece. Red first: the wait in the queue, the ledger's pause, a message in fragments. The API text says that the stamp narrows an overrun and does not close it: a write that must not run
+  over needs its own check, a generation or a ballot. Reason: a handler counting from its own start does not see the time its request waited here.
 - **2026-12-29, a committed change's wait for its silent members (Dannan's, told to the coordinating session).** Once more than half of the set hold the value, the wait is taken back as the change tells its
   outcome, as every other wait of it is. It stays booked in two cases only: an even set where no more than half hold the value (the wait's end is when the debt is reckoned), and a caller that asked to be
   told of the spread. Reason: the ruling that nothing a change held stays booked once it has told its outcome; in those two cases something is still to be done.
