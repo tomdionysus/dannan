@@ -38,7 +38,8 @@ class DANNAN_API TimeSource {
  public:
   virtual ~TimeSource() = default;
 
-  /// The time now: monotonic, never decreasing. An atomic read; waits on nothing.
+  /// The time now: monotonic, never decreasing. An atomic read; waits on nothing, and calls nothing back: a
+  /// TimeWait reads it under a lock its cancel() takes (0.16.0), as it does wake_within().
   virtual TimePoint now() const noexcept = 0;
 
   /// How long a timer should sleep, with `remaining` left in this source's time, before it looks

@@ -55,17 +55,30 @@ void TimeWait::begin() {
 }
 
 void TimeWait::poll() {
-  if (_over.load()) return;
-  if (_time.now() >= _at) return fire();
+  // The look at the source is made under _looking, after the wait is seen not over: a cancel() or fire() on another thread
+  // ends the wait under it too, so once either has returned no look is going on and none begins.
+  bool reached = false;
+  std::chrono::milliseconds within{0};
+  {
+    Lock look(_looking);
+    if (_over.load()) return;
+    const auto now = _time.now();
+    reached = now >= _at;
+    if (!reached) within = _time.wake_within(std::max(std::chrono::ceil<std::chrono::milliseconds>(_at - now), std::chrono::milliseconds(0)));
+  }
+  if (reached) return fire();
   if (!_timer) _timer = std::make_unique<boost::asio::steady_timer>(*_strand);
-  _timer->expires_after(_time.wake_within(std::max(std::chrono::ceil<std::chrono::milliseconds>(_at - _time.now()), std::chrono::milliseconds(0))));
+  _timer->expires_after(within);
   _timer->async_wait([self = shared_from_this()](const boost::system::error_code& error) {
     if (!error) self->poll();
   });
 }
 
 void TimeWait::fire() {
-  if (_over.exchange(true)) return;
+  {
+    Lock look(_looking);
+    if (_over.exchange(true)) return;
+  }
   uint64_t watch = 0;
   {
     Lock lock(_mutex);
@@ -102,7 +115,10 @@ void TimeWait::cancel() {
     fn = std::move(_fn);
   }
   fn = nullptr;
-  if (_over.exchange(true)) return;
+  {
+    Lock look(_looking);
+    if (_over.exchange(true)) return;
+  }
   uint64_t watch = 0;
   {
     Lock lock(_mutex);

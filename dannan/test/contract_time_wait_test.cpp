@@ -18,8 +18,11 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/require.hpp>
+#include <condition_variable>
 #include <cstdlib>
+#include <functional>
 #include <future>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -306,6 +309,70 @@ TEST(TimeWait, ACancelOnAnotherThreadIsOrderedAfterThePollThatArmedTheTimer) {
   first.join();
   second.join();
   EXPECT_EQ(fired.load(), 0);
+}
+
+// A source that does not watch, whose first look is held on the io thread until the ender says its end() has returned,
+// or two seconds have passed. It counts the looks that were still going when end() returned, and those begun after.
+struct HeldLook final : TimeSource {
+  mutable std::mutex mutex;
+  mutable std::condition_variable moved;
+  mutable bool hold = true;
+  mutable bool looking = false;
+  mutable bool ended = false;
+  mutable int torn = 0;
+  mutable int after = 0;
+  TimePoint now() const noexcept override {
+    std::unique_lock lock(mutex);
+    if (ended) ++after;
+    if (hold) {
+      hold = false;
+      looking = true;
+      moved.notify_all();
+      moved.wait_for(lock, 2s, [&] { return ended; });
+      if (ended) ++torn;
+      looking = false;
+    }
+    return TimePoint(Clock::duration(1));
+  }
+};
+
+// Ends a wait on a held source from this thread while its first look runs on the io thread, then lets the io run out.
+void end_during_a_look(const std::function<void(TimeWait&)>& end, const HeldLook& time) {
+  boost::asio::io_context io;
+  auto keep = boost::asio::make_work_guard(io);
+  std::thread runner([&] { io.run(); });
+  // Not time.now(): the first look is the poll's.
+  const auto wait = TimeWait::start(io.get_executor(), time, TimePoint(Clock::duration(1)) + 1h, [] {});
+  {
+    std::unique_lock lock(time.mutex);
+    ASSERT_TRUE(time.moved.wait_for(lock, 10s, [&] { return time.looking; }));
+  }
+  end(*wait);
+  {
+    std::lock_guard lock(time.mutex);
+    time.ended = true;
+  }
+  time.moved.notify_all();
+  keep.reset();
+  runner.join();
+}
+
+// The source need outlive a wait only until its cancel() returns (audit fix 3, dc549b32): a look begun on the io thread
+// before then has ended by then, and none begins after. Unsynchronised, cancel() returned while the poll was reading
+// the source, and a node's waits read a clock already destroyed (ASan, time_wait.cpp poll()).
+TEST(TimeWait, ACancelReturnsOnlyAfterALookAtTheSourceHasEnded) {
+  HeldLook time;
+  end_during_a_look([](TimeWait& wait) { wait.cancel(); }, time);
+  EXPECT_EQ(time.torn, 0);
+  EXPECT_EQ(time.after, 0);
+}
+
+// The same for expire(), which a waiter's stop() ends its waits with.
+TEST(TimeWait, AnExpireReturnsOnlyAfterALookAtTheSourceHasEnded) {
+  HeldLook time;
+  end_during_a_look([](TimeWait& wait) { wait.expire(); }, time);
+  EXPECT_EQ(time.torn, 0);
+  EXPECT_EQ(time.after, 0);
 }
 
 }  // namespace

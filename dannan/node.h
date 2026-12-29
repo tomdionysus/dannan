@@ -404,8 +404,8 @@ DANNAN_API void fit_memory_limit(NodeConfig& config, std::vector<sched::MemoryPa
 ///
 /// The io context is the caller's, run on its threads; the loops have their own. Stop the node while
 /// its io runs: stopping closes sessions on it. Once stopped, it may be destroyed after the io has
-/// stopped. A stopped node's last waits may still read its clock on the io's threads, after the node
-/// is destroyed too: the ports outlive the io's threads, not the node alone. Thread-safe. Lock order: the client's route table before the roster's.
+/// stopped. A stopped node reads its ports no more, its last waits included, so the ports need outlive only
+/// the node. Thread-safe. Lock order: the client's route table before the roster's.
 ///
 /// A node binary need not build one itself: supervise::run_node_program() does.
 ///
@@ -422,7 +422,7 @@ DANNAN_API void fit_memory_limit(NodeConfig& config, std::vector<sched::MemoryPa
 /// node.start();
 /// // ... run io on its threads; at the end:
 /// node.stop();
-/// io.stop();  // and join its threads, before ports' adapters are destroyed
+/// io.stop();  // and join its threads
 /// @endcode
 class DANNAN_API Node final : public Context {
  public:
@@ -432,8 +432,7 @@ class DANNAN_API Node final : public Context {
   ///   or custody, one not over this node's key, or revoked).
   /// Decides by `ports.time`, records by `ports.wall`, keeps its state through `ports.files`, logs
   /// to `ports.log` (handed to every component and, through the Context, to the hosted system), and
-  /// signs, seals and derives through `ports.crypto`. Everything `ports` names must outlive the node
-  /// and whatever `io` may still run: stop `io` and join its threads before letting it go.
+  /// signs, seals and derives through `ports.crypto`. Everything `ports` names must outlive the node.
   Node(boost::asio::io_context& io, const Ports& ports, NodeConfig config);
   /// Stops, if not stopped.
   ~Node() override;
