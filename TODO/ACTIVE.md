@@ -52,42 +52,30 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
   Dagda agrees to the shape, the order and the limits (2026-12-28): the stamp makes late work rarer and is NOT a safety; its header comment must say so. Dagda's own checks at the write are the safety.
 - **LEFT by the founding mend:** nothing; both pieces have landed (COMPLETED.md). The workaround for older hosts (restart each node once after the founding) is on the relay list below.
-- **The silent second member (feature/accept-lives, build/wt-lives, LOCAL):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
-  when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
-  242 of 242, build 0 (build/whole-green2.log); the wider round's one red is explained below. Do not edit the worktree while a round syncs from it.
-  Real faults found on the way and mended here, all for the one report at landing:
-  1. A pass sent a value whose accept was still leaving: a names page now tells which are on their way (an older decoder refuses the flag, so no host pins develop before wire 5).
-     LEFT, to be told: a write begun at the other member after its page was read, on a name already behind, may still be doubled.
-  2. A move's accept was never told as on its way; and the change that finished the move sent its own beside it. Its own is now held back.
-  3. A member heard lacking the value refuses the move's accept, so that one is ended and the run's own goes whole at once; a promise that comes late counts for this too (Decisions).
-  4. A finished move's accept, left on its way, was asked for whole and the run ignored it: a pair needed a pass, and in three a joining member never got the names the read had not given
-     (both red without the mend, build/whole-red2.log). The accept now keeps its attempt, which answers (`Run::sent_whole`; Decisions).
-  Removed: `taken_since`, which guarded nothing (`on_accept` refuses a move's accept under a higher promise). An accept to a silent member is held at the sender up to the deadline.
-  Every other red of the seven rounds was a test's own fault, mended with the expectations kept, save two accepted by the coordinating session or by count (two names, so two accepts wait).
-  THE OPEN RED IS EXPLAINED, the test's fault: `Simulation.EveryCommandSeesTheMergeWritesAcknowledgedBeforeIt`, seed 17, "node 1's replica differs from node 0's". A command that failed had left its own
-  element on node 1 alone; the one quiet command read from a majority without node 1, so it could not know of it, and a merging store keeps it. Of 3000 seeds 38 differ on this branch, every one by a
-  command's own element on one node (two in one seed), never a merge write acknowledged. MEND: a quiet command from each node in turn, the expectation unchanged: 0 of 3000, `Simulation.*` 41 of 41,
-  the broken reducer still refused (build/trace-mended.log).
-  DEVELOP had it too (48 of the same 3000 seeds), so it is older than this branch; the mend has LANDED as 77fcc7ba (COMPLETED.md). To do here: merge develop in, run the wider round again.
-  Break rounds 1 to 20 are done (build/lives-rounds.log): red as meant, save 11 (guarded twice, red together with 10), 13 (a check no case needs: gone, `Leaving` counts by name) and 20. Round 20's
-  missing test, on a set of five, FOUND A HOLE in this branch: while the run still gathers promises it has settled no value, so the guard says "not lacking", and the value goes once in the move's
-  accept, which the node refuses, and again in the run's own. MENDED (Decisions): a node that has promised above a finished move's accept is not sent that accept whole (`Sending::outbid`). 225 of 225
-  (build/lives-late-green3.log); red with the rule out, with the move's own promise counted, and with a refusal counted. The part for a promise whose round was given up stayed green when broken:
-  that test did not give the round up. Rewritten: 20 of 20 `AcceptLives.*`, and all four rounds (20 to 23) red (build/lives-late-{green,red}4.log). Committed, develop merged in.
-  Clang then found two faults gcc lets by: the benchmark tool still gave the old call type (it returns a cancel now), and a loop's name shadowed a field. Mended, 83816778.
-  **Whole suite on that commit: 3821 passed, ONE RED; docs 0.** `CancelledWaits.AChangeEndedEarlyTakesBackItsDeadline` (agree_registers_test.cpp:4301): a change on three nodes commits with its third
-  member unanswered, and a 5 s wait is still booked. CAUSE: `Run::quiet_wait`, the wait to go on without a silent member, left booked by `succeed()` though more than half hold the value and nobody waits
-  for its spread. A fault of the branch, mended in the code (31c32f02), the test unchanged. The wait stays only where the value is owed or its spread is to be told.
-  On it: that test green, clang 0, docs 0; **whole suite 3821 passed, ONE RED, another**: `Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost` (node_test.cpp:4429), a test of this branch,
-  counts two accepts stalled where it wants one. CAUSE KNOWN, the test's own fault (a trace naming each accept, 450 runs green alone, red under load; build/accept-hunt2.log): the second accept is of the
-  space `dannan.roster`, the other node's "place" step still under way when the stall began; the value itself went once. Its hook counts every accept the node sends, whatever the space.
-  MENDED (318bf190), its expectations unchanged: before it stalls, the test waits until both nodes' roster steps are "done" with nothing owed there, and until the other node has recorded the test's own
-  move. PROVEN: 720 runs under the load that made it red, none failed; red with the accept cut at its first silence. With the old rule back (an accept lives only its round) 8 of 129 go red, that test
-  and seven of `AcceptLives.*` (build/lives-node-red.log).
-  **On e036e871 (the simulator's branch merged in): whole suite 3823 of 3823, build 0, docs 0** (build/lives-suite2.log). RUNNING: ASan (build/lives-asan.log), clang, then check and tidy
-  (build/lives-clang2.log, build/lives-ci2.log).
-  LEFT: those; one squash; one report (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
-- **The fence:** develop merged into feature/fence without a conflict (local); its whole suite is running (build/fence-suite.log). It still lands after wire version 5.
+- **IN HAND: the silent second member (feature/accept-lives, build/wt-lives, LOCAL, final commit e036e871, off develop's code head).** An accept lives to its change's deadline; the round only
+  decides when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md).
+  GATES on e036e871: whole suite 3823 of 3823, build 0, docs 0 (build/lives-suite2.log); clang 0. RUNNING, do not start again: ASan of the simulator's, the founding's and `AcceptLives.*` tests
+  (build/lives-asan.log), check and tidy (build/lives-ci2.log). Leave the worktree unedited. NEXT: one squash onto develop, COMPLETED.md, its hosted run followed, the report.
+  PROOF: every break round red as meant (build/lives-rounds.log, lives-late-red4.log), 11 only together with 10, the case being guarded twice; with the old rule back (an accept lives only its round)
+  8 of 129 go red (build/lives-node-red.log).
+  FOR THE REPORT to the coordinating session (none told yet but the two reds' causes):
+  1. The cause: a call that moved nothing in its first round (250 ms) was cancelled, so a slow dial lost the accept, and each owed pass began again at the same first round. Prepares and fetches keep the round.
+  2. A pass sent a value whose accept was still leaving: a names page now tells which are on their way; an older decoder refuses the flag, so no host pins develop before wire 5.
+     LEFT: a write begun at the other member after its page was read, on a name already behind, may still be doubled.
+  3. A move's accept was never told as on its way, and the change that finished the move sent its own beside it. Its own is now held back.
+  4. A member heard lacking the value refuses the move's accept: that one is ended and the run's own goes whole at once; a promise that comes late counts too (Decisions).
+  5. A finished move's accept, left on its way, was asked for whole and the run ignored it: a pair needed a pass, and in three a joining member never got the names the read had not given. The accept now
+     keeps its attempt, which answers (`Run::sent_whole`; Decisions).
+  6. Found by a missing test: while a run still gathers promises the value went once in the move's accept, which the node refuses, and again in its own. A node that has promised above a finished move's
+     accept is not sent it whole (`Sending::outbid`; Decisions).
+  7. A committed change's wait for its silent members is taken back once more than half hold the value (Decisions, 2026-12-29), with its two exceptions.
+  8. Removed: `taken_since`, which guarded nothing. An accept to a silent member is held at the sender up to the deadline.
+  9. The last two reds: `CancelledWaits.AChangeEndedEarlyTakesBackItsDeadline`, a fault of the branch (point 7); `Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost`, the test's own: its hook counted an
+     accept of the roster's space. It now waits for the roster's steps; 720 runs under the load that made it red, none failed. Every other red was a test's own fault, mended with the expectations kept,
+     save two accepted by the coordinating session or by count.
+- **Wire version 5 (build/wt-wire5, feature/wire-5), lands NEXT after it, before the fence** (Decisions, 2026-12-28). SEEN RED on the old code: 7 of 35, each on the version. The silent member's branch is
+  merged in, 8286c1cf, local; the changelog and the upgrade guide now say that a names page differs from version 4's too. LEFT: whole suite and docs, clang, check, tidy; one squash after the silent
+  member's; its run followed; counts to the coordinating session, with the id that Dagda and Nightcap may pin; the record.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
   replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
@@ -174,36 +162,9 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
-- **FINDING, open: why the second node was silent on the first accept** (the coordinating session's item, 2026-12-28: it stays open after the owed pass's mend,
-  since a silent member on an ordinary accept may be a fault of its own: a refused class, a lost frame, a session not yet up). EVIDENCE, hosted run
-  52297550593 (dc549b32), asan (x86-64), the 64 MiB test's failure output, a write of 8388608 bytes, two real nodes: "committed=1 attempts=1 fast=0 accepted
-  A, refused none, silent B"; owed A 1, B 0; B's store empty 27 s later; each sees the other, one slot table, no bytes held in the ledger; a byte from A after
-  it: fast=1, silent B, not reached; a byte from B: committed at its second attempt, accepted by both. So the path works and that one accept got no answer.
-  Suspected, NOT shown: the round's no-progress limit (250 ms) while a slow build hashes or copies 8 MiB. "Silent" may also only mean that A had
-  decided alone before B's answer came. BY READING (agreement.cpp, `Run::send_accept_to()`, `round()`): a commit does not cancel the accept still
-  under way; it ends only by the deadline or by a round with nothing moving. And each owed pass is a NEW run at its first attempt, so its limit is the
-  first round every time and never widens: a member that needs longer than that for one value, every time, would never be brought it. To be forced: an
-  accept that moves nothing for longer than the first round, at every pass. HOW IT ENDS THERE (`net/client.cpp`, `Watchdog::check()`): a call idle for the
-  round is CANCELLED ("made no progress ... cancelled for retry"), not only given up on. Three places to hold still, one test each, with B's record asked for
-  after: (a) no session yet, the dial or handshake taking longer than the round (read whether `idle()` counts then); (b) the request queued or part sent;
-  (c) all bytes at B, its `keep` slow, where B may still take it and the next pass finds it. Hosted, B held no record, which speaks for (a) or (b).
-  A commit's own tally cannot tell these apart: `Unanswered::why` is dropped for a silent member (`Run::send_accept_to()`), so keep it in the test's output. Hunt it by FORCING (hold the accept's bytes, its answer, the store, the session's start, one at a time), not by reruns, once
-  develop is green; then wire 5 and the fence.
-- **A goodbye that is lost (build/wt-stamp, `feature/stamp-once`), open; it holds wire 5's landing.** Wire 5's whole suite over the last mend: 3777 of
-  3778, build 0, docs 0. The one: `Node.ACleanStopGivesUpTheVoteBeforeItCloses`; the node left behind still counted the stopped node's vote 10 s
-  later. Wire 5 touches none of that code. CAUSE, shown by a hunt with prints (121 runs: 4 failed, an older copy having replaced the goodbye in all 4 and
-  in none of the 117 that passed): `Membership::observe()` lets an owner's direct copy replace a held one stamped ahead of this wall; a change is
-  stamped a millisecond ahead, and a handshake's older copy is offered as its session opens and again at each ping answered
-  (`ClientOptions::alive`). The guide allows this "until the next exchange"; a stopped node has none.
-  LANDED, 1e28a896 (COMPLETED.md).
-  KNOWN BOUND of the rule: a hello made before the goodbye but whose connection this node takes after hearing it is counted as later. It needs the
-  goodbye still ahead of this wall when that handshake ends.
-- **Wire version 5 (build/wt-wire5, feature/wire-5), written, lands BEFORE the fence** (Decisions, 2026-12-28), after the lost goodbye's mend.
-  SEEN RED on the old code: 7 of 35, each on the version. Merged with develop's mend and pushed; on that: check 0, tidy 0; the whole suite as above;
-  clang whole build 0. LEFT: develop with both mends merged in and the whole suite green; one squash onto develop, its run followed, counts to the coordinating session, the record.
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
-  (520 of 520 named tests, every break round red as meant, 2026-12-28). Step 2 as landed is merged in
-  and pushed; `settings_unfit` is in the design's reasons (section 5). LEFT: wire 5 merged in; the whole suite with the docs
+  (520 of 520 named tests, every break round red as meant, 2026-12-28). Develop as of the empty-set mend is
+  merged in (local): whole suite 3835 of 3835, build 0, docs 0 (build/fence-suite.log); `settings_unfit` is in the design's reasons (section 5). LEFT: wire 5 merged in; the whole suite with the docs
   target, the clang compile, `tools/ci.sh check` and `tidy` (build/branch-ci-steps.sh, on a machine that has `run-clang-tidy`); land as one commit. contract 2's `cut_off` state is step 7's.
   For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
