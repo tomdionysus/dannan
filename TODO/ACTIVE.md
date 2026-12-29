@@ -59,17 +59,26 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      parts end given up.
   2. 6d06b61b: the even-set quorum change said plainly here and in the CHANGELOG; the loosened asserts in node_test and reach_paths_test exact again
      where the spec allows; `incarnation = 1` and `leaving.free` built or refused by name; the list-chain machinery off until the list is read.
-     **IN WORK, feature/audit-chain-fixes, uncommitted, building on a Pi (gcc, -Werror, full suite).** Done: node_test's pair writes check
-     the evidence names A exactly once; the 64 MiB test no longer waits for B to vote first; reach_paths_test bounds circuits_relayed to 2
-     or 3. `incarnation = 1` is a floor by design (comment says so; the audit was wrong there). `leaving.free` is true by fact until step 5
+     **ACCEPTED by the coordinating session (2026-12-29), commit 3643e1f8 on feature/audit-chain-fixes, pushed; not yet on develop.** Done: node_test's pair writes check
+     the evidence names A exactly once; the 64 MiB test no longer waits for B to vote first; reach_paths_test counts the relay's circuits
+     against the ends' asks (2 or 3 by which end asks for CONTROL first, stated in the test, which cannot order B's own calls). `incarnation = 1` is a floor by design (comment says so; the audit was wrong there). `leaving.free` is true by fact until step 5
      (named in code and in Decisions). The quorum change is said plainly in Decisions (the CHANGELOG NOTICE always said it). The list is
      off by default: `cluster.list` / `NodeConfig::keep_list`; off, no chain, desk, key or port file, the list's messages refused as
      `no_list`, found_act()/leaving()/chain_view() throw, found_at_each_start refused without it; docs/config.md, founding.md, CHANGELOG.
      New tests: NodeOperator.ANodeNotToldToKeepTheListBuildsNoneOfIt, AFounderAtEachStartKeepsTheList, the settings toggle, and a guard
      ClusterChainMember.ANodeSeatedAgainAboveItsRetirementHoldsItsSeat (the coordinating session asked about chain_member.cpp:75: a node
-     is never both seated and retired, ChainView::retired() and JoinedChange enforce it). Left: the run, a clang build, the break of
-     retired()'s member guard shown red, commit, send.
+     is never both seated and retired, ChainView::retired() and JoinedChange enforce it). Run on a Pi: gcc -Werror whole suite 3914 of 3915
+     before the settings count was raised to 98 (that one); 50 of 50 after; the guard's break red alone at its two checks (597, 599); clang
+     whole tree with the warning gate, build 0. Left, the coordinating session's two asks: the whole suite once more on the final tree (owed
+     3915 of 3915, running) and the relay count stated (done as above); then squash onto develop and follow hosted CI.
   3. dc549b32: cancel() fixed at its cause (the widened port-lifetime contract is not the fix).
+     **IN WORK, feature/wait-cancel-cause (worktree build/wt-fix3), uncommitted, running on a Pi (build/fix3-break.sh, log fix3.log).**
+     Cause: TimeWait::poll() saw the wait not over, then read the source unlocked, so cancel()/expire() could return mid-look (ASan
+     time_wait.cpp:61). Mend: a `_looking` mutex over the poll's check-and-look and over the end's `_over` exchange (fire, cancel). Tests:
+     TimeWait.ACancelReturnsOnlyAfterALookAtTheSourceHasEnded and AnExpire... (a look held on the io thread; red without the lock lines),
+     Node.AStoppedNodeReadsItsClockNoMore (every wait looks each ms; none may after stop()). If that node test holds, the contract goes back
+     to "Ports outlive the node" (node.h, guide/nodes.md, upgrading.md, CHANGELOG drafted so); the fixture orders of dc549b32 stay. Then
+     clang, commit, push, send to the coordinating session.
   4. The B list of part 1; the `Answer::hold()` contract in scheduler.h states on which threads shed callbacks run, with a test.
   5. Correct every overstated record (C1, C3, C6 to C9) here and in COMPLETED.md; report the unreported hosted reds.
   Each fix: at its cause, tests from the specification, red shown before green from real output, sent to the coordinating session as it lands.
