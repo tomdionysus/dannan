@@ -69,28 +69,36 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-29 22:58Z.** The plan is rationalised and on develop (182c4ec8, 76bc79e9, f1bce8a0). Development has resumed on
-the maintainer's order ("continue development autonomously please. Ask me interactively if there is something you need my
-direction on."); his four rulings (recorded 22:38Z) are in DECISIONS.md.
+**State, 2026-12-29 23:20Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
+("continue development autonomously please. Ask me interactively if there is something you need my direction on."); his four
+rulings (recorded 22:38Z) are in DECISIONS.md.
 
-- **In progress:** fix 3's whole suite on corvus-jupiter (2 cores claimed as `fix3-suite`, log `build/fix3-suite.log`, run by
-  `build/named-on.sh` from `build/wt-fix3`); release the claim when it ends. Fix 4 is on `feature/audit-mends`
-  (`build/wt-mends`): B8 is mended in c6ea2b98, proof owed (red with the mend undone, green with it, on a Pi). The mend is the
-  proposer's rule only (`breaks_the_fence`, dannan/cluster/chain_driver.cpp 273): a setting that takes the fence time to nought,
-  from settings that carried a fence, is refused as breaking it; the chain's reader is not changed, since that would change how
-  every node reads records already decided. The test is `ClusterChainDriver.ASettingThatWouldTakeTheFenceAwayIsRefused`. Next in
-  fix 4: B12 (4337915c), then B3 to B7, B9 to B11, B13 and `Answer::hold()`, each test first, proved in one batched build.
-- **Hosted runs** for 182c4ec8 (52629301390), 76bc79e9 and f1bce8a0 are followed to their ends (logs `build/ci-*.log`).
+- **In progress:** fix 3's whole suite on corvus-jupiter (2 cores claimed as `fix3-suite` to 00:47Z, log `build/fix3-suite.log`,
+  run by `build/named-on.sh` from `build/wt-fix3`; still compiling at 23:20Z, a fresh build at -j2); release the claim when it
+  ends.
+- **Fix 4** on `feature/audit-mends` (`build/wt-mends`, not pushed), readings in `build/rationalise/NOTES.md`:
+  - B8 mended, c6ea2b98: `breaks_the_fence` (dannan/cluster/chain_driver.cpp 273) refuses a setting that takes the fence time to
+    nought; test `ClusterChainDriver.ASettingThatWouldTakeTheFenceAwayIsRefused`. Proof owed: red with the mend undone, green.
+  - `Answer::hold()` contract, 6c335a69: scheduler.h says shed callbacks run on the caller's thread; test
+    `Scheduler.AHoldRunsOtherHoldersShedCallbacksOnTheHandlersThread` (shows what the code does; it cannot be red first).
+  - B9 verified: agreement.cpp's two ledger calls (1135, 1338) hold no lock. B12 read, no mend (reasons in NOTES.md).
+  - B6: a design limit (random keys: an unreadable record's name cannot be reserved), to the maintainer.
+  - B4 FINDING: `tools/dannan_node.cpp` (357 vs 361-363) and `tools/dannan_bench.cpp` destroy a node before its io stops,
+    against node.h 405-408; `run_node_program` unwinds a started node without `stop()` on an exception. No deterministic red
+    test for a tool's root: ask before mending.
+  - B3 goes with small task 5a. Still to read: B5, B7, B10, B11, B13.
+  - Then one batched build on a Pi: the B8 proof, the new test, the suites, clang.
+- **Hosted run** for 182c4ec8 (52629301390) is followed (`build/ci-182c4ec8.log`); later develop pushes are TODO-only and start
+  none.
 - **The CLAUDE.md draft** is in `build/claude-md-draft.md` for the maintainer.
-- **develop is f1bce8a0** (worktree `build/wt-develop`), level with GitHub; the last code head is still f1d902ae. Hosted runs
-  52579721950 (f1d902ae) and 52522383237 (ef3a4732) are green. main is 80c2d952 (0.15.0). Wire version 5 is on develop.
-- **The main checkout** is detached at develop (76bc79e9) for the index.
+- **develop** is level with GitHub (worktree `build/wt-develop`); the last code head is still f1d902ae. main is 80c2d952
+  (0.15.0). Wire version 5 is on develop. The main checkout is detached at 76bc79e9 for the index.
 - **Claims held:** 2 cores on corvus-jupiter for fix 3's suite.
 
 **Next, in order** (the order to 0.16.0 is the next section):
 1. Fix 3: read the suite's counts, release the claim; if green, commit cleanly, push `feature/wait-cancel-cause`, send red, green
    and TSan with the two open points to the coordinating session, clang check on a Pi, land on develop.
-2. Fix 4: the remaining B items test first, then the batched proof, clang check, land.
+2. Fix 4: read the rest, ask the maintainer B4 and B6 in one round, the batched proof, clang check, land.
 3. Then the order to 0.16.0 from fix 6.
 
 **Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):
