@@ -39,7 +39,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  The registers' genesis set has landed. The quiet-command test mend, the empty-set mend, the simulator's served-spaces record and the relay tests' mend have landed. So have the silent second member, wire version 5, the fence and the memory ledger's piece. Next, in order: the request's arrival time, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  The registers' genesis set has landed. The quiet-command test mend, the empty-set mend, the simulator's served-spaces record and the relay tests' mend have landed. So have the silent second member, wire version 5, the fence, the memory ledger's piece and the request's arrival time. Next, in order: the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
@@ -76,9 +76,9 @@ everything below.
   2 to 5. LANDED, each in COMPLETED.md: (g6), the admin spread and page base, (g5), (p1), the administrators kept by the cluster, (c1)
      and (u1). Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: LANDED together, 6d06b61b.
-  7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule on 2026-12-29; its mend is under proof, and every sweep
+  7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule twice on 2026-12-29; the two mends are under proof, and every sweep
      is run again by the mended rule; see the model's item below.
-     Then steps 3 to 9; step 5, the store port, only after the model passes.
+     Then steps 4 to 9; step 4 does not wait on the model; step 5, the store port, only after the model passes.
   8. The gate: whole suite, sanitizers, fuzzing, the upgrade proven on data written by the released 0.15 line
      (Decisions, 2026-12-28), and the maintainer's fresh yes for the tag.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
@@ -135,7 +135,7 @@ everything below.
   its floor (mutation `taken_below_floor_unbound`, with the trace as its case: broken with the old wording, refused by the mended rule).
   **THE SIXTH (the same assignment by that mend, at 40471511 states, model-run28.log):** after the late record at ballot 1 the member LEARNS the old wA at
   ballot 2, below its floor, and shows a removed value beside the other key of the offer that removed it. **Mend, under proof:** a removal's record held below
-  the member's floor came late and is nothing: the floor binds there as at a key where nothing is held (mutation `late_record_lifts_floor`, a case). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THESE TWO MENDS and is
+  the member's floor came late and is nothing: the floor binds there as at a key where nothing is held (mutation `late_record_lifts_floor`; its case is broken with the old wording and refused by the mended rule, model-run30.log). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THESE TWO MENDS and is
   run again before it counts:** the cases and that assignment (model-run30.log), three rounds in hundredths (model-run31.log), the CI step,
   which holds every two rounds and the mutations (model-ci3.log); then the carried store, the late start and the wide runs again.
   Four breaks before it, each trace read by hand:
