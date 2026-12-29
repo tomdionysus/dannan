@@ -79,7 +79,7 @@ everything below.
   7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule twice on 2026-12-29; the two mends are under proof, and every sweep
      is run again by the mended rule; see the model's item below.
      Then steps 4 to 9; step 4 does not wait on the model; step 5, the store port, only after the model passes.
-     **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place), nothing written yet; next `dannan/cluster/place.{h,cpp}` and its tests (Decisions, 2026-12-29).** Read: design 4.7's opening and 4.11,
+     **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written, not yet run (Decisions, 2026-12-29). Next: run them, break each rule and see its test go red, fill `systems` at a founding and a join, then the registers layer places by the list and reads capabilities from it.** Read: design 4.7's opening and 4.11,
      placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h. Still to read: registers.cpp's `place(` calls, node.cpp where sets are chosen from the
      nodes heard, agreement.cpp's `all_publish`, join.cpp where `systems` is left empty. The work, in order, tests first: a pure function over
      `cluster::List` answering in the list's order; `systems` filled at a founding and a join; the registers layer placing by it.
