@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Audit fix 2: the list kept only when told to, and the pair writes checked exactly (2026-12-29, f1d902ae)
+
+One squash of feature/audit-chain-fixes, on 6d06b61b's findings. `cluster.list` (`NodeConfig::keep_list`, off): without it no chain, operator key,
+desk or port file is built, the list's messages are refused `no_list`, found_act()/leaving()/chain_view() throw, found_at_each_start is refused.
+node_test's pair writes check the evidence names the first member exactly once; the 64 MiB write's "B votes first" precondition is gone;
+reach_paths_test counts the relay's circuits against the ends' asks (2 or 3 by which end asks for CONTROL first, said in the test). The incarnation
+floor and `leaving.free` are named for what they are; the even-set quorum change is in Decisions (92f55bb7), accepted by the coordinating session.
+New: NodeOperator.ANodeNotToldToKeepTheListBuildsNoneOfIt, NodeOperator.AFounderAtEachStartKeepsTheList, the cluster.list toggle in NodeSettings,
+ClusterChainMember.ANodeSeatedAgainAboveItsRetirementHoldsItsSeat (new function and a guard, so no red first; the guard's red is its break: with
+chain_member.cpp:31 dropped it alone failed, at its two checks, 24 others passed). Gates on a Pi: gcc release -Werror, whole dannan_tests 3915 of
+3915 on the final tree (an earlier run, 3914 of 3915, failed only the settings count the new key raised); clang whole tree with the warning gate,
+build 0, and the relay test's later change compiled with clang, build 0. Hosted: the develop push of f1d902ae (followed below in ACTIVE.md).
+
 ## Audit of the Opus 5.6 window (2026-12-29; a record, not a landing)
 
 The maintainer stopped all work at about 13:40Z and ordered an audit of what was done on that model (2026-12-26 17:30Z to 2026-12-29 12:56Z,
