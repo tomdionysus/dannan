@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-29 23:54Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
+**State, 2026-12-29 23:59Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
 ("continue development autonomously please. Ask me interactively if there is something you need my direction on."); his
 rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECISIONS.md.
 
@@ -96,17 +96,24 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
   command). Next: build on a Pi; proof is red with `start_replica_repair`'s call broken (named-on.sh's sed break), green
   without; then the whole suite, since every space now repairs by default (sim seeds may shift); clang; land.
 - **Running:** fix 4's batch on corvus-saturn (claim `fix4-suite`, `build/fix4-batch.sh`, log `build/fix4-batch.log`): the
-  whole suite, B8 red with the mend undone, then fix 6's red on the same tree.
+  whole suite, B8 red with the mend undone, then the merge-class test from `build/wt-fix6`. That last step now runs the branch
+  with the repair job in it, so it is not the undo's red; read it as an early look only. Fix 6 waits in the claim queue for 2
+  cores on any machine (background `claim-board wait --name fix6`); jupiter's free cores went to Tir ML at 23:51Z.
+- **Small task 5a, reading begun:** 0b9be8e1 (04:11Z) already waits for the CONTROL path in four relay tests, and
+  `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` (net_client_test.cpp 2666) holds the gap open with an
+  `established` gate and shows a call waits through it. Its own proof was 4 of 30 runs red, a rerun count. Owed: the hosted
+  failure reproduced deterministically: in `reach_paths_test.cpp`'s Cluster (858), hold the higher id's admission by that hook,
+  read the path at once (nullopt, as hosted) and through `control_path_becomes` (940, green).
 - **Hosted run** for 182c4ec8 (52629301390): still rate-limited at 23:21Z; a single read is set for about 00:17Z.
 - **The CLAUDE.md draft** is in `build/claude-md-draft.md` for the maintainer.
 - **develop** is level with GitHub (worktree `build/wt-develop`); the last code head is e93cfbde (fix 3). main is 80c2d952
   (0.15.0). Wire version 5 is on develop. The main checkout is detached at 76bc79e9 for the index.
-- **Claims held:** 2 cores on corvus-saturn (fix 4's batch).
+- **Claims held:** 2 cores on corvus-saturn (fix 4's batch). Waiting: fix 6, 2 cores, any machine.
 
 **Next, in order** (the order to 0.16.0 is the next section):
 1. Fix 4: the batched proof, clang check, land.
-2. Fix 6: build, the red with the call broken and the green, the whole suite, clang, land with the undo.
-3. Then the order to 0.16.0 from the small tasks.
+2. Fix 6 (when the claim is granted): build, the red with the call broken and the green, the whole suite, clang, land with the undo.
+3. Small task 5a's deterministic red (above), then 5b and the rest of the order to 0.16.0.
 
 **Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):
 - **Rule 15, still to learn:** which store Mimir serves (findings in `build/rules15-check.md`).
