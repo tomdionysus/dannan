@@ -9,8 +9,8 @@ cmake --build build --target several_keys_model
 ```
 
 `tools/ci.sh model` builds it, for other limits of rounds and members too, and is a step of the hosted CI: the cases
-worked out by hand, the rule over every assignment of removals to two rounds (the largest, `xA+wB,xB`, is 33093073
-states) and over three assignments of three rounds, one with a restored member, and every mutation.
+worked out by hand, the rule over every assignment of removals to two rounds (the largest, `xA+wB,xB`, is 25333289
+states and 0.8 GB) and over three assignments of three rounds, one with a restored member, and every mutation.
 
 It visits every interleaving, breadth first, so a counter-example is one of the shortest there is, and it
 prints it as numbered steps with each member's state after each.
