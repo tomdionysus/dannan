@@ -55,7 +55,8 @@ each of them built on or read. A read of nothing may stand before a key's first 
 ## What the model has changed in the rule
 
 Each of these was found by a run that broke: the fifth in how the model first carried a told removal, the others in
-the rule's wording. The rule below is the mended one, and what stood before it is kept as a mutation.
+the rule's wording. The rule below is the mended one (`xA,wA,rA+wB`, the assignment that broke
+last, holds to its end over 21517302 states), and what stood before it is kept as a mutation.
 
 | The rule now | The mutation |
 |---|---|
@@ -98,13 +99,15 @@ marks none, every step is allowed and nothing breaks.
 
 ### Mutations run over one assignment
 
-A sweep of every assignment runs out of time before it reaches three others, so each names the one it is run over:
+A sweep of every assignment runs out of time before it reaches five others, so each names the one it is run over:
 
 | Mutation | Assignment |
 |---|---|
 | `learning_refused_at_floor` | `xA,rA+wB` |
 | `tell_ignores_floor` | `xA+wB,xB` |
 | `accept_at_floor_again` | `wA,xA+wB`, together with `known_offer_taken_unmarked` |
+| `seen_kept_as_ballot_rises` | `xA,wA,rA+wB` |
+| `seen_passed_across_ballots` | `xA,wA,rA+wB` |
 
 `accept_at_floor_again` has not been found broken alone. A second clause guards the same fault, so the two are changed
 together and must break, and the second changed alone over that assignment must hold.
