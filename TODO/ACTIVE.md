@@ -45,20 +45,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 2f437225** (the memory ledger's refusals; the fence, a91c331e, before it); hosted run 52472901777 (the fence) is green, and the coordinating session told; 52472950183 (the ledger) is followed to its end, and until it is green the pin stays 761c66b4. 761c66b4 (wire version 5) is green, 16 of 16 jobs.
+- **develop's code head is a83ecb30** (a request's arrival time given to its handler; its hosted run is followed to its end). Before it 2f437225 (the memory ledger's refusals; the fence, a91c331e, before it); hosted run 52472901777 (the fence) is green, and the coordinating session told; 52472950183 (the ledger) is followed to its end, and until it is green the pin stays 761c66b4. 761c66b4 (wire version 5) is green, 16 of 16 jobs.
   The coordinating session was told on 2026-12-29 that Dagda and Nightcap may pin 761c66b4, not 4337915c; it sends them the id. Dagda asked and was told that 761c66b4 carries the owed pass's mend (799ea38f).
-- **IN PROGRESS, the next to land: a request's arrival time given to its handler (feature/request-arrival, build/wt-arrival, local, off 4e534942, whose code is develop's; asked by Dagda; see Decisions).**
-  Written with its changelog, delivery guide and upgrade notes. Red as meant, then green 8 of 8; five break rounds each red by its own tests; whole suite 3885 of 3885, build 0, docs 0; clang whole build 0.
-  Check 0 and tidy 0 (build/arrival-ci.log); the commit message is build/msg-arrival-land.txt. RUNNING: the simulator's, session's, scheduler's and assembler's tests under ASan (build/arrival-asan.log: green only with "run 0" and a PASSED line).
-  LEFT: those green, one squash onto develop identical to the branch outside TODO, its hosted run, its commit id to Dagda, and `Answer::arrived()` on the hosts' relay list.
-  The names (2026-12-29): `WireFragment::arrived` and `Frame::arrived`, both optional and last; a frame submitted without one counts from its submission (`Job::queued`); `Answer::arrived()`, an
-  optional, empty once the answer is given; `Answer::to(reply, arrived)` for a transport that delivers requests itself, and the simulator gives the serving node's own clock there. A handler
-  that takes only `const Message&` is told nothing. The ledger's test uses one small message on a session started after the ledger is filled, so its FIRST fragment is what waits.
 - **RELAY LIST for the hosts at 0.16.0 (given to the coordinating session with the release):** `Ports::boot_time`, a new last member with no default, and
   `cluster::Reason::settings_unfit` (the fence); the list's heartbeat of 2.5 s at the defaults; wire version 5; `sched::MemoryRefusal`, the new counters, `cancelled_waits` counting
   cancelled waits only, `Outcome::gave_up` split, `try_acquire()` and `reserve()` shedding on the caller's thread, `try_acquire_under_lock()`, and `Budget`'s changed overrides (the ledger's
   piece); `Agreement::owed_slots()`; `Membership::observe()`'s third parameter and `Established::began`; how long the ports must live; `Agreement::Call` returning a `contract::Cancel`,
-  `silence` zero meaning none; `Answer::arrived()`, once landed, read through `bind_deferred`, which narrows an overrun and does not close it; with two nodes, a decided write may be on
+  `silence` zero meaning none; `Answer::arrived()`, read through `bind_deferred`, which narrows an overrun and does not close it; with two nodes, a decided write may be on
   one disk (docs/upgrading.md); and, for a host pinned to a develop commit before the registers' genesis mend: restart every node once after founding a running cluster.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
@@ -83,7 +76,7 @@ everything below.
   2 to 5. LANDED, each in COMPLETED.md: (g6), the admin spread and page base, (g5), (p1), the administrators kept by the cluster, (c1)
      and (u1). Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: LANDED together, 6d06b61b.
-  7. The model of 4.7, NOT passed: IN WORK beside the arrival time's last check. More time settles none of the mutations not found:
+  7. The model of 4.7, NOT passed: IN WORK. More time settles none of the mutations not found:
      six of the seven are now shown broken, three by hand-written cases; see the model's item below.
      Then steps 3 to 9; step 5, the store port, only after the model passes.
   8. The gate: whole suite, sanitizers, fuzzing, the upgrade proven on data written by the released 0.15 line

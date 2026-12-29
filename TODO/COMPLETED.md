@@ -4,6 +4,14 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A handler is told when its request arrived (2026-12-29)
+
+a83ecb30, one squash of feature/request-arrival; asked by Dagda. `Answer::arrived()` is the time the header of the request's first fragment was read, on the node's own clock, so before the waits for memory, for the
+other fragments and for a worker. `WireFragment::arrived` and `Frame::arrived`, both optional and last; a frame submitted without one counts from its submission; `Answer::to(reply, arrived)` for a transport
+that delivers requests itself. A handler that takes only `const Message&` is told nothing: `bind_deferred` is needed. Nothing changes on the wire. It narrows an overrun and does not close it.
+Seen red, then green 8 of 8; five break rounds each red by its own tests. Gates on the code that landed: whole suite 3885 of 3885, build 0, docs 0, clang 0, check 0, tidy 0; the simulator's, session's,
+scheduler's and assembler's tests under ASan 342 of 342.
+
 ## The retained-memory ledger refuses what can never fit, and says why (2026-12-29)
 
 2f437225, one squash of feature/ledger-refusal. A loader or speculative request above its class's budget ends at once with `never_fits`, where it waited to its deadline or for ever; so does a waiter that a raised
