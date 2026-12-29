@@ -57,7 +57,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   the gate); one read node 0's advert at node 1 before it had come (it now waits for it). Now 169 of 169, clang 0, check 0, tidy 0; develop merged in. **ASan is RED (the Pi's served-asan.log), a fault of the simulator's own, older than this branch, whose changed schedule reaches it:**
   in `SimNodes.AForwardedCompareAndSetOverSlowStores...` the test ends with a store's keep still queued. The network goes before the world; the world then drops the keep, with it the `Answer` it held,
   and an `Answer` dropped untold answers as it goes: the reply in `SimTransport::place()` (fixtures/sim/nodes.h, the function given to `server->serve`) touches the freed network. A real session's
-  answer after its end goes nowhere. MEND, written (b0b9afc7): that reply holds its answering transport weakly and tells nothing once it is gone or no longer serves, before it touches the network; a test
+  answer after its end goes nowhere. MEND, written (b0b9afc7; its line in the harness document is still to be written, before the final commit's gates): that reply holds its answering transport weakly and tells nothing once it is gone or no longer serves, before it touches the network; a test
   of its own beside `ADialWaitingWhenItsNodeStopsIsNeverTold`, red without it. ASan stopped there, after 140 tests: the rest of the filter has not run. The whole suite begun without
   the mend was stopped. RUNNING: `SimNodes.*` green, then red without the mend (build/served-{green,red}.log); ASan (build/served-asan.log). Then clang, whole suite, docs, check and tidy on the final commit; land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, LOCAL):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
@@ -1803,6 +1803,9 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-29, a committed change's wait for its silent members (Dannan's, told to the coordinating session).** Once more than half of the set hold the value, the wait is taken back as the change tells its
+  outcome, as every other wait of it is. It stays booked in two cases only: an even set where no more than half hold the value (the wait's end is when the debt is reckoned), and a caller that asked to be
+  told of the spread. Reason: the ruling that nothing a change held stays booked once it has told its outcome; in those two cases something is still to be done.
 - **A finished move's accept is not sent whole to a node that has promised above it since (2026-12-29).** It was withheld only from one heard lacking the value, which a run knows only once enough
   have promised. Why: an acceptor refuses a move's accept, every name of it, under any higher promise, so what it lacks does not matter and the value would cross for nothing. A promise that comes
   after its own round was given up counts too; an answer to the move's own prepare does not.
