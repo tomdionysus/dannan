@@ -2,6 +2,16 @@
 
 What Dannan is for and what it does. The [README](../README.md) covers installing and using it.
 
+## What it is
+
+The Tir stack is soft-cluster distributed computing: any mix of machines becomes one cluster in
+software, with no master, no dedicated hardware and no permanent role, and behaves as one computer
+the systems above it run on. Nodes come and go, for a while or for good, and both are normal
+operation, not faults; each node that comes adds capacity and redundancy. Dannan is the core layer:
+its job is to form the cluster and keep it formed, and all that entails. Dagda gives the cluster
+durable state; Macha, AthenaSIP, Ilmarinen and the rest are the computing that runs on it.
+[The rules](rules.md) say what Dannan guarantees, each proved by named cases at every landing.
+
 ## Why it exists
 
 Every distributed system that runs across machines a person actually owns
