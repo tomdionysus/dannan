@@ -52,10 +52,19 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
   Dagda agrees to the shape, the order and the limits (2026-12-28): the stamp makes late work rarer and is NOT a safety; its header comment must say so. Dagda's own checks at the write are the safety.
 - **LEFT by the founding mend:** nothing; both pieces have landed (COMPLETED.md). The workaround for older hosts (restart each node once after the founding) is on the relay list below.
+- **FIRST, a red on develop: nothing lands until it is mended.** Hosted run 52431628439 (code 751c9b07): 15 of 16 jobs green, deb (x86-64) red, 3798 of 3799. The one:
+  `LevelZero.ARelayedPairMovesUpToAPunch` (reach_paths_test.cpp:1500), 117 ms in: the echo from A to B was answered, then A's `path()` to B read nothing where the test wants `relayed`
+  (log: build/hosted-52431628439-deb.log). The landed change touches only the simulator's nodes.
+  CAUSE BY READING, NOT YET SHOWN: each node also calls the other on its own account (chains, by CONTROL), so both may open a relay at once; both ends keep the session the lower node id dialled
+  (`Client::reconcile_locked()`). The higher end's own session can be retired by the peer before the peer's is registered here, and `path_of()` then finds no usable one. `Client::place()` names that
+  window and makes a call wait through it (`await_peers_session()`); the test reads the path at one instant.
+  NEXT: force it, on a scratch copy: the higher end admits the peer's session late, both ends calling at once. If it is shown, and calls made in the window are seen to succeed, the test waits for
+  the path, as it already does for the punched one, and the other tests here that read `path()` once after a call do too (lines 950, 974, 1462, 1479). If it is not, the cause is something else. No rerun
+  stands as proof.
 - **IN HAND: the silent second member (feature/accept-lives, build/wt-lives, LOCAL, final commit e036e871, off develop's code head).** An accept lives to its change's deadline; the round only
   decides when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md).
-  GATES on e036e871: whole suite 3823 of 3823, build 0, docs 0 (build/lives-suite2.log); clang 0. RUNNING, do not start again: ASan of the simulator's, the founding's and `AcceptLives.*` tests
-  (build/lives-asan.log), check and tidy (build/lives-ci2.log). Leave the worktree unedited. NEXT: one squash onto develop, COMPLETED.md, its hosted run followed, the report.
+  GATES on e036e871: whole suite 3823 of 3823, build 0, docs 0 (build/lives-suite2.log); clang 0, check 0, tidy 0; ASan of the simulator's, the founding's and `AcceptLives.*`
+  tests 192 of 192, no report. EVERY GATE IS GREEN. NEXT, once the red above is mended: one squash onto develop, COMPLETED.md, its hosted run followed, the report.
   PROOF: every break round red as meant (build/lives-rounds.log, lives-late-red4.log), 11 only together with 10, the case being guarded twice; with the old rule back (an accept lives only its round)
   8 of 129 go red (build/lives-node-red.log).
   FOR THE REPORT to the coordinating session (none told yet but the two reds' causes):
@@ -74,8 +83,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      accept of the roster's space. It now waits for the roster's steps; 720 runs under the load that made it red, none failed. Every other red was a test's own fault, mended with the expectations kept,
      save two accepted by the coordinating session or by count.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), lands NEXT after it, before the fence** (Decisions, 2026-12-28). SEEN RED on the old code: 7 of 35, each on the version. The silent member's branch is
-  merged in, 8286c1cf, local; the changelog and the upgrade guide now say that a names page differs from version 4's too. LEFT: whole suite and docs, clang, check, tidy; one squash after the silent
-  member's; its run followed; counts to the coordinating session, with the id that Dagda and Nightcap may pin; the record.
+  merged in, 8286c1cf, local; the changelog and the upgrade guide now say that a names page differs from version 4's too. On it: whole suite 3823 of 3823, build 0, docs 0
+  (build/wire5-suite2.log), clang 0. RUNNING, do not start again: check and tidy (build/wire5-ci2.log). LEFT: those; one squash after the silent member's; its run followed; counts to the coordinating session, with the id that Dagda and Nightcap may pin; the record.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
   replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
