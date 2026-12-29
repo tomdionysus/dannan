@@ -69,9 +69,9 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-29 23:14Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
+**State, 2026-12-29 23:23Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
 ("continue development autonomously please. Ask me interactively if there is something you need my direction on."); his
-rulings (four recorded 22:38Z, B4 and B6 at 23:04Z) are in DECISIONS.md.
+rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECISIONS.md.
 
 - **In progress:** fix 3's whole suite on corvus-jupiter (2 cores claimed as `fix3-suite` to 00:47Z, log `build/fix3-suite.log`,
   run by `build/named-on.sh` from `build/wt-fix3`, a fresh build at -j2); release the claim when it ends.
@@ -91,13 +91,16 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z) are in DECISIONS.md.
   REPAIR JOB. Red not yet run (next Pi build). Design found: existing anti-entropy (0.13.0) repairs notices, not replicas;
   repair reads use the default `Reduce{}`, which would drop a merge write; 77fcc7ba's evidence is that a merging identity command
   from the node holding the divergence converges every seed. Ruled: replica repair on by default (DECISIONS.md).
+  Uncommitted there: `ServeOptions::merge` and `repair` (agreement.h, no repair behind them yet), a `Cluster` constructor
+  parameter for serving options, and the rule 7 case `Simulation.ReplicasLeftApartConvergeWithNoLaterCommand`
+  (`merge_class(seed, false, true)`: no quiet command, 30 s of repair alone). Next: compile, see it red, write the repair.
 - **Running:** fix 4's batch on corvus-saturn (claim `fix4-suite`, `build/fix4-batch.sh`, log `build/fix4-batch.log`): the
   whole suite, B8 red with the mend undone, then fix 6's red on the same tree.
-- **Hosted run** for 182c4ec8 (52629301390): the watches stopped on GitHub's API rate limit at 23:06Z; its result is still to read.
+- **Hosted run** for 182c4ec8 (52629301390): still rate-limited at 23:21Z; a single read is set for about 00:17Z.
 - **The CLAUDE.md draft** is in `build/claude-md-draft.md` for the maintainer.
 - **develop** is level with GitHub (worktree `build/wt-develop`); the last code head is still f1d902ae. main is 80c2d952
   (0.15.0). Wire version 5 is on develop. The main checkout is detached at 76bc79e9 for the index.
-- **Claims held:** 2 cores on corvus-jupiter for fix 3's suite.
+- **Claims held:** 2 cores on corvus-jupiter (fix 3's suite), 2 on corvus-saturn (fix 4's batch).
 
 **Next, in order** (the order to 0.16.0 is the next section):
 1. Fix 3: read the suite's counts, release the claim; if green, commit cleanly, push `feature/wait-cancel-cause`, send red, green
