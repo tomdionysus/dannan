@@ -151,7 +151,7 @@ The maintainer's order, relayed 2026-12-29 19:14Z; the list is the coordinating 
      (read_key_none_is_removed, "is the rule, not run") and part 30 (seen_outlives_incarnation, NOT FOUND, 4275968 states, 0 given
      up); parts 33 and 34 gave up on 3 and 5 assignments. Lane a (mutation 16) ended on 2026-12-29: all 32 orders given up past
      20 million states, so it is neither found nor not found (`build/model-lane-a-n16.txt`). Both lists of 36 SENT to the coordinating
-     session (2026-12-29 23:59Z; `build/model36/side-by-side.md`): 30 identical, 5 the same verdict on more states; part 16
+     session (2026-12-29 23:57Z; `build/model36/side-by-side.md`): 30 identical, 5 the same verdict on more states; part 16
      (drop_counts_offer_not_whole) found by the old checker and neither by the new; NOT FOUND by both, named open: 10
      (rule_a_without_names) and 30 (seen_outlives_incarnation). Three runs proposed, waiting for its word; `build/wt-model-old`
      kept until then. Until then the coordinating session's rulings that rested on "the model holds" are void, and the 4.7
