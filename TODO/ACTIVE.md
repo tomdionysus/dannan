@@ -84,7 +84,23 @@ everything below.
    session: the failure domains and the spread ((a) and (b) below), and (2) `all_publish` goes, on a branch of its own, `feature/acceptor-judges` (worktree
    build/wt-judges, nothing written yet), as it needs no placement. Read on 2026-12-29: where stores
    may differ in keeping the floors, every change, transfer and finished transfer must count who told a floor, and a finished transfer has no answer that is both
-   sound and always ends. RULED as asked (Decisions, (c)), now in work: `serve()` refuses by name a store whose `keeps_stamp_floor()` says
+   sound and always ends. RULED as asked (Decisions, (c)), IN WORK on `feature/acceptor-judges` (build/wt-judges, level with develop 28e44bb1, nothing written yet).
+   WORK MAP (read 2026-12-29): `serve()` (agreement.cpp 2957) refuses, before the wrap and by the space's name, a store whose `keeps_stamp_floor()` is false
+   (std::invalid_argument; the default stays false so a host store that says nothing is refused: the coordinating session's backstop). Then go: `advertise_serving`
+   (1642, and its calls at 2987, 3016), `summaries_served` (1653; the fetch's `summaries` flag at 2207 becomes always true), `guards_served`, `stamps_served`,
+   `prefixes_served`, `all_publish` (1661-1675); `told_of_floor` (1819) and `mixed` in `begin` (2051, 2056); `raise_stamps` (1811) always raises; `send_accept`'s
+   five refusals (2276-2292); `made_for` (2322-2324); `bases_told` (3096-3101) always tells; the guarded start (3414, 3416; 3415's own-hash check STAYS); the
+   transaction's parts (5133-5140). `checks_prefixes` (1555) becomes `hash != nullptr`: an acceptor with no hash still refuses a prefix by its own answer, which is
+   evidence, not an advert. agreement.h: the four static advert names (659-673) and their doc words; the notice, slot and table adverts STAY. Test stores that
+   inherit "no" and are served must say yes (a fixture's truth, not a loosening): node_test MemoryStore 3338, HeldKeepStore 3420; sim_agreement_test HoldingStore
+   2975, ShutStore 3039, SlowKeepStore 3096; agree_registers_test 3194, 3676, 3739; agree_run_release_test SilentStore 243; agree_memory_store_test
+   DefaultPrefixStore 197; check http_upgrade_test 129, reach_paths_test 905, agree_file_store_test 82, placement_served_gate_test 169. Tests on the adverts are
+   REWRITTEN to the new requirement, none deleted: agree_guarded_change_test 184-229 (refused-unless-advert becomes made-with-no-advert; the second-look one becomes
+   a replica that stops serving after its promise refuses the accept, nothing written), and 427, 473, 906, 1207, 1232, 1444, 1462; agree_prefix_guard_test 638,
+   653, 689; agree_registers_test 3753, 3757; agree_stepwise_test 471, 481. NEW tests, red first: `serve()` refuses a store that says no, by the space's name, and
+   nothing is published or served; a gated store (served_gate.cpp 54) forwards the answer. Docs: guide/transactions.md 186, 229-242, 309; upgrading.md 173-192,
+   241, 245; CHANGELOG 399-414, 489, 516, 527; LLMS.yaml 225; the relay list. Then breaks, clang, check, tidy, the whole suite, land.
+   Earlier note, kept: `serve()` refuses by name a store whose `keeps_stamp_floor()` says
    no, so no such set exists; then `raise_stamps` always asks, `told_of_floor`, `stamps_served`, `guards_served`, `prefixes_served`, `summaries_served`,
    `all_publish` and their four adverts go, and the notice advert stays. Stores outside Dannan: Dagda's durable store (agreed to keep both) and Mimir's wrapper of
    another store (`mimir/cluster/space.cpp`), which names neither floor and so inherits "no" without a word. Tests to be rewritten to the new requirement, none
