@@ -79,11 +79,11 @@ everything below.
   7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule twice on 2026-12-29; the two mends are under proof, and every sweep
      is run again by the mended rule; see the model's item below.
      Then steps 4 to 9; step 4 does not wait on the model; step 5, the store port, only after the model passes.
-     **Step 4 (placement over the list, capabilities in it): READING DONE IN PART, no branch and no code yet.** Read: design 4.7's opening and 4.11,
+     **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place), nothing written yet; next `dannan/cluster/place.{h,cpp}` and its tests (Decisions, 2026-12-29).** Read: design 4.7's opening and 4.11,
      placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h. Still to read: registers.cpp's `place(` calls, node.cpp where sets are chosen from the
      nodes heard, agreement.cpp's `all_publish`, join.cpp where `systems` is left empty. The work, in order, tests first: a pure function over
      `cluster::List` answering in the list's order; `systems` filled at a founding and a join; the registers layer placing by it.
-     **TWO GAPS FOUND IN THE DESIGN, to settle before the function is written (put to the coordinating session with the recommendation):**
+     **TWO GAPS FOUND IN THE DESIGN, to settle before the function is written (put to the coordinating session on 2026-12-29 with the recommendation; its answer is awaited, and all but the domains is written meanwhile):**
      (a) no record of the list carries a member's failure domain (`founded`, `joined` and `system` have none; it is only in the gossiped node record,
      which `place` may not read), though placement by domains, on by default, is a ruling (Decisions, 2026-12-24). Recommended: a
      field of the member, given at its founding or join and changed by an operator's act, that placement reads, so a change of it moves the placement version.
@@ -1735,6 +1735,14 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-29, the placement function over the list (step 4; Dannan's own choices inside the design's 4.7):**
+  - `place` is a new function in `dannan/cluster`, not `placement::by_capacity`: that one reads gossiped records, health and paths, and it cuts the shard space
+    into ranges by capacity, so one member coming or going moves the boundaries of many sets. A set's move is a new formation, so sets are placed by
+    weighted rendezvous: a member that joins changes a set only by entering it, and one that goes only by leaving it.
+  - Its arithmetic is in whole numbers. Reason: every node must reach the same answer, and `long double` and `std::log` differ between x86-64 and arm64.
+  - A space's sets are placed on members that hold heads; a query with no space name is for the domain's objects, placed on members that store objects (4.1's
+    `joined` row). A capacity of nought is counted as the smallest, not as absent, since a member may hold heads with no size offered.
+  - The functions are numbered from nought, the number a founding records today.
 - **2026-12-29, a changed rule may be shown needed together with the clause that also guards its fault.** Changed alone, that second clause must
   hold over the same assignment; both changed must break (the coordinating session's rule for tests, applied to the model). A clause never
   found broken is reported as guarded by the other, does not fail `--all-mutations`, and stays in the rule: taking it out would rest the case on one clause.
