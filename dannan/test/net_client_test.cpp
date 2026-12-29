@@ -2640,6 +2640,62 @@ std::future<CallOutcome> begin_call(Node& from, const membership::NodeRecord& to
   return told;
 }
 
+// Two nodes that take no connections, each opening a relayed path to the other. Both keep the lower
+// id's, so the higher id's own, which has carried calls, is retired as soon as the lower id has both;
+// the higher id may not have admitted the lower's yet. Held there, the higher id has no path for that
+// while (hosted x86-64 read one then, just after a call was answered). A call begun in it waits, and
+// goes over the lower id's session, and the path is relayed again.
+TEST(LevelZeroWaits, ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep) {
+  Io io;
+  test::Gate admission;
+  std::atomic<bool> hold{false};
+  std::atomic<int> asked{0};
+  ClientOptions tuning;
+  // Told of the peer after the handshake, before the session is admitted.
+  tuning.established = [&](const Established&) {
+    if (hold.exchange(false)) admission.enter_and_wait();
+  };
+  // No other path is ever made: the call has the lower id's session or nothing.
+  tuning.make_path = [&](const identity::NodeId&, Lane, std::chrono::milliseconds, std::function<void(std::string)>) { ++asked; };
+  ClientOptions plain;
+  plain.make_path = tuning.make_path;
+  const auto takes_none = membership::capabilities_default & ~membership::capability_inbound;
+  Node first(io, plain, takes_none);
+  std::unique_ptr<Node> second;
+  // The held one must be the higher id: drawn again until it is.
+  do second = std::make_unique<Node>(io, tuning, takes_none);
+  while (second->self.id < first.self.id);
+  Node& low = first;
+  Node& high = *second;
+  const test::GateOpener opener(admission);
+  const auto relay = [&](Node& dialler, Node& acceptor) {
+    asio::ip::tcp::acceptor listener(io.context, {asio::ip::make_address("127.0.0.1"), 0});
+    asio::ip::tcp::socket near(io.context);
+    near.connect(listener.local_endpoint());
+    asio::ip::tcp::socket far = listener.accept();
+    const int family = near.local_endpoint().protocol().family();
+    acceptor.client->adopt(far.release(), family, dialler.self.id, Lane::control, Role::acceptor, Purpose::relayed, PathToken{}, [](const std::string&) {});
+    dialler.client->adopt(near.release(), family, acceptor.self.id, Lane::control, Role::dialler, Purpose::relayed, PathToken{}, [](const std::string&) {});
+  };
+  const auto path = [&] { return high.client->path_of(low.self.id, Lane::control); };
+  relay(high, low);
+  ASSERT_TRUE(eventually([&] { return path() == Purpose::relayed && low.client->path_of(high.self.id, Lane::control) == Purpose::relayed; }));
+  ASSERT_TRUE(call(high, low.self).reply);
+  hold = true;
+  relay(low, high);
+  ASSERT_TRUE(admission.wait_for_entries(1, 10s));
+  ASSERT_TRUE(eventually([&] { return !path(); })) << "the higher id's own path was not retired";
+  auto waiting = begin_call(high, low.self);
+  ASSERT_TRUE(eventually([&] { return asked == 1; }));
+  EXPECT_EQ(waiting.wait_for(0s), std::future_status::timeout);
+  admission.open();
+  ASSERT_EQ(waiting.wait_for(10s), std::future_status::ready);
+  const auto answered = waiting.get();
+  EXPECT_TRUE(answered.reply) << answered.failure;
+  EXPECT_EQ(path(), Purpose::relayed);
+  EXPECT_EQ(low.client->path_of(high.self.id, Lane::control), Purpose::relayed);
+}
+
 // A listener nobody accepts from: a connect completes in its backlog and the handshake is never answered.
 struct Silent {
   explicit Silent(Io& io) : listener(io.context, {asio::ip::make_address("127.0.0.1"), 0}) {}

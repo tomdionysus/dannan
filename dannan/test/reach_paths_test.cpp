@@ -934,6 +934,13 @@ size_t data_ends(Node& node) {
   return static_cast<size_t>(std::ranges::count(ends, net::Lane::data, &CircuitEndStats::lane));
 }
 
+// A CONTROL path is waited for, not read once: each end calls the other on its own account too, so both
+// may open a path at once, and until the end whose own is retired has admitted the other's it has none.
+// Calls wait through that (LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep).
+bool control_path_becomes(Node& from, Node& to, net::Purpose purpose) {
+  return eventually([&] { return from.context().nodes().path(to.context().identity().id(), net::Lane::control) == purpose; });
+}
+
 // Neither takes inbound connections; both are punchable: the hub brokers a
 // simultaneous open, the handshake proves the token, and the pair calls
 // each other on both lanes over punched sessions.
@@ -947,7 +954,7 @@ TEST(LevelZero, TwoNodesBehindNatMeetByAPunch) {
     EXPECT_EQ(outcome.reply->payload, (net::Bytes{4, 2}));
   }
   const auto b = cluster.b->context().identity().id();
-  EXPECT_EQ(cluster.a->context().nodes().path(b, net::Lane::control), net::Purpose::punched);
+  EXPECT_TRUE(control_path_becomes(*cluster.a, *cluster.b, net::Purpose::punched));
   EXPECT_EQ(cluster.a->context().nodes().path(b, net::Lane::data), net::Purpose::punched);
   // The other way rides the same sessions.
   const auto back = cluster.echo(*cluster.b, *cluster.a, false);
@@ -971,7 +978,7 @@ TEST(LevelZero, TwoNodesMeetThroughARelayWhenAPunchCannotWork) {
     EXPECT_EQ(outcome.reply->payload, (net::Bytes{4, 2}));
   }
   const auto b = cluster.b->context().identity().id();
-  EXPECT_EQ(cluster.a->context().nodes().path(b, net::Lane::control), net::Purpose::relayed);
+  EXPECT_TRUE(control_path_becomes(*cluster.a, *cluster.b, net::Purpose::relayed));
   EXPECT_EQ(cluster.a->context().nodes().path(b, net::Lane::data), net::Purpose::relayed);
   const auto back = cluster.echo(*cluster.b, *cluster.a, true);
   ASSERT_TRUE(back.reply) << back.failure;
@@ -1476,7 +1483,7 @@ TEST(LevelZero, ACrossedPunchTriesAgainWithFreshPorts) {
   const auto outcome = cluster.echo(*cluster.a, *cluster.b, false);
   ASSERT_TRUE(outcome.reply) << outcome.failure;
   EXPECT_GE(opens.load(), 2) << "the first punch crossed, so a second was opened";
-  EXPECT_EQ(cluster.a->context().nodes().path(cluster.b->context().identity().id(), net::Lane::control), net::Purpose::punched);
+  EXPECT_TRUE(control_path_becomes(*cluster.a, *cluster.b, net::Purpose::punched));
 }
 
 // A relayed pair whose relay-only end becomes punchable moves up: the lower
@@ -1485,10 +1492,9 @@ TEST(LevelZero, ACrossedPunchTriesAgainWithFreshPorts) {
 TEST(LevelZero, ARelayedPairMovesUpToAPunch) {
   Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, 200ms);
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
-  // Waited for, not taken at once: each end dials the hub's CONTROL lane twice as it starts,
-  // and while the two ends retire the loser a call can find "no relay" or "the relay has no
-  // session with the target" (hosted x86-64 ASan). The double dial is a defect of its own,
-  // planned in TODO/ACTIVE.md; what this test is for starts once the pair is relayed.
+  // Waited for, not taken at once: while the nodes are still meeting, a call can find "no relay" or
+  // "the relay has no session with the target" (hosted x86-64 ASan). What this test is for starts
+  // once the pair is relayed.
   std::string failure;
   ASSERT_TRUE(eventually([&] {
     const auto first = cluster.echo(*cluster.a, *cluster.b, false);
@@ -1497,7 +1503,7 @@ TEST(LevelZero, ARelayedPairMovesUpToAPunch) {
   })) << failure;
   const auto a = cluster.a->context().identity().id();
   const auto b = cluster.b->context().identity().id();
-  ASSERT_EQ(cluster.a->context().nodes().path(b, net::Lane::control), net::Purpose::relayed);
+  ASSERT_TRUE(control_path_becomes(*cluster.a, *cluster.b, net::Purpose::relayed));
   // Both ends' NATs turn out punchable.
   cluster.a->membership().set_path_class(PathClass::punchable);
   cluster.b->membership().set_path_class(PathClass::punchable);
