@@ -50,6 +50,7 @@ add_executable(dannan_tests
   cluster_chain_member_test.cpp
   cluster_chain_wire_test.cpp
   cluster_change_test.cpp
+  cluster_place_test.cpp
   cluster_deciding_test.cpp
   cluster_step_test.cpp
   contract_test.cpp

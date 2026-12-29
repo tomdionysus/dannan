@@ -88,6 +88,7 @@ add_library(dannan SHARED
   cluster/chain_member.cpp
   cluster/chain_wire.cpp
   cluster/change.cpp
+  cluster/place.cpp
   cluster/step.cpp
   agree/caspaxos.cpp
   agree/memory_store.cpp
