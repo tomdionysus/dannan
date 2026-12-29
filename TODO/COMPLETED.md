@@ -17,7 +17,7 @@ a91c331e, one squash of feature/fence. Each member keeps a lease on the list (`c
 seat. Fence time a third of `dead_after`, guard twice that, the list's heartbeat at most a quarter of the fence time; a founding that cannot carry it is refused as `settings_unfit`, with figures.
 `Ports::boot_time`, with no default, tells the lease by a clock that counts suspension. Nothing is decided under the lease yet; contract 2's `cut_off` state is step 7's.
 Named proof 520 of 520, every break round red as meant. Gates on 52b77409, the same outside TODO: whole suite 3861 of 3861, build 0, docs 0, clang 0, check 0, tidy 0; the simulator's, the founding's,
-the fence's and `AcceptLives.*` under ASan 233 of 233 (201 before the job's own time limit cut it, the other 32 from the same binary after).
+the fence's and `AcceptLives.*` under ASan 233 of 233 (201 before the job's own time limit cut it, the other 32 from the same binary after). Hosted run 52472901777: green.
 
 ## Wire version 5 alone (2026-12-29)
 

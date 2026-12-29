@@ -45,7 +45,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 2f437225** (the memory ledger's refusals; the fence, a91c331e, before it); hosted runs 52472901777 (the fence) and 52472950183 are followed to their ends. The coordinating session and Dagda were told of both. 761c66b4 (wire version 5) is green, 16 of 16 jobs.
+- **develop's code head is 2f437225** (the memory ledger's refusals; the fence, a91c331e, before it); hosted run 52472901777 (the fence) is green, and the coordinating session told; 52472950183 (the ledger) is followed to its end, and until it is green the pin stays 761c66b4. 761c66b4 (wire version 5) is green, 16 of 16 jobs.
   The coordinating session was told on 2026-12-29 that Dagda and Nightcap may pin 761c66b4, not 4337915c; it sends them the id. Dagda asked and was told that 761c66b4 carries the owed pass's mend (799ea38f).
 - **IN PROGRESS, the next to land: a request's arrival time given to its handler (feature/request-arrival, build/wt-arrival, local, off 4e534942, whose code is develop's; asked by Dagda; see Decisions).**
   Written with its changelog, delivery guide and upgrade notes. Red as meant, then green 8 of 8; five break rounds each red by its own tests; whole suite 3885 of 3885, build 0, docs 0; clang whole build 0.
@@ -156,12 +156,13 @@ everything below.
   `drop_counts_offer_not_whole`, `rule_a_without_names` (5 rounds), `drop_counts_lower_ballot_copy` (5 members). Three are found in seconds over one named
   assignment (model-run16.log): `learning_refused_at_floor` by xA,rA+wB; `tell_ignores_floor` by xA+wB,xB; `accept_at_floor_again` by wA,xA+wB, ONLY
   together with `known_offer_taken_unmarked`, which holds alone there (alone, the first held over wA,xA,wA and wA,xA,xA, 4.8 and 6.5 million states).
-  The seventh, `seen_outlives_incarnation`, is not found: by hand it does no harm while a new seat starts from its opening, so that clause guards
-  the same fault. `--late-start` (feature/several-keys-model) tests it with the seat starting in a step of its own: held by wA,xA and xA,wA; three
-  rounds and the stage b sweep are running (build/model-run18.log). The clause stays.
+  The seventh, `seen_outlives_incarnation`, is not found broken. With the restored seat starting in a step of its own (`--late-start`, model-run18.log) it held to
+  the end over wA,xA,wA (5361342 states) and wA,xA,xA (7707362). By hand, not by a run: a new seat that starts from its opening guards the same fault
+  (that clause's own mutation breaks). It stays in the rule; `--all-mutations` now names it as guarded and does not fail (build/model-run20.log checks this).
   **The unchanged rule over those assignments (model-run15.log):** 0 broken by xA,rA+wB (452323), xA+wB,xA (764198), wA,xA,wA (3545595) and wA,xA,xA
   (5044930). **NOT shown: xA+wB,xB**, given up at 20 million; build/model-run19.log takes it further in a build for two rounds.
-  RUNNING: every mutation on the final source (build/model-run17.log). **Entry 117 runs:**
+  **Every mutation, one at a time (model-run17.log, before `--late-start` was added):** each of the other 29 is found broken, shown by its case, or is the rule itself.
+  RUNNING: model-run18.log's stage b sweep, run 19 and run 20. **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
   `drop_while_opening` is found broken in 2562214 states. Then: a carried
@@ -1713,8 +1714,8 @@ once they are on apt.
 ## Decisions
 
 - **2026-12-29, a changed rule may be shown needed together with the clause that also guards its fault.** Changed alone, that second clause must
-  hold over the same assignment; both changed must break (the coordinating session's rule for tests, applied to the model). A clause found
-  harmful neither way is reported as guarded by the other, and stays in the rule: taking it out would rest the case on one clause.
+  hold over the same assignment; both changed must break (the coordinating session's rule for tests, applied to the model). A clause never
+  found broken is reported as guarded by the other, does not fail `--all-mutations`, and stays in the rule: taking it out would rest the case on one clause.
 - **A test waits for a CONTROL path, and never reads it once after a call (2026-12-29, accepted by the coordinating session).** Two nodes that each open a CONTROL path at once keep the lower id's, and the
   higher id's end has none until it has admitted that one. The product promises that a call waits through the gap, which `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` proves; a test
   of which path is used waits for that path within its usual bound. The same path is still demanded.
