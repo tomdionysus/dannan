@@ -84,7 +84,7 @@ everything below.
    `cluster/declaring.h`, beside `Leaving`, which proposes a `system` record where the declaration has changed at a start (10 tests `ClusterDeclaring.*`, two in
    `SimClusterList.*`; 58 of 58 green with their neighbours; 12 of 13 breaks red). The 13th, the seat not looked at, stayed green: the member refuses to begin
    where its seat is another disk's, so the second look was taken out, and breaking the member's rule turns that test red. The whole suite is green on
-   59573ac3: 3912 of 3912, build 0, docs 0. Before landing: ASan of its tests (`build/place-asan.log`), clang (`build/place-clang.log`), then hosted CI's check and tidy steps. Next: (2) `all_publish` goes, on a branch of
+   59573ac3: 3912 of 3912, build 0, docs 0. Before landing: (ASan of its tests is green, 188 of 188), clang (`build/place-clang.log`), then hosted CI's check and tidy steps. Next: (2) `all_publish` goes, on a branch of
    its own, `feature/acceptor-judges` (worktree build/wt-judges, off develop, nothing written yet), as it needs no placement. Read on 2026-12-29: where stores
    may differ in keeping the floors, every change, transfer and finished transfer must count who told a floor, and a finished transfer has no answer that is both
    sound and always ends. Asked of the coordinating session (an API change inside the minor): `serve()` refuses by name a store whose `keeps_stamp_floor()` says
@@ -169,8 +169,9 @@ everything below.
   **Mend, written (eaafad4b); its case breaks with the old count and does no harm by the new one, and the other six cases hold (model-run37.log):** (a) a member is counted only against the ballot of the teller's OWN copy: it holds the record at that ballot or above, or stands above it;
   any other is offered the record and takes it; (b) what was seen is of one ballot: it is forgotten when the member's own copy rises, and passed on only between
   copies at the same ballot. Mutations `drop_counts_by_first_decision` (shown by the case),
-  `seen_kept_as_ballot_rises` and `seen_passed_across_ballots` (both being run over xA,wA,rA+wB, claim model-seventh, with that assignment and xA+wB,wA,xA+wB
-  by the rule itself after them; if one of the two is not found broken, find its case or say what guards it). The coordinating session and Dagda are told.
+  `seen_kept_as_ballot_rises` and `seen_passed_across_ballots` (both found broken over xA,wA,rA+wB, 16.0 and 16.7
+  million states). By the rule xA,wA,rA+wB holds to its end: 21517302 states, 0 broken. Running: xA+wB,wA,xA+wB (claim model-seventh, model-run37.log); three rounds in
+  hundredths, to 60 million states each, two workers (claim model-parts, model-run38.log; `build/model-remote38.sh` goes on where it was cut off). The coordinating session and Dagda are told.
   Then, all on the final rule: the cases (builds of 3 and 5 members); xA,wA,rA+wB and xA+wB,wA,xA+wB to their ends; three rounds in hundredths from part 1; the CI
   step with its exit code logged; the carried store; `--late-start`; restarts with more time; `--opening-in-steps`; `--explicit-close`; the assignments that broke
   put into CI if their size allows; the wording of 4.7; the README; the branch landed; the result to Dagda and the coordinating session.
