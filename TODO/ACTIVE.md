@@ -215,6 +215,8 @@ everything below.
   `drop_while_opening` is found broken in 2562214 states. **The opener's digest of records
   is shown** by a case over five members (`opening_misses_records`, model-run24b.log): broken with the change, held by the rule; over three members the change does no harm.
   **`--late-start`, every two rounds of removals (model-run18.log):** 0 broken in all 23 assignments, the largest, xA+wB,xB, 42342480 states, 5.2 GB (build/model-run25.log).
+  **On the twice-mended rule (2026-12-29): the assignment that broke, xA+wB,wA,xA+wB, is explored to its end: 92486257 states, 0 broken, 1.8 GB, 2421 s
+  (model-run32.log).** The carried store runs again with room for 200 million states (model-run36.log, claim model-carried); after it the late start.
   Then: three rounds in parts; restarts with more time; `--explicit-close`; the wording of
   4.7; and the result to Dagda and the coordinating session.
 - **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
