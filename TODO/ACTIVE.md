@@ -90,8 +90,8 @@ everything below.
    `all_publish` and their four adverts go, and the notice advert stays. Stores outside Dannan: Dagda's durable store (agreed to keep both) and Mimir's wrapper of
    another store (`mimir/cluster/space.cpp`), which names neither floor and so inherits "no" without a word. Tests to be rewritten to the new requirement, none
    deleted: agree_guarded_change_test, agree_prefix_guard_test, agree_registers_test (3753), agree_stepwise_test (471); docs: guide/transactions.md, upgrading.md,
-   CHANGELOG; (3) it places by the list. (3) moves sets: how far it can go before step 5's formations is
-   to be read and decided first.** Found so far (2026-12-29): Dannan itself places and moves only its own roster space
+   CHANGELOG; (3) moving sets by placement goes with step 5 (Decisions, 2026-12-29; put to the
+   coordinating session, with the first part of step 8 to be built meanwhile).** Found (2026-12-29): Dannan itself places and moves only its own roster space
    (`RosterKeeper::place`, by `Agreement::transfer`); every other set is named and moved by the host. Read: design 4.7's opening and 4.11,
      placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h. Still to read: registers.cpp's `place(` calls, node.cpp where sets are chosen from the
      nodes heard, agreement.cpp's `all_publish`, join.cpp where `systems` is left empty. The work, in order, tests first: a pure function over
@@ -1751,6 +1751,12 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-29, sets are moved by placement in step 5, not in step 4 (recommended; the coordinating session is asked, as it moves work between steps):** step 4 ends with the
+  function, what the list says of each member's systems, and the end of `all_publish`. Reasons: a set placed at a version of the list is a formation, which is step 5's; a host's
+  space has no replica count or spread in the list until it has a birth entry, which is step 6's, and until step 7 the first contract's calls, which name a set, go on working;
+  the one set Dannan picks itself is the old roster's, which the chain replaces, so moving it by `Agreement::transfer` would be written to be thrown away.
+  While step 5 waits for the model, the part of step 8 that rests only on steps 1 and 2 can be built: `now()` that never fails, the middle value over the
+  members reached and "not known" below a deciding half (4.10). The clock incarnation and the bound judged at a merge stay where they are.
 - **2026-12-29, what takes the place of `all_publish` (step 4, 4.11; a direction; its second point gives way to the simpler rule under item 7 if the coordinating session accepts that):**
   - The guards, prefix and summaries adverts say nothing any more: every node a session can be made with speaks wire version 5, and every build that does checks
     them. A node that does not serve the space refuses the request itself.
