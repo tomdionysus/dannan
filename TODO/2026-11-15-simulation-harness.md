@@ -176,9 +176,11 @@ over the world's network and time).
   not searched for" needs each key's version order, which a register's overwrite hides; a
   list's longest read gives it. A store that offers registers only is driven through lists by
   its test's client.
-- **Convergence is judged after one quiet command.** Agreement carries a merged state to every
-  replica only in a command's accept; a key no command touches after heal stays as the merge
-  writes left it. Repair without a command is the store's anti-entropy (the plan's
+- **Convergence is judged after a quiet command from each node in turn** (one alone until 2026-12-28).
+  Agreement carries a merged state to every replica only in a command's accept; a key no command
+  touches after heal stays as the merge writes left it. One command is not enough: a command that
+  failed may have left its element on a node outside the quiet one's majority, and a merging store
+  keeps it. A node's own command always reads its own store. Repair without a command is the store's anti-entropy (the plan's
   `trie_diff`), judged by the same checker once Dagda's store is in the world.
 - **The worker pool runs on the node's schedule** (`WorkerPoolConfig::schedule`), one task a
   turn, with no CPU charged in the world.

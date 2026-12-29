@@ -808,9 +808,11 @@ Run merge_class(uint64_t seed, bool dropping) {
         return finished(run, invariants);
       }
   }
-  // Ruling 4: healed and quiet, one more command's accept reaches every replica, and then every
-  // replica holds the same set, with every merge write and every committed command's element in
-  // it. No disk was wiped, so no loss is excused.
+  // Ruling 4: healed and quiet, one more command from each node in turn, whose accepts reach every replica, and then
+  // every replica holds the same set, with every merge write and every committed command's element in it. One command
+  // alone is not enough: a command that failed may have left its element on a node the quiet one's majority does not
+  // hold, and a merging store keeps it; a node's own command always reads its own store. No disk was wiped, so no loss
+  // is excused.
   const auto values = [&] {
     std::vector<Replica> out;
     for (size_t i = 0; i < cluster.size(); ++i) {
@@ -822,18 +824,20 @@ Run merge_class(uint64_t seed, bool dropping) {
   const auto before = values();
   for (const auto& replica : before)
     if (replica.value != before.front().value) run.diverged = true;
-  std::optional<agree::Outcome> quiet;
-  cluster.agreement(0).change(
-      Cluster::space, counter_slot, {name}, cluster.ids(), Cluster::genesis_version,
-      [](std::span<const std::optional<agree::Bytes>> current) {
-        const auto seen = current[0].value_or(agree::Bytes{});
-        return agree::Changed{{seen}, seen};
-      },
-      dropping ? agree::Reduce{} : uniting(), 3000ms, world.io.get_executor(), [&](agree::Outcome outcome) { quiet = std::move(outcome); });
-  if (!world.run_until([&] { return quiet.has_value(); }, 2'000'000) || !quiet->committed) {
-    run.unsettled = true;
-    run.violation = "converge: the quiet command did not commit" + (quiet ? ": " + quiet->why : std::string());
-    return finished(run, invariants);
+  for (size_t node = 0; node < cluster.size(); ++node) {
+    std::optional<agree::Outcome> quiet;
+    cluster.agreement(node).change(
+        Cluster::space, counter_slot, {name}, cluster.ids(), Cluster::genesis_version,
+        [](std::span<const std::optional<agree::Bytes>> current) {
+          const auto seen = current[0].value_or(agree::Bytes{});
+          return agree::Changed{{seen}, seen};
+        },
+        dropping ? agree::Reduce{} : uniting(), 3000ms, world.io.get_executor(), [&](agree::Outcome outcome) { quiet = std::move(outcome); });
+    if (!world.run_until([&] { return quiet.has_value(); }, 2'000'000) || !quiet->committed) {
+      run.unsettled = true;
+      run.violation = "converge: node " + std::to_string(node) + "'s quiet command did not commit" + (quiet ? ": " + quiet->why : std::string());
+      return finished(run, invariants);
+    }
   }
   // Let every accept arrive.
   const auto drained = world.now_ms() + 200;
@@ -1199,7 +1203,7 @@ TEST(Simulation, EveryCommandSeesTheMergeWritesAcknowledgedBeforeIt) {
     diverged += run.diverged;
   }
   EXPECT_GT(committed, 0u);
-  // Ruling 4 was tested, not idle: some runs' replicas differed until the quiet command.
+  // Ruling 4 was tested, not idle: some runs' replicas differed until the quiet commands.
   EXPECT_GT(diverged, 0u);
 }
 
