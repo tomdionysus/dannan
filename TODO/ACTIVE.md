@@ -84,7 +84,7 @@ everything below.
      and (u1). Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: LANDED together, 6d06b61b.
   7. The model of 4.7, NOT passed: IN WORK beside the arrival time's last check. More time settles none of the mutations not found:
-     three of the seven are shown by hand-written cases; see the model's item below.
+     six of the seven are now shown broken, three by hand-written cases; see the model's item below.
      Then steps 3 to 9; step 5, the store port, only after the model passes.
   8. The gate: whole suite, sanitizers, fuzzing, the upgrade proven on data written by the released 0.15 line
      (Decisions, 2026-12-28), and the maintainer's fresh yes for the tag.
@@ -162,9 +162,12 @@ everything below.
   **Three of them are now shown by cases (2026-12-29):** `--cases` replays a schedule worked out by hand, twice: with the change it must end broken at
   its last step, and by the unchanged rule its marked step must be refused. `drop_counts_offer_not_whole` (3 members, 4 rounds), `rule_a_without_names`
   (5 rounds) and `drop_counts_lower_ballot_copy` (5 members) all do both (model-run15.log); the last two have builds of their own. `seen_outlives_incarnation`
-  cannot show while the opening gives every seat the level in one step; its clause stays. LEFT: `accept_at_floor_again` (NOT broken by wA,xA,wA,
-  4,841,155 states), `learning_refused_at_floor` and `tell_ignores_floor`, being run on short assignments (build/model-run14.log), and the
-  unchanged rule over the same ones (build/model-run15.log); what stays unfound gets a case. Then make `--all-mutations` count the cases. **Entry 117 runs:**
+  cannot show while the opening gives every seat the level in one step; its clause stays.
+  **The other three are found in seconds over one named assignment (2026-12-29, model-run16.log):** `learning_refused_at_floor` by xA,rA+wB;
+  `tell_ignores_floor` by xA+wB,xB; `accept_at_floor_again` by wA,xA+wB, ONLY together with `known_offer_taken_unmarked`, which holds alone there: the
+  first was not broken alone over that kind of assignment (wA,xA,wA and wA,xA,xA, 4.8 and 6.5 million states), so two clauses guard one fault.
+  `--all-mutations` names the cases and runs these three so. LEFT: `seen_outlives_incarnation` (a seat taking its start in a step of its own), the whole list
+  on the final source (build/model-run17.log) and the unchanged rule over the short assignments (build/model-run15.log). **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
   `drop_while_opening` is found broken in 2562214 states. Then: a carried
