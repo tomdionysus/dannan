@@ -37,12 +37,16 @@ namespace dannan::contract {
 /// under TSan (Dagda, 2026-11-20).
 ///
 /// Ownership: the wait keeps itself until it fires or is cancelled, as a pending timer does, so a
-/// caller may drop the pointer start() returns. The TimeSource must outlive it, and on a source that
-/// does not say when it moves that is longer than cancel(): the wait's timer may be reading the source
-/// on another thread as cancel() returns, or have one look still queued. So the source outlives the
-/// executor's last handler: stop the io_context and join its threads first.
+/// caller may drop the pointer start() returns. The TimeSource must outlive the wait until it fires, or until
+/// cancel() or expire() returns (0.16.0): a look at the source begun on another thread has ended by then, and
+/// none begins after, so a handler still queued reads nothing of it. (dc549b32 had asked instead that the
+/// source outlive the executor's last handler; audit fix 3 mends the cause.)
 ///
-/// Thread safety: every member may be called from any thread; nothing waits. The wait's own work
+/// Re-entry: a poll looks at the source under a lock that cancel() and expire() take, so the source's now() and
+/// wake_within() must call nothing back into the wait, as TimeSource requires of them. The lock is innermost:
+/// nothing of the wait's is taken under it, and it is held over nothing but those two calls.
+///
+/// Thread safety: every member may be called from any thread; cancel() and expire() wait only as they say. The wait's own work
 /// (its timer, armed and cancelled) runs on a strand it makes over the executor given, so a
 /// cancel() racing the timer's arming is safe on a multi-threaded io_context (0.13.0; Dagda's TSan,
 /// 2026-11-29 and 2026-12-01). The task itself is posted to the executor given, as before. A wait on
@@ -73,11 +77,14 @@ class DANNAN_API TimeWait : public std::enable_shared_from_this<TimeWait> {
 
   /// Cancels the wait: its task is not run if it has not begun, even when the wait has fired and its
   /// post is still queued (0.16.0), and what the task held is let go at once. Cancelling one whose
-  /// task has run, or cancelling twice, does nothing more. Waits on nothing.
+  /// task has run, or cancelling twice, does nothing more. Waits only for a look at the source going on
+  /// on another thread, which is one call of TimeSource::now() and wake_within(); after it returns the wait
+  /// begins no look of its own, and a watching source is read only inside its own call of the watcher.
   void cancel();
   /// Ends the wait now, as if its time had come, whatever the source does (0.16.0): the task is
   /// posted, unless the wait is already over, and a timer it polled by is let go. What a waiter's
-  /// stop() or an early answer ends a wait with on a clock that may never move. Waits on nothing.
+  /// stop() or an early answer ends a wait with on a clock that may never move. Waits as cancel() does, and
+  /// after it returns the wait reads the source no more.
   void expire();
   /// Whether the wait has fired or been cancelled.
   bool over() const noexcept { return _over.load(); }
@@ -95,6 +102,9 @@ class DANNAN_API TimeWait : public std::enable_shared_from_this<TimeWait> {
   const TimeSource& _time;
   const TimePoint _at;
   std::atomic<bool> _over{false};
+  // Held over a poll's look at the source and over the end of the wait (fire(), cancel()), so that the two never overlap.
+  // Never held with _mutex.
+  Mutex _looking;
   Mutex _mutex;
   std::function<void()> _fn DANNAN_GUARDED_BY(_mutex);
   uint64_t _watch DANNAN_GUARDED_BY(_mutex) = 0;

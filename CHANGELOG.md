@@ -48,9 +48,15 @@
   given no wall clock and its acceptor reads no hybrid stamp, so a node out of bounds, or not issuing stamps, still
   promises and accepts and its peers' changes commit on it; its own transactions are refused at their beginning.
   Tested by RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes.
-- Stated (no behaviour change): what `dannan::Ports` names, and the time source of a `contract::TimeWait`, must outlive
-  the io context's threads: a cancelled wait may still be reading the clock on one. The words said only "the node" and
-  "the wait". See docs/upgrading.md.
+- Fixed: `contract::TimeWait::cancel()` and `expire()` could return while the wait's poll was still reading its time
+  source on another thread, so a node's clock destroyed after the node, with the io running on, could be read once
+  more (ASan, a node test). They now wait out a look in progress, and the wait reads its source no more once either
+  has returned. And `Node::stop()` left the waits `Node::after()` had begun running on the clock (five per node, the
+  silence watch, the leaving, the joiner, the roster driver and the served gate): it now ends them, and an `after()`
+  past the stop is refused. So the source need outlive a wait only until it fires or is ended, and what `dannan::Ports`
+  names only the node, as the words said before. Tested by TimeWait.ACancelReturnsOnlyAfterALookAtTheSourceHasEnded,
+  TimeWait.AnExpireReturnsOnlyAfterALookAtTheSourceHasEnded and Node.AStoppedNodeReadsItsClockNoMore. See
+  docs/upgrading.md.
 - Stated (no behaviour change, the coordinating session for Kvasir): `~Agreement` posts each call's ending to the
   caller's executor, run after the destructor returns, so its owner stops or drains that executor, or keeps what
   the completions capture alive, before destroying it. Not checked: Dannan cannot see a caller's captures, and

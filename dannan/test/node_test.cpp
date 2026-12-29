@@ -1565,6 +1565,65 @@ TEST(Node, TheContextGivesTheTimeSourceAndExecutor) {
   EXPECT_EQ(ran.get_future().wait_for(5s), std::future_status::ready);
 }
 
+// A stopped node has ended every wait it began on its clock: none reads it after stop() returns, so the clock need
+// outlive the node, not the io's threads (audit fix 3, which takes back dc549b32's wider rule). Every wait here looks
+// at the clock each millisecond, so one left running looks many times in the half second the io runs on after the stop.
+// The clock is made before the io, the owner's order (dc549b32's fixture orders, which stay): the mend does not rest
+// on it, as this test fails with that order as it is when stop() leaves after()'s waits running.
+TEST(Node, AStoppedNodeReadsItsClockNoMore) {
+  struct Counted final : contract::TimeSource {
+    std::atomic<bool> stopped{false};
+    mutable std::atomic<int> after{0};
+    contract::TimePoint now() const noexcept override {
+      if (stopped.load()) ++after;
+      return contract::Clock::now();
+    }
+    std::chrono::milliseconds wake_within(std::chrono::milliseconds) const noexcept override { return 1ms; }
+  } time;
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  Node a(io.context, io.root.ports({.time = &time}), config(dir.path() / "a", key));
+  a.start();
+  Node b(io.context, io.root.ports({.time = &time}), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
+  b.start();
+  ASSERT_TRUE(eventually([&] { return b.context().nodes().directly_reachable(a.context().identity().id()); }));
+  b.stop();
+  a.stop();
+  time.stopped = true;
+  // The window a left wait would look in; the io's four threads run on through it.
+  std::this_thread::sleep_for(500ms);
+  EXPECT_EQ(time.after.load(), 0);
+}
+
+// A wait asked of a stopped node is refused: it begins nothing on the clock, not even the look that would set its end,
+// its task never runs, and the cancel it is given may still be called.
+TEST(Node, AStoppedNodeBeginsNoWaitOnItsClock) {
+  struct Counted final : contract::TimeSource {
+    std::atomic<bool> stopped{false};
+    mutable std::atomic<int> after{0};
+    contract::TimePoint now() const noexcept override {
+      if (stopped.load()) ++after;
+      return contract::Clock::now();
+    }
+    std::chrono::milliseconds wake_within(std::chrono::milliseconds) const noexcept override { return 1ms; }
+  } time;
+  Io io;
+  test::TempDir dir;
+  Node a(io.context, io.root.ports({.time = &time}), config(dir.path() / "a", cluster_key(dir.path())));
+  a.start();
+  a.stop();
+  time.stopped = true;
+  std::atomic<bool> ran{false};
+  const auto cancel = a.context().time().after(1ms, [&] { ran = true; });
+  EXPECT_EQ(time.after.load(), 0);
+  // The window its task and its looks would run in, were it begun.
+  std::this_thread::sleep_for(200ms);
+  EXPECT_FALSE(ran.load());
+  EXPECT_EQ(time.after.load(), 0);
+  cancel();
+}
+
 // Telemetry's phase follows readiness: recovering until every declared
 // plane is ready.
 TEST(Node, ThePhaseFollowsTheDeclaredPlanes) {

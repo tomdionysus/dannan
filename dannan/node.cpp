@@ -16,6 +16,8 @@
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <future>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <shared_mutex>
@@ -156,6 +158,49 @@ struct ScheduleGate {
     std::unique_lock lock(running);
   }
   static thread_local const ScheduleGate* current;
+
+  // The waits after() began on the node's own time (audit fix 3): ended at the stop, so none reads the clock after it.
+  // A wait asked for once they have ended is refused. The id is booked first, so a task can forget its own wait.
+  // Held by a plain pointer the gate owns: the book is not standard layout, and the gate must stay so, which a
+  // std::unique_ptr member is not under clang's reading of libstdc++.
+  struct WaitBook {
+    contract::Mutex mutex;
+    uint64_t last DANNAN_GUARDED_BY(mutex) = 0;
+    bool ended DANNAN_GUARDED_BY(mutex) = false;
+    std::map<uint64_t, std::weak_ptr<contract::TimeWait>> kept DANNAN_GUARDED_BY(mutex);
+  };
+  WaitBook* const book = new WaitBook();
+  ScheduleGate() = default;
+  ScheduleGate(const ScheduleGate&) = delete;
+  ScheduleGate& operator=(const ScheduleGate&) = delete;
+  ~ScheduleGate() { delete book; }
+
+  uint64_t book_wait() {
+    contract::Lock lock(book->mutex);
+    return book->ended ? 0 : ++book->last;
+  }
+  // False once the waits have ended: the caller cancels this one. One already over is not kept, its task forgets it.
+  bool keep_wait(uint64_t id, const std::shared_ptr<contract::TimeWait>& wait) {
+    contract::Lock lock(book->mutex);
+    if (book->ended) return false;
+    if (!wait->over()) book->kept.emplace(id, wait);
+    return true;
+  }
+  void forget_wait(uint64_t id) {
+    contract::Lock lock(book->mutex);
+    book->kept.erase(id);
+  }
+  // Cancelled outside the lock: a cancel waits out a look at the clock going on.
+  void end_waits() {
+    std::map<uint64_t, std::weak_ptr<contract::TimeWait>> ended;
+    {
+      contract::Lock lock(book->mutex);
+      book->ended = true;
+      ended.swap(book->kept);
+    }
+    for (const auto& [_, weak] : ended)
+      if (const auto wait = weak.lock()) wait->cancel();
+  }
 };
 thread_local const ScheduleGate* ScheduleGate::current = nullptr;
 static_assert(std::is_standard_layout_v<ScheduleGate>, "the gate is recovered from a pointer to its first member");
@@ -1588,8 +1633,9 @@ void Node::stop() {
     _joiner->stop();
     _chain_driver->stop();
   }
-  // No scheduled step starts from here.
+  // No scheduled step starts from here, and no wait after() began reads the clock again.
   _scheduled->store(false);
+  gate_of(_scheduled).end_waits();
   request_stop();
   // The transport goes first: a loop waiting on a call is released by it.
   if (_net) _net->stop_serving();
@@ -2275,8 +2321,21 @@ contract::Cancel Node::after(std::chrono::milliseconds delay, std::function<void
     if (!cancel) cancel = [] {};
     return cancel;
   }
-  const auto wait = contract::TimeWait::start(_io.get_executor(), *_steady, _steady->now() + delay, std::move(task));
-  return [wait] { wait->cancel(); };
+  auto& gate = gate_of(_scheduled);
+  const auto id = gate.book_wait();
+  if (!id) return [] {};
+  const auto wait = contract::TimeWait::start(_io.get_executor(), *_steady, _steady->now() + delay, [open = _scheduled, id, task = std::move(task)] {
+    gate_of(open).forget_wait(id);
+    task();
+  });
+  if (!gate.keep_wait(id, wait)) {
+    wait->cancel();
+    return [] {};
+  }
+  return [open = _scheduled, id, weak = std::weak_ptr<contract::TimeWait>(wait)] {
+    if (const auto kept = weak.lock()) kept->cancel();
+    gate_of(open).forget_wait(id);
+  };
 }
 
 void Node::schedule_loops() {
