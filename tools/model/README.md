@@ -78,6 +78,10 @@ A rule that passes proves little unless the checks can fail. `--list` names the 
 `--all-mutations` runs each: every one must be found broken, and one that is not found is a failure of the
 model, the one named under "Not found broken" included. `read_key_none_is_removed` became the rule itself and is listed, not run.
 
+One mutation changes the record, not the rule: `took_value_never_at_key` has a round record, at a key it changes,
+a value that never stood there. It is there to show that the order search finds such a fault on its own, with no
+quicker test in front of it; over `wA,wB` it breaks `no_one_order` in 54 states.
+
 ### Cases worked out by hand
 
 Some faults lie past what a sweep reaches: they need five rounds, or five members, or more states than there is time

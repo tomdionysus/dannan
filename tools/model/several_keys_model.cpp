@@ -255,6 +255,7 @@ enum class Mutation {
   kRuleAWithoutNames,
   kReadKeyAnyValue,
   kReadKeyAcceptedCounts,
+  kTookValueNeverAtKey,
   // Stage B.
   kDropByFloors,
   kDropAtDecidingHalf,
@@ -303,7 +304,7 @@ struct MutationInfo {
   bool needs_carried = false;  // found where the store of the seat that ended may be counted by the opening
 };
 
-constexpr std::array<MutationInfo, 36> kMutations{{
+constexpr std::array<MutationInfo, 37> kMutations{{
     {Mutation::kNoPutBack, "no_put_back", 'A', false, false},
     {Mutation::kSettleByCount, "settle_by_count", 'A', false, false},
     {Mutation::kBeneathIsOldOffer, "beneath_is_old_offer", 'A', false, false},
@@ -316,6 +317,7 @@ constexpr std::array<MutationInfo, 36> kMutations{{
     {Mutation::kRuleAWithoutNames, "rule_a_without_names", 'A', false, false},
     {Mutation::kReadKeyAnyValue, "read_key_any_value", 'A', false, false},
     {Mutation::kReadKeyAcceptedCounts, "read_key_accepted_counts", 'A', false, false},
+    {Mutation::kTookValueNeverAtKey, "took_value_never_at_key", 'A', false, false},
     {Mutation::kDropByFloors, "drop_by_floors", 'B', false, false},
     {Mutation::kDropAtDecidingHalf, "drop_at_deciding_half", 'B', false, false},
     {Mutation::kDropCountsLowerBallotCopy, "drop_counts_lower_ballot_copy", 'B', false, false},
@@ -908,6 +910,16 @@ class Model {
           next.keys = u8(_stored[r]);
           for (int k = 0; k < kKeys; ++k) {
             if (has(_touched[r], k)) next.at_key[k] = u8(settled.top[k].val());
+            // MUTATION took_value_never_at_key: a fault planted in the record, not the rule, so the order search is
+            // shown to find one: at a key it changes, the round records a value that never stood there.
+            if (mutated(Mutation::kTookValueNeverAtKey) && changes(r, k)) {
+              for (int w = 1; w <= _rule.rounds; ++w) {
+                if (w != r && !has(_touched[w], k)) {
+                  next.at_key[k] = u8(w);
+                  break;
+                }
+              }
+            }
           }
           step.action.outcome = kOutcomeOwn;
         }
