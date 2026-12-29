@@ -99,7 +99,7 @@ Development has resumed in the order below.
   is fixed, counted against the last roster agreed across the whole cluster. He discusses it with this session directly; the
   coordinating session withdrew its orders on it (the split write case, the mends of three tests) and does not advise or direct
   on it. Nothing is done on the split except on the maintainer's word.
-- **The items placed "after 0.16.0" fold into 0.16.0** (ruled 23:05Z); "Not on the critical path" is now part of the order.
+- **The items placed "after 0.16.0" fold into 0.16.0** (ruled 23:05Z); "The pool, in 0.16.0" is now part of the order.
 - **A stale node named alone,** before step 9 (DECISIONS.md, the entry of 2026-12-29 that ends "OWED by Dannan").
 - **Whether clang becomes a gate compiler** as well as a check before landing (DECISIONS.md has both readings).
 - **Two closed pull requests still reach old commits on GitHub** after the history rewrite: his to settle.
@@ -226,14 +226,31 @@ the code before it is answered, since much has landed since it was asked.
   session first (it would cost five services); a published advisory in Boost 1.92.0's Asio, Beast or JSON goes to it as a need
   of its own.
 
-## Not on the critical path
+## The pool, in 0.16.0
 
-Placed after 0.16.0 by the maintainer on 2026-12-15 ("move things no-one is actively waiting on to 0.17.0 - be careful, be sure,
-ask"), unless said otherwise; see the open question on which release. Each keeps its detail in the archive at the lines given.
-Items marked "to confirm" were proposed and never ruled.
+These were placed after 0.16.0 on 2026-12-15; the maintainer ruled on 2026-12-29 23:05Z that they fold into 0.16.0 and the tag
+waits for them (DECISIONS.md). They come after the order's items 1 to 6 and before its re-gate. Each keeps its detail in the
+archive at the lines given. Items marked "to confirm" were proposed and never ruled.
 
-- **Admin and web:** cluster-wide admin-kit sessions by a sealed token with the Origin check (approved, "Yes, in 0.17.0"); admin
-  routing with real paths and an injected base (reds written and not run, `feature/spa-dotted-path`, worktree `build/wt-spa`);
+- **Owed from the old plan, found on 2026-12-29 (archive 293-1027):**
+  - **(p0), a space first served after a majority of the genesis set has retired can never found** (485-499): ruled into
+    0.16.0, "not a documented limit", with five conditions; the part it was folded into was superseded and no file names it
+    since. Read it against the 2026-12-26 cluster design first: either the design answers it, or it is built test first.
+  - **The model of 4.7, closing** (311-329, 410-412, 418, 472): broken assignments into CI, the wording of 4.7, the README's
+    figures, the branch landed (clang, check, tidy first), the result to Dagda, the coordinating session and the hosts; the
+    cases owed to the model (late and repeated learnings, a key read and not changed); then the mends of 4.7's floor (307-309).
+  - **Contract 2's header tests:** the run that breaks each covered line once (from COMPLETED 399-402).
+  - **The clang gate step in `tools/ci.sh`** and, owed to the coordinating session, a proposed gate mend with its cost in
+    core-minutes measured once (744-745, 874-878).
+  - **The 0.15.x Pi figures** owed to the coordinating session once 0.16.0 is out (773-775).
+  - **The storage-order gaps:** no near-bound warning, and Mimir's C (694-705).
+  - **The connect handler's late check** has no seam (826-828). **Ath's bound** has no test (345-346).
+  - **The hosts' corrections to contract 2,** whether each is in the landed headers (355-395, not checked), and the hosts' own
+    acts on the operator's route, to put to the maintainer (383-384).
+  - **The maintainer's after-the-tag list** is in the untracked `build/handoff-notes.txt`; its items move here when read.
+- **Admin and web:** cluster-wide admin-kit sessions by a sealed token with the Origin check (approved, "Yes, in 0.17.0"); the admin
+  base and routing landed (0650a806); left of it: the dotted path (`feature/spa-dotted-path`, four red commits, worktree
+  `build/wt-spa`), a 405 on a screen path, "metrics" reserved, the manifest example's form, and three hosts to be told;
   owner-signed NodeRecords in certificate mode; AthenaSIP's YAML toggle case; Lir's shared admin settings reader; shared access
   tokens and signing keys (Hearth; a design paper first); Aonbharr's lingering close and one gathered write per HTTP answer.
 - **HTTP (Aonbharr's list and others):** D4 SNI certificate choice (archive 1814); D6 the pooled, streamed client (1815-1817);
