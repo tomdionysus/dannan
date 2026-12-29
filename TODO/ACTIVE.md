@@ -132,9 +132,12 @@ everything below.
   A member drops a removal's record (its ballot floor rises to 3); the same removal reaches it late at its first ballot, 1, and is
   taken, as 4.7 says; it then holds something, so the floor no longer binds it, and it takes a held-up accept at ballot 2, deciding a value beneath
   the one decided at 3. **The mend, under proof:** what a member takes at a key where it held nothing leaves it promised there at no less than
-  its floor (mutation `taken_below_floor_unbound`, with the trace as its case: broken with the old wording, refused by the mended rule). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THIS MEND and is
-  run again before it counts:** the cases and that assignment (model-run28.log), three rounds in hundredths (model-run29.log), the CI step,
-  which holds every two rounds and the mutations (model-ci2.log); then the carried store, the late start and the wide runs again.
+  its floor (mutation `taken_below_floor_unbound`, with the trace as its case: broken with the old wording, refused by the mended rule).
+  **THE SIXTH (the same assignment by that mend, at 40471511 states, model-run28.log):** after the late record at ballot 1 the member LEARNS the old wA at
+  ballot 2, below its floor, and shows a removed value beside the other key of the offer that removed it. **Mend, under proof:** a removal's record held below
+  the member's floor came late and is nothing: the floor binds there as at a key where nothing is held (mutation `late_record_lifts_floor`, a case). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THESE TWO MENDS and is
+  run again before it counts:** the cases and that assignment (model-run30.log), three rounds in hundredths (model-run31.log), the CI step,
+  which holds every two rounds and the mutations (model-ci3.log); then the carried store, the late start and the wide runs again.
   Four breaks before it, each trace read by hand:
   (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
   only while that accept has not been taken; (2) a REMOVED VALUE COMES BACK: a member answers a round with the old
@@ -164,7 +167,7 @@ everything below.
   assignments (model-run9.log) that is every two rounds of removals.
   **Every mutation, one at a time (model-run17.log, before `--late-start` was added):** each of the other 29 is found broken, shown by its case, or is the rule itself.
   **The step in hosted CI is written** (`tools/ci.sh model`, the build for two rounds, ci.yml's job), and runs on a claimed Pi (claim model-ci, build/model-ci.log): not
-  proven until that ends with exit 0 (run again on the mended rule: build/model-ci2.log). Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
+  proven until that ends with exit 0 (run again on the mended rule: build/model-ci3.log). Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
   **The carried store is written** (feature/several-keys-model, model-run22.log): over wA,xA the rule holds to the end (126585 states, 0 broken) and
   `drop_while_opening` is found broken in 14602 states; over every two rounds of removals 0 broken in 21 of 23 assignments
   (89571329 states), xA,xB and xA+wB,xB given up at 20 million (the longer run was stopped: it was of the rule before the mend); the changed rule is found broken over wA,xA,wA too; the rule over it was given up at 45 million (0 broken, NOT shown). **How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
@@ -1732,7 +1735,8 @@ once they are on apt.
   Dannan's sessions and scheduler ask under their own locks and use `try_acquire_under_lock()`, which sheds a buffer pool's idle memory only: a program's own callback there could stop both for good.
   A reclaimable request sheds nothing, since `BufferPool::give()` makes one under the lock the pool's callback takes; nor does foreground, whose reserve idle buffers already keep out of. No alias of `gave_up` is kept.
 - **2026-12-29, 4.7: a promise never falls, a floor included.** A member that holds nothing at a key stands promised at its floor; taking something
-  there, a told record or an answer to its ask, may not lower that. Reason: the fifth break, above. To go into 4.7's wording once the model passes.
+  there, a told record or an answer to its ask, may not lower that. Reason: the fifth break, above. And a record held below the
+  floor is nothing, so the floor binds beside it too (the sixth break): accepts were not the only way in, a learning was another. To go into 4.7's wording once the model passes.
 - **2026-12-29, 4.7: a record may be dropped between a seat's end and the opening, by a member that still waits for the ended seat.** The model holds with
   the ordinary rule there (every member seen, the ended one included); the harm is in no longer waiting for it. The design's "no record is dropped"
   is wider than needed, and is to be reworded so.
