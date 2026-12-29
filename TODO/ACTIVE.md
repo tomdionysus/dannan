@@ -69,45 +69,41 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-29 23:35Z.** The plan is rationalised and on develop (182c4ec8, 76bc79e9). Development has resumed on the
-maintainer's order ("continue development autonomously please. Ask me interactively if there is something you need my
+**State, 2026-12-29 23:50Z.** The plan is rationalised and on develop (182c4ec8, 76bc79e9, f1bce8a0). Development has resumed on
+the maintainer's order ("continue development autonomously please. Ask me interactively if there is something you need my
 direction on."); his four rulings of 23:05Z are in DECISIONS.md.
 
 - **In progress:** fix 3's whole suite on corvus-jupiter (2 cores claimed as `fix3-suite`, log `build/fix3-suite.log`, run by
-  `build/named-on.sh` from `build/wt-fix3`); release the claim when it ends. Fix 4 has begun on `feature/audit-mends`
-  (`build/wt-mends`): B8 read (`put_setting`, dannan/cluster/change.cpp 654; `Settings::fence_holds` 629 takes a fence of 0 as
-  holding): the mend to write test first is that a setting record leaving fitting settings unfit for the fence has no effect.
-- **Hosted runs** for 182c4ec8 (52629301390) and 76bc79e9 are being followed (logs `build/ci-182c4ec8.log`, `ci-76bc79e9.log`).
+  `build/named-on.sh` from `build/wt-fix3`); release the claim when it ends. Fix 4 is on `feature/audit-mends`
+  (`build/wt-mends`): B8 is mended in c6ea2b98, proof owed (red with the mend undone, green with it, on a Pi). The mend is the
+  proposer's rule only (`breaks_the_fence`, dannan/cluster/chain_driver.cpp 273): a setting that takes the fence time to nought,
+  from settings that carried a fence, is refused as breaking it; the chain's reader is not changed, since that would change how
+  every node reads records already decided. The test is `ClusterChainDriver.ASettingThatWouldTakeTheFenceAwayIsRefused`. Next in
+  fix 4: B12 (4337915c), then B3 to B7, B9 to B11, B13 and `Answer::hold()`, each test first, proved in one batched build.
+- **Hosted runs** for 182c4ec8 (52629301390), 76bc79e9 and f1bce8a0 are followed to their ends (logs `build/ci-*.log`).
 - **The CLAUDE.md draft** is in `build/claude-md-draft.md` for the maintainer.
-- **develop is 76bc79e9** (worktree `build/wt-develop`), level with GitHub; the last code head is still f1d902ae. Hosted runs 52579721950 (f1d902ae, the last code head)
-  and 52522383237 (ef3a4732) are green. main is 80c2d952 (0.15.0). Wire version 5 is on develop.
+- **develop is f1bce8a0** (worktree `build/wt-develop`), level with GitHub; the last code head is still f1d902ae. Hosted runs
+  52579721950 (f1d902ae) and 52522383237 (ef3a4732) are green. main is 80c2d952 (0.15.0). Wire version 5 is on develop.
 - **The main checkout** is detached at develop (76bc79e9) for the index.
 - **Claims held:** 2 cores on corvus-jupiter for fix 3's suite.
 
 **Next, in order** (the order to 0.16.0 is the next section):
-1. Rule 15 ruled (DECISIONS.md, 2026-12-29 23:05Z): bulk over DATA, references in agreement; it joins the order's item 6.
-2. Landed: `feature/soft-cluster-rules` is on develop as 182c4ec8.
-3. Fix 3: the whole suite on the final tree, then commit, push and send the results.
-4. Then the order to 0.16.0 from its item 2.
+1. Fix 3: read the suite's counts, release the claim; if green, commit cleanly, push `feature/wait-cancel-cause`, send red, green
+   and TSan with the two open points to the coordinating session, clang check on a Pi, land on develop.
+2. Fix 4: the remaining B items test first, then the batched proof, clang check, land.
+3. Then the order to 0.16.0 from fix 6.
 
-**Open questions for the maintainer:**
-- **Rule 15 is ruled** (bulk over DATA, references in agreement; DECISIONS.md, 23:05Z). The findings it rests on are in
-  `build/rules15-check.md` (scratch): the 64 MiB accept on CONTROL (net/routes.cpp 63-66, net/scheduler.h 67-68), the fetch in
-  pieces on CONTROL (routes.cpp 69-70), `agree::FileStore` unbounded. Still to learn: which store Mimir serves.
+**Open questions for the maintainer** (the four of 23:05Z are ruled, in DECISIONS.md):
+- **Rule 15, still to learn:** which store Mimir serves (findings in `build/rules15-check.md`).
 - **The membership split limit (rule 3 under a split).** Agreement commits on the larger side only, but membership's reading gives
   both sides of some splits a majority (`SimNodes.VotesTakenBackDuringASplitGiveBothSidesAMajorityUntilItHeals`,
   `SimNodes.ASplitLongerThanTheSilenceTimeoutGivesBothSidesAMajority`). The maintainer ruled on 2026-12-29 that the split majority
   is fixed, counted against the last roster agreed across the whole cluster. He discusses it with this session directly; the
   coordinating session withdrew its orders on it (the split write case, the mends of three tests) and does not advise or direct
   on it. Nothing is done on the split except on the maintainer's word.
-- **The items placed "after 0.16.0" fold into 0.16.0** (ruled 23:05Z); "The pool, in 0.16.0" is now part of the order.
 - **A stale node named alone,** before step 9 (DECISIONS.md, the entry of 2026-12-29 that ends "OWED by Dannan").
 - **Whether clang becomes a gate compiler** as well as a check before landing (DECISIONS.md has both readings).
-- **Two closed pull requests still reach old commits on GitHub** after the history rewrite: his to settle.
-- **Landed branches:** local worktrees and branches landed on develop are removed; nothing on GitHub (ruled 23:05Z).
-- **CLAUDE.md:** a corrected draft goes to `build/claude-md-draft.md` for him (ruled 23:05Z).
-
-**Who waits on what:**
+- **Two closed pull requests still reach old commits on GitHub** after the history rewrite: his to settle.**Who waits on what:**
 - **On the 0.16.0 tag:** Ilmarinen 0.2.0 (the maintainer's first concern), Dagda 0.9.0, Mimir 0.3.0 through Dagda, Anghammarad's
   store, Aonbharr 0.2.0. Manannan 0.6.0 ships on 0.15.0. Dagda and Nightcap may pin develop at 761c66b4 or later.
 - **On the maintainer:** the word to start; the questions above; the yes for a tag, a live install or a force push.

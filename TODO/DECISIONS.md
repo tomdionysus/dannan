@@ -42,6 +42,12 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **Audit B8's mend is the proposer's rule, not the chain's reader (this session, 2026-12-29 23:45Z).** A setting record
+  that takes the fence time to nought, from settings that carried a fence, is refused by `breaks_the_fence`
+  (dannan/cluster/chain_driver.cpp) as one that breaks it; `ListReader::apply` still reads every decided record as before.
+  Reason: the reader is how every node reads records already decided, and changing it would change the chain's meaning; the
+  driver's own rule is already that such a record accepted somewhere is completed like any other. A list founded without a
+  fence may still be mended a setting at a time.
 - **Four rulings of the maintainer, 2026-12-29 23:05Z** (asked in one interactive round, each with its options):
   - **Rule 15's mend: bulk over DATA, agreement carries references.** A large value goes over the DATA lane between the hosted
     stores; agreement carries only a reference (id, size, hash); Dannan never holds the value, and the control queue shrinks
