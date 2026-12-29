@@ -25,8 +25,10 @@
 
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/cluster_key.h"
+#include "dannan/identity/served_spaces.h"
 #include "dannan/net/transport.h"
 #include "dannan/node.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/root_ports.h"
@@ -482,7 +484,9 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
       }
       server->serve(
           sender, frame, net::Message{type, payload, {}},
-          [&network, from, to, type, executor, done, once, self](net::Message reply) {
+          [&network, from, to, type, executor, done, once, self, answering = std::weak_ptr<SimTransport>(server)](net::Message reply) {
+            // An answer let go after its node has stopped goes nowhere, as a closed session's does; the network may be gone too.
+            if (const auto still = answering.lock(); !still || !still->serving()) return;
             auto answered = std::make_shared<net::Message>(std::move(reply));
             std::function<void()> back = [&network, from, to, executor, done, once, self, answered] {
               const auto caller = self.lock();
@@ -678,6 +682,9 @@ class SimNodes {
   }
   // A test's own settings for every node it starts.
   std::function<void(size_t, NodeConfig&)> configure;
+  // Whether the ids drawn from now have no served-spaces record, as an earlier version's: no gate holds such a node's spaces
+  // back, and it is not founded without a further act.
+  bool drawn_by_an_earlier_build = false;
   // What the hosted system serves on node `i` once it has started, every start included:
   // `lost` says its store lost its state (Wipe::store or Wipe::identity), and must not vote
   // until caught up, unless it is new.
@@ -696,6 +703,12 @@ class SimNodes {
     // node's new directory draws a new one.
     if (!std::filesystem::exists(settings.state_path / "node-id")) {
       std::filesystem::create_directories(settings.state_path);
+      // Its served-spaces record goes before its id, as a node's own first start writes them: an id with no record reads as a
+      // node of an older build, which may have served anything.
+      if (!drawn_by_an_earlier_build) {
+        storage::PosixFileSystem disk;
+        identity::store_served_spaces(settings.state_path, {}, disk);
+      }
       std::ofstream(settings.state_path / "node-id") << identity::to_string(_ids.at(i)) << "\n";
     }
     // Its own clocks, the world's sink, the root's disk and the cluster's Suite.

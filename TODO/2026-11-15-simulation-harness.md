@@ -176,6 +176,12 @@ over the world's network and time).
   not searched for" needs each key's version order, which a register's overwrite hides; a
   list's longest read gives it. A store that offers registers only is driven through lists by
   its test's client.
+- **Simulated nodes are nodes of this build** (2026-12-28). `SimNodes` writes the served-spaces record before a new
+  node's id, as its own first start does, so each space's gate is a real one and opens once the record is agreed: a
+  test that counts attempts waits for `held_spaces` to be empty. `drawn_by_an_earlier_build` leaves the record out.
+- **An answer let go after its simulated node has stopped goes nowhere** (2026-12-29), as a closed session's does. An
+  answer dropped untold answers as it goes, and a store's keep still queued in the world can hold one until the world
+  itself ends, after the network has: the reply knows its node weakly, and tells nothing once that node is gone.
 - **Convergence is judged after a quiet command from each node in turn** (one alone until 2026-12-28).
   Agreement carries a merged state to every replica only in a command's accept; a key no command
   touches after heal stays as the merge writes left it. One command is not enough: a command that

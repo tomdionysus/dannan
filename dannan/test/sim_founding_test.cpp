@@ -23,8 +23,6 @@
 
 #include "dannan/agree/founding.h"
 #include "dannan/agree/registers.h"
-#include "dannan/identity/served_spaces.h"
-#include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/sim/models.h"
 #include "dannan/test/fixtures/sim/nodes.h"
@@ -155,19 +153,12 @@ TEST(SimFounding, ARunningClusterIsFoundedLiveAndEveryNodeAdopts) {
   EXPECT_FALSE(watch.left) << *watch.left;
 }
 
-// Nightcap's report: the same, of nodes as this build draws them, whose served-spaces gate is a real one (the harness writes
-// an id without the record, which opens the gate at once). The space opens on every node after the founding, and the
-// registers each host made before it commit, with no restart.
+// Nightcap's report: the same, with the served-spaces gate seen to hold each space back until the founding. The space opens on every node after the founding,
+// and the registers each host made before it commit, with no restart.
 TEST(SimFounding, ASpaceServedBeforeTheFoundingOpensOnEveryNodeWithNoRestart) {
   World world(1611);
   SimNodes nodes(world, 3, {}, 0, 0, false);
-  nodes.configure = [](size_t, NodeConfig& config) {
-    config.agreement_slots = slots;
-    storage::PosixFileSystem disk;
-    if (identity::load_served_spaces(config.state_path, disk)) return;
-    std::filesystem::create_directories(config.state_path);
-    identity::store_served_spaces(config.state_path, {}, disk);
-  };
+  unfounded(nodes);
   std::vector<std::shared_ptr<Store>> stores(nodes.size());
   for (auto& store : stores) store = std::make_shared<Store>(true);
   std::vector<std::unique_ptr<agree::Registers>> registers(nodes.size());
@@ -230,11 +221,15 @@ TEST(SimFounding, ANodeThatKnowsNothingOfFoundingStaysActiveAndLaterAdopts) {
   EXPECT_EQ(record.set, ids_of(nodes, {0, 1}));
   ASSERT_TRUE(world.run_until([&] { return hold(nodes, {0, 1}, record); }, steps));
 
-  // Node 0's record as node 1 holds it, its advert included, decodes under the default limits.
-  const auto roster = nodes.node(1).context().nodes().active();
-  const auto zero = std::find_if(roster.begin(), roster.end(), [&](const membership::NodeRecord& peer) { return peer.id == nodes.id(0); });
-  ASSERT_NE(zero, roster.end());
-  ASSERT_TRUE(zero->advert(agree::genesis_advert_key));
+  // Node 0's record as node 1 holds it, its advert included once it has come, decodes under the default limits.
+  std::optional<membership::NodeRecord> zero;
+  ASSERT_TRUE(world.run_until(
+      [&] {
+        for (const auto& peer : nodes.node(1).context().nodes().active())
+          if (peer.id == nodes.id(0) && peer.advert(agree::genesis_advert_key)) zero = peer;
+        return zero.has_value();
+      },
+      steps));
   net::Writer writer;
   membership::encode(writer, *zero);
   const auto bytes = writer.take();

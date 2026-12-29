@@ -625,6 +625,44 @@ TEST(SimNodes, AnAcceptorThatMovesNothingIsCutOffAtTheRound) {
   EXPECT_LT(world.now_ms() - begun, 3 * static_cast<uint64_t>(agree::first_round.count()) + 500u);
 }
 
+// A store may let go what it was still keeping after its node has stopped, and with it the answer that waited on the keep. An
+// answer let go untold answers as it goes; a stopped node's reaches nobody.
+TEST(SimNodes, AnAnswerLetGoAfterItsNodeStoppedIsNeverSent) {
+  World world(965);
+  std::optional<agree::Outcome> out;
+  std::vector<std::function<void()>> kept;
+  SimNodes nodes(world, 3, {}, 0, 0, false);
+  std::vector<std::shared_ptr<Store>> stores(nodes.size());
+  for (auto& store : stores) store = std::make_shared<Store>(true);
+  stores[1]->slow_keep = [&kept](std::function<void()> keep, net::Progress) { kept.push_back(std::move(keep)); };
+  nodes.configure = [&](size_t, NodeConfig& config) {
+    config.agreement_genesis = nodes.ids();
+    config.agreement_slots = 1;
+  };
+  const std::string space = "let-go";
+  nodes.host = [&](size_t i, Node& node, bool) {
+    node.context().agreement().serve(space, space, stores[i]);
+    node.context().nodes().advertise(space, {});
+  };
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until(
+      [&] {
+        for (size_t i = 0; i < nodes.size(); ++i)
+          if (!nodes.node(i).context().diagnostics().held_spaces.empty()) return false;
+        return everyone_knows_everyone(nodes);
+      },
+      2'000'000));
+  nodes.node(0).context().agreement().change(
+      space, 0, {agree::Name{'k'}}, nodes.ids(), 0, [](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{agree::Bytes{'v'}}, {}}; }, {},
+      20000ms, world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return !kept.empty(); }, 2'000'000));
+  nodes.stop(1);
+  const auto prepares = nodes.network().hold({net::message::agree_prepare, SimNetwork::Leg::answer, 1});
+  const auto accepts = nodes.network().hold({net::message::agree_accept, SimNetwork::Leg::answer, 1});
+  kept.clear();
+  EXPECT_EQ(nodes.network().held(prepares) + nodes.network().held(accepts), 0u) << "a node that is gone answered";
+}
+
 // How the stores of change_on_slow_stores keep.
 enum class Keeps {
   noting,   // each takes 2 s, and notes a step every 100 ms
@@ -675,6 +713,8 @@ agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, 
   EXPECT_TRUE(world.run_until(
       [&] {
         for (size_t i = 0; i < nodes.size(); ++i) {
+          // The change is made of a space whose gate has opened: one before is refused, and tried again.
+          if (!nodes.node(i).context().diagnostics().held_spaces.empty()) return false;
           const auto roster = nodes.node(i).context().nodes().active();
           for (size_t j = 0; j < nodes.size(); ++j)
             if (std::none_of(roster.begin(), roster.end(), [&](const auto& record) { return record.id == nodes.id(j) && record.adverts.contains(space); }))

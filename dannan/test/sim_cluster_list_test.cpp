@@ -21,8 +21,6 @@
 #include "dannan/agree/founding.h"
 #include "dannan/cluster/cluster.h"
 #include "dannan/identity/node_id.h"
-#include "dannan/identity/served_spaces.h"
-#include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/sim/nodes.h"
 
 namespace dannan::test::sim {
@@ -39,17 +37,6 @@ bool lists(Node& node, const identity::NodeId& id) {
   return std::any_of(roster.begin(), roster.end(), [&](const membership::NodeRecord& record) { return record.id == id; });
 }
 
-// A node id drawn by this build has its served-spaces record, made before it; the harness writes ids of its own without.
-void drawn_by_this_build(SimNodes& nodes) {
-  nodes.configure = [](size_t, NodeConfig& config) {
-    storage::PosixFileSystem disk;
-    if (!identity::load_served_spaces(config.state_path, disk)) {
-      std::filesystem::create_directories(config.state_path);
-      identity::store_served_spaces(config.state_path, {}, disk);
-    }
-  };
-}
-
 Answer found_here(World& world, SimNodes& nodes, size_t i) {
   const auto came = std::make_shared<std::optional<Answer>>();
   nodes.node(i).found_act().run(10000ms, world.io.get_executor(), [came](Answer answer) { *came = std::move(answer); });
@@ -60,7 +47,6 @@ Answer found_here(World& world, SimNodes& nodes, size_t i) {
 TEST(SimClusterList, ANodeFoundsAloneAndKeepsItsListOverARestart) {
   World world(2701);
   SimNodes nodes(world, 1, {}, 0, 0, false);
-  drawn_by_this_build(nodes);
   nodes.start_all();
   EXPECT_EQ(nodes.node(0).chain_view()->version, 0u) << "it never founds by itself";
   const Answer answer = found_here(world, nodes, 0);
@@ -82,11 +68,7 @@ TEST(SimClusterList, ANodeFoundsAloneAndKeepsItsListOverARestart) {
 TEST(SimClusterList, ANodeSetToFoundAtEachStartDoesSoUnasked) {
   World world(2707);
   SimNodes nodes(world, 1, {}, 0, 0, false);
-  drawn_by_this_build(nodes);
-  nodes.configure = [record = nodes.configure](size_t i, NodeConfig& config) {
-    record(i, config);
-    config.found_at_each_start = true;
-  };
+  nodes.configure = [](size_t, NodeConfig& config) { config.found_at_each_start = true; };
   nodes.start_all();
   ASSERT_TRUE(world.run_until([&] { return nodes.node(0).chain_view()->version == 1; }, steps));
   const auto founding = nodes.node(0).chain_view()->founding;
@@ -110,6 +92,7 @@ TEST(SimClusterList, FoundingAtEachStartIsRefusedBesideAConfiguredPeer) {
 TEST(SimClusterList, FoundingAtEachStartFoundsOverNothing) {
   World world(2709);
   SimNodes nodes(world, 1, {}, 0, 0, false);
+  nodes.drawn_by_an_earlier_build = true;
   nodes.configure = [](size_t, NodeConfig& config) { config.found_at_each_start = true; };
   nodes.start_all();
   world.run_until([] { return false; }, 100'000);
@@ -119,7 +102,6 @@ TEST(SimClusterList, FoundingAtEachStartFoundsOverNothing) {
 TEST(SimClusterList, ANodeBesideAFoundedOneIsToldToJoinIt) {
   World world(2702);
   SimNodes nodes(world, 2, {}, 0, 0, false);
-  drawn_by_this_build(nodes);
   nodes.start_all();
   ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(1), nodes.id(0)); }, steps));
   ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
@@ -134,7 +116,6 @@ TEST(SimClusterList, ANodeBesideAFoundedOneIsToldToJoinIt) {
 TEST(SimClusterList, ANodeBesideAFoundedOneJoinsItAndStaysOverARestart) {
   World world(2705);
   SimNodes nodes(world, 3, {}, 0, 0, false);
-  drawn_by_this_build(nodes);
   nodes.start_all();
   ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(0), nodes.id(2)); }, steps));
   ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
@@ -156,7 +137,6 @@ TEST(SimClusterList, ANodeBesideAFoundedOneJoinsItAndStaysOverARestart) {
 TEST(SimClusterList, AMemberThatIsGoneIsMarkedSilentThenRetired) {
   World world(2706);
   SimNodes nodes(world, 3, {}, 0, 0, false);
-  drawn_by_this_build(nodes);
   nodes.start_all();
   ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(0), nodes.id(2)); }, steps));
   ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
@@ -172,7 +152,6 @@ TEST(SimClusterList, AMemberThatIsGoneIsMarkedSilentThenRetired) {
 TEST(SimClusterList, AMemberRetiredWhileItWasCutOffComesBackByItself) {
   World world(2710);
   SimNodes nodes(world, 3, {}, 0, 0, false);
-  drawn_by_this_build(nodes);
   nodes.start_all();
   ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(0), nodes.id(2)); }, steps));
   ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
@@ -191,12 +170,10 @@ TEST(SimClusterList, AMemberRetiredWhileItWasCutOffComesBackByItself) {
 TEST(SimClusterList, AMemberThatKeptNothingComesBackUnderItsNextIncarnation) {
   World world(2712);
   SimNodes nodes(world, 3, {}, 0, 0, false);
-  drawn_by_this_build(nodes);
   const auto state = std::make_shared<std::filesystem::path>();
-  nodes.configure = [record = nodes.configure, state, starts = std::make_shared<int>(0)](size_t i, NodeConfig& config) {
+  nodes.configure = [state, starts = std::make_shared<int>(0)](size_t i, NodeConfig& config) {
     if (i == 2) *state = config.state_path;
     if (i == 2 && ++*starts == 2) std::filesystem::remove_all(config.state_path / "cluster");
-    record(i, config);
   };
   nodes.start_all();
   ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(0), nodes.id(2)); }, steps));
@@ -224,7 +201,6 @@ TEST(SimClusterList, AMemberThatKeptNothingComesBackUnderItsNextIncarnation) {
 TEST(SimClusterList, AMemberThatLeftStaysOutOverARestart) {
   World world(2711);
   SimNodes nodes(world, 3, {}, 0, 0, false);
-  drawn_by_this_build(nodes);
   nodes.start_all();
   ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(0), nodes.id(2)); }, steps));
   ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
@@ -244,6 +220,7 @@ TEST(SimClusterList, AMemberThatLeftStaysOutOverARestart) {
 TEST(SimClusterList, ANodeOfAnEarlierVersionIsNotFoundedByThisAct) {
   World world(2703);
   SimNodes nodes(world, 1, {}, 0, 0, false);
+  nodes.drawn_by_an_earlier_build = true;
   nodes.start_all();
   const Answer answer = found_here(world, nodes, 0);
   EXPECT_EQ(answer.fault, contract::Fault::refused);
@@ -255,7 +232,6 @@ TEST(SimClusterList, ANodeOfAnEarlierVersionIsNotFoundedByThisAct) {
 TEST(SimClusterList, ANodeFoundedTheOldWayNamesWhatItHolds) {
   World world(2704);
   SimNodes nodes(world, 1, {}, 0, 0, false);
-  drawn_by_this_build(nodes);
   nodes.start_all();
   const auto old = std::make_shared<std::optional<agree::Founded>>();
   nodes.node(0).context().founding().found({}, 10000ms, world.io.get_executor(), [old](agree::Founded founded) { *old = std::move(founded); });
