@@ -45,8 +45,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 676a8bd2** (the simulator's stopped dial, COMPLETED.md). Its hosted run is followed to its end, every sanitizer job included: at 5bac3f8a three of them (run 52370727055)
-  stopped at the fault this mends, so the tests after it have run under no hosted sanitizer yet. Then: cause, mend and the green run to the coordinating session. (Nightcap knows its finding is mended by 5bac3f8a and that its pin waits for wire 5.)
+- **develop's code head is 77fcc7ba** (the quiet-command mend, COMPLETED.md); its hosted run, 52413682876, is followed to its end. The run before it, 52404052992, was green in all 16 jobs, every sanitizer
+  included. (Nightcap knows its finding is mended by 5bac3f8a and that its pin waits for wire 5.)
 - **ASKED by Dagda, 2026-12-28; the coordinating session decides (my recommendation: yes, after the ledger piece): a request's arrival time given to its handler.** Not planned until answered.
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Proposed: the
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
@@ -63,8 +63,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   (the caller's own thread), a recovery between unfounded nodes (caught up with nothing read, harmless: none has promised), and the two other callers of `finish_on()`, which this one mend covers. (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
   simulation: WRITTEN on feature/sim-served-record (build/wt-dial, off develop, LOCAL). 164 passed, 5 red (build/served-record.log), each read, none a product fault: two want a node of an earlier
   version (they now ask for one, `drawn_by_an_earlier_build`); two begin a change before the space's gate has opened, are refused and tried again, so count more than one attempt (they now wait for
-  the gate); one read node 0's advert at node 1 before it had come (it now waits for it). Now 169 of 169. RUNNING: ASan (build/served-asan.log). Then clang, check and tidy, whole suite, land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
-- **The silent second member (feature/accept-lives, build/wt-lives, LOCAL, 5b1c1c78):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
+  the gate); one read node 0's advert at node 1 before it had come (it now waits for it). Now 169 of 169, clang 0. RUNNING: ASan (build/served-asan.log), check and tidy (build/served-ci.log). Then whole suite and docs, land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
+- **The silent second member (feature/accept-lives, build/wt-lives, LOCAL):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
   when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
   242 of 242, build 0 (build/whole-green2.log); the wider round's one red is explained below. Do not edit the worktree while a round syncs from it.
   Real faults found on the way and mended here, all for the one report at landing:
@@ -82,9 +82,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   the broken reducer still refused (build/trace-mended.log).
   DEVELOP had it too (48 of the same 3000 seeds), so it is older than this branch; the mend has LANDED as 77fcc7ba (COMPLETED.md). To do here: merge develop in, run the wider round again.
   Break rounds 1 to 20 are done (build/lives-rounds.log): red as meant, save 11 (guarded twice, red together with 10), 13 (a check no case needs: gone, `Leaving` counts by name) and 20. Round 20's
-  missing test (`...AskedForWholeByAMemberHeardLackingTheValueIsNotSentAgain`, a set of five) FOUND A HOLE in this branch, red with the guard in place: while the run still gathers promises it
-  has settled no value, so the guard says "not lacking", and the value goes once in the move's accept, which the node refuses, and again in the run's own. MEND in hand (Decisions): a node that has
-  promised above a finished move's accept is not sent that accept whole. Then the test green, and red with the mend taken out.
+  missing test, on a set of five, FOUND A HOLE in this branch: while the run still gathers promises it has settled no value, so the guard says "not lacking", and the value goes once in the move's
+  accept, which the node refuses, and again in the run's own. MENDED (Decisions): a node that has promised above a finished move's accept is not sent that accept whole (`Sending::outbid`). 225 of 225
+  (build/lives-late-green3.log); red with the rule out, with the move's own promise counted, and with a refusal counted. The part for a promise whose round was given up stayed green when broken:
+  that test did not give the round up. Rewritten, running (build/lives-late-{green,red}4.log).
   LEFT: develop merged in; the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
   (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
