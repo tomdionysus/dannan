@@ -86,7 +86,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      save two accepted by the coordinating session or by count.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), lands NEXT after it, before the fence** (Decisions, 2026-12-28). SEEN RED on the old code: 7 of 35, each on the version. The silent member's branch is
   merged in, 8286c1cf, local; the changelog and the upgrade guide now say that a names page differs from version 4's too. On it: whole suite 3823 of 3823, build 0, docs 0
-  (build/wire5-suite2.log), clang 0, check 0, tidy 0: every gate green on 8286c1cf. LEFT: one squash after the silent member's;clang 0. RUNNING, do not start again: check and tidy (build/wire5-ci2.log). LEFT: those; one squash after the silent member's; its run followed; counts to the coordinating session, with the id that Dagda and Nightcap may pin; the record.
+  (build/wire5-suite2.log), clang 0, check 0, tidy 0: every gate green on 8286c1cf. LEFT: one squash after the silent member's; its run followed; counts to the coordinating session, with the id that Dagda and Nightcap may pin; the record.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
   replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
