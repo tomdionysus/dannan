@@ -46,15 +46,24 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   1. The 4.7 model: read run38's trace against the rule and against 047ae7e7's order search; unless a run proves the checker wrong, restore
      `no_one_order` as before 047ae7e7. No three-round claim counts while parts end given up. seen_outlives_incarnation counts as a failure until a
      run shows its clause redundant; the mutations moved to cases run in sweeps as well.
-     **IN WORK, feature/several-keys-model 9fac8182 (not yet sent for review).** A run showed the checker wrong: in run38 v3 took v2 at A, a
-     key v2 only read, and the order v1, v2, v3 fits when walked by hand. Kept as a case of order: red at the tip (BROKEN no_one_order, step 23
-     of 23), green with the fix. The quick test is gone and the order search runs in every state, which is stricter than before 047ae7e7. The
-     gate now sweeps the seven case mutations and counts seen_outlives_incarnation as not found, so `--all-mutations` and the CI model step
-     fail openly. Green so far: --cases 4 of 4, stage a 2 rounds 18525 states, 3 rounds 4928572 states. Owed: run38's assignment to its end;
-     `--all-mutations` on the fixed checker (red expected, each NOT FOUND to be listed); compile of the final tree; then review by the
-     coordinating session. The 4.7 rule stays unproved while three-round parts end given up.
+     **REVIEWED IN PART by the coordinating session (2026-12-29): claims match the output.** feature/several-keys-model 9fac8182, then
+     30c73625. A run showed the checker wrong: in run38 v3 took v2 at A, a key v2 only read, and the order v1, v2, v3 fits when walked by hand
+     (the protocol's own rule: an accept carries every name of the change, an unaltered value keeping the ballot that last changed it,
+     caspaxos.cpp 1220-1223). Kept as a case of order: red at the tip (step 23 of 23), green with the fix (--cases 4 of 4; stage a 2 rounds
+     18525 states, 3 rounds 4928572; run38's assignment to its end, 75375252 states, 0 broken). The quick test is gone; the order search runs
+     in every state. A planted fault, `took_value_never_at_key` (30c73625), breaks no_one_order over wA,wB in 54 states. The gate sweeps the
+     seven case mutations and counts seen_outlives_incarnation as not found.
+     OWED before full acceptance: `--all-mutations` on the new checker, and on the same tree with the pre-047ae7e7 quick test alone (a
+     scratch copy), the two found-lists side by side; every NOT FOUND sent at once, each a gap until a run closes it. Both runs are under way.
+     The coordinating session's rulings that rested on "the model holds" are void until then. The 4.7 rule stays unproved while three-round
+     parts end given up.
   2. 6d06b61b: the even-set quorum change said plainly here and in the CHANGELOG; the loosened asserts in node_test and reach_paths_test exact again
      where the spec allows; `incarnation = 1` and `leaving.free` built or refused by name; the list-chain machinery off until the list is read.
+     **IN WORK, feature/audit-chain-fixes, uncommitted.** Done so far: node_test's two pair writes check that the evidence names A, the first,
+     exactly once (and at most two); the 64 MiB test no longer waits for B to vote first (281f2153's re-send brings it); reach_paths_test
+     bounds circuits_relayed to 2 or 3 (one DATA, a CONTROL from one end or each). `incarnation = 1` is a floor by design (Decisions, "A
+     retired node's coming back"): the comment now says so; the audit's "hard-coded" was wrong there. Left: `leaving.free`; the CHANGELOG and
+     plan wording of the quorum change; the list-chain machinery off by default; a build and red/green runs.
   3. dc549b32: cancel() fixed at its cause (the widened port-lifetime contract is not the fix).
   4. The B list of part 1; the `Answer::hold()` contract in scheduler.h states on which threads shed callbacks run, with a test.
   5. Correct every overstated record (C1, C3, C6 to C9) here and in COMPLETED.md; report the unreported hosted reds.
