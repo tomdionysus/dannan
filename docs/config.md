@@ -88,6 +88,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.state` | the state directory |
 | `cluster.name`, `cluster.domain` | the node's name and failure domain |
 | `cluster.relay` | toggle: forward circuits for others (on by default from 0.13.0) |
+| `cluster.list` | toggle: keep the cluster's list, its chain and the operator's desk (off; nothing reads the list yet, [the guide](guide/founding.md)) |
 | `cluster.listen.address`, `.port`, `.advertise` | where it listens, and the host peers dial |
 | `cluster.listen.inbound` | `yes`, `no` or `auto` |
 | `cluster.heartbeat_ms` | the heartbeat; liveness is six of them |

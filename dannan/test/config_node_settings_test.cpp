@@ -42,6 +42,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.name",
                           "cluster.domain",
                           "cluster.relay",
+                          "cluster.list",
                           "cluster.listen.address",
                           "cluster.listen.port",
                           "cluster.listen.advertise",
@@ -136,7 +137,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.clock_sample_ms",
                           "cluster.agree.recover_alone"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 97u);
+  EXPECT_EQ(reader.settings.size(), 98u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -158,6 +159,8 @@ TEST(NodeSettings, TheNoticeInlineBoundIsSetAndHeldToItsCeiling) {
   EXPECT_EQ(node_config(reader.read({}), none).agreement_notice_inline, agree::default_notice_inline);
   EXPECT_FALSE(node_config(reader.read({}), none).agreement_recover_alone) << "the statement is never a default";
   EXPECT_TRUE(node_config(reader.read({"--cluster-agree-recover-alone"}), none).agreement_recover_alone);
+  EXPECT_FALSE(node_config(reader.read({}), none).keep_list) << "nothing reads the list yet";
+  EXPECT_TRUE(node_config(reader.read({"--cluster-list"}), none).keep_list);
   EXPECT_EQ(node_config(reader.read({"--cluster-agree-notice-inline", "16384"}), none).agreement_notice_inline, 16384u);
   EXPECT_EQ(node_config(reader.read({"--cluster-agree-notice-inline", "0"}), none).agreement_notice_inline, 0u);
   EXPECT_THROW(node_config(reader.read({"--cluster-agree-notice-inline", "16385"}), none), ConfigError);

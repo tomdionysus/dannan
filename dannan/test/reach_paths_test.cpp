@@ -985,7 +985,9 @@ TEST(LevelZero, TwoNodesMeetThroughARelayWhenAPunchCannotWork) {
   // Both may have opened a CONTROL circuit at once, and one of the two is then retired.
   EXPECT_TRUE(eventually([&] { return circuits_of(*cluster.hub, net::Lane::control) == 1 && data_circuits(*cluster.hub) == 1; }));
   const auto relay = cluster.hub->diagnostics().paths;
+  // One DATA circuit, and a CONTROL circuit from one end or from each: never more.
   EXPECT_GE(relay.circuits_relayed, 2u);
+  EXPECT_LE(relay.circuits_relayed, 3u);
   EXPECT_GT(relay.relayed_bytes, 0u);
   for (const auto& circuit : relay.circuits) EXPECT_GT(circuit.bytes, 0u);
 }

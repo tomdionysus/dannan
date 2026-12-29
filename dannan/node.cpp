@@ -661,6 +661,8 @@ NodeConfig prepared(NodeConfig config) {
   if (config.path_workers == 0 || config.path_observers == 0) throw std::invalid_argument("level 0's paths need at least one worker and one observer");
   if (config.found_at_each_start && !config.bootstrap.empty())
     throw std::invalid_argument("a node that founds at each start has no peers configured: with peers, one of them founds once and the others join it");
+  if (config.found_at_each_start && !config.keep_list)
+    throw std::invalid_argument("a node that founds at each start founds the list, so it keeps one (keep_list)");
   // A finished retirement waits for the peer's close no longer than the peer may be silent before it is taken for dead,
   // on both the sessions it dials and those it accepts.
   if (!config.session_limits.retire_linger) config.session_limits.retire_linger = config.dead_after;
@@ -950,7 +952,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   founding.log = status::ScopedLogger(_log, "found");
   founding.round = _config.agreement_tuning.first_round;
   _founding = std::make_unique<agree::Founding>(std::move(founding));
-  open_chain(agreement_call);
+  if (_config.keep_list) open_chain(agreement_call);
   // The agreed roster (0.16.0, the placement paper, section 1): its space is served on every node, on
   // disk, and advertised so the others take this node's votes and writes in it. Every keep is synced
   // before it is answered, and the id's roster mark before the first (identity::roster_kept): so an
@@ -1276,7 +1278,7 @@ void Node::start() {
   });
   _loops.emplace_back([this](std::stop_token stop) { _threads.loop("cluster-roster", stop, [this, stop] { roster_loop(stop); }); });
   start_founded();
-  serve_operator();
+  if (_config.keep_list) serve_operator();
 }
 
 // Of a node on threads and of a scheduled one alike.
@@ -1293,6 +1295,7 @@ void Node::start_founded() {
 }
 
 void Node::start_list() {
+  if (!_config.keep_list) return;
   _chain_driver->start();
   _joiner->start();
   _silence->start();
@@ -1314,7 +1317,9 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   identity::NodeId fresh;
   _suite.entropy.fill(fresh.bytes);
   _chain_log->open(fresh).or_throw();
-  // Its own list says which incarnation it has since; a node that holds none begins at 1.
+  // 1 is a floor, not this node's number: ChainMember raises it to the seat's, or the last retired one's, as the chain
+  // shows (ChainView::incarnation). A node that holds no chain asks under 1 and is shown the number to ask under.
+  // Voting needs the seat to show this chain file's own mark, so a node that lost its votes gives none.
   constexpr uint64_t incarnation = 1;
   _chain_member = std::make_unique<cluster::ChainMember>(*_chain_log, *_boot_time, _identity.id, incarnation, _identity.durability_epoch, true);
 
@@ -1463,7 +1468,8 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   leaving.schedule = schedule;
   leaving.call = ask;
   leaving.stamp = [this] { return _hlc->now(); };
-  // No set is formed over the list yet, so no formation is open.
+  // True by fact, not a stub: no set is formed over the list before step 5 (formations), so this node can sit in no open
+  // formation. Step 5 replaces it with the formations' own answer; the plan's step 5 names it.
   leaving.free = [] { return true; };
   leaving.stood_down = [log = status::ScopedLogger(_log, "list")] {
     log.info("this node is retired from the list, and those that stay hold that: it may stop");
@@ -1575,11 +1581,13 @@ void Node::stop() {
   if (_operator_listener) _operator_listener->stop();
   // A founding act in flight ends, unfounded; nothing more is answered.
   _founding->stop();
-  _declaring->stop();
-  _leaving->stop();
-  _silence->stop();
-  _joiner->stop();
-  _chain_driver->stop();
+  if (_config.keep_list) {
+    _declaring->stop();
+    _leaving->stop();
+    _silence->stop();
+    _joiner->stop();
+    _chain_driver->stop();
+  }
   // No scheduled step starts from here.
   _scheduled->store(false);
   request_stop();
@@ -1808,6 +1816,8 @@ net::Handled Node::handle(const NodeRecord& peer, sched::FrameType frame, net::M
     _founding->serve(peer.id, request, [later](net::Message reply) { (*later)(std::move(reply)); });
     return net::Handled::deferred();
   }
+  if (!_config.keep_list && (type == m::chain_silence || type == m::chain_step || type == m::chain_question || type == m::chain_join))
+    return answer(net::error_reply(409, "no_list", "this node keeps no list (cluster.list is off)")), net::Handled::deferred();
   if (type == m::chain_silence) {
     auto payload = _silence->serve(request.payload);
     if (!payload)
