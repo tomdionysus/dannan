@@ -42,6 +42,13 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **Two rulings of the maintainer on fix 4, 2026-12-29 23:25Z** (one interactive round):
+  - **Audit B4: mend the roots without a red test, saying why.** `tools/dannan_node.cpp` and `tools/dannan_bench.cpp` end the
+    io threads before a node goes out of scope, and `run_node_program` stops a started node in its unwind, as node.h's lifecycle
+    contract asks. Reason: a tool's `main()` has no deterministic red test; only a sanitizer would show the fault.
+  - **Audit B6: an administrator record's key is derived from its sign-in name** (the username, or a token's digest), so every
+    version sees a name taken even in a record it cannot read. A store format change, test first; the admin store is not
+    released, so no older record is carried. Reason: his, over documenting the limit or refusing all configured grants.
 - **Audit B8's mend is the proposer's rule, not the chain's reader (this session, 2026-12-29 22:50Z).** A setting record
   that takes the fence time to nought, from settings that carried a fence, is refused by `breaks_the_fence`
   (dannan/cluster/chain_driver.cpp) as one that breaks it; `ListReader::apply` still reads every decided record as before.
