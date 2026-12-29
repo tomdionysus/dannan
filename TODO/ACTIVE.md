@@ -71,8 +71,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
        more than they assert. Then fill "The cases" in docs/rules.md, name the gaps (7, likely 11
        multi-node and 15), write the new cases red first, and wire the gate.
   - **Fix 3** (build/wt-fix3, feature/wait-cancel-cause, uncommitted on WIP 85304981): on the final tree, clang build 0 with no warnings,
-    and TSan `TimeWait.*:Node.*` 144 passed with 0 reports. Not finished at the clear: fix3-break.sh (log build/fix3-breaks.log, at
-    "== green"; expect green 16 and three reds as before), then the whole suite on the same claim, then release the claim fix3-breaks.
+    and TSan `TimeWait.*:Node.*` 144 passed with 0 reports. The breaks on the final tree (build/fix3-breaks.log) are as expected: green 16 of 16. Without the wait
+    on a look, the two TimeWait tests fail at contract_time_wait_test.cpp:366 and :374. Without the stop ending after()'s waits, both
+    AStoppedNode tests fail at node_test.cpp:1596, 1619, 1622 and 1623. With the gate booking a wait after a stop, AStoppedNodeBeginsNoWait
+    fails alone at 1619 and 1623. The claim is released. Not yet run: the whole suite on the final tree (claim 2 cores, -j2).
     Then commit, push, and send the red, green and TSan results with checks 1 to 3 and the open points, as Fix 3's entry below says.
   - **Model lanes** (build/model-lane-a.log, model-lane-c.log; claims model-cases and model-lane-c): when they end, release the claims,
     send both lists of 36 side by side, and remove build/wt-model-old.
