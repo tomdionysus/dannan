@@ -42,6 +42,13 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **2026-12-29 23:21Z, the maintainer, on fix 6 (rule 7): replica repair, on by default.** Each node compares each slot it serves
+  with a peer replica (names, versions and a value digest); a difference seen two rounds running is repaired by an identity
+  command for those names from that node, merged with the space's merge function, so the merged state is written to every
+  replica. `ServeOptions` gains `merge` (the space's Reduce; empty keeps the base value as today) and `repair` (an interval, on by
+  default; zero is off). Speculative work, slot by slot. Reason: a node's own command reads its own store, and 77fcc7ba's quiet
+  command from each node converged every seed; the default Reduce in today's repair reads would drop a merge write; on by default
+  so rule 7 holds without the host's help. Chosen over opt-in (as 0.13.0's notice repair) and over a Merkle trie with bulk.
 - **Two rulings of the maintainer on fix 4, 2026-12-29 23:04Z** (one interactive round):
   - **Audit B4: mend the roots without a red test, saying why.** `tools/dannan_node.cpp` and `tools/dannan_bench.cpp` end the
     io threads before a node goes out of scope, and `run_node_program` stops a started node in its unwind, as node.h's lifecycle

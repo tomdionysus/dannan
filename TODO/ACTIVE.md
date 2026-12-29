@@ -90,8 +90,9 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z) are in DECISIONS.md.
   `Simulation.EveryCommandSeesTheMergeWritesAcknowledgedBeforeIt` judges after one quiet command again, marked WAITS FOR THE
   REPAIR JOB. Red not yet run (next Pi build). Design found: existing anti-entropy (0.13.0) repairs notices, not replicas;
   repair reads use the default `Reduce{}`, which would drop a merge write; 77fcc7ba's evidence is that a merging identity command
-  from the node holding the divergence converges every seed. The design question is with the maintainer.
-- **Queued:** `claim-board wait --any --cores 2 --name fix4-suite` for fix 4's batched build (no host had 2 free at 23:12Z).
+  from the node holding the divergence converges every seed. Ruled: replica repair on by default (DECISIONS.md).
+- **Running:** fix 4's batch on corvus-saturn (claim `fix4-suite`, `build/fix4-batch.sh`, log `build/fix4-batch.log`): the
+  whole suite, B8 red with the mend undone, then fix 6's red on the same tree.
 - **Hosted run** for 182c4ec8 (52629301390): the watches stopped on GitHub's API rate limit at 23:06Z; its result is still to read.
 - **The CLAUDE.md draft** is in `build/claude-md-draft.md` for the maintainer.
 - **develop** is level with GitHub (worktree `build/wt-develop`); the last code head is still f1d902ae. main is 80c2d952
@@ -102,7 +103,7 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z) are in DECISIONS.md.
 1. Fix 3: read the suite's counts, release the claim; if green, commit cleanly, push `feature/wait-cancel-cause`, send red, green
    and TSan with the two open points to the coordinating session, clang check on a Pi, land on develop.
 2. Fix 4: the batched proof, clang check, land.
-3. Fix 6: the red on a Pi, the maintainer's design answer, the repair job test first, land with the undo.
+3. Fix 6: the red on a Pi, then the repair job test first (`ServeOptions::merge` and `repair`), land with the undo.
 4. Then the order to 0.16.0 from the small tasks.
 
 **Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):
