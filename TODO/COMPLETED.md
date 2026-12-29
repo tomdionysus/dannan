@@ -17,7 +17,7 @@ scheduler's and assembler's tests under ASan 342 of 342.
 2f437225, one squash of feature/ledger-refusal. A loader or speculative request above its class's budget ends at once with `never_fits`, where it waited to its deadline or for ever; so does a waiter that a raised
 floor leaves no room for. `MemoryRefusal` through a last optional parameter; `never_fit_refusals`, `deadline_waits`, `stopped_waits`, `cancelled_waits` counted apart; `ClassWaits::Outcome::gave_up` is gone.
 `try_acquire()` and `Budget::reserve()` have idle memory shed first for loader and speculative work; callers that hold a lock use `try_acquire_under_lock()`, so that no callback of a program's runs there.
-Seen red on the old code: 7 of 74; every break round red as meant. Gates on 4e534942, the same outside TODO: whole suite 3878 of 3878, build 0, docs 0, clang 0, check 0, tidy 0.
+Seen red on the old code: 7 of 74; every break round red as meant. Gates on 4e534942, the same outside TODO: whole suite 3878 of 3878, build 0, docs 0, clang 0, check 0, tidy 0. Hosted run 52472950183: 16 of 16 jobs.
 
 ## Step 3: the fence on the cluster's list (2026-12-29)
 

@@ -45,7 +45,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is a83ecb30** (a request's arrival time given to its handler; its hosted run is followed to its end). Before it 2f437225 (the memory ledger's refusals; the fence, a91c331e, before it); hosted run 52472901777 (the fence) is green, and the coordinating session told; 52472950183 (the ledger) is followed to its end, and until it is green the pin stays 761c66b4. 761c66b4 (wire version 5) is green, 16 of 16 jobs.
+- **develop's code head is a83ecb30** (a request's arrival time given to its handler); its hosted run 52487833453 is followed to its end. Before it 2f437225 (the memory ledger), green, 16 of 16 jobs (52472950183): the coordinating session was told that it may be pinned, and sends the hosts the id.
   The coordinating session was told on 2026-12-29 that Dagda and Nightcap may pin 761c66b4, not 4337915c; it sends them the id. Dagda asked and was told that 761c66b4 carries the owed pass's mend (799ea38f).
 - **RELAY LIST for the hosts at 0.16.0 (given to the coordinating session with the release):** `Ports::boot_time`, a new last member with no default, and
   `cluster::Reason::settings_unfit` (the fence); the list's heartbeat of 2.5 s at the defaults; wire version 5; `sched::MemoryRefusal`, the new counters, `cancelled_waits` counting
