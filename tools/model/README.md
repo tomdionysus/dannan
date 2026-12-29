@@ -65,6 +65,7 @@ the rule's wording. The rule below is the mended one, and what stood before it i
 | A member told that an offer is decided takes a later copy of it as decided | `known_offer_taken_unmarked` |
 | A told removal brings its offer's other keys only as the giver holds them now | `tell_ignores_floor` |
 | What a member takes at a key where it held nothing leaves it promised there at no less than its floor | `taken_below_floor_unbound` |
+| A removal's record held below the member's floor came late and is nothing: the floor binds there as at a key where nothing is held | `late_record_lifts_floor` |
 
 ## The mutations
 
@@ -87,8 +88,9 @@ marks none, every step is allowed and nothing breaks.
 | `drop_counts_lower_ballot_copy` | 5 members, 4 rounds; with three members it does no harm | `several_keys_model_members5 --cases` |
 | `opening_misses_records` | 5 members, 2 rounds; with three members a deciding half holds no such three | `several_keys_model_members5 --cases` |
 | `taken_below_floor_unbound` | 3 members, 3 rounds | `several_keys_model --cases` |
+| `late_record_lifts_floor` | 3 members, 3 rounds | `several_keys_model --cases` |
 
-`--all-mutations` names these five as shown by their cases and does not sweep them.
+`--all-mutations` names these six as shown by their cases and does not sweep them.
 
 ### Mutations run over one assignment
 

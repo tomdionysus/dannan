@@ -277,6 +277,7 @@ enum class Mutation {
   kDropWhileOpening,
   // Stage B, three rounds.
   kTakenBelowFloorUnbound,
+  kLateRecordLiftsFloor,
 };
 
 struct MutationInfo {
@@ -297,7 +298,7 @@ struct MutationInfo {
   bool needs_carried = false;  // found where the store of the seat that ended may be counted by the opening
 };
 
-constexpr std::array<MutationInfo, 32> kMutations{{
+constexpr std::array<MutationInfo, 33> kMutations{{
     {Mutation::kNoPutBack, "no_put_back", 'A', false, false},
     {Mutation::kSettleByCount, "settle_by_count", 'A', false, false},
     {Mutation::kBeneathIsOldOffer, "beneath_is_old_offer", 'A', false, false},
@@ -331,6 +332,7 @@ constexpr std::array<MutationInfo, 32> kMutations{{
      Mutation::kRestoredSeatFromCopy},
     {Mutation::kDropWhileOpening, "drop_while_opening", 'B', false, false, true, true, "wA,xA", Mutation::kNone, Mutation::kNone, true},
     {Mutation::kTakenBelowFloorUnbound, "taken_below_floor_unbound", 'B', false, false},
+    {Mutation::kLateRecordLiftsFloor, "late_record_lifts_floor", 'B', false, false},
 }};
 
 std::string_view mutation_name(Mutation mutation) {
@@ -543,6 +545,15 @@ class Model {
   bool removal_at(int v, int k) const { return access_of(v, k) == kAccessRemove; }
   // "Nothing held" is one kind: nothing at the key, or a removal's record there.
   bool nothing_kind(int v, int k) const { return v == 0 || removal_at(v, k); }
+
+  // Whether the floor binds a member at a key: it holds nothing there, or a removal's record below its floor, which came
+  // late and is nothing too.
+  // MUTATION late_record_lifts_floor: any record is something held, and the floor binds no more.
+  bool bound_by_floor(const MemberState& me, int k) const {
+    const Held held = me.key[k].cur;
+    if (held.val() == 0) return true;
+    return removal_at(held.val(), k) && held.whole() && held.ballot() < me.floor && !mutated(Mutation::kLateRecordLiftsFloor);
+  }
 
   // A member that holds nothing at a key stands, there, at the floor of the set.
   int effective_promise(const MemberState& me, int k) const {
@@ -931,7 +942,7 @@ class Model {
       if (r < effective_promise(me, k)) return;
       // A second copy of an accept taken before the record was dropped is refused whole, like any below the floor.
       // MUTATION accept_at_floor_again: an accept at exactly the floor is always taken.
-      if (me.key[k].cur.val() == 0 && r == me.floor && me.floor_open == 0 && !mutated(Mutation::kAcceptAtFloorAgain)) return;
+      if (bound_by_floor(me, k) && r == me.floor && me.floor_open == 0 && !mutated(Mutation::kAcceptAtFloorAgain)) return;
     }
     // MUTATION accept_naming_without_whole: a value is accepted though an offer it names is not whole here.
     if (!mutated(Mutation::kAcceptNamingWithoutWhole) && (payload_names(s, d, rnd, r) & ~Mask{me.known}) != 0) return;
@@ -1000,7 +1011,7 @@ class Model {
     // MUTATION learning_refused_at_floor: a learning at the open floor is refused key by key, and counts as brought.
     const bool by_key = mutated(Mutation::kLearningRefusedAtFloor);
     for (int k = 0; k < kKeys && !by_key && !told; ++k) {
-      if (!has(_stored[v], k) || me.key[k].cur.val() != 0 || removal_at(v, k)) continue;
+      if (!has(_stored[v], k) || !bound_by_floor(me, k) || removal_at(v, k)) continue;
       if (ballot < me.floor || (ballot == me.floor && me.floor_open == 0)) return;
     }
     for (int k = 0; k < kKeys; ++k) {
@@ -1015,7 +1026,7 @@ class Model {
       }
       // MUTATION learn_lands_whatever_ballot: a learning lands over a value with a higher ballot.
       if (held.ballot() >= ballot && !mutated(Mutation::kLearnLandsWhateverBallot)) continue;
-      if (by_key && !told && held.val() == 0 && ballot <= me.floor && !removal_at(v, k)) continue;
+      if (by_key && !told && bound_by_floor(me, k) && ballot <= me.floor && !removal_at(v, k)) continue;
       if (_offer[held.val()] && !held.whole() && !has(d.anc[v], held.val())) put_back_others(me, m, held.val(), _stored[v], action);
       slot.cur = Held::of(v, ballot, true);
       slot.ben = Held{};
@@ -1124,7 +1135,7 @@ class Model {
       // MUTATION tell_ignores_floor: the offer is brought whole, whatever the floor and whatever the giver holds.
       Mask leave = 0;
       for (int j = 0; j < kKeys && !mutated(Mutation::kTellIgnoresFloor); ++j) {
-        if (!has(_stored[v], j) || removal_at(v, j) || taker.key[j].cur.val() != 0 || record.ballot() > taker.floor) continue;
+        if (!has(_stored[v], j) || removal_at(v, j) || !bound_by_floor(taker, j) || record.ballot() > taker.floor) continue;
         const int given = s.members[a].key[j].cur.val();
         if (given == v) continue;
         if (given != 0) return;
@@ -2196,6 +2207,14 @@ std::vector<Case> cases() {
        {promises(1, {0, 1}), decides(1, {0, 1}, kOutcomeOwn), accepts(1, {0, 2}), learns(1, 1, {0}), promises(2, {0, 2}), decides(2, {0, 2}, kOutcomeOwn),
         accepts(2, {0}), promises(3, {1, 2}), decides(3, {1, 2}, kOutcomeReoffer), accepts(3, {0}), tells(0, {2}, kA), tells(0, {1}, kA), drops({1}, kA),
         learns(1, 1, {1}), refused(accepts(2, {1}))}},
+      // A late record below the floor, and after it a late copy of the value removed since.
+      {Mutation::kLateRecordLiftsFloor,
+       3,
+       3,
+       "xA+wB,wA,xA+wB",
+       {promises(1, {0, 1}), decides(1, {0, 1}, kOutcomeOwn), accepts(1, {0, 2}), learns(1, 1, {0, 1, 2}), promises(2, {0, 2}), decides(2, {0, 2}, kOutcomeOwn),
+        accepts(2, {0, 1}), promises(3, {0, 1}), decides(3, {0, 1}, kOutcomeOwn), accepts(3, {0, 1}), learns(3, 3, {0, 1}), tells(0, {2}, kA),
+        tells(1, {0}, kA), drops({0}, kA), learns(1, 1, {0}), refused(learns(2, 2, {0}))}},
   };
 }
 
