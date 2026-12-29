@@ -56,8 +56,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      OWED before full acceptance: `--all-mutations` on the new checker, and on the same tree with the pre-047ae7e7 quick test alone (a
      scratch copy), the two found-lists side by side; every NOT FOUND sent at once, each a gap until a run closes it. Both ran out of time
      whole (old: parts 1 to 32 of 36 done; new: 1 to 15), so the rest run one mutation a part (`--part i/36`): new 16, 32, then 17 to 31
-     and 33 to 36; old 33 to 36 (build/model-lane-*.log). So far both find the same, and both say NOT FOUND to rule_a_without_names (it
-     has a case) and the old one to seen_outlives_incarnation. The old checker breaks no_one_order on its case (run44, the case of order), as meant.
+     and 33 to 36; old 33 to 36 (build/model-lane-*.log). So far both find the same (new 32: taken_below_floor_unbound broken, 3 given up, as
+     the old), and both say NOT FOUND to rule_a_without_names (it has a case) and to seen_outlives_incarnation (new part 30, 4275968
+     states, 0 given up). The old checker breaks no_one_order on its case (run44, the case of order), as meant.
      The coordinating session's rulings that rested on "the model holds" are void until then. The 4.7 rule stays unproved while three-round
      parts end given up.
   2. 6d06b61b: the even-set quorum change said plainly here and in the CHANGELOG; the loosened asserts in node_test and reach_paths_test exact again
@@ -74,9 +75,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      after() past that is refused. Open point for the coordinating session: a task already running at stop is not waited for on this
      path (the schedule path runs it under the gate). Re-entry and lock order are stated in time_wait.h and time_source.h (its checks 1
      and 2). The book of waits is held by pointer, so the gate stays standard layout (the first build failed its static_assert).
-     NEXT: build, node test green, break each mend for its red, TSan on the final tree, whole suite, clang; then send red, green
-     and TSan together. The contract narrows to "Ports outlive the node" only once (ii) is green; the test's clock is made before the
-     io, the owner's order, which dc549b32's fixture orders keep, and they stay.
+     **State 2026-12-29 20:00Z.** On the tree before the last change: green 16 of 16 (TimeWait.*, both AStoppedNode tests); reds from
+     real breaks (build/fix3-breaks.log): without `_looking`, the cancel and expire tests (contract_time_wait_test.cpp:366, 374); without
+     end_waits() at stop, both node tests (node_test.cpp:1596, 1619); with book_wait ignoring `ended`, AStoppedNodeBeginsNoWaitOnItsClock
+     alone (1619). The clock is made before the io, as the owner's order has it, and the tests say the break fails with that order. Whole
+     suite 3918 of 3918 (before the second node test). Clang then failed the gate's static_assert (node.cpp:201): a std::unique_ptr member
+     is not standard layout there, so the book is now a plain pointer the gate owns and deletes, copying deleted. This invalidates the runs
+     above for the final tree. CHANGELOG and upgrading.md say the Node::after mend. Uncovered: a stop between book_wait and keep_wait.
+     NEXT, on the final tree: clang (queued, `bash clang-develop.sh <host> <ip> fix3-clang <until> wt-fix3`); TSan TimeWait.*:Node.*
+     (running, build/fix3-tsan.log); fix3-break.sh (green and three breaks); the whole suite; then commit over the WIP, push the branch,
+     send red, green and TSan with checks 1 to 3.
   4. The B list of part 1; the `Answer::hold()` contract in scheduler.h states on which threads shed callbacks run, with a test.
   5. Correct every overstated record (C1, C3, C6 to C9) here and in COMPLETED.md; report the unreported hosted reds.
      **DONE in the record, 2026-12-29:** each claim checked against its log first, then corrected in its own COMPLETED.md entry (C1, C3,
@@ -94,6 +102,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
          only); an E-list item until a run closes it. Proposed: a test that the full and the reduced key reach the same set of (states,
          phases, records) for 1 to 3 members, red with a key that drops a current-phase ask, the three-part argument in its comment.
          Accepted as proposed (2026-12-29): a small task after fix 3; on the E-list until it runs. (a) closed as encoding only.
+  **The maintainer's order, relayed 19:14Z: "Direct the Dannan and Dagda work to complete. It's important that Ilmarinen becomes a
+  useful system once again."** Ilmarinen builds on Dannan 0.16.0, so 0.16.0 is the goal, in this order: (1) fix 3; (2) fix 4, B3 to B13
+  and the hold() thread contract with a test; (3) fix 6, undo 77fcc7ba so the divergence fails openly, then anti-entropy into 0.16.0, test
+  first; (4) the small tasks: 5a, 5b, the two model lists of 36 side by side, rule_a_without_names and seen_outlives_incarnation closed by a
+  run or named open; (5) what Ilmarinen waits on: SimNetwork::hold by message type (its repack test 4), the coordinating session's waits
+  table, and ask Ilmarinen; (6) the rest of the plan, then the re-gate on the final tree (suite, ASan+UBSan and TSan whole, the model's CI
+  step, mutations, hosted CI green), real numbers from logs; then report for the tag question. Each item sent for review as it lands,
+  going on without waiting unless a ruling is needed. Dannan is second in the cluster queue after Forest Quest.
   Each fix: at its cause, tests from the specification, red shown before green from real output, sent to the coordinating session as it lands.
   **No 0.16.0 landing counts as proved until it is re-gated.** Tags, live installs and force pushes need the maintainer's yes.
   The rulings (a) to (d) on placement, spread, store floors and moving sets wait until these fixes are done.
@@ -1793,6 +1809,13 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-29 19:14Z, the maintainer, relayed: "Direct the Dannan and Dagda work to complete. It's important that Ilmarinen becomes a useful
+  system once again."** 0.16.0 is finished in the coordinating session's six-item order ("Resume here"), each item sent for review as it lands.
+  Reason: Ilmarinen builds on Dannan 0.16.0 and waits on it. No tag, version change or install without the maintainer's yes.
+- **2026-12-29, the coordinating session, on 281f2153's order-search key:** the encoding change closes as encoding only; the merge of worlds
+  differing only in asks of a left phase stays on the E-list until a test shows the full and the reduced key reach the same set (5b).
+  Reason: evidence over argument.
 
 - **2026-12-29, the maintainer, after the audit of the Opus 5.6 window: "Resume, fixes first".** The audit's own findings are fixed before any new
   work, in the coordinating session's order ("Resume here"). Reason: work done in that window is not trusted until each finding is fixed and re-gated.
