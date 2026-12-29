@@ -46,6 +46,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   1. The 4.7 model: read run38's trace against the rule and against 047ae7e7's order search; unless a run proves the checker wrong, restore
      `no_one_order` as before 047ae7e7. No three-round claim counts while parts end given up. seen_outlives_incarnation counts as a failure until a
      run shows its clause redundant; the mutations moved to cases run in sweeps as well.
+     **IN WORK, feature/several-keys-model 9fac8182 (not yet sent for review).** A run showed the checker wrong: in run38 v3 took v2 at A, a
+     key v2 only read, and the order v1, v2, v3 fits when walked by hand. Kept as a case of order: red at the tip (BROKEN no_one_order, step 23
+     of 23), green with the fix. The quick test is gone and the order search runs in every state, which is stricter than before 047ae7e7. The
+     gate now sweeps the seven case mutations and counts seen_outlives_incarnation as not found, so `--all-mutations` and the CI model step
+     fail openly. Green so far: --cases 4 of 4, stage a 2 rounds 18525 states, 3 rounds 4928572 states. Owed: run38's assignment to its end;
+     `--all-mutations` on the fixed checker (red expected, each NOT FOUND to be listed); compile of the final tree; then review by the
+     coordinating session. The 4.7 rule stays unproved while three-round parts end given up.
   2. 6d06b61b: the even-set quorum change said plainly here and in the CHANGELOG; the loosened asserts in node_test and reach_paths_test exact again
      where the spec allows; `incarnation = 1` and `leaving.free` built or refused by name; the list-chain machinery off until the list is read.
   3. dc549b32: cancel() fixed at its cause (the widened port-lifetime contract is not the fix).
