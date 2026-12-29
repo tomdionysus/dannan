@@ -52,7 +52,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   `cluster::Reason::settings_unfit` (the fence); the list's heartbeat of 2.5 s at the defaults; wire version 5; `sched::MemoryRefusal`, the new counters, `cancelled_waits` counting
   cancelled waits only, `Outcome::gave_up` split, `try_acquire()` and `reserve()` shedding on the caller's thread, `try_acquire_under_lock()`, and `Budget`'s changed overrides (the ledger's
   piece); `Agreement::owed_slots()`; `Membership::observe()`'s third parameter and `Established::began`; how long the ports must live; `Agreement::Call` returning a `contract::Cancel`,
-  `silence` zero meaning none; `NodeConfig::systems`, what a node runs, to be declared by the host (docs/guide/founding.md); `Answer::arrived()`, read through `bind_deferred`, which narrows an overrun and does not close it; with two nodes, a decided write may be on
+  `silence` zero meaning none; `NodeConfig::systems`, what a node runs, to be declared by the host (docs/guide/founding.md); `Agreement::serve()` refusing by name a store that does not keep the floors, with the four adverts and their name functions gone; a member's failure domain in the list and `SpaceSettings::spread`'s two values; `Answer::arrived()`, read through `bind_deferred`, which narrows an overrun and does not close it; with two nodes, a decided write may be on
   one disk (docs/upgrading.md); and, for a host pinned to a develop commit before the registers' genesis mend: restart every node once after founding a running cluster.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
@@ -84,7 +84,7 @@ everything below.
    session: the failure domains and the spread ((a) and (b) below), and (2) `all_publish` goes, on a branch of its own, `feature/acceptor-judges` (worktree
    build/wt-judges, nothing written yet), as it needs no placement. Read on 2026-12-29: where stores
    may differ in keeping the floors, every change, transfer and finished transfer must count who told a floor, and a finished transfer has no answer that is both
-   sound and always ends. Asked of the coordinating session (an API change inside the minor): `serve()` refuses by name a store whose `keeps_stamp_floor()` says
+   sound and always ends. RULED as asked (Decisions, (c)), now in work: `serve()` refuses by name a store whose `keeps_stamp_floor()` says
    no, so no such set exists; then `raise_stamps` always asks, `told_of_floor`, `stamps_served`, `guards_served`, `prefixes_served`, `summaries_served`,
    `all_publish` and their four adverts go, and the notice advert stays. Stores outside Dannan: Dagda's durable store (agreed to keep both) and Mimir's wrapper of
    another store (`mimir/cluster/space.cpp`), which names neither floor and so inherits "no" without a word. Tests to be rewritten to the new requirement, none
@@ -93,7 +93,7 @@ everything below.
    coordinating session, with the first part of step 8 to be built meanwhile).** Found (2026-12-29): Dannan itself places and moves only its own roster space
    (`RosterKeeper::place`, by `Agreement::transfer`); every other set is named and moved by the host. Read: design 4.7's opening and 4.11,
      placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h.
-     **TWO GAPS FOUND IN THE DESIGN, put to the coordinating session on 2026-12-29 with the recommendation; its answer is awaited, and all but the domains and the spread has landed:**
+     **TWO GAPS FOUND IN THE DESIGN, RULED on 2026-12-29 as recommended (Decisions, (a) and (b)); next on `feature/list-domains`:**
      (a) no record of the list carries a member's failure domain (`founded`, `joined` and `system` have none; it is only in the gossiped node record,
      which `place` may not read), though placement by domains, on by default, is a ruling (Decisions, 2026-12-24). Recommended: a
      field of the member, given at its founding or join and changed by an operator's act, that placement reads, so a change of it moves the placement version.
@@ -1717,13 +1717,20 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-29, the coordinating session's four rulings (its own, inside 0.16.0):** (a) a member's failure domain is a field of its record in the list, given at
+  founding or join, changed only by an operator's act recorded in the chain; placement reads it; a test shows that changing it moves copies, and the guide says so.
+  (b) `SpaceSettings::spread`: empty means over failure domains, the default; the one other value has a fixed name in the header; an unknown name is refused by name.
+  (c) `Agreement::serve()` refuses by name a store that does not keep the floors; the four adverts (guards, summaries, stamps, prefix) and their name functions go; on
+  the relay list and in docs/upgrading.md. Dagda is told to check its store, Mimir is to be told of its wrapper. (d) moving sets goes to step 5; step 8's first part
+  (the clock, on steps 1 and 2) is built meanwhile; Dagda is told that any part of its needing sets to move waits for our step 5. Reason: each closes a gap found
+  while building step 4, and none changes a released interface.
 - **2026-12-29, 4.7: past a removal is judged by the ballot of the teller's own copy, and what was seen is of one ballot (design wording owed once the model passes):** a removal
   carried on is decided again under a higher ballot, and a value sent between the two may stand at one member, never decided, above the first ballot only. The first decision's ballot is
   not known to a member anyway, only its own copy's.
 - **2026-12-29, a part does not repeat a check that its collaborator already makes where no test can reach the second one:** the declaring part no longer looks at whether the
   node's seat is its own disk's; `ChainMember::can_count()` answers `not_a_member` and nothing begins. Reason: the repeated look could be broken with every test green, and
   breaking the member's rule turns `ANodeWhoseSeatIsAnotherDisksDeclaresNothing` red.
-- **2026-12-29, sets are moved by placement in step 5, not in step 4 (recommended; the coordinating session is asked, as it moves work between steps):** step 4 ends with the
+- **2026-12-29, sets are moved by placement in step 5, not in step 4 (ACCEPTED by the coordinating session, (d) above):** step 4 ends with the
   function, what the list says of each member's systems, and the end of `all_publish`. Reasons: a set placed at a version of the list is a formation, which is step 5's; a host's
   space has no replica count or spread in the list until it has a birth entry, which is step 6's, and until step 7 the first contract's calls, which name a set, go on working;
   the one set Dannan picks itself is the old roster's, which the chain replaces, so moving it by `Agreement::transfer` would be written to be thrown away.
