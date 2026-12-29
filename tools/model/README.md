@@ -26,6 +26,8 @@ than once. A run covers every assignment of the stage's intents to the rounds.
   seat again only as the rule for such a member allows.
 - `--opening-in-steps`: with `--restored`: the decision that ends the seat, the opener's reading of each other member
   and the opening are steps of their own, so that rounds, tellings and drops may fall between them.
+- `--late-start`: with `--restored`: the restored member's new seat starts in a step after the opening, however far the
+  others have gone since; until then it answers nothing. Not to be given with `--explicit-close`.
 
 ## What is checked
 
@@ -93,10 +95,11 @@ together and must break, and the second changed alone over that assignment must 
 
 ### Not found
 
-`seen_outlives_incarnation` is found by neither a sweep nor a case, and `--all-mutations` reports it so and fails. The
-opening gives every seat its start in one step here, the restored member's too, so that member does hold the record it
-is counted as holding. Showing the fault needs a seat that takes its start in a step of its own. The clause stays in
-the rule.
+`seen_outlives_incarnation` is found by neither a sweep nor a case, and `--all-mutations` reports it so and fails.
+Worked through by hand, no schedule brings a removed value back while a new seat starts from what its opening stood
+at: where the key was removed, that start is the removal itself. The other clause, whose mutation
+`restored_seat_from_copy` is found broken, guards the same fault. `--late-start` tests this with the seat starting
+after the others may have dropped the record. The clause stays in the rule.
 
 ## What is not modelled
 

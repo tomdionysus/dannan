@@ -201,8 +201,10 @@ struct RoundState {
 
 struct State {
   std::uint8_t collected = 0;  // offers that have left the names
-  std::uint8_t closed = 0;     // only with --explicit-close
-  std::uint8_t lost = 0;       // only with --explicit-close
+  // With --explicit-close and --opening-in-steps, the members that take nothing more. With --late-start, after the
+  // opening: the restored member, until its seat has started.
+  std::uint8_t closed = 0;
+  std::uint8_t lost = 0;  // only with --explicit-close
   // Only with --restored: the highest ballot of the formation that a restored member ended (0: none was), and the
   // value the opening after it stood at, at each key.
   std::uint8_t sealed = 0;
@@ -349,7 +351,8 @@ enum class ActionKind : std::uint8_t {
   kBackup,
   kEndSeat,
   kReadSeat,
-  kReseat
+  kReseat,
+  kStartSeat
 };
 
 // What a Decide came to.
@@ -431,6 +434,7 @@ struct Rule {
   bool restored = false;              // Reseat(m), once: m was put back from a copy, and an opening gives it a new seat
   bool opening_steps = false;         // with restored: the decision, the reading of each member and the opening are steps
   Mutation second = Mutation::kNone;  // changed together with the first
+  bool late_start = false;            // with restored: the restored member's seat starts in a step after the opening
 };
 
 // The rule: the actions a state allows and the checks a state must pass. It holds no state of its own.
@@ -501,6 +505,7 @@ class Model {
     if (exchange_only) return;
     if (_rule.restored) {
       for (int m = 0; m < kMembers; ++m) {
+        if (seat_waits(s, m)) start_seat(s, m, out);
         if (_rule.opening_steps ? s.ended == m + 1 && Mask{s.closed} == kAllMembers : has(live, m)) reseat(s, d, m, out);
       }
     }
@@ -1236,6 +1241,10 @@ class Model {
         slot.ben = Held{};
       }
     }
+    if (_rule.late_start && !from_copy) {
+      for (MemberKey& slot : next.members[m].key) slot = MemberKey{};
+      add_bit(next.closed, m);
+    }
     // MUTATION restored_seat_from_copy: the restored member answers with what its old store held.
     if (from_copy) next.members[m] = s.copy;
     next.copy_of = 0;
@@ -1247,6 +1256,20 @@ class Model {
       } else if (count_bits(rnd.accepted_by) < kDecidingHalf) {
         rnd.accepted_by = 0;
       }
+    }
+    out.push_back(step);
+  }
+
+  // Whether the opening is done and m, the restored member, has not yet had its start: it answers nothing.
+  bool seat_waits(const State& s, int m) const { return _rule.late_start && s.sealed != 0 && s.ended == 0 && has(s.closed, m); }
+
+  // StartSeat(m): the restored member takes what its opening stood at, however far the others have gone since.
+  void start_seat(const State& s, int m, std::vector<Step>& out) const {
+    Step step = step_from(s, ActionKind::kStartSeat, 0, m);
+    clear_bit(step.next.closed, m);
+    for (int k = 0; k < kKeys; ++k) {
+      const int v = s.level[k];
+      step.next.members[m].key[k].cur = v == 0 ? kNothing : Held::of(v, s.sealed, true);
     }
     out.push_back(step);
   }
@@ -1358,6 +1381,9 @@ class Model {
         break;
       case ActionKind::kReseat:
         text = m + " was put back from a copy: an opening over the others gives every seat its start";
+        break;
+      case ActionKind::kStartSeat:
+        text = m + "'s new seat starts from what the opening stood at";
         break;
     }
     if (a.put_back != 0) text += " (an offer is put back)";
@@ -1593,7 +1619,9 @@ class Model {
       const bool all_left = s.lost != 0 && answered == (kAllMembers & ~Mask{s.lost});
       return answered != 0 && (half || all_left) ? check_opening(s, d, answered) : std::nullopt;
     }
+    const Mask waiting = _rule.late_start && s.sealed != 0 ? Mask{s.closed} : Mask{0};
     for (Mask answered = 1; answered <= kAllMembers; ++answered) {
+      if ((answered & waiting) != 0) continue;
       if (auto bad = check_opening(s, d, answered)) return bad;
     }
     return std::nullopt;
@@ -1849,6 +1877,7 @@ struct Options {
   bool restarts = false;
   bool restored = false;
   bool opening_steps = false;
+  bool late_start = false;
   bool list = false;
   bool cases = false;
   bool help = false;
@@ -1868,6 +1897,7 @@ constexpr std::string_view kUsage =
     "  --restarts           members restart and forget which members hold a record\n"
     "  --restored           one member is put back from an older copy, once, and given a new seat\n"
     "  --opening-in-steps   with --restored: other steps may fall between the decision and the opening\n"
+    "  --late-start         with --restored: the restored member's seat starts in a step after the opening\n"
     "  --explicit-close     closing and losing a member are steps of their own\n"
     "  --part I/N           the I-th of N parts of the assignments, to run side by side\n"
     "  --max-states N       give an assignment up past this many states (20000000)\n"
@@ -1911,6 +1941,9 @@ bool read_options(const std::vector<std::string_view>& args, Options& options) {
     } else if (name == "--opening-in-steps") {
       options.restored = true;
       options.opening_steps = true;
+    } else if (name == "--late-start") {
+      options.restored = true;
+      options.late_start = true;
     } else if (name == "--explicit-close") {
       options.explicit_close = true;
     } else if (name == "--list") {
@@ -1949,7 +1982,8 @@ bool read_options(const std::vector<std::string_view>& args, Options& options) {
       }
     }
   }
-  return true;
+  // Both use the members' closing, each in its own way.
+  return !(options.late_start && options.explicit_close);
 }
 
 std::uint8_t keys_swapped(std::uint8_t code) { return intent_code(static_cast<Access>(access_at(code, 1)), static_cast<Access>(access_at(code, 0))); }
@@ -2007,7 +2041,7 @@ Sweep sweep(const Options& options, char stage, Mutation mutation, bool restarts
   Sweep total;
   for (std::size_t i = 0; i < all.size(); ++i) {
     if (static_cast<int>(i % static_cast<std::size_t>(options.parts)) != options.part - 1) continue;
-    const Rule rule{all[i], options.rounds, mutation, options.explicit_close, restarts, restored, opening_steps, second};
+    const Rule rule{all[i], options.rounds, mutation, options.explicit_close, restarts, restored, opening_steps, second, options.late_start};
     const Result result = Explorer(rule, options.most).run();
     ++total.runs;
     total.states += result.states;
