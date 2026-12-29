@@ -35,7 +35,7 @@
 // Every primitive is the credentials' Suite's (TODO/2026-12-06-crypto-ports.md,
 // "The wire: handshake v3"); nothing here names an algorithm.
 //
-// The handshake (its labels are the third form's, unchanged at wire 4).
+// The handshake (its labels are the third form's, unchanged at wire 5).
 // The client's hello says the wire versions it speaks, its frame limit, the
 // lane, its node id, a fresh nonce, the Suite's key exchange (its id and an
 // ephemeral public key), why it connects (with the path token of a punched or
@@ -70,11 +70,13 @@
 namespace dannan::net {
 
 /// The oldest wire version this build speaks. A node speaks a range, and the server picks the
-/// highest version both ends share. 4 alone since 0.16.0: message types are 64 bits, and no table
-/// translates between those and wire 3's 16, so a cluster restarts onto it together.
-inline constexpr uint16_t min_wire_version = 4;
+/// highest version both ends share. 5 alone in 0.16.0: message types are 64 bits, and no table
+/// translates between those and wire 3's 16; and wire 4, never released, was spoken by nodes that
+/// decide for a set of even size by another rule. A change in what decides raises the version, as a
+/// change of the bytes does: two nodes that count by different rules must refuse each other.
+inline constexpr uint16_t min_wire_version = 5;
 /// The newest wire version this build speaks.
-inline constexpr uint16_t max_wire_version = 4;
+inline constexpr uint16_t max_wire_version = 5;
 /// What a told total takes of a first fragment's payload.
 inline constexpr size_t told_total_size = 8;
 inline constexpr size_t min_frame_size = 4 * 1024;
@@ -96,7 +98,7 @@ struct DANNAN_API WireVersions {
   uint16_t min = min_wire_version;
   uint16_t max = max_wire_version;
 };
-// "4..4", for a log or a refusal.
+// "5..5", for a log or a refusal.
 DANNAN_API std::string to_string(const WireVersions&);
 
 // Why a connection was opened: an ordinary dial to a listening port, or

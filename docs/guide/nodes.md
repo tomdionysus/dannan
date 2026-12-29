@@ -54,7 +54,7 @@ its own: `X25519MLKEM768/X25519:P-256`, not `X25519MLKEM768:X25519:P-256`. Withi
 takes whichever group the caller sent a key share for, so a caller able to do the hybrid whose share is
 X25519 would get X25519; after a `/` the classical groups are used only by a caller that cannot do the hybrid.
 
-Both are proofs within wire version 4, the only one 0.16.0 speaks. A node of 0.15 or earlier cannot talk
+Both are proofs within wire version 5, the only one 0.16.0 speaks. A node of 0.15 or earlier cannot talk
 to one of 0.16.0, so every node of a cluster stops and restarts together (docs/upgrading.md).
 
 ## Crypto is the root's choice

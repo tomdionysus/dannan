@@ -6,7 +6,7 @@ that.
 
 ## To 0.16.0 (in progress): for a program built on Dannan
 
-**The whole cluster stops and starts again together.** 0.16.0 speaks wire version 4 alone and 0.15 speaks 3 alone,
+**The whole cluster stops and starts again together.** 0.16.0 speaks wire version 5 alone and 0.15 speaks 3 alone,
 so a node of one and a node of the other cannot talk. Stop every node, upgrade each, then start them. A node keeps
 its id, its state directory and the hosted systems' data.
 
@@ -16,9 +16,9 @@ between the two is refused at the handshake: the lanes each keeps up are tried a
 
 Look for these warnings on the upgraded nodes, each once for a peer until it is mended; every refusal is counted:
 
-- `node <id> at <address> refused: it speaks wire version 3..3, this node 4..4`: that node dialled this one and was
+- `node <id> at <address> refused: it speaks wire version 3..3, this node 5..5`: that node dialled this one and was
   missed out. `Node::traffic().wire_mismatches`.
-- `the node at <address> closed the handshake without saying why; this node speaks wire version 4..4: possibly a node
+- `the node at <address> closed the handshake without saying why; this node speaks wire version 5..5: possibly a node
   before 0.16.0, ...`: this node dialled it. A 0.15 node does not say why it closes, and one of another cluster, or
   stopping, looks the same. `Node::traffic().handshakes_closed`.
 
@@ -292,7 +292,10 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   beside the figure in `RetainedMemoryStats::owner_names` and refuses two names on one number. `MemoryOwner` is a
   `uint64_t`; `hosted_first`, `hosted_owner_base` and the `dagda_owners_*` and `ilmarinen_owners_first` constants are gone.
   A program that implements `Budget` itself (a test double) implements `add_owner`.
-- Wire version 4, and no other (above). The first fragment of a message of more than one tells the message's total,
+- Wire version 5, and no other (above). No release spoke version 4: builds of `develop` did before a replica set of
+  even size could decide with half of it. Such a build and 0.16.0 refuse each other at the handshake, because two
+  nodes that count a set by different rules could each decide a different value: move every node together. A page of a
+  slot's names also tells which have an accept on its way, which version 4 cannot read. The first fragment of a message of more than one tells the message's total,
   so the reader takes one buffer for it at once and copies each fragment in as it arrives, rather than joining the
   whole at the last fragment. The frame header is 32 bytes, for a 64-bit message type.
 - `agree::Notice` gains `resolved_txn` and `resolved_count` ([guide/transactions.md](guide/transactions.md)), and a
