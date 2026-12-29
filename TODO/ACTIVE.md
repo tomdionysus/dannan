@@ -47,7 +47,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **develop's code head is 761c66b4** (wire version 5), green on the hosted run in all 16 jobs, as is each landing before it. No hosted run is outstanding.
   The coordinating session was told on 2026-12-29 that Dagda and Nightcap may pin it, not 4337915c; it sends them the id.
-- **IN PROGRESS, lands after the ledger piece (feature/request-arrival, build/wt-arrival, local, off 4e534942; seven tests red as meant, 6 of 8 run, the two `Answer.*` green (build/arrival-red.log); code, changelog, delivery guide and upgrade notes written; green 8 of 8, and five break rounds each red by its own tests (build/arrival-green.log); suite and docs running (build/arrival-suite.log); LEFT: those, clang, check, tidy and the Sim tests under ASan; asked by Dagda; decided 2026-12-29, see Decisions): a request's arrival time given to its handler.**
+- **IN PROGRESS, lands after the ledger piece (feature/request-arrival, build/wt-arrival, local, off 4e534942; seven tests red as meant, 6 of 8 run, the two `Answer.*` green (build/arrival-red.log); code, changelog, delivery guide and upgrade notes written; green 8 of 8, and five break rounds each red by its own tests (build/arrival-green.log); suite and docs running (build/arrival-suite.log), clang, check and tidy too (arrival-clang.log, arrival-ci.log); LEFT: those, clang, check, tidy and the Sim tests under ASan; asked by Dagda; decided 2026-12-29, see Decisions): a request's arrival time given to its handler.**
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Taken: the
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
   Where it goes, by reading: `Session::read_header()` takes the time; it rides on the `WireFragment`; `MessageAssembler` keeps the FIRST fragment's in its
@@ -120,8 +120,8 @@ everything below.
   STATE, `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written. The first seven tests SEEN RED on the old code (7 of 74); green
   168 of 168, then 163 of 163 of the narrower set with five more; clang 0 before those five; check 0 and tidy 0 with them (06:35Z). Every break
   round red as meant (ledger-breaks.log, ledger-breaks2.log), those that hung now fail in seconds. The fence, wire 5 with it, is merged in
-  (4e534942, local): whole suite 3878 of 3878, build 0, docs 0 (build/ledger-suite.log); clang whole build 0 (ledger-clang3.log); check and tidy running (
-  ledger-ci3.log). LEFT: those green, then one squash after the fence.
+  (4e534942, local): whole suite 3878 of 3878, build 0, docs 0 (build/ledger-suite.log); clang whole build 0 (ledger-clang3.log); check 0 and tidy 0
+  (ledger-ci3.log). LEFT: one squash, after the fence.
   ADDED while writing it, with its reason: `try_acquire_under_lock()`, which has only a buffer pool's idle memory shed. Dannan's sessions and
   its request scheduler ask under their own locks, and a program can put its own shed callback on a node's ledger (`Node::memory()`); one
   that takes a lock whose holder is sending on that session would have stopped both for good. The hazard would have been this piece's own.
