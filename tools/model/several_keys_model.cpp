@@ -151,6 +151,7 @@ struct MemberKey {
   std::uint8_t prom = 0;       // the highest ballot promised at the key
   std::uint8_t seen = 0;       // in memory only: the other members seen to hold the record held here, or to stand past it
   std::uint8_t seen_prom = 0;  // with it: the highest ballot any of them had promised at the key when seen
+  // What was seen is of one ballot, the one the record is held under here: it is forgotten when that ballot rises.
 
   void forget_seen() {
     seen = 0;
@@ -278,6 +279,9 @@ enum class Mutation {
   // Stage B, three rounds.
   kTakenBelowFloorUnbound,
   kLateRecordLiftsFloor,
+  kDropCountsByFirstDecision,
+  kSeenKeptAsBallotRises,
+  kSeenPassedAcrossBallots,
 };
 
 struct MutationInfo {
@@ -298,7 +302,7 @@ struct MutationInfo {
   bool needs_carried = false;  // found where the store of the seat that ended may be counted by the opening
 };
 
-constexpr std::array<MutationInfo, 33> kMutations{{
+constexpr std::array<MutationInfo, 36> kMutations{{
     {Mutation::kNoPutBack, "no_put_back", 'A', false, false},
     {Mutation::kSettleByCount, "settle_by_count", 'A', false, false},
     {Mutation::kBeneathIsOldOffer, "beneath_is_old_offer", 'A', false, false},
@@ -333,6 +337,9 @@ constexpr std::array<MutationInfo, 33> kMutations{{
     {Mutation::kDropWhileOpening, "drop_while_opening", 'B', false, false, true, true, "wA,xA", Mutation::kNone, Mutation::kNone, true},
     {Mutation::kTakenBelowFloorUnbound, "taken_below_floor_unbound", 'B', false, false},
     {Mutation::kLateRecordLiftsFloor, "late_record_lifts_floor", 'B', false, false},
+    {Mutation::kDropCountsByFirstDecision, "drop_counts_by_first_decision", 'B', false, false},
+    {Mutation::kSeenKeptAsBallotRises, "seen_kept_as_ballot_rises", 'B', false, false, false, false, "xA,wA,rA+wB"},
+    {Mutation::kSeenPassedAcrossBallots, "seen_passed_across_ballots", 'B', false, false, false, false, "xA,wA,rA+wB"},
 }};
 
 std::string_view mutation_name(Mutation mutation) {
@@ -809,6 +816,12 @@ class Model {
     slot.prom = u8(std::max<int>(slot.prom, ballot));
   }
 
+  // The others were seen to hold the record, or to stand past it, at the ballot it was held under here until now.
+  void forget_as_ballot_rises(MemberKey& slot) const {
+    // MUTATION seen_kept_as_ballot_rises: what was seen under the lower ballot counts under the higher one.
+    if (!mutated(Mutation::kSeenKeptAsBallotRises)) slot.forget_seen();
+  }
+
   // Promise(r, m): the answer to a round's read, at every key it reads or at none.
   void promise(const State& s, int r, int m, std::vector<Step>& out) const {
     const RoundState& rnd = s.rounds[r - 1];
@@ -968,6 +981,7 @@ class Model {
       if (held.val() == incoming) {
         // The same value again under this ballot: what was kept beneath is kept (safety P3).
         slot.cur = Held::of(incoming, r, held.whole() || marked);
+        if (r > held.ballot()) forget_as_ballot_rises(slot);
         if (slot.cur.whole()) {
           slot.ben = Held{};
         } else if (mutated(Mutation::kReacceptLosesBeneath)) {
@@ -1021,7 +1035,10 @@ class Model {
       if (held.val() == v) {
         slot.cur = Held::of(v, std::max(held.ballot(), ballot), true);
         slot.ben = Held{};
-        if (ballot > held.ballot()) bind_promise(slot, ballot);
+        if (ballot > held.ballot()) {
+          bind_promise(slot, ballot);
+          forget_as_ballot_rises(slot);
+        }
         continue;
       }
       // MUTATION learn_lands_whatever_ballot: a learning lands over a value with a higher ballot.
@@ -1095,19 +1112,23 @@ class Model {
     out.push_back(step);
   }
 
-  // Whether a member holds a decided removal or stands past it at the key: by ballot, never by count.
-  bool counted(const Derived& d, const MemberState& other, int record, int k) const {
+  // Whether a member holds a decided removal or stands past it at the key: by ballot, never by count, and against the
+  // ballot of the copy the asking member holds. A removal carried on is decided again under a higher ballot, and a value
+  // sent between the two may be held at one member, never decided: it stands above the first ballot and not the second.
+  bool counted(const Derived& d, const MemberState& other, Held copy, int k) const {
     const Held held = other.key[k].cur;
-    const int decided_at = first_decided(d, record, k);
+    const int record = copy.val();
+    // MUTATION drop_counts_by_first_decision: the test is against the ballot the removal was first decided at.
+    const int decided_at = mutated(Mutation::kDropCountsByFirstDecision) ? first_decided(d, record, k) : copy.ballot();
     // MUTATION drop_by_floors: a member whose floor covers the removal counts, whatever it holds.
     if (mutated(Mutation::kDropByFloors) && other.floor >= decided_at) return true;
     if (held.val() == record) {
-      // MUTATION drop_counts_lower_ballot_copy: a copy below the ballot the removal was decided at counts.
+      // MUTATION drop_counts_lower_ballot_copy: a copy below the ballot of the asking member's counts.
       const bool high_enough = held.ballot() >= decided_at || mutated(Mutation::kDropCountsLowerBallotCopy);
       return high_enough && (!_offer[record] || held.whole());
     }
     if (held.val() == 0) return held.ballot() > decided_at;
-    // MUTATION drop_while_value_held_below: a value held below the removal's decided ballot counts as past it.
+    // MUTATION drop_while_value_held_below: a value held below the removal's ballot counts as past it.
     const bool above = held.ballot() > decided_at || mutated(Mutation::kDropWhileValueHeldBelow);
     // MUTATION drop_counts_offer_not_whole: a copy of an offer not yet whole counts as standing past.
     const bool settled_copy = !_offer[held.val()] || held.whole() || mutated(Mutation::kDropCountsOfferNotWhole);
@@ -1126,7 +1147,7 @@ class Model {
     step.action.key = u8(k);
     MemberState& taker = step.next.members[b];
     bool took = false;
-    if (!counted(d, taker, v, k)) {
+    if (!counted(d, taker, record, k)) {
       if (taker.key[k].cur.ballot() >= record.ballot() || (d.names[v] & ~Mask{taker.known}) != 0) return;
       // The removal's own record is taken whatever the floor: brought late it is nothing. At the offer's other keys
       // the giver answers with what it holds now. Where the taker holds nothing and the floor covers the offer, it
@@ -1143,7 +1164,7 @@ class Model {
       }
       land(taker, b, d, v, record.ballot(), step.action, leave, true);
       took = true;
-      if (!counted(d, taker, v, k)) {
+      if (!counted(d, taker, record, k)) {
         push_if_changed(s, step, out);
         return;
       }
@@ -1152,7 +1173,9 @@ class Model {
     MemberKey& giver = step.next.members[a].key[k];
     // A promise outlives its record's drop only in the floor, so the floor is told with it.
     giver.seen_prom = std::max({giver.seen_prom, taker.key[k].prom, taker.floor});
-    if (taker.key[k].cur.val() == v) {
+    // MUTATION seen_passed_across_ballots: a taker that holds the record under a higher ballot is told too.
+    const bool same_ballot = taker.key[k].cur.ballot() == record.ballot() || mutated(Mutation::kSeenPassedAcrossBallots);
+    if (taker.key[k].cur.val() == v && same_ballot) {
       // That a member held the removal is a fact about that member, true whoever saw it.
       Mask gained = Mask{mine.seen} | bit(a);
       // MUTATION seen_set_not_passed: the taker learns of the giver alone, and a member that already holds
@@ -2257,6 +2280,18 @@ std::vector<Case> cases() {
        {promises(1, {0, 1}), decides(1, {0, 1}, kOutcomeOwn), accepts(1, {0, 2}), learns(1, 1, {0, 1, 2}), promises(2, {0, 2}), decides(2, {0, 2}, kOutcomeOwn),
         accepts(2, {0, 1}), promises(3, {0, 1}), decides(3, {0, 1}, kOutcomeOwn), accepts(3, {0, 1}), learns(3, 3, {0, 1}), tells(0, {2}, kA),
         tells(1, {0}, kA), drops({0}, kA), learns(1, 1, {0}), refused(learns(2, 2, {0}))}},
+      // A removal carried on under a higher ballot, and a value sent between the two that one member took: it stands above
+      // the first ballot alone. By the rule that member is brought the record, and the drop does no harm.
+      {Mutation::kDropCountsByFirstDecision, 3, 3, "xA,wA,rA+wB", {promises(1, {0, 1}), decides(1, {0, 1}, kOutcomeOwn),
+                                                                   accepts(1, {0, 2}),  learns(1, 1, {0}),
+                                                                   tells(0, {2}, kA),   promises(3, {2}),
+                                                                   learns(1, 1, {2}),   tells(0, {1}, kA),
+                                                                   drops({0}, kA),      promises(2, {0}),
+                                                                   promises(3, {0}),    decides(3, {0, 2}, kOutcomeCarry),
+                                                                   accepts(3, {0, 2}),  drops({1}, kA),
+                                                                   promises(2, {1}),    decides(2, {0, 1}, kOutcomeOwn),
+                                                                   accepts(2, {1}),     tells(2, {0}, kA),
+                                                                   tells(2, {1}, kA),   drops({2}, kA)}},
   };
 }
 

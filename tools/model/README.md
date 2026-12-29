@@ -66,6 +66,9 @@ the rule's wording. The rule below is the mended one, and what stood before it i
 | A told removal brings its offer's other keys only as the giver holds them now | `tell_ignores_floor` |
 | What a member takes at a key where it held nothing leaves it promised there at no less than its floor | `taken_below_floor_unbound` |
 | A removal's record held below the member's floor came late and is nothing: the floor binds there as at a key where nothing is held | `late_record_lifts_floor` |
+| A member is counted as holding a removal, or as past it, only against the ballot of the teller's own copy, not the ballot the removal was first decided at | `drop_counts_by_first_decision` |
+| What a member has seen of the others is of one ballot: it is forgotten when its own copy rises | `seen_kept_as_ballot_rises` |
+| It is passed on only between copies held under the same ballot | `seen_passed_across_ballots` |
 
 ## The mutations
 
@@ -89,8 +92,9 @@ marks none, every step is allowed and nothing breaks.
 | `opening_misses_records` | 5 members, 2 rounds; with three members a deciding half holds no such three | `several_keys_model_members5 --cases` |
 | `taken_below_floor_unbound` | 3 members, 3 rounds | `several_keys_model --cases` |
 | `late_record_lifts_floor` | 3 members, 3 rounds | `several_keys_model --cases` |
+| `drop_counts_by_first_decision` | 3 members, 3 rounds | `several_keys_model --cases` |
 
-`--all-mutations` names these six as shown by their cases and does not sweep them.
+`--all-mutations` names these seven as shown by their cases and does not sweep them.
 
 ### Mutations run over one assignment
 
