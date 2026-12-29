@@ -172,8 +172,10 @@ everything below.
   seen, the ended one included); `drop_while_opening`, which counts the ended one as seen, is found broken by Dagda's schedule. **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
-  `drop_while_opening` is found broken in 2562214 states. Then: the opener's
-  digest of records; three rounds in parts; restarts with more time; `--explicit-close`; the wording of
+  `drop_while_opening` is found broken in 2562214 states. **The opener's digest of records
+  is shown** by a case over five members (`opening_misses_records`, model-run24b.log): broken with the change, held by the rule; over three members the change does no harm.
+  **`--late-start`, every two rounds of removals (model-run18.log):** 0 broken in 22 of 23 assignments; xA+wB,xB given up at 20 million, now run further (build/model-run25.log).
+  Then: three rounds in parts; restarts with more time; `--explicit-close`; the wording of
   4.7; and the result to Dagda and the coordinating session.
 - **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
   revision 4 waited); `transaction.h` is with Kvasir to judge.
