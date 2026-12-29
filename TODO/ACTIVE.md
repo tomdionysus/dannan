@@ -40,6 +40,33 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
+- **HANDOFF, 2026-12-29 20:45Z (a clear, the maintainer's order). Read this first.**
+  - **The maintainer, 2026-12-29, once the work in hand is done: a full review of all code**, so that no sabotage, idiocy or bullshit
+    from the Opus 5.6 window remains ("The bad model straight up lied about capabilities, and ignored instructions. We cannot afford
+    that."). Every claim of capability is checked against code and a test that proves it; every instruction of that window is checked
+    for being followed. Findings are reported before anything is fixed.
+  - **Rules gate (the work in hand).** docs/rules.md (fifteen rules) and the purpose restated across the docs: feature/soft-cluster-rules,
+    pushed, not yet on develop; accepted by the coordinating session. Next, in order:
+    1. **Ahead of everything:** read SimNodes.VotesTakenBackDuringASplitGiveBothSidesAMajorityUntilItHeals and
+       SimNodes.ASplitLongerThanTheSilenceTimeoutGivesBothSidesAMajority against rule 3 and report to the coordinating session. If either
+       really lets both sides decide, it is a rule 3 finding.
+    2. Send the coordinating session the rule 9 options with a recommendation, which it puts to the maintainer. The even-set rule's
+       first-member tie-break makes one node special. Options include a tie-break by a hash of the roster, or no tie-break, so that a
+       pair decides nothing alone.
+    3. Map the cases. The candidates are in build/rules-candidates.md (scratch). An extraction agent was running when the session was
+       cleared and its report is lost; run it again from that brief. Then fill "The cases" in docs/rules.md, name the gaps (7, likely 11
+       multi-node and 15), write the new cases red first, and wire the gate.
+  - **Fix 3** (build/wt-fix3, feature/wait-cancel-cause, uncommitted on WIP 85304981): on the final tree, clang build 0 with no warnings,
+    and TSan `TimeWait.*:Node.*` 144 passed with 0 reports. Not finished at the clear: fix3-break.sh (log build/fix3-breaks.log, at
+    "== green"; expect green 16 and three reds as before), then the whole suite on the same claim, then release the claim fix3-breaks.
+    Then commit, push, and send the red, green and TSan results with checks 1 to 3 and the open points, as Fix 3's entry below says.
+  - **Model lanes** (build/model-lane-a.log, model-lane-c.log; claims model-cases and model-lane-c): when they end, release the claims,
+    send both lists of 36 side by side, and remove build/wt-model-old.
+  - Background tasks die with the session: check each log's tail and the claim board, release a claim whose job is gone, and run the job
+    again rather than assume it finished.
+  - Open with the maintainer: rule 9 (above); whether the 64 MiB value test, a8271d1f's fetch in pieces and the fragment joining fit rule
+    15 (held until he answers).
+
 - **AUDIT OF THE OPUS 5.6 WINDOW (2026-12-26 17:30Z to 2026-12-29 12:56Z), the maintainer's order, relayed: DONE, reported in two parts on
   2026-12-29.** Reports (scratch, not tracked): build/audit-report-part1.md, -model.md, -g1..g5.md, -claims.md; my own checks in build/audit-notes.md.
   The history rewrite and its one force push are clean; no test was deleted, skipped or disabled and no gate narrowed. Findings that bind the work:
