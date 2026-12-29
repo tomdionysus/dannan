@@ -275,6 +275,8 @@ enum class Mutation {
   kRestoredSeatFromCopy,
   kSeenOutlivesIncarnation,
   kDropWhileOpening,
+  // Stage B, three rounds.
+  kTakenBelowFloorUnbound,
 };
 
 struct MutationInfo {
@@ -295,7 +297,7 @@ struct MutationInfo {
   bool needs_carried = false;  // found where the store of the seat that ended may be counted by the opening
 };
 
-constexpr std::array<MutationInfo, 31> kMutations{{
+constexpr std::array<MutationInfo, 32> kMutations{{
     {Mutation::kNoPutBack, "no_put_back", 'A', false, false},
     {Mutation::kSettleByCount, "settle_by_count", 'A', false, false},
     {Mutation::kBeneathIsOldOffer, "beneath_is_old_offer", 'A', false, false},
@@ -328,6 +330,7 @@ constexpr std::array<MutationInfo, 31> kMutations{{
     {Mutation::kSeenOutlivesIncarnation, "seen_outlives_incarnation", 'B', false, false, true, false, "wA,xA,wA", Mutation::kNone,
      Mutation::kRestoredSeatFromCopy},
     {Mutation::kDropWhileOpening, "drop_while_opening", 'B', false, false, true, true, "wA,xA", Mutation::kNone, Mutation::kNone, true},
+    {Mutation::kTakenBelowFloorUnbound, "taken_below_floor_unbound", 'B', false, false},
 }};
 
 std::string_view mutation_name(Mutation mutation) {
@@ -990,13 +993,13 @@ class Model {
   }
 
   // A decided value brought to a member: marked where held, landed where what is held has a lower ballot,
-  // left where the member is past it (safety P1).
-  void land(MemberState& me, int m, const Derived& d, int v, int ballot, Action& action, Mask leave = 0) const {
+  // left where the member is past it (safety P1). Told: what a told record brings, taken whatever the floor.
+  void land(MemberState& me, int m, const Derived& d, int v, int ballot, Action& action, Mask leave = 0, bool told = false) const {
     // At a key where the member holds nothing it takes nothing at or below its floor, but a removal's own record
     // and what the accept still open at the floor would bring. An offer is taken whole or not at all.
     // MUTATION learning_refused_at_floor: a learning at the open floor is refused key by key, and counts as brought.
     const bool by_key = mutated(Mutation::kLearningRefusedAtFloor);
-    for (int k = 0; k < kKeys && !by_key; ++k) {
+    for (int k = 0; k < kKeys && !by_key && !told; ++k) {
       if (!has(_stored[v], k) || me.key[k].cur.val() != 0 || removal_at(v, k)) continue;
       if (ballot < me.floor || (ballot == me.floor && me.floor_open == 0)) return;
     }
@@ -1012,13 +1015,17 @@ class Model {
       }
       // MUTATION learn_lands_whatever_ballot: a learning lands over a value with a higher ballot.
       if (held.ballot() >= ballot && !mutated(Mutation::kLearnLandsWhateverBallot)) continue;
-      if (by_key && held.val() == 0 && ballot <= me.floor && !removal_at(v, k)) continue;
+      if (by_key && !told && held.val() == 0 && ballot <= me.floor && !removal_at(v, k)) continue;
       if (_offer[held.val()] && !held.whole() && !has(d.anc[v], held.val())) put_back_others(me, m, held.val(), _stored[v], action);
       slot.cur = Held::of(v, ballot, true);
       slot.ben = Held{};
       slot.forget_seen();
       clear_bit(me.stale, k);
       bind_promise(slot, ballot);
+      // Holding nothing the member stood here at its floor, and a promise never falls: what it takes below the floor
+      // leaves it promised at the floor.
+      // MUTATION taken_below_floor_unbound: the promise is the ballot of what was taken.
+      if (held.val() == 0 && !mutated(Mutation::kTakenBelowFloorUnbound)) slot.prom = std::max(slot.prom, me.floor);
     }
     if (_offer[v]) add_bit(me.known, v);
   }
@@ -1123,10 +1130,7 @@ class Model {
         if (given != 0) return;
         leave |= bit(j);
       }
-      const std::uint8_t floor_kept = taker.floor;
-      taker.floor = 0;
-      land(taker, b, d, v, record.ballot(), step.action, leave);
-      taker.floor = floor_kept;
+      land(taker, b, d, v, record.ballot(), step.action, leave, true);
       took = true;
       if (!counted(d, taker, v, k)) {
         push_if_changed(s, step, out);
@@ -2184,6 +2188,14 @@ std::vector<Case> cases() {
        "wA,xA",
        {promises(1, {2, 3, 4}), decides(1, {2, 3, 4}, kOutcomeOwn), accepts(1, {2, 3, 4}), promises(2, {1, 2, 3}), decides(2, {1, 2, 3}, kOutcomeOwn),
         accepts(2, {1, 2, 3})}},
+      // A removal offered again and dropped at a member, then learnt there late at its first ballot, below the floor.
+      {Mutation::kTakenBelowFloorUnbound,
+       3,
+       3,
+       "xA+wB,wA,xA+wB",
+       {promises(1, {0, 1}), decides(1, {0, 1}, kOutcomeOwn), accepts(1, {0, 2}), learns(1, 1, {0}), promises(2, {0, 2}), decides(2, {0, 2}, kOutcomeOwn),
+        accepts(2, {0}), promises(3, {1, 2}), decides(3, {1, 2}, kOutcomeReoffer), accepts(3, {0}), tells(0, {2}, kA), tells(0, {1}, kA), drops({1}, kA),
+        learns(1, 1, {1}), refused(accepts(2, {1}))}},
   };
 }
 

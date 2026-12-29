@@ -54,8 +54,8 @@ each of them built on or read. A read of nothing may stand before a key's first 
 
 ## What the model has changed in the rule
 
-Each of these was found by a run that broke: the first four in the rule's wording, the fifth in how the model first
-carried a told removal. The rule below is the mended one, and what stood before it is kept as a mutation.
+Each of these was found by a run that broke: the fifth in how the model first carried a told removal, the others in
+the rule's wording. The rule below is the mended one, and what stood before it is kept as a mutation.
 
 | The rule now | The mutation |
 |---|---|
@@ -64,6 +64,7 @@ carried a told removal. The rule below is the mended one, and what stood before 
 | A learning at exactly the open floor is taken as its accept would be, whole or not at all, and counts as brought only where it landed | `learning_refused_at_floor` |
 | A member told that an offer is decided takes a later copy of it as decided | `known_offer_taken_unmarked` |
 | A told removal brings its offer's other keys only as the giver holds them now | `tell_ignores_floor` |
+| What a member takes at a key where it held nothing leaves it promised there at no less than its floor | `taken_below_floor_unbound` |
 
 ## The mutations
 
@@ -85,8 +86,9 @@ marks none, every step is allowed and nothing breaks.
 | `rule_a_without_names` | 3 members, 5 rounds | `several_keys_model_rounds5 --cases` |
 | `drop_counts_lower_ballot_copy` | 5 members, 4 rounds; with three members it does no harm | `several_keys_model_members5 --cases` |
 | `opening_misses_records` | 5 members, 2 rounds; with three members a deciding half holds no such three | `several_keys_model_members5 --cases` |
+| `taken_below_floor_unbound` | 3 members, 3 rounds | `several_keys_model --cases` |
 
-`--all-mutations` names these four as shown by their cases and does not sweep them.
+`--all-mutations` names these five as shown by their cases and does not sweep them.
 
 ### Mutations run over one assignment
 
