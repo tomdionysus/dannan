@@ -69,23 +69,24 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-29 23:00Z.** The plan is rationalised (this file, `DECISIONS.md`, the archive, `README.md`, the docs'
-pointers; commits up to 2e5dd0b1 on `feature/soft-cluster-rules`, worktree `build/wt-rules`). The maintainer, then: "When the plan
-is finished, continue development autonomously please. Ask me interactively if there is something you need my direction on."
-Development has resumed in the order below.
+**State, 2026-12-29 23:35Z.** The plan is rationalised and on develop (182c4ec8, 76bc79e9). Development has resumed on the
+maintainer's order ("continue development autonomously please. Ask me interactively if there is something you need my
+direction on."); his four rulings of 23:05Z are in DECISIONS.md.
 
-- **Left of the rationalising, done as they come:** two maps of the old plan (its lines 293 to 1027, and the branches and
-  worktrees) are folded into this file when their agents hand back (`build/rationalise/`, scratch, `NOTES.md` first). The docs'
-  statements that need a ruling (rule 15 against `FileStore`, the README's tagline, CLAUDE.md's contradictions) wait on him.
-- **develop is 62d6ff8d** (worktree `build/wt-develop`), level with GitHub. Hosted runs 52579721950 (f1d902ae, the last code head)
+- **In progress:** fix 3's whole suite on corvus-jupiter (2 cores claimed as `fix3-suite`, log `build/fix3-suite.log`, run by
+  `build/named-on.sh` from `build/wt-fix3`); release the claim when it ends. Fix 4 has begun on `feature/audit-mends`
+  (`build/wt-mends`): B8 read (`put_setting`, dannan/cluster/change.cpp 654; `Settings::fence_holds` 629 takes a fence of 0 as
+  holding): the mend to write test first is that a setting record leaving fitting settings unfit for the fence has no effect.
+- **Hosted runs** for 182c4ec8 (52629301390) and 76bc79e9 are being followed (logs `build/ci-182c4ec8.log`, `ci-76bc79e9.log`).
+- **The CLAUDE.md draft** is in `build/claude-md-draft.md` for the maintainer.
+- **develop is 76bc79e9** (worktree `build/wt-develop`), level with GitHub; the last code head is still f1d902ae. Hosted runs 52579721950 (f1d902ae, the last code head)
   and 52522383237 (ef3a4732) are green. main is 80c2d952 (0.15.0). Wire version 5 is on develop.
-- **The main checkout** (`/Users/tom/devroot/dannan`) is on `feature/fragment-total` (24181829), whose TODO is old: the plan is
-  read here, on this branch, until it lands on develop.
-- **No job runs and no claim is held** on the build cluster.
+- **The main checkout** is detached at develop (76bc79e9) for the index.
+- **Claims held:** 2 cores on corvus-jupiter for fix 3's suite.
 
 **Next, in order** (the order to 0.16.0 is the next section):
 1. Rule 15 ruled (DECISIONS.md, 2026-12-29 23:05Z): bulk over DATA, references in agreement; it joins the order's item 6.
-2. Land `feature/soft-cluster-rules` on develop (accepted by the coordinating session; docs and plan only).
+2. Landed: `feature/soft-cluster-rules` is on develop as 182c4ec8.
 3. Fix 3: the whole suite on the final tree, then commit, push and send the results.
 4. Then the order to 0.16.0 from its item 2.
 
@@ -288,9 +289,10 @@ archive at the lines given. Items marked "to confirm" were proposed and never ru
 
 - **Held until the maintainer says:** anything on node-one or node-two, the cutover included; the Pi baselines; the real IGD
   run; the AthenaSIP port; cloud spend for a chaos cluster.
-- **Parked branches:** `feature/served-recover-deadline` (the design replaced it; to be planned again); `feature/txn-ended-kind`
-  (six local commits never compiled); `fix/recover-every-name` (from the 0.14.1 tag, worktree `build/wt-0142`; a release only if
-  Mimir needs a change there); `feature/fragment-total` (the main checkout; its joining of fragments is under rule 15's question).
+- **Parked branches:** `fix/recover-every-name` (from the 0.14.1 tag, worktree `build/wt-0142`, uncommitted work; a release
+  only if Mimir needs a change there); `feature/advert-bytes` (the adverts, which go by the ruling of 2026-12-29). The
+  branches once listed here as parked (`served-recover-deadline`, `txn-ended-kind`, `fragment-total`) were found landed by
+  content on 2026-12-29 (`build/rationalise/branches.md`); the first two are removed, `fragment-total` is kept for its history.
 - **The open defect, not confirmed closed:** a retiring session can close "peer closed" where "retired" was meant (archive
   1503-1507). Later retire work may have closed it; it needs a deterministic test of two handlers ordered on one strand.
 - **Seen once each, not since:** `LevelZero.AChunkLostWithTheSendersSessionEndsTheCircuitWithinTheBound` (run 43900791401);
@@ -302,10 +304,14 @@ archive at the lines given. Items marked "to confirm" were proposed and never ru
 
 ## Where things are
 
-- **Branches with work not on develop:** `feature/soft-cluster-rules` (`build/wt-rules`; the rules and this plan);
-  `feature/wait-cancel-cause` (`build/wt-fix3`; fix 3, uncommitted work); `feature/several-keys-model` (`build/wt-model`; the
-  model); `feature/acceptor-judges` (`build/wt-judges`; nothing written); `feature/spa-dotted-path` (`build/wt-spa`; reds not
-  run); `feature/advert-bytes` (parked); `feature/fragment-total` (the main checkout).
+- **Branches with work not on develop:** `feature/wait-cancel-cause` (`build/wt-fix3`; fix 3, uncommitted work);
+  `feature/audit-mends` (`build/wt-mends`; fix 4); `feature/several-keys-model` (`build/wt-model`; the model, and
+  `build/wt-model-old`, removed once the lists are sent); `feature/acceptor-judges` (`build/wt-judges`; nothing written);
+  `feature/spa-dotted-path` (`build/wt-spa`; four red commits). The main checkout is detached at develop so the basemind index
+  covers current code (worktrees under `build/` are not indexed: read them by path).
+- **Worktrees and branches, 2026-12-29:** 59 landed worktrees and 76 landed local branches removed (the maintainer's ruling);
+  nothing deleted on GitHub. Kept: `build/wt-crypto`, `build/wt-http`, `build/wt-land` (landed, but holding ignored scratch);
+  the scratch, red-run and detached trees with uncommitted changes (`build/rationalise/branches.md` lists them; none read).
 - **Scripts,** in `build/`: `named-on.sh`, `gate-on.sh`, `san-run.sh`, `clang-run.sh`, `clang-develop.sh`,
   `branch-ci-steps.sh`, `fix3-break.sh`, `model-lane-on.sh`; landing by `land.sh` with the record's key in `rec.py`.
 - **The audit of the Opus 5.6 window** (done, reported 2026-12-29): `build/audit-report-part1.md`, `-model.md`, `-g1` to
