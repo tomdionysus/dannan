@@ -76,7 +76,7 @@ everything below.
   2 to 5. LANDED, each in COMPLETED.md: (g6), the admin spread and page base, (g5), (p1), the administrators kept by the cluster, (c1)
      and (u1). Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: LANDED together, 6d06b61b.
-  7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule three times on 2026-12-29; two mends are in, the third is being written, and every
+  7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule three times on 2026-12-29; all three mends are in, and every
      sweep is run again on the final rule; see the model's item below.
      Then steps 4 to 9; step 4 does not wait on the model; step 5, the store port, only after the model passes.
      **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written and pushed: 15 tests `ClusterPlacing.*`, every one of
@@ -166,9 +166,11 @@ everything below.
   from the trace: xA is decided at ballot 1 and carried on, decided again, at ballot 3. A member that dropped the record of ballot 1 reads as nothing to the
   round at ballot 2 and takes its wA, never decided. The member that holds the record at ballot 3 counts that one as past the removal, because 2 is above the
   ballot of the FIRST decision, and drops its own; an opening over the two then finds wA@2 alone. **Cause: the count is made against the wrong ballot.**
-  **Mend, to be proven:** (a) a member is counted only against the ballot of the teller's OWN copy: it holds the record at that ballot or above, or stands above it;
+  **Mend, written (eaafad4b); its case breaks with the old count and does no harm by the new one, and the other six cases hold (model-run37.log):** (a) a member is counted only against the ballot of the teller's OWN copy: it holds the record at that ballot or above, or stands above it;
   any other is offered the record and takes it; (b) what was seen is of one ballot: it is forgotten when the member's own copy rises, and passed on only between
-  copies at the same ballot. Each old wording becomes a mutation, the trace a case.
+  copies at the same ballot. Mutations `drop_counts_by_first_decision` (shown by the case),
+  `seen_kept_as_ballot_rises` and `seen_passed_across_ballots` (both being run over xA,wA,rA+wB, claim model-seventh, with that assignment and xA+wB,wA,xA+wB
+  by the rule itself after them; if one of the two is not found broken, find its case or say what guards it). The coordinating session and Dagda are told.
   Then, all on the final rule: the cases (builds of 3 and 5 members); xA,wA,rA+wB and xA+wB,wA,xA+wB to their ends; three rounds in hundredths from part 1; the CI
   step with its exit code logged; the carried store; `--late-start`; restarts with more time; `--opening-in-steps`; `--explicit-close`; the assignments that broke
   put into CI if their size allows; the wording of 4.7; the README; the branch landed; the result to Dagda and the coordinating session.
@@ -1716,6 +1718,9 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-29, 4.7: past a removal is judged by the ballot of the teller's own copy, and what was seen is of one ballot (design wording owed once the model passes):** a removal
+  carried on is decided again under a higher ballot, and a value sent between the two may stand at one member, never decided, above the first ballot only. The first decision's ballot is
+  not known to a member anyway, only its own copy's.
 - **2026-12-29, a part does not repeat a check that its collaborator already makes where no test can reach the second one:** the declaring part no longer looks at whether the
   node's seat is its own disk's; `ChainMember::can_count()` answers `not_a_member` and nothing begins. Reason: the repeated look could be broken with every test green, and
   breaking the member's rule turns `ANodeWhoseSeatIsAnotherDisksDeclaresNothing` red.
