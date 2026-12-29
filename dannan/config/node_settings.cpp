@@ -68,6 +68,7 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.name", Kind::value, "a name");
   add("cluster.domain", Kind::value, "a failure domain");
   add("cluster.relay", Kind::toggle, "whether it relays for others");
+  add("cluster.list", Kind::toggle, "keep the cluster's list and serve the operator's desk (no)");
   add("cluster.listen.address", Kind::value, "an address");
   add("cluster.listen.port", Kind::value, "a port, 0 to 65535");
   add("cluster.listen.advertise", Kind::value, "the host peers dial");
@@ -186,6 +187,7 @@ NodeConfig node_config(const Settings& settings, const Environment& environment,
   if (const auto name = settings.text("cluster.name")) out.node_name = *name;
   if (const auto domain = settings.text("cluster.domain")) out.failure_domain = *domain;
   if (const auto relay = settings.toggle("cluster.relay")) out.relay = *relay;
+  if (const auto list = settings.toggle("cluster.list")) out.keep_list = *list;
   if (const auto alone = settings.toggle("cluster.agree.recover_alone")) out.agreement_recover_alone = *alone;
   if (const auto address = settings.text("cluster.listen.address")) out.listen_host = *address;
   if (const auto port = settings.number("cluster.listen.port", 0, 65535)) out.port = static_cast<uint16_t>(*port);

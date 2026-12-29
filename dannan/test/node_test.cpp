@@ -4135,7 +4135,9 @@ TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) 
 
   const auto written = agree_now(*pair.a, {a, b}, 1, put("agreed"), 10s, pair.io);
   ASSERT_TRUE(written.committed) << written.why;
-  // A, the set's first member, decides for the two; B is sent the change all the same, and keeps it.
+  // A, the set's first member, decides for the two, so the evidence names A; B is sent the change all the same, and keeps it.
+  EXPECT_EQ(std::ranges::count(written.accepted, a), 1);
+  EXPECT_LE(written.accepted.size(), 2u);
   EXPECT_TRUE(eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(6); }));
   EXPECT_EQ(written.result, (agree::Bytes{'o', 'k'}));
 
@@ -4293,8 +4295,8 @@ TEST(Node, ASixtyFourMebibyteValueCommitsOnMimirsBudget) {
     return false;
   };
   ASSERT_TRUE(eventually([&] { return advertising(*pair.a, b) && advertising(*pair.b, a); }));
-  // A decides for the two without B, and brings B later what it was not ready to take: B votes first, so that it takes the accept.
-  ASSERT_TRUE(eventually([&] { return pair.a->diagnostics().held_spaces.empty() && pair.b->diagnostics().held_spaces.empty(); }));
+  // A decides for the two without B, and brings B later what it was not ready to take (WhatTheSecondOfTwoMissedIsBroughtToIt),
+  // so B need not vote before the first write.
   const auto founded = told_within([&](auto done) { pair.a->context().agreement().found("test", 10s, pair.io.context.get_executor(), std::move(done)); });
   ASSERT_TRUE(founded.committed) << founded.why;
   const auto grown = told_within(
@@ -4348,6 +4350,7 @@ TEST(Node, ASixtyFourMebibyteValueCommitsOnMimirsBudget) {
   for (const size_t bytes : {size_t{8} << 20, size_t{64} << 20}) {
     const auto written = agree_now(*pair.a, {a, b}, 1, put_of(bytes), 20s, pair.io);
     ASSERT_TRUE(written.committed) << bytes << " bytes: " << written.why;
+    EXPECT_EQ(std::ranges::count(written.accepted, a), 1) << bytes << " bytes" << standing(written);
     // A decides for the two; what is tested is that B takes the accept, whose answer is not waited for.
     const bool arrived = eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(bytes); }, 20s);
     EXPECT_TRUE(arrived) << bytes << " bytes never reached B" << (arrived ? std::string() : standing(written));

@@ -77,10 +77,12 @@ The act travels as message types 31 to 33 (`found_prepare`, `found_accept`, `fou
 
 ## The cluster's list, and its operator (0.16.0)
 
-Beside agreement's founding, each node keeps the cluster's list: the founding, the settings and the members, as a
+Beside agreement's founding, a node may keep the cluster's list: the founding, the settings and the members, as a
 chain of records under `cluster/chain` in its state path. Each record is decided by the members the record before
 it shows, with more than half of them, or exactly half where that half has the first member. In this version
-nothing else reads the list: agreement still founds and places as the sections above say.
+nothing else reads the list: agreement still founds and places as the sections above say. So a node keeps it only
+when told to, by `cluster.list: yes` (`NodeConfig::keep_list`, off by default). Off, nothing of this section is
+built: no chain, no operator key or desk, no port file; a peer's list messages are refused by name (`no_list`).
 
 **Founding.** A node never founds the list by itself. An operator runs the act once, on one node, and that node
 is then a cluster of one:
@@ -90,7 +92,7 @@ is then a cluster of one:
 Run on a founded node it answers `already_founded`, with the founding, and changes nothing. It is refused, by
 name, on a node that holds stores of an earlier version, on one that is joining a founding, and where a peer in
 reach is founded already. A kind of node that keeps nothing on disk sets `NodeConfig::found_at_each_start` and
-founds as it starts; that is refused where a peer is configured (`NodeConfig::bootstrap`).
+founds as it starts; that is refused where a peer is configured (`NodeConfig::bootstrap`), and without `keep_list`.
 
 **What a node runs.** The program that hosts the systems declares each in `NodeConfig::systems`: its name, whether
 it holds heads and stores objects, the capacity it offers, its stored format and its capabilities. The record a node

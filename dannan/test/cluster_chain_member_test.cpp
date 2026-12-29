@@ -583,6 +583,23 @@ TEST_F(ClusterChainMember, ALongChainIsGivenAPartAtATime) {
   EXPECT_FALSE(joiner.member->view()->unread.has_value());
 }
 
+// The list never shows a node both seated and retired: a retirement stands for it only where it is not a member, so its
+// seat's incarnation, above the one it was retired with, is the one it holds.
+TEST_F(ClusterChainMember, ANodeSeatedAgainAboveItsRetirementHoldsItsSeat) {
+  found(2);
+  const Bytes retired = link_record({.version = 2, .previous = founding}, encode_change({.stamp = {}, .change = RetiredChange{.node = id_of(2)}}));
+  const JoinedChange back{.node = id_of(2), .incarnation = 2, .systems = {}, .former_of = {}, .mark = nodes[1]->log->mark()};
+  const Bytes joined = link_record({.version = 3, .previous = hash_record(retired)}, encode_change({.stamp = {}, .change = back}));
+  for (const size_t place : {0u, 1u}) ASSERT_EQ(member(place).learn(std::vector<Bytes>{retired, joined}, founding), Learnt::learnt);
+  const auto view = member(1).view();
+  ASSERT_NE(view->list.find(id_of(2)), nullptr);
+  EXPECT_EQ(std::ranges::count(view->list.retired, id_of(2), &Retired::node), 1) << "its retirement is kept";
+  EXPECT_EQ(view->retired(id_of(2)), nullptr) << "a member's: none, though it was retired once";
+  EXPECT_TRUE(view->seated);
+  EXPECT_EQ(view->incarnation, 2u) << "its seat's";
+  EXPECT_TRUE(member(1).stand(id_of(1), member(0).question()).acknowledges) << "it holds its seat";
+}
+
 TEST_F(ClusterChainMember, ARetiredNodeAndOneThatCannotReadTheListBeginNothing) {
   found(2);
   const Bytes retired = link_record({.version = 2, .previous = founding}, encode_change({.stamp = {}, .change = RetiredChange{.node = id_of(2)}}));

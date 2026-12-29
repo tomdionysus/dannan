@@ -91,6 +91,11 @@ struct DANNAN_API NodeConfig {
   /// For a kind of node that keeps nothing on disk, and only for it: found a cluster of one at each start, by the
   /// found act and under its refusals (the cluster design, 4.4). Refused beside any `bootstrap` peer.
   bool found_at_each_start = false;
+  /// Whether this node keeps the cluster's list (dannan/cluster/): its chain under `cluster/` in the state path, the
+  /// joiner, the silence watch, leaving, declaring, and the operator's desk on the loopback address with its key.
+  /// Off until something reads the list; off, none of it is built or started, the list's messages are refused by
+  /// name, and found_act(), leaving() and chain_view() throw.
+  bool keep_list = false;
   /// What this node runs of each hosted system, declared by the program that hosts them: the list shows it from the node's
   /// founding or join on, and a declaration changed since is recorded after the start. The capacity is the size offered, an
   /// operator's setting, never what is free. An `incarnation` is not read: Dannan gives it. A system the list shows and this
@@ -473,12 +478,13 @@ class DANNAN_API Node final : public Context {
 
   /// The roster beneath the Context, for a hosted system's facade.
   membership::Membership& membership() noexcept { return _members; }
-  /// The act that founds a cluster with this node alone in it (the cluster design, 4.4).
-  const cluster::FoundAct& found_act() const noexcept { return *_found_act; }
+  /// The act that founds a cluster with this node alone in it (the cluster design, 4.4). These three need
+  /// NodeConfig::keep_list. @throws std::logic_error without it.
+  const cluster::FoundAct& found_act() const { return *list_part(_found_act); }
   /// This member's own going from the list (the cluster design, 4.5). Not stop(), which changes no membership.
-  const cluster::Leaving& leaving() const noexcept { return *_leaving; }
+  const cluster::Leaving& leaving() const { return *list_part(_leaving); }
   /// The list as this node holds it, and the chain it is read from.
-  std::shared_ptr<const cluster::ChainView> chain_view() const { return _chain_member->view(); }
+  std::shared_ptr<const cluster::ChainView> chain_view() const { return list_part(_chain_member)->view(); }
   /// Every member of the agreed roster with its vote (0.16.0, for the admin kit's members list): an
   /// operator's stand-down, a member's own word that it is leaving, and this node's drain or stop at
   /// once, as partition() reads it. A member silent past NodeConfig::silent_vote_timeout keeps its vote
@@ -657,8 +663,13 @@ class DANNAN_API Node final : public Context {
   void start_list();
   /// NodeConfig::found_at_each_start.
   void found_at_start();
-  /// Opens the list's chain and builds what moves it (the constructor's, once).
+  /// Opens the list's chain and builds what moves it (the constructor's, once, with NodeConfig::keep_list).
   void open_chain(const agree::Agreement::Call& call);
+  template <typename Part>
+  static const std::unique_ptr<Part>& list_part(const std::unique_ptr<Part>& part) {
+    if (!part) throw std::logic_error("this node keeps no list: NodeConfig::keep_list is off");
+    return part;
+  }
   /// The operator's desk with the node's own acts, its key the custody's or its own (open_chain's, once).
   void open_operator_desk();
   /// Serves the desk on the loopback address and writes the port to the state directory; never in a simulated node.

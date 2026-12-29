@@ -692,9 +692,12 @@ class SimNodes {
     // A stop here is a crash: it says nothing, and so never waits on the world's one io, which
     // runs only when the test steps it.
     out.leave_notice = std::chrono::milliseconds(0);
+    out.keep_list = keep_list;
     if (configure) configure(i, out);
     return out;
   }
+  // Whether every node it starts keeps the cluster's list (NodeConfig::keep_list).
+  bool keep_list = false;
   // A test's own settings for every node it starts.
   std::function<void(size_t, NodeConfig&)> configure;
   // Whether the ids drawn from now have no served-spaces record, as an earlier version's: no gate holds such a node's spaces

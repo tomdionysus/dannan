@@ -103,10 +103,13 @@ class NodeOperator : public testing::Test {
     for (auto& thread : threads) thread.join();
   }
   void start() { node = started(state()); }
+  // The desk is the list's, so these nodes keep one; a test may say otherwise before it starts them.
+  bool keep_list = true;
   std::unique_ptr<Node> started(const std::filesystem::path& at) {
     NodeConfig config;
     config.state_path = at;
     config.key = key;
+    config.keep_list = keep_list;
     if (peer) config.bootstrap = {{"127.0.0.1", peer->port()}};
     config.listen_host = "127.0.0.1";
     config.advertise_host = "127.0.0.1";
@@ -179,6 +182,26 @@ TEST_F(NodeOperator, WhoeverReadsTheNodesKeyFoundsItOverItsLoopbackPort) {
   const auto again = found_here(kept_key());
   EXPECT_EQ(again.value.result, cluster::FoundResult::already_founded);
   EXPECT_EQ(again.value.founding, came.value.founding);
+}
+
+// Until something reads the list, a node keeps none unless told to: no chain, no key, no desk on any port.
+TEST_F(NodeOperator, ANodeNotToldToKeepTheListBuildsNoneOfIt) {
+  keep_list = false;
+  start();
+  EXPECT_FALSE(std::filesystem::exists(state() / "cluster")) << "no chain, no operator key, no port file";
+  EXPECT_THROW(node->found_act(), std::logic_error);
+  EXPECT_THROW(node->leaving(), std::logic_error);
+  EXPECT_THROW(node->chain_view(), std::logic_error);
+  restart();
+  EXPECT_FALSE(std::filesystem::exists(state() / "cluster"));
+}
+
+TEST_F(NodeOperator, AFounderAtEachStartKeepsTheList) {
+  NodeConfig config;
+  config.state_path = state();
+  config.key = key;
+  config.found_at_each_start = true;
+  EXPECT_THROW(Node(io, root.ports(), config), std::invalid_argument);
 }
 
 TEST_F(NodeOperator, AnotherKeyFoundsNothing) {
