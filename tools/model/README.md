@@ -76,15 +76,17 @@ model, but for the one named under "Not found broken". `read_key_none_is_removed
 Some faults lie past what a sweep reaches: they need five rounds, or five members, or more states than there is time
 for. For these the schedule is written out step by step and replayed: `--cases` runs those that the build has the
 members and rounds for. Each is replayed twice. With the change every step must be allowed and the last must break a
-check; by the unchanged rule the step marked refused must not be allowed, with nothing broken before it.
+check; by the unchanged rule the step marked refused must not be allowed, with nothing broken before it, or, where the case
+marks none, every step is allowed and nothing breaks.
 
 | Mutation | Needs | Program |
 |---|---|---|
 | `drop_counts_offer_not_whole` | 3 members, 4 rounds | `several_keys_model --cases` |
 | `rule_a_without_names` | 3 members, 5 rounds | `several_keys_model_rounds5 --cases` |
 | `drop_counts_lower_ballot_copy` | 5 members, 4 rounds; with three members it does no harm | `several_keys_model_members5 --cases` |
+| `opening_misses_records` | 5 members, 2 rounds; with three members a deciding half holds no such three | `several_keys_model_members5 --cases` |
 
-`--all-mutations` names these three as shown by their cases and does not sweep them.
+`--all-mutations` names these four as shown by their cases and does not sweep them.
 
 ### Mutations run over one assignment
 

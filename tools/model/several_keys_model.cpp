@@ -270,6 +270,7 @@ enum class Mutation {
   kReadKeyNothingHeldByValue,
   kReadKeyNoneIsRemoved,
   kOpeningIgnoresRecords,
+  kOpeningMissesRecords,
   // Stage B, with a restored member.
   kRestoredSeatFromCopy,
   kSeenOutlivesIncarnation,
@@ -294,7 +295,7 @@ struct MutationInfo {
   bool needs_carried = false;  // found where the store of the seat that ended may be counted by the opening
 };
 
-constexpr std::array<MutationInfo, 30> kMutations{{
+constexpr std::array<MutationInfo, 31> kMutations{{
     {Mutation::kNoPutBack, "no_put_back", 'A', false, false},
     {Mutation::kSettleByCount, "settle_by_count", 'A', false, false},
     {Mutation::kBeneathIsOldOffer, "beneath_is_old_offer", 'A', false, false},
@@ -322,6 +323,7 @@ constexpr std::array<MutationInfo, 30> kMutations{{
     {Mutation::kReadKeyNothingHeldByValue, "read_key_nothing_held_by_value", 'B', false, false},
     {Mutation::kReadKeyNoneIsRemoved, "read_key_none_is_removed", 'B', false, true},
     {Mutation::kOpeningIgnoresRecords, "opening_ignores_records", 'B', false, false},
+    {Mutation::kOpeningMissesRecords, "opening_misses_records", 'B', false, false},
     {Mutation::kRestoredSeatFromCopy, "restored_seat_from_copy", 'B', false, false, true},
     {Mutation::kSeenOutlivesIncarnation, "seen_outlives_incarnation", 'B', false, false, true, false, "wA,xA,wA", Mutation::kNone,
      Mutation::kRestoredSeatFromCopy},
@@ -630,8 +632,23 @@ class Model {
   // decided, what it kept beneath that offer stands for it.
   Held top_at(const Views& views, int k, Mask dropped, bool opening) const {
     Held best = kNothing;
+    // MUTATION opening_misses_records: no digest of the records is compared, so where the opener holds nothing, a
+    // member that holds only the record answers that it does not differ. Any member that answered may be the opener.
+    // Where no answer has a value the record is kept: "nothing" and the record are one state to a reader.
+    bool missed = false;
+    if (opening && mutated(Mutation::kOpeningMissesRecords)) {
+      bool nothing = false;
+      bool value = false;
+      for (int i = 0; i < views.count; ++i) {
+        const int held = views.of[i].cur[k].val();
+        nothing |= held == 0;
+        value |= held != 0 && !removal_at(held, k);
+      }
+      missed = nothing && value;
+    }
     for (int i = 0; i < views.count; ++i) {
       Held copy = views.of[i].cur[k];
+      if (missed && removal_at(copy.val(), k)) copy = kNothing;
       // MUTATION opening_ignores_records: the opener takes no account of a removal's record.
       if (opening && mutated(Mutation::kOpeningIgnoresRecords) && removal_at(copy.val(), k)) copy = kNothing;
       if (has(dropped, copy.val())) {
@@ -2122,7 +2139,8 @@ CaseStep refused(CaseStep step) {
 }
 
 // A schedule worked out by hand, for a changed rule whose fault lies past what a sweep reaches. With the change it
-// ends broken; the unchanged rule does not allow the step marked refused.
+// ends broken; the unchanged rule does not allow the step marked refused or, where none is marked, takes every step and
+// breaks nothing.
 struct Case {
   Mutation mutation = Mutation::kNone;
   int members = 3;
@@ -2159,6 +2177,13 @@ std::vector<Case> cases() {
        {promises(1, {0, 1, 2}), decides(1, {0, 1, 2}, kOutcomeOwn), accepts(1, {0, 1, 2, 3, 4}), promises(2, {0, 1, 2}), decides(2, {0, 1, 2}, kOutcomeOwn),
         accepts(2, {0, 1}), promises(3, {2, 3, 4}), decides(3, {2, 3, 4}, kOutcomeOwn), promises(4, {0, 2, 3}), decides(4, {0, 2, 3}, kOutcomeCarry),
         accepts(4, {2, 3, 4}), learns(2, 4, {0, 2, 3, 4}), tells(2, {0, 1, 4}, kA), tells(2, {3}, kA), drops({2, 3}, kA), refused(accepts(3, {1}))}},
+      // An opening over m0, which never held the key, m1, which holds the record, and m4, which holds the value removed.
+      {Mutation::kOpeningMissesRecords,
+       5,
+       2,
+       "wA,xA",
+       {promises(1, {2, 3, 4}), decides(1, {2, 3, 4}, kOutcomeOwn), accepts(1, {2, 3, 4}), promises(2, {1, 2, 3}), decides(2, {1, 2, 3}, kOutcomeOwn),
+        accepts(2, {1, 2, 3})}},
   };
 }
 
@@ -2180,6 +2205,7 @@ bool is_action(const CaseStep& want, int member, const Action& action) {
 
 struct Replay {
   bool refused_as_marked = false;  // stopped at the step marked refused, with nothing broken before it
+  bool held = false;               // every step was allowed and nothing broke
   bool broken_at_end = false;      // every step was allowed, and the last alone broke a check
   std::string text;                // the steps taken, and how it ended
 };
@@ -2221,6 +2247,7 @@ Replay replay(const Case& one, const Rule& rule) {
     }
     now = taken->next;
   }
+  result.held = true;
   result.text += "  every step is allowed and nothing is broken\n";
   return result;
 }
@@ -2247,9 +2274,11 @@ int run_cases() {
     const Replay kept = replay(one, rule);
     rule.mutation = one.mutation;
     const Replay changed = replay(one, rule);
-    const bool good = kept.refused_as_marked && changed.broken_at_end;
+    const bool marked = std::any_of(one.steps.begin(), one.steps.end(), [](const CaseStep& step) { return step.refused; });
+    const bool good = (marked ? kept.refused_as_marked : kept.held) && changed.broken_at_end;
+    const std::string_view as_meant = marked ? "broken with the change, refused by the rule" : "broken with the change, held by the rule";
     if (!good) ++failed;
-    std::cout << "case " << name << " by " << one.intents << ": " << (good ? "broken with the change, refused by the rule" : "NOT AS WORKED OUT") << "\n"
+    std::cout << "case " << name << " by " << one.intents << ": " << (good ? as_meant : "NOT AS WORKED OUT") << "\n"
               << " with the change\n"
               << changed.text << " by the rule\n"
               << kept.text;
