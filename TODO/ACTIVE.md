@@ -81,9 +81,9 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z) are in DECISIONS.md.
   - `Answer::hold()` contract, 6c335a69: scheduler.h says shed callbacks run on the caller's thread; test
     `Scheduler.AHoldRunsOtherHoldersShedCallbacksOnTheHandlersThread` (shows what the code does; it cannot be red first).
   - B5: the CHANGELOG line for agreement's rounds in any class on the control lane, e7d6f49f.
-  - B4, ruled "mend, say why": in progress, uncommitted. `tools/dannan_node.cpp` and `tools/dannan_bench.cpp` get a guard after
-    each node that stops it and then ends the io; `run_node_program` stops a started node on unwind. No red test is possible.
-  - B6, ruled "key by name": an administrator record's key derives from its sign-in name. Test first, after B4.
+  - B4, ruled "mend, say why": a guard after each node in `tools/dannan_node.cpp`, `tools/dannan_bench.cpp` and
+    `run_node_program` stops it and ends the io on every way out. No red test is possible.
+  - B4 mended, d00938c3. B6, ruled at the second asking: the limit documented in administrators.h and docs/upgrading.md.
   - B9 verified, B12 and B13 no mend (reasons in NOTES.md); B3 goes with small task 5a; B7, B10, B11 to the full code review.
   - Then one batched build on a Pi: the B8 proof, the new tests, the suites, clang.
 - **Hosted run** for 182c4ec8 (52629301390): the watches stopped on GitHub's API rate limit at 23:06Z; its result is still to read.
@@ -95,7 +95,7 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z) are in DECISIONS.md.
 **Next, in order** (the order to 0.16.0 is the next section):
 1. Fix 3: read the suite's counts, release the claim; if green, commit cleanly, push `feature/wait-cancel-cause`, send red, green
    and TSan with the two open points to the coordinating session, clang check on a Pi, land on develop.
-2. Fix 4: finish B4, then B6 test first, the batched proof, clang check, land.
+2. Fix 4: the batched proof, clang check, land.
 3. Then the order to 0.16.0 from fix 6.
 
 **Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):

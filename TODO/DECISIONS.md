@@ -46,9 +46,11 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
   - **Audit B4: mend the roots without a red test, saying why.** `tools/dannan_node.cpp` and `tools/dannan_bench.cpp` end the
     io threads before a node goes out of scope, and `run_node_program` stops a started node in its unwind, as node.h's lifecycle
     contract asks. Reason: a tool's `main()` has no deterministic red test; only a sanitizer would show the fault.
-  - **Audit B6: an administrator record's key is derived from its sign-in name** (the username, or a token's digest), so every
-    version sees a name taken even in a record it cannot read. A store format change, test first; the admin store is not
-    released, so no older record is carried. Reason: his, over documenting the limit or refusing all configured grants.
+  - **Audit B6: the limit is documented, no code change.** A user record this version cannot read reserves no sign-in name, so
+    a node's own setting of that name still grants here; administrators.h and docs/upgrading.md say so, and that mixed
+    versions should not reuse a name. He first chose "key by name"; asked again, since that would undo his 2026-12-26 ruling
+    (random ids, removal final, re-adding makes a new id; R12's marked copy), he chose this over a never-removed "taken"
+    record per name. Reason: his.
 - **Audit B8's mend is the proposer's rule, not the chain's reader (this session, 2026-12-29 22:50Z).** A setting record
   that takes the fence time to nought, from settings that carried a fence, is refused by `breaks_the_fence`
   (dannan/cluster/chain_driver.cpp) as one that breaks it; `ListReader::apply` still reads every decided record as before.
