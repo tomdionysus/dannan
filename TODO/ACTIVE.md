@@ -57,9 +57,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   the gate); one read node 0's advert at node 1 before it had come (it now waits for it). Now 169 of 169, clang 0, check 0, tidy 0; develop merged in. **ASan is RED (the Pi's served-asan.log), a fault of the simulator's own, older than this branch, whose changed schedule reaches it:**
   in `SimNodes.AForwardedCompareAndSetOverSlowStores...` the test ends with a store's keep still queued. The network goes before the world; the world then drops the keep, with it the `Answer` it held,
   and an `Answer` dropped untold answers as it goes: the reply in `SimTransport::place()` (fixtures/sim/nodes.h, the function given to `server->serve`) touches the freed network. A real session's
-  answer after its end goes nowhere. MEND, not yet written: that reply holds its answering transport weakly and tells nothing once it is gone or no longer serves, before it touches the network; a test
+  answer after its end goes nowhere. MEND, written (b0b9afc7): that reply holds its answering transport weakly and tells nothing once it is gone or no longer serves, before it touches the network; a test
   of its own beside `ADialWaitingWhenItsNodeStopsIsNeverTold`, red without it. ASan stopped there, after 140 tests: the rest of the filter has not run. The whole suite begun without
-  the mend was stopped. Next: the mend and its test, ASan green, then clang, whole suite, docs, check and tidy on the final commit; land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
+  the mend was stopped. RUNNING: `SimNodes.*` green, then red without the mend (build/served-{green,red}.log); ASan (build/served-asan.log). Then clang, whole suite, docs, check and tidy on the final commit; land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, LOCAL):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
   when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
   242 of 242, build 0 (build/whole-green2.log); the wider round's one red is explained below. Do not edit the worktree while a round syncs from it.
@@ -84,9 +84,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   that test did not give the round up. Rewritten: 20 of 20 `AcceptLives.*`, and all four rounds (20 to 23) red (build/lives-late-{green,red}4.log). Committed, develop merged in.
   Clang then found two faults gcc lets by: the benchmark tool still gave the old call type (it returns a cancel now), and a loop's name shadowed a field. Mended, 83816778.
   **Whole suite on that commit: 3821 passed, ONE RED; docs 0.** `CancelledWaits.AChangeEndedEarlyTakesBackItsDeadline` (agree_registers_test.cpp:4301): a change on three nodes commits with its third
-  member unanswered, and a 5 s wait is still booked. OPEN: whether that wait is the change's own deadline (a fault, mended in the code) or the third member's accept, which now lives to the deadline (then the
-  accepted rule and the older ruling "nothing it held stays booked" meet, and the coordinating session is told before the test's words change). No branch lands red.
-  RUNNING: clang, then check and tidy (build/lives-clang.log, build/lives-ci.log).
+  member unanswered, and a 5 s wait is still booked. CAUSE: `Run::quiet_wait`, the wait to go on without a silent member, left booked by `succeed()` though more than half hold the value and nobody waits
+  for its spread. A fault of the branch, mended in the code (31c32f02), the test unchanged. The wait stays only where the value is owed or its spread is to be told.
+  RUNNING on it: whole suite and docs (build/lives-suite.log); clang, then check and tidy (build/lives-clang.log, build/lives-ci.log).
   LEFT: the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
   (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
