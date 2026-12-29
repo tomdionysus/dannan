@@ -5369,7 +5369,7 @@ struct Agreement::Finishing : std::enable_shared_from_this<Finishing> {
 
   // The set this begins at for `slot`.
   ReplicaSet set_of(Slot slot) const {
-    if (met && slot == met->slot) return ReplicaSet::of(met->replicas, met->version);
+    if (met && slot == met->slot && !met->replicas.empty()) return ReplicaSet::of(met->replicas, met->version);
     if (serving)
       if (auto known = serving(slot); !known.nodes.empty()) return known;
     return core->current_genesis();
@@ -5741,6 +5741,7 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
   void start(ReplicaSet on) {
     set = std::move(on);
     member = 0;
+    if (set.nodes.empty()) return unserved();
     // Moved to a set with this node in it: made here.
     if (!set.contains(core->self)) return ask();
     step_here(
@@ -5846,6 +5847,15 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
       out.forwarded.push_back(std::move(asked));
     }
     done(std::move(out), told, set);
+  }
+
+  // No member to ask, nor any acceptor that could say where the slot is.
+  void unserved() {
+    Outcome out;
+    out.unknown = maybe;
+    out.serving = set;
+    out.why = "the space is not yet founded: its replica set has no member, so no node serves slot " + std::to_string(slot);
+    asio::post(executor, [self = shared_from_this(), out = std::move(out)]() mutable { self->finish(std::move(out)); });
   }
 
   void unanswered() {

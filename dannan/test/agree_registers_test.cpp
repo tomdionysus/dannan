@@ -1206,6 +1206,33 @@ TEST(Registers, AForwardedChangeWhereNoNodeServesTheSlotSaysSo) {
   EXPECT_TRUE(out->serving->nodes.empty());
 }
 
+// Finishing a transaction met there is told so too, whatever set the caller gives for the slot it was met in: the
+// record's slot, or the one met, has no member to ask, and nothing is thrown on the thread that runs the node.
+TEST(Registers, FinishingATransactionWhereNoNodeServesItsRecordSaysSo) {
+  Intent intent;
+  intent.record_slot = 1;
+  for (const auto& [which, met] :
+       {std::pair{"the record's slot", TxnPart{0, {node(1)}, 0, {Name{'k'}}}}, std::pair{"the slot met", TxnPart{1, {}, 0, {Name{'k'}}}}}) {
+    Unserved u;
+    std::optional<std::optional<TxnState>> state;
+    Outcome out;
+    ASSERT_NO_THROW(u.agreement.txn_finish("unfounded", intent, met, {}, 20, 5000ms, u.io.get_executor(), [&](std::optional<TxnState> s, TxnRecord, Outcome o) {
+      state = s;
+      out = std::move(o);
+    })) << which;
+    EXPECT_FALSE(state) << which << " was told within the call";
+    ASSERT_NO_THROW(u.io.poll()) << which;
+    ASSERT_TRUE(state) << which;
+    EXPECT_FALSE(*state) << which;
+    EXPECT_FALSE(out.committed) << which;
+    EXPECT_FALSE(out.unknown) << which;
+    EXPECT_NE(out.why.find("not yet founded"), std::string::npos) << which << ": " << out.why;
+    ASSERT_TRUE(out.serving) << which;
+    EXPECT_TRUE(out.serving->nodes.empty()) << which;
+    EXPECT_EQ(u.asked, 0u) << which;
+  }
+}
+
 // Every other call is told the same way, on the caller's executor and never within the call: none throws at its host.
 TEST(Registers, EveryCallWhereNoNodeServesTheSlotSaysSoOnTheCallersExecutor) {
   Unserved u;
