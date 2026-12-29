@@ -984,10 +984,16 @@ TEST(LevelZero, TwoNodesMeetThroughARelayWhenAPunchCannotWork) {
   ASSERT_TRUE(back.reply) << back.failure;
   // Both may have opened a CONTROL circuit at once, and one of the two is then retired.
   EXPECT_TRUE(eventually([&] { return circuits_of(*cluster.hub, net::Lane::control) == 1 && data_circuits(*cluster.hub) == 1; }));
+  // The relay relays exactly the circuits the ends asked it for, one ask each. A asks for the DATA circuit of its first
+  // DATA echo. One CONTROL circuit is asked for by whichever end calls first: A for its echo, or B for a call of its own
+  // (B's calls are its own, at any time); two when B asks before A's has reached it, and one of them is then retired.
+  // So two or three, by that order, which the test cannot fix: it counts the asks, and waits for an open still crossing.
+  const auto asked = [&] { return cluster.a->diagnostics().paths.relays_tried + cluster.b->diagnostics().paths.relays_tried; };
+  EXPECT_TRUE(eventually([&] { return cluster.hub->diagnostics().paths.circuits_relayed == asked(); }))
+      << cluster.hub->diagnostics().paths.circuits_relayed << " relayed, " << asked() << " asked";
+  EXPECT_GE(cluster.a->diagnostics().paths.relays_tried, 1u);
+  EXPECT_GE(asked(), 2u);
   const auto relay = cluster.hub->diagnostics().paths;
-  // One DATA circuit, and a CONTROL circuit from one end or from each: never more.
-  EXPECT_GE(relay.circuits_relayed, 2u);
-  EXPECT_LE(relay.circuits_relayed, 3u);
   EXPECT_GT(relay.relayed_bytes, 0u);
   for (const auto& circuit : relay.circuits) EXPECT_GT(circuit.bytes, 0u);
 }
