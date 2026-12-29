@@ -79,12 +79,12 @@ everything below.
   7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule twice on 2026-12-29; the two mends are under proof, and every sweep
      is run again by the mended rule; see the model's item below.
      Then steps 4 to 9; step 4 does not wait on the model; step 5, the store port, only after the model passes.
-     **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written and pushed: 15 tests `ClusterPlacing.*` green on a Pi, 16 of 17 deliberate breaks each turned
-   one or more of them red; the 17th (the list's order decides) did not compile, is mended, and runs with the next round. **(1) Written on the branch, under proof:** `NodeConfig::systems`, carried by the
-   founding's and the join's record, and `cluster/declaring.h`, beside `Leaving`, which proposes a `system` record where the declaration has changed at a start
-   (tests `ClusterDeclaring.*`, two in `SimClusterList.*`; round `build/declaring-green-breaks.sh`, log `build/declaring-breaks.log`; the first run did not
-   compile, as `SystemFields::capabilities` had no default, mended in list.h; run again from 10:14Z on 2026-12-29, claim list-declare; push feature/list-placement once
-   it is read green). Next: (2) `all_publish` goes, on a branch of
+     **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written and pushed: 15 tests `ClusterPlacing.*`, every one of
+   17 deliberate breaks red. **(1) Written and pushed (59573ac3), proven on arm64:** `NodeConfig::systems`, carried by the founding's and the join's record, and
+   `cluster/declaring.h`, beside `Leaving`, which proposes a `system` record where the declaration has changed at a start (10 tests `ClusterDeclaring.*`, two in
+   `SimClusterList.*`; 58 of 58 green with their neighbours; 12 of 13 breaks red). The 13th, the seat not looked at, stayed green: the member refuses to begin
+   where its seat is another disk's, so the second look was taken out, and breaking the member's rule turns that test red. Before landing: the whole suite
+   (claim place-gate, `build/place-gate.log`), clang (`build/place-clang.log`), then hosted CI's check and tidy steps. Next: (2) `all_publish` goes, on a branch of
    its own, `feature/acceptor-judges` (worktree build/wt-judges, off develop, nothing written yet), as it needs no placement. Read on 2026-12-29: where stores
    may differ in keeping the floors, every change, transfer and finished transfer must count who told a floor, and a finished transfer has no answer that is both
    sound and always ends. Asked of the coordinating session (an API change inside the minor): `serve()` refuses by name a store whose `keeps_stamp_floor()` says
