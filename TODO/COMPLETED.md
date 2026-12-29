@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Step 4's first part: placement over the list, and what a node runs in the list (2026-12-29, ef3a4732)
+
+`cluster::place` (`dannan/cluster/place.{h,cpp}`) gives a set's members from one version of the list, by weighted rendezvous in whole numbers; it moves
+nothing yet. `NodeConfig::systems` declares what a node runs; the founding's and the join's record carry it, and `cluster/declaring.h` proposes a `system`
+record where the declaration has changed at a start. Not in it, each waiting for a ruling: failure domains, the spread, the end of `all_publish`. Moving sets
+by placement goes with step 5 (Decisions, 2026-12-29).
+
+Gates, on 59573ac3, whose tree outside TODO is the landed one: the whole suite on arm64 3912 of 3912, build 0, docs 0; ASan over the simulated nodes, the
+declaring, placing and leaving tests 188 of 188; clang with the warning gate, whole build 0; hosted CI's `check` and `tidy` run on a Pi, both exit 0. Breaks:
+17 of 17 red for placing; for declaring 12 of 13, the 13th (the seat not looked at) found to repeat its member's rule, so the second look was removed, and
+breaking the member's rule turns that test red. TSan and x86-64 are the hosted run's, 52522383237.
+
 ## The several-keys model before its seventh break (2026-12-29; a record, not a landing)
 
 Moved from the plan as it stood. The branch has not landed, and these figures are of rules since changed: they show nothing of the final one.

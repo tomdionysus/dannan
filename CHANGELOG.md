@@ -26,6 +26,12 @@
   custody's, or without custody `cluster/operator-key`, mode 0600, which the node makes. See
   docs/guide/founding.md.
 - Added: `NodeConfig::found_at_each_start`, for a node that keeps nothing on disk and has no configured peer.
+- Added: `NodeConfig::systems`, what a node runs, declared by its host: each system's name, whether it holds heads and
+  stores objects, the capacity it offers, its stored format and its capabilities. The list carries it from the founding
+  or the join, and a declaration changed at a start is proposed to the list. A system left out stays in the list as it
+  is (docs/guide/founding.md, "What a node runs").
+- Added: `cluster::place()` (`dannan/cluster/place.h`), who holds a set: a pure function of the cluster's list and the
+  space's settings, by weighted rendezvous in whole numbers. No set is moved by it yet.
 - Mended: an accept was given up when its acceptor had moved nothing for the attempt's first round (250 ms), so a dial
   slower than that lost the value, and the replica stayed without it. An accept now lives to its change's deadline; the
   round only decides when the change goes on without that replica. One attempt's accept to a replica takes the place of an

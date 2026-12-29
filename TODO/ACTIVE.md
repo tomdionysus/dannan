@@ -39,19 +39,20 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  The registers' genesis set has landed. The quiet-command test mend, the empty-set mend, the simulator's served-spaces record and the relay tests' mend have landed. So have the silent second member, wire version 5, the fence, the memory ledger's piece and the request's arrival time. Next, in order: the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  The registers' genesis set has landed. The quiet-command test mend, the empty-set mend, the simulator's served-spaces record and the relay tests' mend have landed. So have the silent second member, wire version 5, the fence, the memory ledger's piece the request's arrival time and step 4's first part. Next, in order: the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is a83ecb30** (a request's arrival time given to its handler); hosted run 52487833453 green, 16 of 16 jobs. The coordinating session was told that it may be pinned, and sends the hosts the id (before it: 2f437225, the memory ledger).
+- **develop's code head is ef3a4732** (step 4's placement function and the declared systems); hosted run 52522383237 is under way. The last head with a green hosted
+  run is a83ecb30 (a request's arrival time; 52487833453, 16 of 16 jobs), the id the coordinating session was told may be pinned.
   The coordinating session was told on 2026-12-29 that Dagda and Nightcap may pin 761c66b4, not 4337915c; it sends them the id. Dagda asked and was told that 761c66b4 carries the owed pass's mend (799ea38f).
 - **RELAY LIST for the hosts at 0.16.0 (given to the coordinating session with the release):** `Ports::boot_time`, a new last member with no default, and
   `cluster::Reason::settings_unfit` (the fence); the list's heartbeat of 2.5 s at the defaults; wire version 5; `sched::MemoryRefusal`, the new counters, `cancelled_waits` counting
   cancelled waits only, `Outcome::gave_up` split, `try_acquire()` and `reserve()` shedding on the caller's thread, `try_acquire_under_lock()`, and `Budget`'s changed overrides (the ledger's
   piece); `Agreement::owed_slots()`; `Membership::observe()`'s third parameter and `Established::began`; how long the ports must live; `Agreement::Call` returning a `contract::Cancel`,
-  `silence` zero meaning none; `Answer::arrived()`, read through `bind_deferred`, which narrows an overrun and does not close it; with two nodes, a decided write may be on
+  `silence` zero meaning none; `NodeConfig::systems`, what a node runs, to be declared by the host (docs/guide/founding.md); `Answer::arrived()`, read through `bind_deferred`, which narrows an overrun and does not close it; with two nodes, a decided write may be on
   one disk (docs/upgrading.md); and, for a host pinned to a develop commit before the registers' genesis mend: restart every node once after founding a running cluster.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
@@ -79,13 +80,9 @@ everything below.
   7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule three times on 2026-12-29; all three mends are in, and every
      sweep is run again on the final rule; see the model's item below.
      Then steps 4 to 9; step 4 does not wait on the model; step 5, the store port, only after the model passes.
-     **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written and pushed: 15 tests `ClusterPlacing.*`, every one of
-   17 deliberate breaks red. **(1) Written and pushed (59573ac3), proven on arm64:** `NodeConfig::systems`, carried by the founding's and the join's record, and
-   `cluster/declaring.h`, beside `Leaving`, which proposes a `system` record where the declaration has changed at a start (10 tests `ClusterDeclaring.*`, two in
-   `SimClusterList.*`; 58 of 58 green with their neighbours; 12 of 13 breaks red). The 13th, the seat not looked at, stayed green: the member refuses to begin
-   where its seat is another disk's, so the second look was taken out, and breaking the member's rule turns that test red. The whole suite is green on
-   59573ac3: 3912 of 3912, build 0, docs 0. Before landing: (ASan of its tests is green, 188 of 188), clang (`build/place-clang.log`), then hosted CI's check and tidy steps. Next: (2) `all_publish` goes, on a branch of
-   its own, `feature/acceptor-judges` (worktree build/wt-judges, off develop, nothing written yet), as it needs no placement. Read on 2026-12-29: where stores
+     **Step 4 (placement over the list, capabilities in it): its first part has LANDED, ef3a4732 (COMPLETED.md). What is left of it waits for the coordinating
+   session: the failure domains and the spread ((a) and (b) below), and (2) `all_publish` goes, on a branch of its own, `feature/acceptor-judges` (worktree
+   build/wt-judges, nothing written yet), as it needs no placement. Read on 2026-12-29: where stores
    may differ in keeping the floors, every change, transfer and finished transfer must count who told a floor, and a finished transfer has no answer that is both
    sound and always ends. Asked of the coordinating session (an API change inside the minor): `serve()` refuses by name a store whose `keeps_stamp_floor()` says
    no, so no such set exists; then `raise_stamps` always asks, `told_of_floor`, `stamps_served`, `guards_served`, `prefixes_served`, `summaries_served`,
@@ -95,10 +92,8 @@ everything below.
    CHANGELOG; (3) moving sets by placement goes with step 5 (Decisions, 2026-12-29; put to the
    coordinating session, with the first part of step 8 to be built meanwhile).** Found (2026-12-29): Dannan itself places and moves only its own roster space
    (`RosterKeeper::place`, by `Agreement::transfer`); every other set is named and moved by the host. Read: design 4.7's opening and 4.11,
-     placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h. Still to read: registers.cpp's `place(` calls, node.cpp where sets are chosen from the
-     nodes heard, agreement.cpp's `all_publish`, join.cpp where `systems` is left empty. The work, in order, tests first: a pure function over
-     `cluster::List` answering in the list's order; `systems` filled at a founding and a join; the registers layer placing by it.
-     **TWO GAPS FOUND IN THE DESIGN, to settle before the function is written (put to the coordinating session on 2026-12-29 with the recommendation; its answer is awaited, and all but the domains is written meanwhile):**
+     placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h.
+     **TWO GAPS FOUND IN THE DESIGN, put to the coordinating session on 2026-12-29 with the recommendation; its answer is awaited, and all but the domains and the spread has landed:**
      (a) no record of the list carries a member's failure domain (`founded`, `joined` and `system` have none; it is only in the gossiped node record,
      which `place` may not read), though placement by domains, on by default, is a ruling (Decisions, 2026-12-24). Recommended: a
      field of the member, given at its founding or join and changed by an operator's act, that placement reads, so a change of it moves the placement version.
@@ -173,9 +168,10 @@ everything below.
   million states). By the rule xA,wA,rA+wB holds to its end: 21517302 states, 0 broken. So does xA+wB,wA,xA+wB: 72728343 states, 0 broken, 1.5 GB (model-run37.log).
   Running: three rounds in hundredths, to 60 million states each, two workers (claim model-parts, model-run38.log; `build/model-remote38.sh` goes on where it was cut
   off); every option over two rounds and wA,xA,wA (claim model-options, model-run39.log, `build/model-remote39.sh`, the same); the CI step with its exit code (model-ci4.log). The coordinating session and Dagda are told.
-  Then, all on the final rule: the cases (builds of 3 and 5 members); xA,wA,rA+wB and xA+wB,wA,xA+wB to their ends; three rounds in hundredths from part 1; the CI
-  step with its exit code logged; the carried store; `--late-start`; restarts with more time; `--opening-in-steps`; `--explicit-close`; the assignments that broke
-  put into CI if their size allows; the wording of 4.7; the README; the branch landed; the result to Dagda and the coordinating session.
+  The CI step's two rounds are through on the final rule: 23 assignments, 32623340 states, 0 broken, 0 given up; its mutations are running. The first four
+  hundredths of three rounds each gave up one assignment at 60 million states: a sweep that gives up is no evidence, so those are run to their ends or the bound is stated.
+  Then: the assignments that broke put into CI if their size allows; the wording of 4.7; the README's figures; the branch landed (clang, check and tidy first); the
+  result to Dagda and the coordinating session.
 - **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
   revision 4 waited); `transaction.h` is with Kvasir to judge.
 - **Landed 2026-12-26:** the log flood's mend (60208349) and `If-Held` (5f86e0c9), each one squash, with their gate in
