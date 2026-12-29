@@ -4,6 +4,15 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Simulated nodes write the served-spaces record (2026-12-29)
+
+751c9b07, one squash of feature/sim-served-record. Left by the founding mend. `SimNodes` starts each node as a new node of this build starts, its record of served spaces written, so its spaces are held until
+the record is named and acknowledged. Five tests went red, none a product fault: two want a node of an earlier version and now ask for one (`drawn_by_an_earlier_build`), two began a change before the
+space's gate had opened, one read an advert before it had come. ASan then found a fault of the simulator's own, older than this branch: an `Answer` dropped untold at the world's end replied through a
+network already destroyed. That reply now goes nowhere once its node has stopped (TODO/2026-11-15-simulation-harness.md).
+`SimNodes.AnAnswerLetGoAfterItsNodeStoppedIsNeverSent` is red without the mend, alone of 33. Gates: whole suite 3799 of 3799, build 0, docs 0; clang 0, check 0, tidy 0; the simulator's and the
+founding's tests under ASan 170 of 170.
+
 ## A step on a set with no member ends unanswered (2026-12-29)
 
 5cf124ab, one squash of feature/empty-set-step. Found by reading for every place an empty or unserved set reaches a function that throws on the host's thread, as the coordinating session asked;

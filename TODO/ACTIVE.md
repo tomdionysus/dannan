@@ -39,27 +39,19 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  The registers' genesis set has landed. The quiet-command test mend and the empty-set mend have landed. Next, in order: the simulator's served-spaces record, the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  The registers' genesis set has landed. The quiet-command test mend, the empty-set mend and the simulator's served-spaces record have landed. Next, in order: the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 5cf124ab** (the empty-set mend, COMPLETED.md); its hosted run, 52416549459, is followed to its end. The run before it, 52413682876 (77fcc7ba), was green in all 16 jobs, every sanitizer
-  included. (Nightcap knows its finding is mended by 5bac3f8a and that its pin waits for wire 5.)
+- **develop's code head is 751c9b07** (the simulator's served-spaces record, COMPLETED.md); its hosted run is followed to its end. The run before it, 52416549459 (5cf124ab), was green in all 16 jobs.
+  (Nightcap knows its finding is mended by 5bac3f8a and that its pin waits for wire 5.)
 - **ASKED by Dagda, 2026-12-28; the coordinating session decides (my recommendation: yes, after the ledger piece): a request's arrival time given to its handler.** Not planned until answered.
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Proposed: the
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
   Dagda agrees to the shape, the order and the limits (2026-12-28): the stamp makes late work rarer and is NOT a safety; its header comment must say so. Dagda's own checks at the write are the safety.
-- **LEFT by the founding mend:** (1) the reading for empty sets is done and its one hole mended (COMPLETED.md). (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
-  simulation: WRITTEN on feature/sim-served-record (build/wt-dial, off develop, LOCAL). 164 passed, 5 red (build/served-record.log), each read, none a product fault: two want a node of an earlier
-  version (they now ask for one, `drawn_by_an_earlier_build`); two begin a change before the space's gate has opened, are refused and tried again, so count more than one attempt (they now wait for
-  the gate); one read node 0's advert at node 1 before it had come (it now waits for it). Now 169 of 169, clang 0, check 0, tidy 0; develop merged in. **ASan is RED (the Pi's served-asan.log), a fault of the simulator's own, older than this branch, whose changed schedule reaches it:**
-  in `SimNodes.AForwardedCompareAndSetOverSlowStores...` the test ends with a store's keep still queued. The network goes before the world; the world then drops the keep, with it the `Answer` it held,
-  and an `Answer` dropped untold answers as it goes: the reply in `SimTransport::place()` (fixtures/sim/nodes.h, the function given to `server->serve`) touches the freed network. A real session's
-  answer after its end goes nowhere. MEND, written (b0b9afc7): that reply holds its answering transport weakly and tells nothing once it is gone or no longer serves, before it touches the network; a test
-  of its own beside `ADialWaitingWhenItsNodeStopsIsNeverTold`, red without it. ASan stopped there, after 140 tests: the rest of the filter has not run. The whole suite begun without
-  the mend was stopped. PROVEN: `SimNodes.*` 33 of 33, and the new test alone red without the mend (build/served-{green,red}.log). RUNNING: ASan (build/served-asan.log). The harness document's line is written (f5d97eef, local). Then clang, whole suite, docs, check and tidy on the final commit; land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
+- **LEFT by the founding mend:** nothing; both pieces have landed (COMPLETED.md). The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, LOCAL):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
   when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
   242 of 242, build 0 (build/whole-green2.log); the wider round's one red is explained below. Do not edit the worktree while a round syncs from it.
@@ -89,11 +81,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   On it: that test green, clang 0, docs 0; **whole suite 3821 passed, ONE RED, another**: `Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost` (node_test.cpp:4429), a test of this branch,
   counts two accepts stalled where it wants one. CAUSE KNOWN, the test's own fault (a trace naming each accept, 450 runs green alone, red under load; build/accept-hunt2.log): the second accept is of the
   space `dannan.roster`, the other node's "place" step still under way when the stall began; the value itself went once. Its hook counts every accept the node sends, whatever the space.
-  MEND WRITTEN (318bf190, local), its expectations unchanged: before it stalls, the test waits until both nodes' `Diagnostics::roster_step` is "done" and nothing is owed in the roster's space, and until the
-  other node has recorded the test's own move, for `owed_slots` is 0 also before anything is reckoned. NOT PROVEN yet: running under the load that made it red (build/accept-hunt3.log, a Pi's tree
-  accept-gate). RUNNING: check and tidy of the commit before it (build/lives-ci.log); the changed file needs both again on the final commit.
-  LEFT: the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
-  (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
+  MENDED (318bf190), its expectations unchanged: before it stalls, the test waits until both nodes' roster steps are "done" with nothing owed there, and until the other node has recorded the test's own
+  move. PROVEN: 720 runs under the load that made it red, none failed; red with the accept cut at its first silence. With the old rule back (an accept lives only its round) 8 of 129 go red, that test
+  and seven of `AcceptLives.*` (build/lives-node-red.log).
+  **On e036e871 (the simulator's branch merged in): whole suite 3823 of 3823, build 0, docs 0** (build/lives-suite2.log). RUNNING: ASan (build/lives-asan.log), clang, then check and tidy
+  (build/lives-clang2.log, build/lives-ci2.log).
+  LEFT: those; one squash; one report (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
+- **The fence:** develop merged into feature/fence without a conflict (local); its whole suite is running (build/fence-suite.log). It still lands after wire version 5.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
   replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
