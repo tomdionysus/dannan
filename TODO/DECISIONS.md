@@ -42,13 +42,13 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
-- **Audit B8's mend is the proposer's rule, not the chain's reader (this session, 2026-12-29 23:45Z).** A setting record
+- **Audit B8's mend is the proposer's rule, not the chain's reader (this session, 2026-12-29 22:50Z).** A setting record
   that takes the fence time to nought, from settings that carried a fence, is refused by `breaks_the_fence`
   (dannan/cluster/chain_driver.cpp) as one that breaks it; `ListReader::apply` still reads every decided record as before.
   Reason: the reader is how every node reads records already decided, and changing it would change the chain's meaning; the
   driver's own rule is already that such a record accepted somewhere is completed like any other. A list founded without a
   fence may still be mended a setting at a time.
-- **Four rulings of the maintainer, 2026-12-29 23:05Z** (asked in one interactive round, each with its options):
+- **Four rulings of the maintainer, 2026-12-29, recorded 22:38Z** (asked in one interactive round, each with its options):
   - **Rule 15's mend: bulk over DATA, agreement carries references.** A large value goes over the DATA lane between the hosted
     stores; agreement carries only a reference (id, size, hash); Dannan never holds the value, and the control queue shrinks
     back. Reason: it alone meets "transmits, never stores"; moving accept and fetch to DATA would leave acceptors keeping values.
@@ -59,7 +59,7 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
   - **Landed branches:** their local worktrees and local branches are removed once checked landed on develop; nothing is
     deleted on GitHub.
 
-- **Development resumes on its own once the plan is rationalised** (the maintainer, 2026-12-29 22:55Z): "When the plan is
+- **Development resumes on its own once the plan is rationalised** (the maintainer, 2026-12-29, recorded 22:37Z): "When the plan is
   finished, continue development autonomously please. Ask me interactively if there is something you need my direction on."
   Reason: the plan is current, and the order to 0.16.0 is long; questions that are his go to him in one interactive round,
   and the work that does not depend on them goes on.

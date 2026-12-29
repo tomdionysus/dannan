@@ -69,9 +69,9 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-29 23:50Z.** The plan is rationalised and on develop (182c4ec8, 76bc79e9, f1bce8a0). Development has resumed on
+**State, 2026-12-29 22:58Z.** The plan is rationalised and on develop (182c4ec8, 76bc79e9, f1bce8a0). Development has resumed on
 the maintainer's order ("continue development autonomously please. Ask me interactively if there is something you need my
-direction on."); his four rulings of 23:05Z are in DECISIONS.md.
+direction on."); his four rulings (recorded 22:38Z) are in DECISIONS.md.
 
 - **In progress:** fix 3's whole suite on corvus-jupiter (2 cores claimed as `fix3-suite`, log `build/fix3-suite.log`, run by
   `build/named-on.sh` from `build/wt-fix3`); release the claim when it ends. Fix 4 is on `feature/audit-mends`
@@ -93,7 +93,7 @@ direction on."); his four rulings of 23:05Z are in DECISIONS.md.
 2. Fix 4: the remaining B items test first, then the batched proof, clang check, land.
 3. Then the order to 0.16.0 from fix 6.
 
-**Open questions for the maintainer** (the four of 23:05Z are ruled, in DECISIONS.md):
+**Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):
 - **Rule 15, still to learn:** which store Mimir serves (findings in `build/rules15-check.md`).
 - **The membership split limit (rule 3 under a split).** Agreement commits on the larger side only, but membership's reading gives
   both sides of some splits a majority (`SimNodes.VotesTakenBackDuringASplitGiveBothSidesAMajorityUntilItHeals`,
@@ -225,7 +225,7 @@ the code before it is answered, since much has landed since it was asked.
 
 ## The pool, in 0.16.0
 
-These were placed after 0.16.0 on 2026-12-15; the maintainer ruled on 2026-12-29 23:05Z that they fold into 0.16.0 and the tag
+These were placed after 0.16.0 on 2026-12-15; the maintainer ruled on 2026-12-29 (recorded 22:38Z) that they fold into 0.16.0 and the tag
 waits for them (DECISIONS.md). They come after the order's items 1 to 6 and before its re-gate. Each keeps its detail in the
 archive at the lines given. Items marked "to confirm" were proposed and never ruled.
 
