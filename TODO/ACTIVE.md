@@ -82,8 +82,9 @@ everything below.
      **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written and pushed: 15 tests `ClusterPlacing.*` green on a Pi, 16 of 17 deliberate breaks each turned
    one or more of them red; the 17th (the list's order decides) did not compile, is mended, and runs with the next round. **(1) Written on the branch, under proof:** `NodeConfig::systems`, carried by the
    founding's and the join's record, and `cluster/declaring.h`, beside `Leaving`, which proposes a `system` record where the declaration has changed at a start
-   (tests `ClusterDeclaring.*`, two in `SimClusterList.*`; round `build/declaring-green-breaks.sh`, log `build/declaring-breaks.log`). Next: (2) the registers
-   layer reads capabilities from the list, in place of `all_publish`; (3) it places by the list. (3) moves sets: how far it can go before step 5's formations is
+   (tests `ClusterDeclaring.*`, two in `SimClusterList.*`; round `build/declaring-green-breaks.sh`, log `build/declaring-breaks.log`). Next: (2) `all_publish` goes: placement reads
+   capabilities from the list, and an acceptor judges its own store (Decisions, 2026-12-29; still to read: what an acceptor whose store keeps no floor does with
+   `raise_stamp`, caspaxos.cpp 126, 234, 295, 368, 843, 947 to 995, 1194); (3) it places by the list. (3) moves sets: how far it can go before step 5's formations is
    to be read and decided first.** Found so far (2026-12-29): Dannan itself places and moves only its own roster space
    (`RosterKeeper::place`, by `Agreement::transfer`); every other set is named and moved by the host. Read: design 4.7's opening and 4.11,
      placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h. Still to read: registers.cpp's `place(` calls, node.cpp where sets are chosen from the
@@ -153,7 +154,9 @@ everything below.
   ballot 2, below its floor, and shows a removed value beside the other key of the offer that removed it. **Mend, under proof:** a removal's record held below
   the member's floor came late and is nothing: the floor binds there as at a key where nothing is held (mutation `late_record_lifts_floor`; its case is broken with the old wording and refused by the mended rule, model-run30.log). The four cases of the three-member build hold on the twice-mended rule (4 run, 0 not as worked out). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THESE TWO MENDS and is
   run again before it counts:** that assignment, xA+wB,wA,xA+wB, given up at 60 million states with 0 broken (model-run30.log): past where the fifth and
-  sixth breaks showed, but a sweep that gives up is no evidence, so it is run again to its end where there is more memory; three rounds in hundredths (model-run31.log), the CI step,
+  sixth breaks showed, but a sweep that gives up is no evidence, so it is run again
+  to its end by a build that keeps each state as the numbers of two shared halves (exact, in the same order; not committed in build/wt-model until run 32
+  shows the same counts as the old store: `build/model-remote32.sh`, model-run32.log); three rounds in hundredths (model-run31.log), the CI step,
   which holds every two rounds and the mutations (model-ci3.log); then the carried store, the late start and the wide runs again.
   Four breaks before it, each trace read by hand:
   (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
@@ -1742,6 +1745,13 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-29, what takes the place of `all_publish` (step 4, 4.11; the direction, to be proven by tests before it is built on):**
+  - The guards, prefix and summaries adverts say nothing any more: every node a session can be made with speaks wire version 5, and every build that does checks
+    them. A node that does not serve the space refuses the request itself.
+  - The stamp floor depends on the node's store, so the node asked judges it: an acceptor whose store keeps no floor refuses what needs one, by the name
+    `capability_missing` (design, S18), and is one vote fewer. That is enough: every deciding set meets the one that raised the floor, in a member that keeps it.
+    Asking all replicas first added nothing to that and let one silent replica stop the others. An advert or a list's field can be older than the store; the store is not.
+  - The list's capabilities are read by placement, which leaves a member without them out of the sets that need them (4.11).
 - **2026-12-29, the placement function over the list (step 4; Dannan's own choices inside the design's 4.7):**
   - `place` is a new function in `dannan/cluster`, not `placement::by_capacity`: that one reads gossiped records, health and paths, and it cuts the shard space
     into ranges by capacity, so one member coming or going moves the boundaries of many sets. A set's move is a new formation, so sets are placed by
