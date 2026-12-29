@@ -5,18 +5,19 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 ## Read first
 
 `TODO/ACTIVE.md` is the plan and `TODO/COMPLETED.md` is the record. Dannan is
-the network layer of a stack of projects with one set of conventions; the
+the core layer of a stack of projects with one set of conventions: it forms the
+soft cluster and keeps it formed, and [`docs/rules.md`](docs/rules.md) states the rules every
+landing is gated on; the
 README's "The stack" lists them, with [Dagda](https://github.com/tomdionysus/dagda)
 the store and [Lugh](https://github.com/tomdionysus/lugh) the directory. Dagda's
 `TODO/2026-11-03-stack.md` says what each owns. Every project uses Dannan as its
-network layer, and no code is duplicated between them (the maintainer,
-2026-11-03). [Macha](https://github.com/tomdionysus/macha) is the first
-customer: the design is complete when Macha can be refactored onto it. Dannan
-is written from the design, never transcribed from Macha, and has its own wire,
-versioned from 1.
+core layer, and no code is duplicated between them (the maintainer,
+2026-11-03). [Macha](https://github.com/tomdionysus/macha) was the first
+customer and runs on Dannan and Dagda. Dannan is written from the design, never
+transcribed from Macha, and has its own wire, versioned from 1.
 
 The four laws and five disciplines (`docs/principles-and-laws.md`, the stack's laws in
-Dannan's own words for a network layer, with the stack's numbering) govern every change here,
+Dannan's own words for its core layer, with the stack's numbering) govern every change here,
 cited by number. A change that touches
 scheduling, admission, priority, retry or recovery says which law it serves and
 which discipline it follows.

@@ -6,12 +6,15 @@
 [![CodeQL](https://github.com/tomdionysus/dannan/actions/workflows/codeql.yml/badge.svg)](https://github.com/tomdionysus/dannan/actions/workflows/codeql.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-Dannan is the network layer for a cluster of trusted machines. It is a C++20
-library that makes a set of nodes, on any mix of home hardware and rented
-cloud and behind any NAT, behave as one network that the systems hosted on
-them can transmit over. In networking terms it is the virtual PHY and MAC:
-it carries frames between nodes and knows who the nodes are, and it stores
-nothing.
+Dannan is the core layer of the Tir stack, which is soft-cluster distributed
+computing. It is a C++20 library whose job is to form a cluster out of any mix
+of machines (home hardware and rented cloud, behind any NAT) and to keep it
+formed: founding, joining, the agreed roster, liveness, reachability, the
+return of a member that was away, placement, scheduling and identity. Nodes
+come and go, for a while or for good, as normal operation; no node and no role
+is special. It keeps only what a node needs to be one; the systems hosted on
+it own their data. [`docs/rules.md`](docs/rules.md) states the rules it is
+gated on.
 
 [`docs/overview.md`](docs/overview.md) says why Dannan exists and what it does.
 [`LLMS.yaml`](LLMS.yaml) is a map of the project for people, AI agents and other software.

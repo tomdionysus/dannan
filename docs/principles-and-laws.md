@@ -1,7 +1,7 @@
 # Dannan principles and laws
 
 These principles and laws govern every part of Dannan: the library, the node it runs, its tools,
-and the simulated world its tests run in. They define the conceptual boundary of the network layer
+and the simulated world its tests run in. They define the conceptual boundary of the core layer
 and the priority contract every component must preserve. They are constraints on design and
 implementation, not performance aspirations.
 
@@ -32,10 +32,13 @@ The laws and disciplines below are how that principle is kept.
 
 ## Conceptual principles
 
-### Dannan is the network layer
+### Dannan is the core layer of a soft cluster
 
-Dannan is the virtual PHY and MAC a cluster's hosted systems run on. It makes a set of nodes, on
-any mix of home hardware and rented cloud and behind any NAT, behave as one network: reachability,
+The Tir stack is soft-cluster distributed computing: a cluster made in software out of any mix of
+machines, with no master, no dedicated hardware and no permanent role, whose nodes come and go, for a
+while or for good, as normal operation. Dannan is its core layer. Its job is to form the cluster and
+keep it formed (`docs/rules.md` states the rules that means), and it makes a set of nodes, on
+any mix of home hardware and rented cloud and behind any NAT, behave as one cluster: reachability,
 encrypted sessions, lanes and channels, membership and the agreed roster, node identity and key
 custody, placement as a pure function, work classes and budgets, supervision, time, and status. It
 also carries the shared foundations a stack project would otherwise write again (the crypto

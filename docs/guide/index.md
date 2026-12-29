@@ -1,8 +1,9 @@
 # Dannan
 
-Dannan is the network layer of the Tir stack: the virtual PHY and MAC a set of nodes run on,
-on any mix of home hardware and rented cloud and behind any NAT. It carries frames between nodes
-and knows who the nodes are; it stores nothing. A hosted system (Dagda, the store; Lugh, Mimir,
+Dannan is the core layer of the Tir stack, which is soft-cluster distributed computing: it forms a
+cluster out of any mix of home hardware and rented cloud, behind any NAT, and keeps it formed while
+nodes come and go, for a while or for good, as normal operation. It keeps only what a node needs to
+be one. [The rules](../rules.md) it is gated on say what that means. A hosted system (Dagda, the store; Lugh, Mimir,
 Kvasir, Louhi, Lir, Macha) runs on a node through its Context.
 
 This reference documents every public declaration of the headers held to the documentation gate:

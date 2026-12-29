@@ -17,13 +17,15 @@ $schema: https://tomdionysus.github.io/LLMS.yaml/schema/v1.yaml
 project:
   name: Dannan
   description: >-
-    A C++20 library that makes a set of trusted machines, on any mix of home
-    hardware and rented cloud and behind any NAT, behave as one network. It
-    carries messages between nodes and knows who the nodes are.
+    The core layer of the Tir stack, which is soft-cluster distributed
+    computing: a C++20 library that forms a cluster out of any mix of home
+    hardware and rented cloud, behind any NAT, and keeps it formed while nodes
+    come and go, for a while or for good, as normal operation.
   purpose: >-
-    Solve once what every distributed system on machines a person owns meets
-    first: reaching each other, knowing who is in the cluster, trusting each
-    other, and not starving the important work.
+    Form the cluster and keep it formed, once for every system above it:
+    founding and joining, the agreed roster, liveness, reachability, a member's
+    return, placement, scheduling and identity, with no node and no role
+    special. The rules it is gated on are in docs/rules.md.
   kind: library
   status: alpha
   version: "0.15.0"
@@ -85,8 +87,8 @@ project:
 
 stack:
   name: The Tir stack
-  description: Self-hosted C++ projects that share one network layer, one store and one set of conventions.
-  role: The network layer, which everything else in the stack runs on.
+  description: Soft-cluster distributed computing: self-hosted C++ projects that share one core layer, one store and one set of conventions.
+  role: The core layer, which forms and keeps the cluster everything else in the stack runs on.
   projects:
     - name: Dagda
       description: The distributed store, with data domains, sealing, objects, heads and leases.

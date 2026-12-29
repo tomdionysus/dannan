@@ -1,6 +1,10 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-27. 0.15.0 is released (COMPLETED.md); what follows is after it.
+Last updated: 2026-12-29. 0.15.0 is released (COMPLETED.md); what follows is after it.
+
+**What Dannan is for (the maintainer, 2026-12-29).** The Tir stack is soft-cluster distributed computing; Dannan is its core layer,
+whose job is to form the cluster and keep it formed. Nodes come and go, for a while or for good, as normal operation. Its rules are
+[`docs/rules.md`](../docs/rules.md), each proved at every landing and release by named multi-node cases; a rule with no case is a gap.
 
 **Forced tests and named orders (the first work after 0.15.0; the maintainer, relayed 2026-12-11: "bullshit brute force 1000 run
 testing is poor engineering and will not be tolerated"; "No, do some actual engineering please").** A race is found by reading and shown
@@ -102,6 +106,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
          only); an E-list item until a run closes it. Proposed: a test that the full and the reduced key reach the same set of (states,
          phases, records) for 1 to 3 members, red with a key that drops a current-phase ask, the three-part argument in its comment.
          Accepted as proposed (2026-12-29): a small task after fix 3; on the E-list until it runs. (a) closed as encoding only.
+  **The rules gate (docs/rules.md), before the final re-gate:** map the existing multi-node cases to each of the fifteen rules with
+  their exact assertions (extraction under way; candidates from the test list, build/rules-names.txt); name the gaps; write new cases
+  red first; wire the gate (a skip or an empty filter fails). Two named tests to read against rule 3 first:
+  SimNodes.VotesTakenBackDuringASplitGiveBothSidesAMajorityUntilItHeals and ASplitLongerThanTheSilenceTimeoutGivesBothSidesAMajority.
+  Ilmarinen's hold by message type may already exist (SimHold.AHoldTakesOnlyItsTypeLegAndLink): check before building. Held for the
+  maintainer: whether Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget, a8271d1f's fetch in pieces and the fragment joining fit rule 15.
   **The maintainer's order, relayed 19:14Z: "Direct the Dannan and Dagda work to complete. It's important that Ilmarinen becomes a
   useful system once again."** Ilmarinen builds on Dannan 0.16.0, so 0.16.0 is the goal, in this order: (1) fix 3; (2) fix 4, B3 to B13
   and the hold() thread contract with a test; (3) fix 6, undo 77fcc7ba so the divergence fails openly, then anti-entropy into 0.16.0, test
@@ -1809,6 +1819,17 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-29, the maintainer: Dannan's purpose restated.** The Tir stack is soft-cluster distributed computing: a cluster made in
+  software from any mix of machines, no master, no permanent role, nodes coming and going for a while or for good as normal operation.
+  Dannan is its core layer: it forms the cluster and keeps it formed, and all that entails. Macha already runs on Dannan and Dagda.
+  Recorded in docs/rules.md, the README, overview, guide, principles, CONTRIBUTING, LLMS.yaml and CLAUDE.md. Reason: the earlier
+  "network layer, virtual PHY and MAC" wording undersold the job and let work drift from it.
+- **2026-12-29, the maintainer (relayed by the coordinating session, applied to Dannan from 0.16.0): an automated, stated check of
+  the rules at each milestone.** docs/rules.md holds fifteen rules; each gets named multi-node cases with exact assertions, run at every
+  landing and release, counts in COMPLETED.md; a gap shows as a gap, and a skip or an empty filter fails the gate. Rule 7
+  (convergence) is a named gap until anti-entropy lands and blocks the 0.16.0 tag. Open: whether the even-set rule's first-member
+  tie-break is an allowed exception to rule 9 (asked of the maintainer). Reason: "They are the literal point of the system."
 
 - **2026-12-29 19:14Z, the maintainer, relayed: "Direct the Dannan and Dagda work to complete. It's important that Ilmarinen becomes a useful
   system once again."** 0.16.0 is finished in the coordinating session's six-item order ("Resume here"), each item sent for review as it lands.
@@ -4314,8 +4335,8 @@ These are not reopened without asking. Each has its reason.
   built once, in Dannan.
 - **The control lane is never starved by bulk data.** This is done by backpressure plus a reserve
   (2026-12-03).
-- **Macha is the first customer, and is ported with no loss of function.** CLAUDE.md's "one rule"
-  defines unchanged.
+- **Macha runs on Dannan and Dagda, with no loss of function.** CLAUDE.md's "one rule" defines
+  unchanged.
 
 **Process**
 - **No release dates.** A tag is cut when the gate passes.
