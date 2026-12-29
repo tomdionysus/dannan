@@ -49,7 +49,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   The coordinating session was told on 2026-12-29 that Dagda and Nightcap may pin 761c66b4, not 4337915c; it sends them the id. Dagda asked and was told that 761c66b4 carries the owed pass's mend (799ea38f).
 - **IN PROGRESS, the next to land: a request's arrival time given to its handler (feature/request-arrival, build/wt-arrival, local, off 4e534942, whose code is develop's; asked by Dagda; see Decisions).**
   Written with its changelog, delivery guide and upgrade notes. Red as meant, then green 8 of 8; five break rounds each red by its own tests; whole suite 3885 of 3885, build 0, docs 0; clang whole build 0.
-  RUNNING: check and tidy (build/arrival-ci.log); the simulator's, session's, scheduler's and assembler's tests under ASan (build/arrival-asan.log: green only with "run 0" and a PASSED line).
+  Check 0 and tidy 0 (build/arrival-ci.log); the commit message is build/msg-arrival-land.txt. RUNNING: the simulator's, session's, scheduler's and assembler's tests under ASan (build/arrival-asan.log: green only with "run 0" and a PASSED line).
   LEFT: those green, one squash onto develop identical to the branch outside TODO, its hosted run, its commit id to Dagda, and `Answer::arrived()` on the hosts' relay list.
   The names (2026-12-29): `WireFragment::arrived` and `Frame::arrived`, both optional and last; a frame submitted without one counts from its submission (`Job::queued`); `Answer::arrived()`, an
   optional, empty once the answer is given; `Answer::to(reply, arrived)` for a transport that delivers requests itself, and the simulator gives the serving node's own clock there. A handler
