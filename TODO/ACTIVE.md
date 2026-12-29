@@ -79,6 +79,16 @@ everything below.
   7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule twice on 2026-12-29; the two mends are under proof, and every sweep
      is run again by the mended rule; see the model's item below.
      Then steps 4 to 9; step 4 does not wait on the model; step 5, the store port, only after the model passes.
+     **Step 4 (placement over the list, capabilities in it): READING DONE IN PART, no branch and no code yet.** Read: design 4.7's opening and 4.11,
+     placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h. Still to read: registers.cpp's `place(` calls, node.cpp where sets are chosen from the
+     nodes heard, agreement.cpp's `all_publish`, join.cpp where `systems` is left empty. The work, in order, tests first: a pure function over
+     `cluster::List` answering in the list's order; `systems` filled at a founding and a join; the registers layer placing by it.
+     **TWO GAPS FOUND IN THE DESIGN, to settle before the function is written (put to the coordinating session with the recommendation):**
+     (a) no record of the list carries a member's failure domain (`founded`, `joined` and `system` have none; it is only in the gossiped node record,
+     which `place` may not read), though placement by domains, on by default, is a ruling (Decisions, 2026-12-24). Recommended: a
+     field of the member, given at its founding or join and changed by an operator's act, that placement reads, so a change of it moves the placement version.
+     (b) `SpaceSettings::spread` is a name with no meaning given anywhere, and 4.7 makes it an input of `place`. Recommended: empty means over failure
+     domains, the default; one other name means domains are not looked at; a name the node does not know is refused, never guessed.
   8. The gate: whole suite, sanitizers, fuzzing, the upgrade proven on data written by the released 0.15 line
      (Decisions, 2026-12-28), and the maintainer's fresh yes for the tag.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
@@ -135,7 +145,7 @@ everything below.
   its floor (mutation `taken_below_floor_unbound`, with the trace as its case: broken with the old wording, refused by the mended rule).
   **THE SIXTH (the same assignment by that mend, at 40471511 states, model-run28.log):** after the late record at ballot 1 the member LEARNS the old wA at
   ballot 2, below its floor, and shows a removed value beside the other key of the offer that removed it. **Mend, under proof:** a removal's record held below
-  the member's floor came late and is nothing: the floor binds there as at a key where nothing is held (mutation `late_record_lifts_floor`; its case is broken with the old wording and refused by the mended rule, model-run30.log). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THESE TWO MENDS and is
+  the member's floor came late and is nothing: the floor binds there as at a key where nothing is held (mutation `late_record_lifts_floor`; its case is broken with the old wording and refused by the mended rule, model-run30.log). The four cases of the three-member build hold on the twice-mended rule (4 run, 0 not as worked out). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THESE TWO MENDS and is
   run again before it counts:** the cases and that assignment (model-run30.log), three rounds in hundredths (model-run31.log), the CI step,
   which holds every two rounds and the mutations (model-ci3.log); then the carried store, the late start and the wide runs again.
   Four breaks before it, each trace read by hand:
