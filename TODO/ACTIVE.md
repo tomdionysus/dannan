@@ -160,7 +160,7 @@ everything below.
   proven until that ends with exit 0. Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
   **The carried store is written** (feature/several-keys-model, model-run22.log): over wA,xA the rule holds to the end (126585 states, 0 broken) and
   `drop_while_opening` is found broken in 14602 states; over every two rounds of removals 0 broken in 21 of 23 assignments
-  (89571329 states), xA,xB and xA+wB,xB given up at 20 million and now run further (build/model-run26.log); the changed rule is found broken over wA,xA,wA too, whose run by the rule is going. **How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
+  (89571329 states), xA,xB and xA+wB,xB given up at 20 million and now run further (build/model-run26.log); the changed rule is found broken over wA,xA,wA too; the rule over it was given up at 45 million (0 broken, NOT shown). **How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
   is over the two others (the store not counted), or, one of them being gone (the design's case (b)), over the store and the one left: checked in every state, and the
   reseat takes that set too, both other seats starting fresh from the level. A member that has not yet learnt that the seat ended may still drop a record by the ordinary rule (every member
   seen, the ended one included); `drop_while_opening`, which counts the ended one as seen, is found broken by Dagda's schedule. **Entry 117 runs:**
@@ -168,7 +168,7 @@ everything below.
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
   `drop_while_opening` is found broken in 2562214 states. **The opener's digest of records
   is shown** by a case over five members (`opening_misses_records`, model-run24b.log): broken with the change, held by the rule; over three members the change does no harm.
-  **`--late-start`, every two rounds of removals (model-run18.log):** 0 broken in 22 of 23 assignments; xA+wB,xB given up at 20 million, now run further (build/model-run25.log).
+  **`--late-start`, every two rounds of removals (model-run18.log):** 0 broken in all 23 assignments, the largest, xA+wB,xB, 42342480 states, 5.2 GB (build/model-run25.log).
   Then: three rounds in parts; restarts with more time; `--explicit-close`; the wording of
   4.7; and the result to Dagda and the coordinating session.
 - **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
