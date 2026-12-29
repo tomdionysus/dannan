@@ -79,7 +79,7 @@ everything below.
   7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule twice on 2026-12-29; the two mends are under proof, and every sweep
      is run again by the mended rule; see the model's item below.
      Then steps 4 to 9; step 4 does not wait on the model; step 5, the store port, only after the model passes.
-     **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written, not yet run (Decisions, 2026-12-29). Next: run them, break each rule and see its test go red, fill `systems` at a founding and a join, then the registers layer places by the list and reads capabilities from it.** Read: design 4.7's opening and 4.11,
+     **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written and pushed, 15 tests `ClusterPlacing.*` green on a Pi; the break round (`build/place-breaks.sh`, log `build/place-breaks.log`) is running (Decisions, 2026-12-29). Next: (1) `systems` declared by the host in `NodeConfig`, written at a founding and a join (node.cpp's `self`, about line 1360), and kept up to date by a new part beside `Leaving` that proposes a `system` record; (2) the registers layer reads capabilities from the list, in place of `all_publish`; (3) it places by the list. (3) moves sets: how far it can go before step 5's formations is to be read and decided first.** Read: design 4.7's opening and 4.11,
      placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h. Still to read: registers.cpp's `place(` calls, node.cpp where sets are chosen from the
      nodes heard, agreement.cpp's `all_publish`, join.cpp where `systems` is left empty. The work, in order, tests first: a pure function over
      `cluster::List` answering in the list's order; `systems` filled at a founding and a join; the registers layer placing by it.
@@ -1743,6 +1743,13 @@ once they are on apt.
   - A space's sets are placed on members that hold heads; a query with no space name is for the domain's objects, placed on members that store objects (4.1's
     `joined` row). A capacity of nought is counted as the smallest, not as absent, since a member may hold heads with no size offered.
   - The functions are numbered from nought, the number a founding records today.
+- **2026-12-29, how the list learns what a member runs (step 4):** the program that hosts the systems declares them in `NodeConfig`, since a founding or a join
+  may be made before any host has opened a space, and its record must already say what the member runs.
+  - A member whose declared fields differ from the list's at a start proposes a `system` record for each that differs, again until the list shows it.
+  - A system the list has and the declaration lacks is left as it is: an omission in a configuration must not move data off a node. Taking one off is said
+    outright, by declaring it with neither heads nor objects.
+  - The capacity declared is an operator's setting, never measured free space (4.1). The system's incarnation is Dannan's: one new to a member begins at 1 and
+    only an `incarnation` record raises it.
 - **2026-12-29, a changed rule may be shown needed together with the clause that also guards its fault.** Changed alone, that second clause must
   hold over the same assignment; both changed must break (the coordinating session's rule for tests, applied to the model). A clause never
   found broken is reported as guarded by the other, does not fail `--all-mutations`, and stays in the rule: taking it out would rest the case on one clause.
