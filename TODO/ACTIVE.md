@@ -76,15 +76,15 @@ everything below.
   2 to 5. LANDED, each in COMPLETED.md: (g6), the admin spread and page base, (g5), (p1), the administrators kept by the cluster, (c1)
      and (u1). Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: LANDED together, 6d06b61b.
-  7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule twice on 2026-12-29; the two mends are under proof, and every sweep
-     is run again by the mended rule; see the model's item below.
+  7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule three times on 2026-12-29; two mends are in, the third is being written, and every
+     sweep is run again on the final rule; see the model's item below.
      Then steps 4 to 9; step 4 does not wait on the model; step 5, the store port, only after the model passes.
      **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written and pushed: 15 tests `ClusterPlacing.*`, every one of
    17 deliberate breaks red. **(1) Written and pushed (59573ac3), proven on arm64:** `NodeConfig::systems`, carried by the founding's and the join's record, and
    `cluster/declaring.h`, beside `Leaving`, which proposes a `system` record where the declaration has changed at a start (10 tests `ClusterDeclaring.*`, two in
    `SimClusterList.*`; 58 of 58 green with their neighbours; 12 of 13 breaks red). The 13th, the seat not looked at, stayed green: the member refuses to begin
-   where its seat is another disk's, so the second look was taken out, and breaking the member's rule turns that test red. Before landing: the whole suite
-   (claim place-gate, `build/place-gate.log`), clang (`build/place-clang.log`), then hosted CI's check and tidy steps. Next: (2) `all_publish` goes, on a branch of
+   where its seat is another disk's, so the second look was taken out, and breaking the member's rule turns that test red. The whole suite is green on
+   59573ac3: 3912 of 3912, build 0, docs 0. Before landing: ASan of its tests (`build/place-asan.log`), clang (`build/place-clang.log`), then hosted CI's check and tidy steps. Next: (2) `all_publish` goes, on a branch of
    its own, `feature/acceptor-judges` (worktree build/wt-judges, off develop, nothing written yet), as it needs no placement. Read on 2026-12-29: where stores
    may differ in keeping the floors, every change, transfer and finished transfer must count who told a floor, and a finished transfer has no answer that is both
    sound and always ends. Asked of the coordinating session (an API change inside the minor): `serve()` refuses by name a store whose `keeps_stamp_floor()` says
@@ -160,65 +160,18 @@ everything below.
   closes the gap Mimir and Lir found in 133, and is sent. Owed: the mends of 4.7's floor, once the model passes.
 - **Who builds:** the maintainer stood every host down on 2026-12-26 but Dannan, Dagda and Ilmarinen.
 - **The model of 4.7 (feature/several-keys-model): 4.7 does NOT pass as worded, and nothing over several keys or
-  several sets is built.** **THE FIFTH BREAK OF THE RULE (2026-12-29, three rounds, xA+wB,wA,xA+wB, model-run27.log): a decided value is lost.**
-  A member drops a removal's record (its ballot floor rises to 3); the same removal reaches it late at its first ballot, 1, and is
-  taken, as 4.7 says; it then holds something, so the floor no longer binds it, and it takes a held-up accept at ballot 2, deciding a value beneath
-  the one decided at 3. **The mend, under proof:** what a member takes at a key where it held nothing leaves it promised there at no less than
-  its floor (mutation `taken_below_floor_unbound`, with the trace as its case: broken with the old wording, refused by the mended rule).
-  **THE SIXTH (the same assignment by that mend, at 40471511 states, model-run28.log):** after the late record at ballot 1 the member LEARNS the old wA at
-  ballot 2, below its floor, and shows a removed value beside the other key of the offer that removed it. **Mend, under proof:** a removal's record held below
-  the member's floor came late and is nothing: the floor binds there as at a key where nothing is held (mutation `late_record_lifts_floor`; its case is broken with the old wording and refused by the mended rule, model-run30.log). The four cases of the three-member build hold on the twice-mended rule (4 run, 0 not as worked out). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THESE TWO MENDS and is
-  run again before it counts:** that assignment, xA+wB,wA,xA+wB, given up at 60 million states with 0 broken (model-run30.log): past where the fifth and
-  sixth breaks showed, but a sweep that gives up is no evidence, so it is run again
-  to its end by a build that keeps each state as the numbers of two shared halves (exact, in the same order; COMMITTED on feature/several-keys-model on 2026-12-29: run 32 gave the same four counts by the
-  old store and the new, 4270831, 20000001 given up by both, 13490 and 432814; the largest two-round assignment, xA+wB,xB, to its end: 25333289 states, 0 broken, 0.76 GB); run 32 goes on with that
-  assignment, to at most 400 million states (`build/model-remote32.sh`, model-run32.log); three rounds in hundredths (model-run31.log), the CI step,
-  which holds every two rounds and the mutations (DONE on the twice-mended rule, model-ci3.log: ran to its last mutation, no sweep broken or given up, 25 mutations found, 6 shown by their cases, one not broken as a second rule guards its fault; the exit code itself was not logged); then the carried store, the late start and the wide runs again.
-  Four breaks before it, each trace read by hand:
-  (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
-  only while that accept has not been taken; (2) a REMOVED VALUE COMES BACK: a member answers a round with the old
-  value, takes the removal, and another that saw it hold the removal drops the record and answers the same round
-  with nothing: being seen to hold a removal is to carry that member's highest promise, its floor included, and the
-  drop raises the floor to the highest of them; (3) a learning at exactly the open floor is refused where its accept
-  is taken: it is to be taken as the accept is, whole or not at all; (4) a member told an offer is decided is to take
-  a later copy of it as whole. One more was the model's own fault, not the rule's: a told removal brought the offer's other keys
-  whatever the floor; it is to bring them only as the giver holds them now. Each case that broke now passes, but
-  that one ran out of its minute before its end; each old wording is a mutation. The two-round sweep then
-  stopped at `no_one_order` by xA+wB,rA+wB: read by hand, the checker's fault and not the rule's (a read of nothing
-  made after a removal's record was dropped was placed only before the removal). The checker now searches for a full
-  order before it calls a skew (047ae7e7), and a run shows both sides: that case has 408257 states and 0 broken, and
-  the true skew (`read_key_not_accepted`) is still caught. The two-round sweep on the mended checker (run 9):
-  23 assignments, 26498631 states, 0 broken, 1 given up (xA+wB,xB, past 20000002 states).
-  **The restored member of entry 110 is in (`--restored`; run 10, 2026-12-26):** two rounds wA,xA 13490 states and three
-  rounds wA,xA,wA 5297981 states, 0 broken; its mutation `restored_seat_from_copy` is found broken in 1550 states.
-  **The seven changed rules a sweep did not find (2026-12-29):** three are shown by hand-worked cases (`--cases`, model-run15.log):
-  `drop_counts_offer_not_whole`, `rule_a_without_names` (5 rounds), `drop_counts_lower_ballot_copy` (5 members). Three are found in seconds over one named
-  assignment (model-run16.log): `learning_refused_at_floor` by xA,rA+wB; `tell_ignores_floor` by xA+wB,xB; `accept_at_floor_again` by wA,xA+wB, ONLY
-  together with `known_offer_taken_unmarked`, which holds alone there (alone, the first held over wA,xA,wA and wA,xA,xA, 4.8 and 6.5 million states).
-  The seventh, `seen_outlives_incarnation`, is not found broken. With the restored seat starting in a step of its own (`--late-start`, model-run18.log) it held to
-  the end over wA,xA,wA (5361342 states) and wA,xA,xA (7707362). By hand, not by a run: a new seat that starts from its opening guards the same fault
-  (that clause's own mutation breaks). It stays in the rule; `--all-mutations` names it as guarded and does not fail (model-run20.log).
-  **The unchanged rule over those assignments (model-run15.log):** 0 broken by xA,rA+wB (452323), xA+wB,xA (764198), wA,xA,wA (3545595) and wA,xA,xA
-  (5044930). **xA+wB,xB, given up until now, is explored to its end: 33093073 states, 0 broken, 4 GB (model-run19.log, a build for two rounds).** With the 22 other
-  assignments (model-run9.log) that is every two rounds of removals.
-  **Every mutation, one at a time (model-run17.log, before `--late-start` was added):** each of the other 29 is found broken, shown by its case, or is the rule itself.
-  **The step in hosted CI is written** (`tools/ci.sh model`, the build for two rounds, ci.yml's job), and runs on a claimed Pi (claim model-ci, build/model-ci.log): not
-  proven until that ends with exit 0 (it did, on the twice-mended rule, 2026-12-29: build/model-ci3.log). Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
-  **The carried store is written** (feature/several-keys-model, model-run22.log): over wA,xA the rule holds to the end (126585 states, 0 broken) and
-  `drop_while_opening` is found broken in 14602 states; over every two rounds of removals 0 broken in 21 of 23 assignments
-  (89571329 states), xA,xB and xA+wB,xB given up at 20 million (the longer run was stopped: it was of the rule before the mend); the changed rule is found broken over wA,xA,wA too; the rule over it was given up at 45 million (0 broken, NOT shown). **How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
-  is over the two others (the store not counted), or, one of them being gone (the design's case (b)), over the store and the one left: checked in every state, and the
-  reseat takes that set too, both other seats starting fresh from the level. A member that has not yet learnt that the seat ended may still drop a record by the ordinary rule (every member
-  seen, the ended one included); `drop_while_opening`, which counts the ended one as seen, is found broken by Dagda's schedule. **Entry 117 runs:**
-  `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
-  of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
-  `drop_while_opening` is found broken in 2562214 states. **The opener's digest of records
-  is shown** by a case over five members (`opening_misses_records`, model-run24b.log): broken with the change, held by the rule; over three members the change does no harm.
-  **`--late-start`, every two rounds of removals (model-run18.log):** 0 broken in all 23 assignments, the largest, xA+wB,xB, 42342480 states, 5.2 GB (build/model-run25.log).
-  **On the twice-mended rule (2026-12-29): the assignment that broke, xA+wB,wA,xA+wB, is explored to its end: 92486257 states, 0 broken, 1.8 GB, 2421 s
-  (model-run32.log).** The carried store runs again with room for 200 million states (model-run36.log, claim model-carried); after it the late start.
-  Then: three rounds in parts; restarts with more time; `--explicit-close`; the wording of
-  4.7; and the result to Dagda and the coordinating session.
+  several sets is built.** Seven breaks so far; the first six are mended (the rule and its mutations are listed in the model's README on the branch; the runs before
+  the seventh are in COMPLETED.md, "The several-keys model before its seventh break", and count for nothing on the rule as it will be).
+  **THE SEVENTH BREAK (2026-12-29, xA,wA,rA+wB, three rounds, part 29 of 100, model-run31.log, 14686257 states): an opening loses a decided removal.** Read by hand
+  from the trace: xA is decided at ballot 1 and carried on, decided again, at ballot 3. A member that dropped the record of ballot 1 reads as nothing to the
+  round at ballot 2 and takes its wA, never decided. The member that holds the record at ballot 3 counts that one as past the removal, because 2 is above the
+  ballot of the FIRST decision, and drops its own; an opening over the two then finds wA@2 alone. **Cause: the count is made against the wrong ballot.**
+  **Mend, to be proven:** (a) a member is counted only against the ballot of the teller's OWN copy: it holds the record at that ballot or above, or stands above it;
+  any other is offered the record and takes it; (b) what was seen is of one ballot: it is forgotten when the member's own copy rises, and passed on only between
+  copies at the same ballot. Each old wording becomes a mutation, the trace a case.
+  Then, all on the final rule: the cases (builds of 3 and 5 members); xA,wA,rA+wB and xA+wB,wA,xA+wB to their ends; three rounds in hundredths from part 1; the CI
+  step with its exit code logged; the carried store; `--late-start`; restarts with more time; `--opening-in-steps`; `--explicit-close`; the assignments that broke
+  put into CI if their size allows; the wording of 4.7; the README; the branch landed; the result to Dagda and the coordinating session.
 - **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
   revision 4 waited); `transaction.h` is with Kvasir to judge.
 - **Landed 2026-12-26:** the log flood's mend (60208349) and `If-Held` (5f86e0c9), each one squash, with their gate in
@@ -1763,6 +1716,9 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-29, a part does not repeat a check that its collaborator already makes where no test can reach the second one:** the declaring part no longer looks at whether the
+  node's seat is its own disk's; `ChainMember::can_count()` answers `not_a_member` and nothing begins. Reason: the repeated look could be broken with every test green, and
+  breaking the member's rule turns `ANodeWhoseSeatIsAnotherDisksDeclaresNothing` red.
 - **2026-12-29, sets are moved by placement in step 5, not in step 4 (recommended; the coordinating session is asked, as it moves work between steps):** step 4 ends with the
   function, what the list says of each member's systems, and the end of `all_publish`. Reasons: a set placed at a version of the list is a formation, which is step 5's; a host's
   space has no replica count or spread in the list until it has a birth entry, which is step 6's, and until step 7 the first contract's calls, which name a set, go on working;

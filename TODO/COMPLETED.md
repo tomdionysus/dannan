@@ -4,6 +4,70 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The several-keys model before its seventh break (2026-12-29; a record, not a landing)
+
+Moved from the plan as it stood. The branch has not landed, and these figures are of rules since changed: they show nothing of the final one.
+
+  **THE FIFTH BREAK OF THE RULE (2026-12-29, three rounds, xA+wB,wA,xA+wB, model-run27.log): a decided value is lost.**
+  A member drops a removal's record (its ballot floor rises to 3); the same removal reaches it late at its first ballot, 1, and is
+  taken, as 4.7 says; it then holds something, so the floor no longer binds it, and it takes a held-up accept at ballot 2, deciding a value beneath
+  the one decided at 3. **The mend, under proof:** what a member takes at a key where it held nothing leaves it promised there at no less than
+  its floor (mutation `taken_below_floor_unbound`, with the trace as its case: broken with the old wording, refused by the mended rule).
+  **THE SIXTH (the same assignment by that mend, at 40471511 states, model-run28.log):** after the late record at ballot 1 the member LEARNS the old wA at
+  ballot 2, below its floor, and shows a removed value beside the other key of the offer that removed it. **Mend, under proof:** a removal's record held below
+  the member's floor came late and is nothing: the floor binds there as at a key where nothing is held (mutation `late_record_lifts_floor`; its case is broken with the old wording and refused by the mended rule, model-run30.log). The four cases of the three-member build hold on the twice-mended rule (4 run, 0 not as worked out). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THESE TWO MENDS and is
+  run again before it counts:** that assignment, xA+wB,wA,xA+wB, given up at 60 million states with 0 broken (model-run30.log): past where the fifth and
+  sixth breaks showed, but a sweep that gives up is no evidence, so it is run again
+  to its end by a build that keeps each state as the numbers of two shared halves (exact, in the same order; COMMITTED on feature/several-keys-model on 2026-12-29: run 32 gave the same four counts by the
+  old store and the new, 4270831, 20000001 given up by both, 13490 and 432814; the largest two-round assignment, xA+wB,xB, to its end: 25333289 states, 0 broken, 0.76 GB); run 32 goes on with that
+  assignment, to at most 400 million states (`build/model-remote32.sh`, model-run32.log); three rounds in hundredths (model-run31.log), the CI step,
+  which holds every two rounds and the mutations (DONE on the twice-mended rule, model-ci3.log: ran to its last mutation, no sweep broken or given up, 25 mutations found, 6 shown by their cases, one not broken as a second rule guards its fault; the exit code itself was not logged); then the carried store, the late start and the wide runs again.
+  Four breaks before it, each trace read by hand:
+  (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
+  only while that accept has not been taken; (2) a REMOVED VALUE COMES BACK: a member answers a round with the old
+  value, takes the removal, and another that saw it hold the removal drops the record and answers the same round
+  with nothing: being seen to hold a removal is to carry that member's highest promise, its floor included, and the
+  drop raises the floor to the highest of them; (3) a learning at exactly the open floor is refused where its accept
+  is taken: it is to be taken as the accept is, whole or not at all; (4) a member told an offer is decided is to take
+  a later copy of it as whole. One more was the model's own fault, not the rule's: a told removal brought the offer's other keys
+  whatever the floor; it is to bring them only as the giver holds them now. Each case that broke now passes, but
+  that one ran out of its minute before its end; each old wording is a mutation. The two-round sweep then
+  stopped at `no_one_order` by xA+wB,rA+wB: read by hand, the checker's fault and not the rule's (a read of nothing
+  made after a removal's record was dropped was placed only before the removal). The checker now searches for a full
+  order before it calls a skew (047ae7e7), and a run shows both sides: that case has 408257 states and 0 broken, and
+  the true skew (`read_key_not_accepted`) is still caught. The two-round sweep on the mended checker (run 9):
+  23 assignments, 26498631 states, 0 broken, 1 given up (xA+wB,xB, past 20000002 states).
+  **The restored member of entry 110 is in (`--restored`; run 10, 2026-12-26):** two rounds wA,xA 13490 states and three
+  rounds wA,xA,wA 5297981 states, 0 broken; its mutation `restored_seat_from_copy` is found broken in 1550 states.
+  **The seven changed rules a sweep did not find (2026-12-29):** three are shown by hand-worked cases (`--cases`, model-run15.log):
+  `drop_counts_offer_not_whole`, `rule_a_without_names` (5 rounds), `drop_counts_lower_ballot_copy` (5 members). Three are found in seconds over one named
+  assignment (model-run16.log): `learning_refused_at_floor` by xA,rA+wB; `tell_ignores_floor` by xA+wB,xB; `accept_at_floor_again` by wA,xA+wB, ONLY
+  together with `known_offer_taken_unmarked`, which holds alone there (alone, the first held over wA,xA,wA and wA,xA,xA, 4.8 and 6.5 million states).
+  The seventh, `seen_outlives_incarnation`, is not found broken. With the restored seat starting in a step of its own (`--late-start`, model-run18.log) it held to
+  the end over wA,xA,wA (5361342 states) and wA,xA,xA (7707362). By hand, not by a run: a new seat that starts from its opening guards the same fault
+  (that clause's own mutation breaks). It stays in the rule; `--all-mutations` names it as guarded and does not fail (model-run20.log).
+  **The unchanged rule over those assignments (model-run15.log):** 0 broken by xA,rA+wB (452323), xA+wB,xA (764198), wA,xA,wA (3545595) and wA,xA,xA
+  (5044930). **xA+wB,xB, given up until now, is explored to its end: 33093073 states, 0 broken, 4 GB (model-run19.log, a build for two rounds).** With the 22 other
+  assignments (model-run9.log) that is every two rounds of removals.
+  **Every mutation, one at a time (model-run17.log, before `--late-start` was added):** each of the other 29 is found broken, shown by its case, or is the rule itself.
+  **The step in hosted CI is written** (`tools/ci.sh model`, the build for two rounds, ci.yml's job), and runs on a claimed Pi (claim model-ci, build/model-ci.log): not
+  proven until that ends with exit 0 (it did, on the twice-mended rule, 2026-12-29: build/model-ci3.log). Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
+  **The carried store is written** (feature/several-keys-model, model-run22.log): over wA,xA the rule holds to the end (126585 states, 0 broken) and
+  `drop_while_opening` is found broken in 14602 states; over every two rounds of removals 0 broken in 21 of 23 assignments
+  (89571329 states), xA,xB and xA+wB,xB given up at 20 million (the longer run was stopped: it was of the rule before the mend); the changed rule is found broken over wA,xA,wA too; the rule over it was given up at 45 million (0 broken, NOT shown). **How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
+  is over the two others (the store not counted), or, one of them being gone (the design's case (b)), over the store and the one left: checked in every state, and the
+  reseat takes that set too, both other seats starting fresh from the level. A member that has not yet learnt that the seat ended may still drop a record by the ordinary rule (every member
+  seen, the ended one included); `drop_while_opening`, which counts the ended one as seen, is found broken by Dagda's schedule. **Entry 117 runs:**
+  `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
+  of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
+  `drop_while_opening` is found broken in 2562214 states. **The opener's digest of records
+  is shown** by a case over five members (`opening_misses_records`, model-run24b.log): broken with the change, held by the rule; over three members the change does no harm.
+  **`--late-start`, every two rounds of removals (model-run18.log):** 0 broken in all 23 assignments, the largest, xA+wB,xB, 42342480 states, 5.2 GB (build/model-run25.log).
+  **On the twice-mended rule (2026-12-29): the assignment that broke, xA+wB,wA,xA+wB, is explored to its end: 92486257 states, 0 broken, 1.8 GB, 2421 s
+  (model-run32.log).** The carried store runs again with room for 200 million states (model-run36.log, claim model-carried); after it the late start.
+  Then: three rounds in parts; restarts with more time; `--explicit-close`; the wording of
+  4.7; and the result to Dagda and the coordinating session.
+
 ## A handler is told when its request arrived (2026-12-29)
 
 a83ecb30, one squash of feature/request-arrival; asked by Dagda. `Answer::arrived()` is the time the header of the request's first fragment was read, on the node's own clock, so before the waits for memory, for the
