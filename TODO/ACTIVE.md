@@ -53,6 +53,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
   Where it goes, by reading: `Session::read_header()` takes the time; it rides on the `WireFragment`; `MessageAssembler` keeps the FIRST fragment's in its
   `Partial` and puts it on the `Frame` at its three returns; `RequestScheduler::run()` gives it to the `Answer`. Red first: a queue wait, a ledger pause, a message in fragments.
+  The names (2026-12-29): `WireFragment::arrived` and `Frame::arrived`, both optional and last; a frame submitted without one counts from its submission (`Job::queued`); `Answer::arrived()`, an
+  optional, empty once the answer is given; `Answer::to(reply, arrived)` for a transport that delivers requests itself, and the simulator gives the serving node's own clock there. A handler
+  that takes only `const Message&` is told nothing. The ledger's test uses one small message on a session started after the ledger is filled, so its FIRST fragment is what waits.
   Dagda agrees to the shape, the order and the limits (2026-12-28): the stamp makes late work rarer and is NOT a safety; its header comment must say so. Dagda's own checks at the write are the safety.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
