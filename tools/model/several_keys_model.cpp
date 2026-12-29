@@ -296,8 +296,9 @@ struct MutationInfo {
   // A second place of the rule that guards the same fault: that one changed alone must hold over the intents, and
   // both changed together must break.
   Mutation guard = Mutation::kNone;
-  // The clause that guards the same fault, and breaks changed alone, where no way was found to break this one: it is
-  // run with a seat that starts late, over the intents, and said to hold.
+  // The clause thought to guard the same fault, where no way has yet been found to break this one: it is run with a
+  // seat that starts late, over the intents, and a run that breaks nothing counts as not found until a run shows
+  // its clause redundant.
   Mutation held_by = Mutation::kNone;
   bool needs_carried = false;  // found where the store of the seat that ended may be counted by the opening
 };
@@ -1606,7 +1607,16 @@ class Model {
     return std::nullopt;
   }
 
-  // Whether the changes left can follow, one at a time, on what stands at each key: each acts on what it read
+  // What a value found at a key: the value it took there, or, where that value only read the key, what that one
+  // found. An offer is held at every key it is stored at, the keys it only reads among them, so the value held
+  // there names the state it read and changes nothing.
+  int found_at(const State& s, int v, int k) const {
+    int found = v == 0 ? 0 : s.rounds[v - 1].at_key[k];
+    for (int guard = 0; guard < kValues && found != 0 && access_of(found, k) == kAccessRead; ++guard) found = s.rounds[found - 1].at_key[k];
+    return found;
+  }
+
+  // Whether the changes left can follow, one at a time, on what stands at each key: each acts on what it found
   // there, nothing held being one kind, and those that changed a key keep the order they were decided in there.
   bool order_exists(const State& s, const Derived& d, Mask left, const std::array<int, kKeys>& standing) const {
     if (left == 0) return true;
@@ -1616,7 +1626,7 @@ class Model {
       std::array<int, kKeys> then = standing;
       for (int k = 0; k < kKeys && fits; ++k) {
         if (!has(_touched[v], k)) continue;
-        const int read = s.rounds[v - 1].at_key[k];
+        const int read = found_at(s, v, k);
         fits = read == standing[k] || (nothing_kind(read, k) && nothing_kind(standing[k], k));
         if (!changes(v, k)) continue;
         then[k] = v;
@@ -1632,53 +1642,44 @@ class Model {
     return false;
   }
 
-  // The decided changes fit one order. The quick test places a change that read a key before the one that next
-  // changed it. It takes a read of nothing for one made before a removal, where the removal's record may have been
-  // dropped and the read made after it, so what it finds is then searched for an order in full.
+  // The decided changes, with every value they were built on, fit one order, searched in full in every state.
   std::optional<Violation> check_no_skew(const State& s, const Derived& d) const {
-    Mask decided = 0;
+    Mask all = 0;
     for (int k = 0; k < kKeys; ++k) {
       for (int x = 1; x <= _rule.rounds; ++x) {
-        if (d.decided[k][x] > 0) decided |= bit(d.decided[k][x]);
+        const int v = d.decided[k][x];
+        if (v > 0) all |= bit(v) | (d.anc[v] & ~bit(0));
       }
     }
-    std::array<Mask, kValues> after{};
+    if (order_exists(s, d, all, {})) return std::nullopt;
+    std::string named;
     for (int v = 1; v <= _rule.rounds; ++v) {
-      if (!has(decided, v)) continue;
-      after[v] |= [&] {
-        Mask later = 0;
-        for (int w = 1; w <= _rule.rounds; ++w) {
-          if (w != v && has(decided, w) && has(d.anc[w], v)) later |= bit(w);
-        }
-        return later;
-      }();
+      if (has(all, v)) named += (named.empty() ? "" : ", ") + value_text(v);
+    }
+    return Violation{"no_one_order", "the decided changes " + named + " fit no one order"};
+  }
+
+ public:
+  // An order given by hand, walked one change at a time on a store that starts empty: why it does not fit, or
+  // nothing where it does. It shares nothing with the search but found_at, so a case can check the search by it.
+  std::optional<std::string> walk_order(const State& s, const std::vector<int>& order) const {
+    std::array<int, kKeys> store{};
+    for (const int v : order) {
       for (int k = 0; k < kKeys; ++k) {
-        if (access_of(v, k) != kAccessRead) continue;
-        const int read = s.rounds[v - 1].at_key[k];
-        for (int w = 1; w <= _rule.rounds; ++w) {
-          if (w == v || !has(decided, w) || !changes(w, k)) continue;
-          if (has(d.anc_at[w][k], read) && !has(d.anc_at[v][k], w)) after[v] |= bit(w);
-        }
+        if (!has(_touched[v], k)) continue;
+        const int found = found_at(s, v, k);
+        const bool same = found == store[k] || (nothing_kind(found, k) && nothing_kind(store[k], k));
+        if (!same) return value_text(v) + " found " + value_text(found) + " at " + key_letter(k) + " where " + value_text(store[k]) + " stood";
+        if (changes(v, k)) store[k] = v;
       }
-    }
-    for (int pass = 0; pass < kValues; ++pass) {
-      for (int v = 1; v <= _rule.rounds; ++v) {
-        for (int w = 1; w <= _rule.rounds; ++w) {
-          if (has(after[v], w)) after[v] |= after[w];
-        }
-      }
-    }
-    Mask all = decided;
-    for (int v = 1; v <= _rule.rounds; ++v) {
-      if (has(decided, v)) all |= d.anc[v] & ~bit(0);
-    }
-    for (int v = 1; v <= _rule.rounds; ++v) {
-      if (has(after[v], v) && !order_exists(s, d, all, {}))
-        return Violation{"no_one_order", value_text(v) + " is decided and must stand both before and after another decided change"};
     }
     return std::nullopt;
   }
 
+  // What a round took at a key, as its record shows it.
+  int took_at(const State& s, int v, int k) const { return s.rounds[v - 1].at_key[k]; }
+
+ private:
   // The opening as a predicate: what an opener makes of the members that answered its close.
   std::optional<Violation> check_openings(const State& s, const Derived& d) const {
     // Once a seat has ended the one opening to come is over the other members.
@@ -2229,6 +2230,29 @@ struct Case {
   std::vector<CaseStep> steps;
 };
 
+// A schedule the unchanged rule takes to its end with nothing broken, where `order`, the decided changes in an order
+// worked out by hand, fits what they found at each key.
+struct OrderCase {
+  int rounds = 0;
+  std::string_view intents;
+  std::vector<CaseStep> steps;
+  std::vector<int> order;
+};
+
+std::vector<OrderCase> order_cases() {
+  constexpr int kA = 0;
+  return {
+      // The run that broke no_one_order (stage b, three rounds): v2 reads A as nothing after v1's record is dropped,
+      // and v3 takes v2 at A, a key v2 only read. v1, v2, v3 is one order.
+      {3,
+       "xA+wB,rA+wB,xA",
+       {promises(1, {0, 1}), decides(1, {0, 1}, kOutcomeOwn), accepts(1, {2}), accepts(1, {0}), learns(1, 1, {0, 2}), tells(0, {1}, kA), promises(3, {0}),
+        tells(1, {2}, kA), drops({1}, kA), promises(2, {1}), drops({2}, kA), promises(2, {2}), decides(2, {1, 2}, kOutcomeOwn), accepts(2, {1, 2}),
+        learns(2, 2, {1, 2}), promises(3, {1}), decides(3, {0, 1}, kOutcomeOwn), accepts(3, {1, 2})},
+       {1, 2, 3}},
+  };
+}
+
 std::vector<Case> cases() {
   constexpr int kA = 0;
   return {
@@ -2316,6 +2340,7 @@ struct Replay {
   bool held = false;               // every step was allowed and nothing broke
   bool broken_at_end = false;      // every step was allowed, and the last alone broke a check
   std::string text;                // the steps taken, and how it ended
+  std::optional<State> last;       // where every step was allowed, the state at the end
 };
 
 Replay replay(const Case& one, const Rule& rule) {
@@ -2350,12 +2375,14 @@ Replay replay(const Case& one, const Rule& rule) {
     if (!bad) bad = model.check(taken->next);
     if (bad) {
       result.broken_at_end = i + 1 == singles.size();
+      if (result.broken_at_end) result.last = taken->next;
       result.text += "  BROKEN " + bad->invariant + " at step " + std::to_string(i + 1) + " of " + std::to_string(singles.size()) + ": " + bad->text + "\n";
       return result;
     }
     now = taken->next;
   }
   result.held = true;
+  result.last = now;
   result.text += "  every step is allowed and nothing is broken\n";
   return result;
 }
@@ -2391,6 +2418,37 @@ int run_cases() {
               << changed.text << " by the rule\n"
               << kept.text;
   }
+  for (const OrderCase& one : order_cases()) {
+    Options options;
+    if (kMembers != 3 || one.rounds > kMaxRounds) {
+      std::cout << "case order by " << one.intents << ": not run, it needs 3 members and " << one.rounds << " rounds\n";
+      continue;
+    }
+    ++run;
+    if (!read_intents(one.intents, options)) {
+      ++failed;
+      std::cout << "case order by " << one.intents << ": its intents cannot be read\n";
+      continue;
+    }
+    Rule rule;
+    rule.intents = *options.intents;
+    rule.rounds = options.rounds;
+    const Replay kept = replay(Case{Mutation::kNone, 3, one.rounds, one.intents, one.steps}, rule);
+    const Model model(rule);
+    std::string took;
+    std::optional<std::string> walked = std::string("no state to walk");
+    if (kept.last) {
+      walked = model.walk_order(*kept.last, one.order);
+      for (const int v : one.order) {
+        for (int k = 0; k < kKeys; ++k)
+          took += "  " + model.value_text(v) + " took " + model.value_text(model.took_at(*kept.last, v, k)) + " at " + key_letter(k) + "\n";
+      }
+    }
+    const bool good = kept.held && !walked;
+    if (!good) ++failed;
+    std::cout << "case order by " << one.intents << ": " << (good ? "held by the rule, and the order fits" : "NOT AS WORKED OUT") << "\n"
+              << kept.text << took << (walked ? "  the order does not fit: " + *walked + "\n" : "  the order fits\n");
+  }
   std::cout << run << " cases run, " << failed << " not as worked out\n";
   if (run == 0) return 2;
   return failed != 0 ? 1 : 0;
@@ -2413,11 +2471,8 @@ int run(const Options& options) {
       std::cout << "mutation " << info.name << ": is the rule, not run\n";
       continue;
     }
+    // A mutation with a case is swept as well: the case shows the fault, and only the sweep counts.
     const bool has_case = std::any_of(by_hand.begin(), by_hand.end(), [&](const Case& one) { return one.mutation == info.mutation; });
-    if (has_case) {
-      std::cout << "mutation " << info.name << ": shown by its case (--cases), not swept\n";
-      continue;
-    }
     Options whole = options;
     whole.part = whole.parts = 1;
     if (!info.intents.empty() && !read_intents(info.intents, whole)) return 2;
@@ -2433,17 +2488,14 @@ int run(const Options& options) {
     }
     const Sweep total = sweep(whole, stage, info.mutation, options.restarts || info.needs_cycles, options.restored || info.needs_restored,
                               options.opening_steps || info.needs_steps, std::cout, info.guard);
-    if (info.held_by != Mutation::kNone && total.broken == 0 && total.given_up == 0) {
-      std::cout << "mutation " << info.name << ": not broken over " << info.intents << ", " << total.states << " states; " << mutation_name(info.held_by)
-                << " guards the same fault\n"
-                << std::flush;
-      continue;
-    }
     const bool found = total.broken != 0 && guard_holds;
     if (!found) ++missed;
     std::cout << "mutation " << info.name << (info.guard != Mutation::kNone ? " with " + std::string(mutation_name(info.guard)) : std::string()) << ": "
               << (found ? "found broken" : "NOT FOUND") << ", " << total.runs << " assignments, " << total.states << " states, " << total.given_up
-              << " given up\n"
+              << " given up" << (has_case ? "; it has a case (--cases)" : "")
+              << (!found && info.held_by != Mutation::kNone ? "; " + std::string(mutation_name(info.held_by)) + " is thought to guard the same fault, unproven"
+                                                            : "")
+              << "\n"
               << std::flush;
   }
   return missed != 0 ? 1 : 0;

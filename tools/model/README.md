@@ -50,7 +50,8 @@ than once. A run covers every assignment of the stage's intents to the rounds.
 | `telling_never_ends` | tellings and drops alone can go round for ever |
 
 `no_one_order` is an exact search: it is told only where no order of the decided changes agrees with every value
-each of them built on or read. A read of nothing may stand before a key's first value or after a removal.
+each of them built on or read, in every state. A read of nothing may stand before a key's first value or after a
+removal, and a value held at a key it only reads stands for what it found there.
 
 ## What the model has changed in the rule
 
@@ -75,7 +76,7 @@ last, holds to its end over 21517302 states), and what stood before it is kept a
 
 A rule that passes proves little unless the checks can fail. `--list` names the rule's changed versions, and
 `--all-mutations` runs each: every one must be found broken, and one that is not found is a failure of the
-model, but for the one named under "Not found broken". `read_key_none_is_removed` became the rule itself and is listed, not run.
+model, the one named under "Not found broken" included. `read_key_none_is_removed` became the rule itself and is listed, not run.
 
 ### Cases worked out by hand
 
@@ -84,6 +85,11 @@ for. For these the schedule is written out step by step and replayed: `--cases` 
 members and rounds for. Each is replayed twice. With the change every step must be allowed and the last must break a
 check; by the unchanged rule the step marked refused must not be allowed, with nothing broken before it, or, where the case
 marks none, every step is allowed and nothing breaks.
+
+A case of order keeps a schedule the checks once called broken. By the unchanged rule every step must be allowed with
+nothing broken, and an order of the decided changes worked out by hand is walked on a store that starts empty: each
+must find at each key what stands there. The one kept, `xA+wB,rA+wB,xA`, is the run that broke `no_one_order` at
+three rounds: v3 takes v2 at A, a key v2 only read, and v1, v2, v3 is one order.
 
 | Mutation | Needs | Program |
 |---|---|---|
@@ -95,7 +101,9 @@ marks none, every step is allowed and nothing breaks.
 | `late_record_lifts_floor` | 3 members, 3 rounds | `several_keys_model --cases` |
 | `drop_counts_by_first_decision` | 3 members, 3 rounds | `several_keys_model --cases` |
 
-`--all-mutations` names these seven as shown by their cases and does not sweep them.
+`--all-mutations` sweeps these seven as well, and counts each only by its sweep: a case shows a fault but does not
+stand in for a sweep. Those whose fault lies past the build's rounds or members are therefore not found by it, and the
+run fails openly until a build that reaches them sweeps them.
 
 ### Mutations run over one assignment
 
@@ -118,8 +126,8 @@ together and must break, and the second changed alone over that assignment must 
 back while a new seat starts from what its opening stood at: where the key was removed, that start is the removal
 itself. With `--late-start` it held to the end over `wA,xA,wA` (5361342 states) and `wA,xA,xA` (7707362). The clause
 whose mutation `restored_seat_from_copy` is found broken guards the same fault; that is reasoned by hand, not shown by
-a run. `--all-mutations` runs this one over the first of those assignments, names it as guarded, and does not count it
-as a failure. The clause stays in the rule.
+a run. `--all-mutations` runs this one over the first of those assignments and counts it as not found, a failure,
+until a run shows its clause redundant. The clause stays in the rule.
 
 ## What is not modelled
 
