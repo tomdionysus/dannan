@@ -82,7 +82,9 @@ everything below.
      **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written and pushed: 15 tests `ClusterPlacing.*` green on a Pi, 16 of 17 deliberate breaks each turned
    one or more of them red; the 17th (the list's order decides) did not compile, is mended, and runs with the next round. **(1) Written on the branch, under proof:** `NodeConfig::systems`, carried by the
    founding's and the join's record, and `cluster/declaring.h`, beside `Leaving`, which proposes a `system` record where the declaration has changed at a start
-   (tests `ClusterDeclaring.*`, two in `SimClusterList.*`; round `build/declaring-green-breaks.sh`, log `build/declaring-breaks.log`). Next: (2) `all_publish` goes, on a branch of
+   (tests `ClusterDeclaring.*`, two in `SimClusterList.*`; round `build/declaring-green-breaks.sh`, log `build/declaring-breaks.log`; the first run did not
+   compile, as `SystemFields::capabilities` had no default, mended in list.h; run again from 10:14Z on 2026-12-29, claim list-declare; push feature/list-placement once
+   it is read green). Next: (2) `all_publish` goes, on a branch of
    its own, `feature/acceptor-judges` (worktree build/wt-judges, off develop, nothing written yet), as it needs no placement. Read on 2026-12-29: where stores
    may differ in keeping the floors, every change, transfer and finished transfer must count who told a floor, and a finished transfer has no answer that is both
    sound and always ends. Asked of the coordinating session (an API change inside the minor): `serve()` refuses by name a store whose `keeps_stamp_floor()` says
@@ -168,8 +170,9 @@ everything below.
   the member's floor came late and is nothing: the floor binds there as at a key where nothing is held (mutation `late_record_lifts_floor`; its case is broken with the old wording and refused by the mended rule, model-run30.log). The four cases of the three-member build hold on the twice-mended rule (4 run, 0 not as worked out). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THESE TWO MENDS and is
   run again before it counts:** that assignment, xA+wB,wA,xA+wB, given up at 60 million states with 0 broken (model-run30.log): past where the fifth and
   sixth breaks showed, but a sweep that gives up is no evidence, so it is run again
-  to its end by a build that keeps each state as the numbers of two shared halves (exact, in the same order; not committed in build/wt-model until run 32
-  shows the same counts as the old store: `build/model-remote32.sh`, model-run32.log); three rounds in hundredths (model-run31.log), the CI step,
+  to its end by a build that keeps each state as the numbers of two shared halves (exact, in the same order; COMMITTED on feature/several-keys-model on 2026-12-29: run 32 gave the same four counts by the
+  old store and the new, 4270831, 20000001 given up by both, 13490 and 432814; peak memory not measured yet, so the README names none); run 32 goes on with that
+  assignment, to at most 400 million states (`build/model-remote32.sh`, model-run32.log); three rounds in hundredths (model-run31.log), the CI step,
   which holds every two rounds and the mutations (DONE on the twice-mended rule, model-ci3.log: ran to its last mutation, no sweep broken or given up, 25 mutations found, 6 shown by their cases, one not broken as a second rule guards its fault; the exit code itself was not logged); then the carried store, the late start and the wide runs again.
   Four breaks before it, each trace read by hand:
   (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
