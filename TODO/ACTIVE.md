@@ -57,9 +57,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   the gate); one read node 0's advert at node 1 before it had come (it now waits for it). Now 169 of 169, clang 0, check 0, tidy 0; develop merged in. **ASan is RED (the Pi's served-asan.log), a fault of the simulator's own, older than this branch, whose changed schedule reaches it:**
   in `SimNodes.AForwardedCompareAndSetOverSlowStores...` the test ends with a store's keep still queued. The network goes before the world; the world then drops the keep, with it the `Answer` it held,
   and an `Answer` dropped untold answers as it goes: the reply in `SimTransport::place()` (fixtures/sim/nodes.h, the function given to `server->serve`) touches the freed network. A real session's
-  answer after its end goes nowhere. MEND, written (b0b9afc7; its line in the harness document is still to be written, before the final commit's gates): that reply holds its answering transport weakly and tells nothing once it is gone or no longer serves, before it touches the network; a test
+  answer after its end goes nowhere. MEND, written (b0b9afc7): that reply holds its answering transport weakly and tells nothing once it is gone or no longer serves, before it touches the network; a test
   of its own beside `ADialWaitingWhenItsNodeStopsIsNeverTold`, red without it. ASan stopped there, after 140 tests: the rest of the filter has not run. The whole suite begun without
-  the mend was stopped. PROVEN: `SimNodes.*` 33 of 33, and the new test alone red without the mend (build/served-{green,red}.log). RUNNING: ASan (build/served-asan.log). Then the harness document's line, clang, whole suite, docs, check and tidy on the final commit; land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
+  the mend was stopped. PROVEN: `SimNodes.*` 33 of 33, and the new test alone red without the mend (build/served-{green,red}.log). RUNNING: ASan (build/served-asan.log). The harness document's line is written (f5d97eef, local). Then clang, whole suite, docs, check and tidy on the final commit; land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, LOCAL):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
   when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
   242 of 242, build 0 (build/whole-green2.log); the wider round's one red is explained below. Do not edit the worktree while a round syncs from it.
@@ -87,8 +87,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   member unanswered, and a 5 s wait is still booked. CAUSE: `Run::quiet_wait`, the wait to go on without a silent member, left booked by `succeed()` though more than half hold the value and nobody waits
   for its spread. A fault of the branch, mended in the code (31c32f02), the test unchanged. The wait stays only where the value is owed or its spread is to be told.
   On it: that test green, clang 0, docs 0; **whole suite 3821 passed, ONE RED, another**: `Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost` (node_test.cpp:4429), a test of this branch,
-  counts two accepts stalled where it wants one. Its hook counts every accept the node sends, whatever the space; whether the second is another space's (the roster's) or the value sent twice is
-  NOT known yet, and nothing lands until it is. RUNNING: check and tidy (build/lives-ci.log).
+  counts two accepts stalled where it wants one. CAUSE KNOWN, the test's own fault (a trace naming each accept, 450 runs green alone, red under load; build/accept-hunt2.log): the second accept is of the
+  space `dannan.roster`, the other node's "place" step still under way when the stall began; the value itself went once. Its hook counts every accept the node sends, whatever the space.
+  MEND, not written: the test waits, before it stalls, until both nodes' `Diagnostics::roster_step` is "done" AND every accept sent has been answered (a roster accept held back behind a move's may still
+  leave after "done"), and until the test's own move has reached the other node, for `owed_slots` is 0 also before anything is reckoned. Expectations unchanged. Then prove it under the same load
+  (build/accept-hunt-remote.sh, a Pi's tree accept-gate). RUNNING: check and tidy (build/lives-ci.log).
   LEFT: the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
   (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
