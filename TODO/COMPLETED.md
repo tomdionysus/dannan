@@ -4,6 +4,15 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A step on a set with no member ends unanswered (2026-12-29)
+
+5cf124ab, one squash of feature/empty-set-step. Found by reading for every place an empty or unserved set reaches a function that throws on the host's thread, as the coordinating session asked;
+this was the one hole. `Agreement::txn_finish()`, where no node serves the slot of the transaction's record, gave the empty set to `ReplicaSet::of`, which threw on the transaction's strand and
+out of the io context. The step now ends unanswered, by name, on the caller's executor; an earlier silence is still told as unknown. Read and clean: the sweep, `transact()`, `txn_begin()`,
+`Admission`, `Registers`, the wire's decoder, `RosterKeeper::place()`, a founding record, `seed()`, a recovery between unfounded nodes. `change()`, `read()`, `transfer()`, `forget()` and their kind
+refuse an empty set on the caller's own thread, by contract.
+`Registers.FinishingATransactionWhereNoNodeServesItsRecordSaysSo` is red with either half of the mend out. Gates: whole suite 3798 of 3798, build 0, docs 0; clang 0, check 0, tidy 0.
+
 ## The merge class's convergence is judged after a quiet command from each node (2026-12-29)
 
 77fcc7ba, one commit of feature/quiet-from-each. A test's fault, older than the branch that showed it. In a merging store a command that FAILED may leave its own element on a minority of nodes;

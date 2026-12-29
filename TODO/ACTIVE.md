@@ -39,28 +39,19 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  The registers' genesis set has landed. The quiet-command test mend has landed. Next, in order: the empty-set mend, the simulator's served-spaces record, the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  The registers' genesis set has landed. The quiet-command test mend and the empty-set mend have landed. Next, in order: the simulator's served-spaces record, the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 77fcc7ba** (the quiet-command mend, COMPLETED.md); its hosted run, 52413682876, is followed to its end. The run before it, 52404052992, was green in all 16 jobs, every sanitizer
+- **develop's code head is 5cf124ab** (the empty-set mend, COMPLETED.md); its hosted run is followed to its end, and so is 52413682876, of 77fcc7ba. The run before it, 52404052992, was green in all 16 jobs, every sanitizer
   included. (Nightcap knows its finding is mended by 5bac3f8a and that its pin waits for wire 5.)
 - **ASKED by Dagda, 2026-12-28; the coordinating session decides (my recommendation: yes, after the ledger piece): a request's arrival time given to its handler.** Not planned until answered.
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Proposed: the
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
   Dagda agrees to the shape, the order and the limits (2026-12-28): the stamp makes late work rarer and is NOT a safety; its header comment must say so. Dagda's own checks at the write are the safety.
-- **LEFT by the founding mend, after the silent member's landing or beside it:** (1) read for every place an empty or unserved set reaches a function that throws on the host's thread, and list them
-  (the coordinating session's ask, on accepting the landing). BEGUN 2026-12-28; notes in build/empty-sets-read.md. **One hole found by reading, no test yet:** `Agreement::txn_finish()` on
-  a node with no genesis set, where `serving` answers no node for the record's slot and that slot is not the one met: `Finishing::set_of` gives the empty set, `Stepping::ask()` has no member
-  to ask, and `look()` passes the empty set to `any_change_on()`, whose `ReplicaSet::of` throws on the transaction's strand, out of the io context. Mend: a step on a set with no member ends
-  unanswered, by name, before `look()`; red test first. COMMITTED on
-  feature/empty-set-step (8a661947, develop merged as a44774db; build/wt-empty, LOCAL), with its CHANGELOG line: the answer is posted, and an earlier silence is still told as unknown.
-  `Registers.FinishingATransactionWhereNoNodeServesItsRecordSaysSo`, which also covers a met part given with an empty set, is red with either half of the mend taken out; `Registers*:Agree*:Transact*`
-  243 of 243 (build/empty-step.log); clang 0. Whole suite 3798 of 3798, docs 0 (build/empty-suite.log). RUNNING: check and tidy (build/empty-ci.log); at 0 it lands. Read and clean: the sweep, `transact()`, `txn_begin()`, `Admission`, `Registers`, the wire's decoder. Refused on the caller's own thread, by contract,
-  where the caller itself gives an empty set: `change()`, `read()`, `transfer()`, `forget()` and their kind. The rest is read and clean too: `RosterKeeper::place()` (its roster came from a served slot), a founding record (an empty set is refused), `seed()`
-  (the caller's own thread), a recovery between unfounded nodes (caught up with nothing read, harmless: none has promised), and the two other callers of `finish_on()`, which this one mend covers. (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
+- **LEFT by the founding mend:** (1) the reading for empty sets is done and its one hole mended (COMPLETED.md). (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
   simulation: WRITTEN on feature/sim-served-record (build/wt-dial, off develop, LOCAL). 164 passed, 5 red (build/served-record.log), each read, none a product fault: two want a node of an earlier
   version (they now ask for one, `drawn_by_an_earlier_build`); two begin a change before the space's gate has opened, are refused and tried again, so count more than one attempt (they now wait for
   the gate); one read node 0's advert at node 1 before it had come (it now waits for it). Now 169 of 169, clang 0. RUNNING: ASan (build/served-asan.log), check and tidy (build/served-ci.log). Then whole suite and docs, land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
