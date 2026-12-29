@@ -223,20 +223,20 @@ struct State {
 static_assert(std::is_trivially_copyable_v<State>);
 static_assert(std::has_unique_object_representations_v<State>, "a state is hashed and ordered as its bytes, so it has no padding");
 
-struct StateHash {
-  std::size_t operator()(const State& s) const noexcept {
-    const auto* bytes = reinterpret_cast<const unsigned char*>(&s);
-    std::uint64_t h = 1469598103934665603ull;
-    for (std::size_t i = 0; i < sizeof(State); ++i) {
-      h ^= bytes[i];
-      h *= 1099511628211ull;
-    }
-    h ^= h >> 29;
-    h *= 0xbf58476d1ce4e5b9ull;
-    h ^= h >> 32;
-    return static_cast<std::size_t>(h);
+template <typename T>
+std::size_t hash_of(const T& value) noexcept {
+  static_assert(std::is_trivially_copyable_v<T> && std::has_unique_object_representations_v<T>);
+  const auto* bytes = reinterpret_cast<const unsigned char*>(&value);
+  std::uint64_t h = 1469598103934665603ull;
+  for (std::size_t i = 0; i < sizeof(T); ++i) {
+    h ^= bytes[i];
+    h *= 1099511628211ull;
   }
-};
+  h ^= h >> 29;
+  h *= 0xbf58476d1ce4e5b9ull;
+  h ^= h >> 32;
+  return static_cast<std::size_t>(h);
+}
 
 // The rule with one place changed. Each is marked where it acts by a comment "MUTATION <name>".
 enum class Mutation {
@@ -1762,40 +1762,82 @@ State canonical(const State& s) {
 
 constexpr std::uint32_t kNoState = 0xffffffffu;
 
-// The states seen, each once, by its number in the order it was found.
-class StateSet {
+// Values, each kept once, by its number in the order it was found.
+template <typename T>
+class Numbered {
  public:
-  StateSet() : _slots(std::size_t{1} << 16, kNoState) {}
+  Numbered() : _slots(std::size_t{1} << 16, kNoState) {}
 
-  std::size_t size() const { return _states.size(); }
-  const State& at(std::uint32_t i) const { return _states[i]; }
+  std::size_t size() const { return _values.size(); }
+  const T& at(std::uint32_t i) const { return _values[i]; }
 
-  std::uint32_t find(const State& s) const { return _slots[slot_of(s)]; }
+  std::uint32_t find(const T& value) const { return _slots[slot_of(value)]; }
 
-  std::pair<std::uint32_t, bool> insert(const State& s) {
-    if ((_states.size() + 1) * 2 > _slots.size()) grow();
-    const std::size_t slot = slot_of(s);
+  std::pair<std::uint32_t, bool> insert(const T& value) {
+    if ((_values.size() + 1) * 4 > _slots.size() * 3) grow();
+    const std::size_t slot = slot_of(value);
     if (_slots[slot] != kNoState) return {_slots[slot], false};
-    _slots[slot] = static_cast<std::uint32_t>(_states.size());
-    _states.push_back(s);
+    _slots[slot] = static_cast<std::uint32_t>(_values.size());
+    _values.push_back(value);
     return {_slots[slot], true};
   }
 
  private:
-  std::size_t slot_of(const State& s) const {
+  std::size_t slot_of(const T& value) const {
     const std::size_t mask = _slots.size() - 1;
-    std::size_t slot = StateHash{}(s)&mask;
-    while (_slots[slot] != kNoState && !(_states[_slots[slot]] == s)) slot = (slot + 1) & mask;
+    std::size_t slot = hash_of(value) & mask;
+    while (_slots[slot] != kNoState && !(_values[_slots[slot]] == value)) slot = (slot + 1) & mask;
     return slot;
   }
 
   void grow() {
-    _slots.assign(_slots.size() * 2, kNoState);
-    for (std::uint32_t i = 0; i < _states.size(); ++i) _slots[slot_of(_states[i])] = i;
+    const std::size_t slots = _slots.size() * 2;
+    std::vector<std::uint32_t>().swap(_slots);  // given back first, so the two are never held at once
+    _slots.assign(slots, kNoState);
+    for (std::uint32_t i = 0; i < _values.size(); ++i) _slots[slot_of(_values[i])] = i;
   }
 
-  std::deque<State> _states;
+  std::deque<T> _values;
   std::vector<std::uint32_t> _slots;
+};
+
+// The states seen, each once, by its number in the order it was found. Many states share what the members hold, and
+// many share what the rounds have in hand, so each half is kept once and a state is the numbers of its two halves.
+// Nothing is lost by it: two states are one only where both halves are the same bytes.
+class StateSet {
+ public:
+  std::size_t size() const { return _states.size(); }
+
+  State at(std::uint32_t i) const {
+    const Numbers& numbers = _states.at(i);
+    return std::bit_cast<State>(Halves{_held.at(numbers[0]), _rounds.at(numbers[1])});
+  }
+
+  std::uint32_t find(const State& s) const {
+    const auto halves = std::bit_cast<Halves>(s);
+    const Numbers numbers{_held.find(halves.held), _rounds.find(halves.rounds)};
+    return numbers[0] == kNoState || numbers[1] == kNoState ? kNoState : _states.find(numbers);
+  }
+
+  std::pair<std::uint32_t, bool> insert(const State& s) {
+    const auto halves = std::bit_cast<Halves>(s);
+    return _states.insert(Numbers{_held.insert(halves.held).first, _rounds.insert(halves.rounds).first});
+  }
+
+ private:
+  using Numbers = std::array<std::uint32_t, 2>;
+  using RoundsHalf = std::array<RoundState, kMaxRounds>;
+  // All of a state but its rounds, which are its last member.
+  using HeldHalf = std::array<unsigned char, sizeof(State) - sizeof(RoundsHalf)>;
+  struct Halves {
+    HeldHalf held;
+    RoundsHalf rounds;
+  };
+  static_assert(sizeof(Halves) == sizeof(State) && offsetof(State, rounds) == sizeof(HeldHalf));
+
+  Numbered<HeldHalf> _held;
+  Numbered<RoundsHalf> _rounds;
+  Numbered<Numbers> _states;
 };
 
 enum class Verdict { kHolds, kBroken, kTooMany };
@@ -1917,12 +1959,12 @@ class Explorer {
   Model _model;
   std::size_t _most;
   StateSet _seen;
-  std::vector<std::uint32_t> _from;
+  std::deque<std::uint32_t> _from;
 };
 
 struct Options {
   char stage = 'a';
-  int rounds = 3;
+  int rounds = std::min(3, kMaxRounds);
   std::optional<Intents> intents;
   Mutation mutation = Mutation::kNone;
   bool all_mutations = false;
@@ -1943,7 +1985,7 @@ struct Options {
 constexpr std::string_view kUsage =
     "several_keys_model: explores the rule for a change over several keys of one set.\n"
     "  --stage a|b          ordinary rounds (a, the default) or removals (b)\n"
-    "  --rounds N           rounds, 1 to 4 (3)\n"
+    "  --rounds N           rounds, 1 to what the build holds (3, or fewer where it holds fewer)\n"
     "  --intents L          one assignment, a list such as wA,xA,rA+wB, in place of all of them\n"
     "  --mutation NAME      the rule with one place changed\n"
     "  --all-mutations      every mutation, each over its own stage; each must be found broken, or named as guarded\n"
