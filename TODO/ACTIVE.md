@@ -79,7 +79,12 @@ everything below.
   7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule twice on 2026-12-29; the two mends are under proof, and every sweep
      is run again by the mended rule; see the model's item below.
      Then steps 4 to 9; step 4 does not wait on the model; step 5, the store port, only after the model passes.
-     **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written and pushed, 15 tests `ClusterPlacing.*` green on a Pi; the break round (`build/place-breaks.sh`, log `build/place-breaks.log`) is running (Decisions, 2026-12-29). Next: (1) `systems` declared by the host in `NodeConfig`, written at a founding and a join (node.cpp's `self`, about line 1360), and kept up to date by a new part beside `Leaving` that proposes a `system` record; (2) the registers layer reads capabilities from the list, in place of `all_publish`; (3) it places by the list. (3) moves sets: how far it can go before step 5's formations is to be read and decided first.** Read: design 4.7's opening and 4.11,
+     **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written and pushed: 15 tests `ClusterPlacing.*` green on a Pi, 16 of 17 deliberate breaks each turned
+   one or more of them red; the 17th (the list's order decides) did not compile, is mended, and runs with the next round. **(1) Written on the branch, under proof:** `NodeConfig::systems`, carried by the
+   founding's and the join's record, and `cluster/declaring.h`, beside `Leaving`, which proposes a `system` record where the declaration has changed at a start
+   (tests `ClusterDeclaring.*`, two in `SimClusterList.*`; round `build/declaring-green-breaks.sh`, log `build/declaring-breaks.log`). Next: (2) the registers
+   layer reads capabilities from the list, in place of `all_publish`; (3) it places by the list. (3) moves sets: how far it can go before step 5's formations is
+   to be read and decided first.** Read: design 4.7's opening and 4.11,
      placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h. Still to read: registers.cpp's `place(` calls, node.cpp where sets are chosen from the
      nodes heard, agreement.cpp's `all_publish`, join.cpp where `systems` is left empty. The work, in order, tests first: a pure function over
      `cluster::List` answering in the list's order; `systems` filled at a founding and a join; the registers layer placing by it.
@@ -1748,6 +1753,10 @@ once they are on apt.
   - A member whose declared fields differ from the list's at a start proposes a `system` record for each that differs, again until the list shows it.
   - A system the list has and the declaration lacks is left as it is: an omission in a configuration must not move data off a node. Taking one off is said
     outright, by declaring it with neither heads nor objects.
+  - Once the list has shown a system as declared, that system is let be until the next start: otherwise the declaration would undo what a later change of the
+    member's fields (contract 2's `system_fields`) recorded.
+  - Capabilities are put in order and named once before they are compared or recorded: any field that differs moves the placement version, and the same
+    set written in another order must not.
   - The capacity declared is an operator's setting, never measured free space (4.1). The system's incarnation is Dannan's: one new to a member begins at 1 and
     only an `incarnation` record raises it.
 - **2026-12-29, a changed rule may be shown needed together with the clause that also guards its fault.** Changed alone, that second clause must
