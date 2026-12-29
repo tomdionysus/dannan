@@ -52,6 +52,8 @@ jobs:
           - { step: package, arch: arm64, runner: ubuntu-24.04-arm }
           # The documentation gate (the maintainer, 2026-11-23): Doxygen, warnings as errors.
           - { step: docs, arch: x86-64, runner: ubuntu-24.04 }
+          # The design's rule for a change over several keys, explored exhaustively (0.16.0).
+          - { step: model, arch: x86-64, runner: ubuntu-24.04 }
     container:
       image: debian:trixie
       # LeakSanitizer needs ptrace to stop the process's threads.

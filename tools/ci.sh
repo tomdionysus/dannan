@@ -20,6 +20,8 @@
 #   tools/ci.sh abi        the library against the minor's last release, by abidiff
 #   tools/ci.sh docs       the API reference and guides by Doxygen, warnings as errors: an
 #                          undocumented public declaration in a gated header fails it
+#   tools/ci.sh model      the exhaustive model of the several-keys rule (tools/model): its cases,
+#                          the rule over every two rounds and over chosen three, and every mutation
 #   tools/ci.sh boost      installs the stack's Boost, dannan-boost<major.minor>-dev, unless it
 #                          is installed already: built from dannan-boost's tag for the version
 #                          CMakeLists.txt pins (its tools/ci.sh install-deb); DANNAN_BOOST_REPOSITORY
@@ -251,6 +253,22 @@ case "$step" in
     cmake -S "$top" -B "$out/docs" -G Ninja -DDANNAN_BUILD_DOCS=ON -DDANNAN_BUILD_TOOLS=OFF
     cmake --build "$out/docs" --target docs
     ;;
+  model)
+    cmake -S "$top" -B "$out/model" -G Ninja -DCMAKE_BUILD_TYPE=Release -DDANNAN_BUILD_MODEL=ON -DDANNAN_WARNINGS_AS_ERRORS=ON
+    cmake --build "$out/model" -j "$jobs" --target several_keys_model several_keys_model_rounds2 several_keys_model_rounds5 several_keys_model_members5
+    model=$(find "$out/model" -name several_keys_model -type f | head -n 1)
+    # Each exits other than 0 when a check breaks, a mutation is not found, or a sweep is given up.
+    for build in "$model" "${model}_rounds5" "${model}_members5"; do
+      "$build" --cases
+    done
+    # 4 GB of memory at the largest assignment, xA+wB,xB: 33 million states.
+    "${model}_rounds2" --stage b --rounds 2 --max-states 70000000
+    for intents in wA,xA,wA wA,xA,xA; do
+      "$model" --intents "$intents"
+    done
+    "$model" --restored --intents wA,xA,wA
+    "$model" --all-mutations
+    ;;
   install-debs)
     # One step every dependant's CI shares (Lir, Lugh, Louhi, Mimir, Kvasir, Dagda), so none
     # builds Dannan's packages its own way. The tag's own packaging builds them, so a dependant
@@ -276,7 +294,7 @@ case "$step" in
     dpkg-query -W -f='${Package} ${Version}\n' 'libdannan*'
     ;;
   *)
-    echo "usage: tools/ci.sh boost|check|release|clang|asan|tsan|package|coverage|abi|docs|install-debs <tag>" >&2
+    echo "usage: tools/ci.sh boost|check|release|clang|asan|tsan|package|coverage|abi|docs|model|install-debs <tag>" >&2
     exit 2
     ;;
 esac

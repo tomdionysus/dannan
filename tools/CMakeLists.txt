@@ -47,6 +47,10 @@ option(DANNAN_BUILD_MODEL "Build the exhaustive model of the several-keys rule" 
 if(DANNAN_BUILD_MODEL)
   add_executable(several_keys_model model/several_keys_model.cpp)
   target_link_libraries(several_keys_model PRIVATE dannan_warnings)
+  # A build for two rounds holds less for each state, which the largest assignment of two needs.
+  add_executable(several_keys_model_rounds2 model/several_keys_model.cpp)
+  target_compile_definitions(several_keys_model_rounds2 PRIVATE DANNAN_MODEL_ROUNDS=2)
+  target_link_libraries(several_keys_model_rounds2 PRIVATE dannan_warnings)
   # Two of the cases worked out by hand need more rounds, or more members, than the sweep has.
   add_executable(several_keys_model_rounds5 model/several_keys_model.cpp)
   target_compile_definitions(several_keys_model_rounds5 PRIVATE DANNAN_MODEL_ROUNDS=5)
