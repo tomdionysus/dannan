@@ -21,6 +21,13 @@ Every call has a deadline. When it passes, the caller is told, the peer is told 
 that comes later is dropped. A call's work class (control, foreground, read-ahead, loader,
 speculative) decides its queue at both ends, so background work never delays foreground work.
 
+A request may wait here before its handler starts: for memory, for its other fragments, for a worker. A handler that
+counts a caller's deadline counts from dannan::net::Answer::arrived(), when the first of the request was read, on the
+node's own clock, and not from its own start. That makes work done for a caller who has gone rarer; it does not make it
+impossible, since the time spent at the sender and on the way is not in it and time passes while the handler works. A
+write that must not land late needs a check of its own as it is made: a generation or a ballot. A handler reads it from
+its Answer, so it is bound with dannan::Routes::bind_deferred.
+
 A call to a peer the node has no connection to dials one first, within the connect timeout
 (`cluster.connect_timeout_ms`, dannan::net::ClientOptions::connect_timeout). The dial ends at that
 bound, and when the client stops, whatever it is doing then: resolving the peer's name, connecting or

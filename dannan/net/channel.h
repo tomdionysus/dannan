@@ -282,6 +282,8 @@ struct DANNAN_API WireFragment {
   Bytes payload;
   // The message's whole size, which the first fragment of a message of more than one tells.
   std::optional<uint64_t> total{};
+  // Inbound: when its header was read here, on the session's time source (0.16.0). Never on the wire.
+  std::optional<contract::TimePoint> arrived{};
 };
 
 // Seals one direction's frames. Single owner: the session's writer.

@@ -659,6 +659,13 @@
   Changed, ABI: `SessionLimits`, `SessionOptions` and `net::TransportHooks` gain `answer_progress`; `CallWatch` and
   `Session::call` gain `moving`, and `agree::Agreement::Call` takes a `net::Progress` after its silence.
 
+- Added: `net::Answer::arrived()`, when a request reached this node: the reading of its first fragment's header, on the
+  node's own clock, before any wait for memory, for its other fragments or for a worker. A handler that counted its
+  caller's deadline from its own start missed those waits. It narrows an overrun and does not close it: a write that must
+  not land after its caller has given up needs a check of its own (a generation or a ballot). Nothing changes on the wire.
+  Changed, ABI: `net::Frame` and `net::WireFragment` gain `arrived`, their last member; `net::Answer::to()` takes the time
+  as an optional second argument. The simulator gives each node's requests their arrival on that node's clock.
+
 - Fixed, agreement: a value that took longer than an attempt's round to cross a link was abandoned at each round and sent
   again whole, so a large change committed late or not within its deadline, every link moving the whole time. A round now
   bounds an acceptor's silence, not a transfer: accepts and fetches wait for what is left of the deadline, and a peer

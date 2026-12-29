@@ -48,6 +48,34 @@ TEST(Assembler, JoinsFragmentsIntoOneMessage) {
   EXPECT_EQ(assembler.incomplete_bytes(), 0u);
 }
 
+// A message arrived when its first fragment was read, whatever the rest took (0.16.0): one of a single fragment, and a
+// notification, when that was. Each of two messages arriving at once has its own.
+TEST(Assembler, AMessageArrivedWhenItsFirstFragmentWasRead) {
+  using std::chrono::seconds;
+  const contract::TimePoint start{seconds(100)};
+  const auto at = [&](int second, WireFragment piece) {
+    piece.arrived = start + seconds(second);
+    return piece;
+  };
+  MessageAssembler assembler(4, 1024, 1024);
+  EXPECT_FALSE(assembler.push(at(1, first_of(1, 3, 12))));
+  EXPECT_FALSE(assembler.push(at(2, first_of(3, 3, 8))));
+  EXPECT_FALSE(assembler.push(at(3, fragment(1, false, false, 4))));
+  const auto one = assembler.push(at(4, fragment(1, false, true, 5)));
+  const auto two = assembler.push(at(5, fragment(3, false, true, 5)));
+  const auto single = assembler.push(at(6, fragment(5, true, true, 5)));
+  const auto notice = assembler.push(at(7, fragment(0, true, true, 5)));
+  ASSERT_TRUE(one && two && single && notice);
+  EXPECT_EQ(one->arrived, start + seconds(1));
+  EXPECT_EQ(two->arrived, start + seconds(2));
+  EXPECT_EQ(single->arrived, start + seconds(6));
+  EXPECT_EQ(notice->arrived, start + seconds(7));
+  // One nobody read tells no time.
+  const auto unread = assembler.push(fragment(7, true, true, 5));
+  ASSERT_TRUE(unread);
+  EXPECT_FALSE(unread->arrived);
+}
+
 // A finished message holds exactly its own size, however many fragments it came in. Appending
 // each fragment to a buffer not sized for the whole grew the payload by doubling,
 // so a 16 MiB extent with Dagda's 36 bytes of header ended in a 32 MiB block, held as long as

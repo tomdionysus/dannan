@@ -57,7 +57,7 @@ std::optional<Frame> MessageAssembler::push(WireFragment fragment) {
     if (!fragment.first || !fragment.last) throw FrameRefused("a notification must fit one frame");
     MemoryHold memory;
     charge(memory, fragment.frame, fragment.payload.size());
-    return Frame{0, fragment.frame, {fragment.type, std::move(fragment.payload), std::move(memory)}};
+    return Frame{0, fragment.frame, {fragment.type, std::move(fragment.payload), std::move(memory)}, nullptr, fragment.arrived};
   }
   if (fragment.total.has_value() != (fragment.first && !fragment.last))
     throw FrameRefused("a message of more than one fragment tells its total in its first, and nowhere else");
@@ -76,9 +76,9 @@ std::optional<Frame> MessageAssembler::push(WireFragment fragment) {
       charge(memory, fragment.frame, bytes);
       // Without a pool, a message holds exactly its size.
       if (!_buffers && fragment.payload.capacity() != bytes) fragment.payload = Bytes(fragment.payload.begin(), fragment.payload.end());
-      return Frame{fragment.request_id, fragment.frame, {fragment.type, std::move(fragment.payload), std::move(memory)}};
+      return Frame{fragment.request_id, fragment.frame, {fragment.type, std::move(fragment.payload), std::move(memory)}, nullptr, fragment.arrived};
     }
-    found = _partial.emplace(fragment.request_id, Partial{fragment.frame, fragment.type, static_cast<size_t>(total), 0, {}, {}}).first;
+    found = _partial.emplace(fragment.request_id, Partial{fragment.frame, fragment.type, static_cast<size_t>(total), 0, {}, {}, fragment.arrived}).first;
     _partial_bytes += found->second.total;
   } else if (found == _partial.end()) {
     throw FrameRefused("continuation without a first fragment");
@@ -101,7 +101,7 @@ std::optional<Frame> MessageAssembler::push(WireFragment fragment) {
   partial.joined.insert(partial.joined.end(), fragment.payload.begin(), fragment.payload.end());
   if (_buffers) _buffers->give(std::move(fragment.payload));
   if (!fragment.last) return std::nullopt;
-  Frame out{fragment.request_id, partial.frame, {partial.type, std::move(partial.joined), std::move(partial.memory)}};
+  Frame out{fragment.request_id, partial.frame, {partial.type, std::move(partial.joined), std::move(partial.memory)}, nullptr, partial.arrived};
   _partial_bytes -= partial.total;
   _partial.erase(found);
   return out;

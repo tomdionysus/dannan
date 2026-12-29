@@ -68,6 +68,8 @@ class DANNAN_API MessageAssembler {
     MemoryHold memory;
     // The one buffer each piece is copied into as it arrives.
     Bytes joined{};
+    // When its first fragment was read: when the message arrived.
+    std::optional<contract::TimePoint> arrived{};
   };
 
   // The class a fragment's bytes are charged at: its message's, raised by any promotion.

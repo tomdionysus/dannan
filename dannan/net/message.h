@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dannan/contract/time_source.h"
 #include "dannan/export.h"
 #include "dannan/net/codec.h"
 #include "dannan/net/routes.h"
@@ -43,6 +44,9 @@ struct DANNAN_API Frame {
   // Inbound: set once the session it came on has closed. Work still queued then
   // is not started: its asker has gone and no reply can reach it.
   std::shared_ptr<const std::atomic<bool>> session_closed = nullptr;
+  // Inbound: when its first fragment's header was read here, on the session's time source, before any
+  // wait for memory or in a queue (0.16.0; what Answer::arrived() tells). Empty: nothing read it.
+  std::optional<contract::TimePoint> arrived{};
 };
 
 // Why a peer would not answer, as the hosted systems' HTTP APIs say it: a

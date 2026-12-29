@@ -82,7 +82,8 @@ class SimNetwork;
 // blocked as the network's faults say.
 class SimTransport final : public net::Transport, public std::enable_shared_from_this<SimTransport> {
  public:
-  SimTransport(SimNetwork& network, size_t index, net::TransportHooks hooks) : _network(network), _index(index), _hooks(std::move(hooks)) {}
+  SimTransport(SimNetwork& network, size_t index, net::TransportHooks hooks, std::shared_ptr<const NodeClock> clock = nullptr)
+      : _network(network), _index(index), _hooks(std::move(hooks)), _clock(std::move(clock)) {}
 
   void listen() override;
   // Health pings on every route each `ping_every`, as the real client sends them: a peer that
@@ -161,6 +162,8 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
   SimNetwork& _network;
   size_t _index;
   net::TransportHooks _hooks;
+  // The node's own clock, by which a request's arrival is told; none: no time is told.
+  std::shared_ptr<const NodeClock> _clock;
   bool _serving = false;
   bool _calling = true;
   std::set<identity::NodeId> _routes;
@@ -210,9 +213,10 @@ class SimNetwork {
 
   // The port node `index` listens on; its transport, made by the node through NodeConfig.
   static uint16_t port_of(size_t index) noexcept { return static_cast<uint16_t>(20000 + index); }
-  std::function<std::shared_ptr<net::Transport>(net::TransportHooks)> transport_for(size_t index) {
-    return [this, index](net::TransportHooks hooks) {
-      auto transport = std::make_shared<SimTransport>(*this, index, std::move(hooks));
+  // `clock` is that node's own, by which its handlers are told when each request arrived; none: they are told no time.
+  std::function<std::shared_ptr<net::Transport>(net::TransportHooks)> transport_for(size_t index, std::shared_ptr<const NodeClock> clock = nullptr) {
+    return [this, index, clock = std::move(clock)](net::TransportHooks hooks) {
+      auto transport = std::make_shared<SimTransport>(*this, index, std::move(hooks), clock);
       if (_transports.size() <= index) _transports.resize(index + 1);
       _transports[index] = transport;
       return transport;
@@ -362,7 +366,7 @@ inline void SimTransport::serve(const membership::NodeRecord& from, sched::Frame
   const auto steps = net::Progress::counted();
   net::Handled handled = net::Handled::unrecognised();
   {
-    auto answer = net::Answer::to(net::Reply(give, steps));
+    auto answer = net::Answer::to(net::Reply(give, steps), _clock ? std::optional(_clock->now()) : std::nullopt);
     try {
       handled = _hooks.serve(from, frame, std::move(request), answer);
     } catch (const std::exception& error) {
@@ -678,7 +682,7 @@ class SimNodes {
     out.connect_timeout = std::chrono::milliseconds(1000);
     out.version = "0.9.0-sim";
     out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) { return _world.schedule_cancel(after, std::move(task)); };
-    out.transport = _network.transport_for(i);
+    out.transport = _network.transport_for(i, _clocks.at(i));
     // The gates' CPU fixed, as the worker pool's is on a schedule: a real reading would make
     // each run its own.
     out.gate_process_cpu = [] { return 0.0; };

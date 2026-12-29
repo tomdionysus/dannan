@@ -68,6 +68,7 @@ struct Answer::State {
   std::shared_ptr<RequestScheduler::Answering> answering;
   identity::NodeId peer;
   size_t work = 0;
+  std::optional<contract::TimePoint> arrived;
   // Gives back the class's and the peer's place, the request's bytes and what was held, once.
   void release() noexcept {
     memory.reset();
@@ -94,9 +95,10 @@ Answer::Answer() noexcept = default;
 Answer::Answer(std::unique_ptr<State> state) noexcept : _state(std::move(state)) {}
 Answer::Answer(Answer&& other) noexcept = default;
 
-Answer Answer::to(Reply reply) {
+Answer Answer::to(Reply reply, std::optional<contract::TimePoint> arrived) {
   auto state = std::make_unique<State>();
   state->reply = std::move(reply);
+  state->arrived = arrived;
   return Answer(std::move(state));
 }
 Answer& Answer::operator=(Answer&& other) noexcept {
@@ -120,6 +122,8 @@ void Answer::operator()(Message reply) {
 }
 
 Progress Answer::progress() const { return _state ? _state->reply.progress() : Progress{}; }
+
+std::optional<contract::TimePoint> Answer::arrived() const { return _state ? _state->arrived : std::nullopt; }
 
 void Answer::fail(uint16_t status, std::string_view code, std::string_view why) { (*this)(error_reply(status, code, why)); }
 
@@ -328,6 +332,7 @@ void RequestScheduler::run(Job job) {
   state->work = static_cast<size_t>(sched::work_class(job.frame.frame));
   state->peer = job.peer->id;
   state->ledger = _memory;
+  state->arrived = job.frame.arrived.value_or(job.queued);
   _answering->begin(state->peer, state->work);
   state->answering = _answering;
   Answer answer(std::move(state));

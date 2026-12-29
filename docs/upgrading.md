@@ -205,6 +205,11 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   the old `keep` still works, and its whole length counts as silence. `net::TransportHooks`, `net::SessionLimits` and
   `net::SessionOptions` gain `answer_progress`. A transport of a program's own that holds a deferred answer may tell
   its caller the same way, or leave it at 0 and behave as 0.15 did.
+- A handler that counts its caller's deadline counts it from `net::Answer::arrived()`, when the request's first fragment
+  was read here, and no longer from its own start, which comes after any wait for memory or for a worker. Bind such a
+  handler with `bind_deferred`, which gives it the `Answer`. It narrows an overrun and does not close it: a write that must
+  not land late keeps its own check. A transport of a program's own passes the time to `net::Answer::to(reply, arrived)`;
+  one that does not leaves `arrived()` empty, and a handler must allow for that.
 - Register forwarding ([guide/transactions.md](guide/transactions.md)): `agree::Registers::apply(op, ...)` makes
   an `agree::RegisterOp` (set, clear, compare-and-set, forget, and the conditional forget `forget_if_absent`) here, or from a node outside the slot's set
   forwards it to a member. A compare-and-set or a conditional forget moves on to the next member when one goes silent; a set, a clear

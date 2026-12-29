@@ -95,13 +95,15 @@ void Session::read_header() {
                      } catch (const std::exception& refused) {
                        return self->fail(refused.what());
                      }
+                     // Taken now: the fragment may wait on a full ledger before it goes on.
+                     self->_header_read = self->_options.time->now();
                      // A byte of a reply is progress for the call awaiting it.
                      Reader peek(self->_header);
                      peek.view(frame_header_size - sizeof(uint64_t));  // the request id is the header's last field
                      const auto request_id = peek.u64();
                      if (request_id && self->ours(request_id)) {
                        contract::Lock lock(self->_mutex);
-                       if (const auto found = self->_pending.find(request_id); found != self->_pending.end()) found->second.moved(self->_options.time->now());
+                       if (const auto found = self->_pending.find(request_id); found != self->_pending.end()) found->second.moved(self->_header_read);
                      }
                      self->read_body(rest);
                    }));
@@ -115,6 +117,7 @@ void Session::read_body(size_t size) {
                      if (self->is_closed()) return;
                      try {
                        self->_waiting = self->_opener.open(self->_body);
+                       self->_waiting->arrived = self->_header_read;
                        if (self->_options.traffic) self->_options.traffic->note(false, self->_waiting->frame, frame_header_size + size);
                      } catch (const std::exception& refused) {
                        return self->fail(refused.what());

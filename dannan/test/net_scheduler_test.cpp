@@ -1135,6 +1135,95 @@ TEST(Routes, OnSessionIsOnlyForAPlainNotification) {
   EXPECT_TRUE(table.is_on_session(message::relay_close));
 }
 
+// The arrival times a handler was told, by the first byte of each request.
+struct Arrivals {
+  std::mutex mutex;
+  std::map<uint8_t, std::optional<contract::TimePoint>> by_request;
+  void note(const Message& request, const Answer& answer) {
+    std::lock_guard lock(mutex);
+    by_request[request.payload.at(0)] = answer.arrived();
+  }
+  std::optional<contract::TimePoint> of(uint8_t request) {
+    std::lock_guard lock(mutex);
+    return by_request.at(request);
+  }
+};
+
+// A handler is told when its request arrived, not when its turn came (0.16.0; Dagda's ask): one that counts a caller's
+// deadline from its own start misses the time the request waited here. A frame that names no arrival counts from its
+// submission.
+TEST(Scheduler, AHandlerIsToldWhenItsRequestArrivedNotWhenItsTurnCame) {
+  test::SteppedTime time;
+  test::Gate gate;
+  Arrivals arrivals;
+  RequestScheduler scheduler(
+      routes(), ServerLimits{},
+      [&](const membership::NodeRecord&, FrameType, const Message& request, Answer& answer) {
+        arrivals.note(request, answer);
+        if (request.payload.at(0) == 1) gate.enter_and_wait();
+        return Handled::processed({message::ok, {}, {}});
+      },
+      &time, std::make_shared<status::NullSink>());
+  const test::GateOpener opener(gate);
+  // One peer's ordered requests run one at a time: the first holds the two behind it.
+  auto first = ask(scheduler, peer(1), 1, put_commit, FrameType::control, Bytes{1});
+  ASSERT_TRUE(gate.wait_for_entries(1));
+  const auto read = time.now();
+  time.advance(1s);
+  const auto submitted = time.now();
+  auto told = std::make_shared<std::promise<Message>>();
+  auto second = told->get_future();
+  scheduler.submit(peer(1), Frame{3, FrameType::control, {put_commit, Bytes{2}, {}}, nullptr, read},
+                   Reply([told](Message reply) { told->set_value(std::move(reply)); }));
+  auto third = ask(scheduler, peer(1), 5, put_commit, FrameType::control, Bytes{3});
+  time.advance(3s);
+  gate.open();
+  for (auto* answer : {&first, &second, &third}) ASSERT_TRUE(answered_within(*answer, 10s));
+  EXPECT_EQ(arrivals.of(2), read);
+  EXPECT_EQ(arrivals.of(3), submitted);
+  scheduler.stop();
+}
+
+// A type handled by the arrival itself is told the same.
+TEST(Scheduler, AnOnSessionHandlerIsToldWhenItsMessageArrived) {
+  constexpr MessageType immediate = message_type("test/immediate");
+  auto table = RouteTable::with_dannan_types();
+  table.add({"test/immediate", Lanes::both, Frames::any, true, false, false, std::nullopt, std::nullopt, true});
+  test::SteppedTime time;
+  Arrivals arrivals;
+  RequestScheduler scheduler(
+      std::make_shared<const RouteTable>(std::move(table)), ServerLimits{},
+      [&](const membership::NodeRecord&, FrameType, const Message& request, Answer& answer) {
+        arrivals.note(request, answer);
+        return Handled::processed();
+      },
+      &time, std::make_shared<status::NullSink>());
+  const auto read = time.now();
+  time.advance(1s);
+  scheduler.submit(peer(1), Frame{0, FrameType::loader, {immediate, Bytes{1}, {}}, nullptr, read}, Reply{});
+  scheduler.submit(peer(1), Frame{0, FrameType::loader, {immediate, Bytes{2}, {}}}, Reply{});
+  EXPECT_EQ(arrivals.of(1), read);
+  EXPECT_EQ(arrivals.of(2), time.now());
+  scheduler.stop();
+}
+
+// An answer tells its request's arrival while it is held, wherever it is moved, and nothing once it is given.
+TEST(Answer, TellsWhenItsRequestArrivedUntilItIsGiven) {
+  const test::SteppedTime time;
+  const auto at = time.now();
+  EXPECT_FALSE(Answer().arrived());
+  EXPECT_FALSE(Answer::to(Reply([](Message) {})).arrived()) << "to() was told no time";
+  auto answer = Answer::to(Reply([](Message) {}), at);
+  EXPECT_EQ(answer.arrived(), at);
+  // As a handler keeps it: out of the reference it was given.
+  const auto keep = [](Answer& given) { return std::move(given); };
+  auto kept = keep(answer);
+  EXPECT_FALSE(answer.arrived());
+  EXPECT_EQ(kept.arrived(), at);
+  kept(Message{message::ok, {}, {}});
+  EXPECT_FALSE(kept.arrived());
+}
+
 // An answer made outside a scheduler (Answer::to, for a transport that delivers requests
 // itself): given once, later calls do nothing; dropped ungiven, it refuses as any does.
 TEST(Answer, MadeOutsideASchedulerIsGivenOnceAndRefusesWhenDropped) {

@@ -1338,6 +1338,75 @@ TEST(Session, AReplyArrivingFragmentByFragmentCountsAsProgress) {
   EXPECT_TRUE(answered.load());
 }
 
+// Answers every request at once and tells the test when each arrived.
+struct Arrived {
+  std::promise<std::optional<contract::TimePoint>> told;
+  std::future<std::optional<contract::TimePoint>> at = told.get_future();
+  SessionHandlers handlers() {
+    SessionHandlers out;
+    out.request = [this](Frame frame, Reply reply) {
+      told.set_value(frame.arrived);
+      reply({message::ok, {}, {}});
+    };
+    return out;
+  }
+};
+
+// A request arrived when its header was read (0.16.0): the time its reader then waited on a full ledger comes after.
+TEST(Session, ARequestThatWaitedForMemoryArrivedWhenItWasRead) {
+  Io io;
+  test::SteppedTime time;
+  Arrived arrived;
+  sched::RetainedMemoryLedger memory(14u << 20, 1u << 20, 0, 0, 1u << 20, &ledger_clock);
+  Pair pair(io, {}, arrived.handlers(), Lane::data, 65536, &memory, nullptr, nullptr, true, false, nullptr, {}, nullptr, nullptr, &time);
+  const auto placed = pair.dialler->call(put_object, Bytes(1000, 4), FrameType::foreground, io.context.get_executor(), [](CallOutcome) {});
+  ASSERT_NE(placed.request_id, 0u) << placed.refused;
+  // On the wire, and its sender's copy let go: what is taken next stays taken.
+  ASSERT_TRUE(within_ten_seconds([&] {
+    const auto held = memory.stats().owner_bytes;
+    const auto queued = held.find(sched::MemoryOwner::bulk_frame);
+    return queued == held.end() || queued->second == 0;
+  }));
+  std::vector<sched::RetainedMemoryLedger::Lease> hogs;
+  for (uint64_t size = 8u << 20; size > 0; size /= 2)
+    while (auto lease = memory.try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, size)) hogs.push_back(std::move(*lease));
+  const auto read = time.now();
+  pair.acceptor->start();
+  ASSERT_TRUE(within_ten_seconds([&] { return memory.stats().release_waits > 0; }));
+  time.advance(3s);
+  hogs.clear();
+  ASSERT_EQ(arrived.at.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(arrived.at.get(), read);
+}
+
+// A request in fragments arrived when the first was read, however long the rest took to come. Its bytes are taken off
+// the wire and fed by hand: the first fragment and part of the second, then, later, what is left.
+TEST(Session, ARequestInFragmentsArrivedWithItsFirst) {
+  Io io;
+  test::SteppedTime time;
+  Arrived arrived;
+  Pair pair(io, {}, arrived.handlers(), Lane::data, 65536, nullptr, nullptr, nullptr, true, false, nullptr, {}, nullptr, nullptr, &time);
+  const Bytes payload(160 * 1024, 4);
+  const auto placed = pair.dialler->call(put_object, Bytes(payload), FrameType::foreground, io.context.get_executor(), [](CallOutcome) {});
+  ASSERT_NE(placed.request_id, 0u) << placed.refused;
+  std::vector<uint8_t> held;
+  std::vector<uint8_t> chunk(1024 * 1024);
+  ASSERT_TRUE(within_ten_seconds([&] {
+    const auto got = ::recv(pair.acceptor_end, chunk.data(), chunk.size(), MSG_DONTWAIT);
+    if (got > 0) held.insert(held.end(), chunk.begin(), chunk.begin() + got);
+    return held.size() > payload.size() && held.size() == pair.traffic->out_bytes[static_cast<size_t>(FrameType::foreground)].load();
+  })) << held.size();
+  const auto read = time.now();
+  pair.acceptor->start();
+  const size_t part = 80 * 1024;
+  ASSERT_TRUE(send_all(pair.dialler_end, held.data(), part));
+  ASSERT_TRUE(within_ten_seconds([&] { return pair.traffic->in_bytes[static_cast<size_t>(FrameType::foreground)].load() > 0; }));
+  time.advance(3s);
+  ASSERT_TRUE(send_all(pair.dialler_end, held.data() + part, held.size() - part));
+  ASSERT_EQ(arrived.at.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(arrived.at.get(), read);
+}
+
 // Holds every request it is given, unanswered, for the test to answer.
 struct Holder {
   std::mutex mutex;

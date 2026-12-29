@@ -218,12 +218,22 @@ class DANNAN_API Answer {
   /// handler that moves and not a blocked one. Take a copy before giving the answer away: copies count together,
   /// and one given, dropped or made by to() from a Reply without one counts nothing.
   Progress progress() const;
+  /// When the request arrived at this node (0.16.0): when the header of its first fragment was read, on the node's
+  /// own time source. The time it then waited here, for memory, for its other fragments or for a worker, is after it;
+  /// a handler that counts from its own start misses that time.
+  ///
+  /// It narrows an overrun and does not close it. The time a request spent in its sender's queue, on the way, or in the
+  /// socket while this node's reader was paused is not in it, and time passes between reading it and acting on it. A
+  /// write that must not land after its caller has given up needs a check of its own as it is made: a generation or a ballot.
+  /// @return empty once the answer is given, dropped or moved from, or when to() was told no time.
+  std::optional<contract::TimePoint> arrived() const;
   /// Gives a refusal, as Handled::failed() would.
   void fail(uint16_t status, std::string_view code, std::string_view why);
   /// An answer that sends `reply` and holds no place and no bytes in a scheduler: for a transport
   /// that delivers requests to the handler itself (the simulation harness's). Given once; dropped
-  /// ungiven, it refuses (500 "abandoned"), as any Answer does.
-  static Answer to(Reply reply);
+  /// ungiven, it refuses (500 "abandoned"), as any Answer does. `arrived` is what arrived() tells: when
+  /// the request reached the node, on that node's time source (0.16.0).
+  static Answer to(Reply reply, std::optional<contract::TimePoint> arrived = std::nullopt);
 
  private:
   friend class RequestScheduler;

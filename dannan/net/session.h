@@ -315,6 +315,8 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   FrameOpener _opener;
   MessageAssembler _assembler;
   std::array<uint8_t, frame_header_size> _header{};
+  // When the last header was read, on the session's time source.
+  contract::TimePoint _header_read{};
   Bytes _body;
   // The fragment read and not yet admitted: held while the reader waits for memory.
   std::optional<WireFragment> _waiting;

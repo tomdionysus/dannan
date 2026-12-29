@@ -328,6 +328,35 @@ TEST(SimNodes, AHostedTypeRegisteredInPrepareIsServed) {
   EXPECT_EQ(answer->reply->payload, net::Bytes{7});
 }
 
+// A handler bound on a simulated node is told when its request arrived, on that node's own clock, as on a real one (0.16.0).
+TEST(SimNodes, AHostedHandlerIsToldWhenItsRequestArrivedOnItsOwnNodesClock) {
+  World world(3);
+  std::optional<net::CallOutcome> outcome;
+  std::optional<contract::TimePoint> arrived, own, callers;
+  SimNodes nodes(world, 2, {}, 2'000, 0, false);
+  constexpr net::MessageType notice = net::message_type("test/notice");
+  nodes.prepare = [&](size_t, Node& node) {
+    node.context().routes().add({"test/notice", net::Lanes::control, net::Frames::any, false});
+    node.context().routes().bind_deferred(notice, [&](const membership::NodeRecord&, sched::FrameType, const net::Message&, net::Answer& answer) {
+      arrived = answer.arrived();
+      own = nodes.clock(0).now();
+      callers = nodes.clock(1).now();
+      return net::Handled::processed({net::message::ok, {}, {}});
+    });
+  };
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
+  membership::NodeRecord peer;
+  for (const auto& record : nodes.node(1).context().nodes().active())
+    if (record.id == nodes.id(0)) peer = record;
+  (void)nodes.node(1).context().routes().call(peer, notice, net::Bytes{7}, sched::FrameType::control, 5s, world.io.get_executor(),
+                                              [&](net::CallOutcome done) { outcome = std::move(done); });
+  ASSERT_TRUE(world.run_until([&] { return outcome.has_value(); }, 2'000'000));
+  ASSERT_TRUE(outcome->reply) << outcome->failure;
+  ASSERT_NE(own, callers) << "the two clocks must differ for this to tell them apart";
+  EXPECT_EQ(arrived, own);
+}
+
 // How a call ended, and when after it was made: node 1 calling node 0, whose link is cut.
 struct Ended {
   net::CallOutcome outcome;
