@@ -159,7 +159,8 @@ everything below.
   **The step in hosted CI is written** (`tools/ci.sh model`, the build for two rounds, ci.yml's job), and runs on a claimed Pi (claim model-ci, build/model-ci.log): not
   proven until that ends with exit 0. Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
   **The carried store is written** (feature/several-keys-model, model-run22.log): over wA,xA the rule holds to the end (126585 states, 0 broken) and
-  `drop_while_opening` is found broken in 14602 states; every two rounds of stage b and wA,xA,wA are running. **How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
+  `drop_while_opening` is found broken in 14602 states; over every two rounds of removals 0 broken in 21 of 23 assignments
+  (89571329 states), xA,xB and xA+wB,xB given up at 20 million and now run further (build/model-run26.log); the changed rule is found broken over wA,xA,wA too, whose run by the rule is going. **How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
   is over the two others (the store not counted), or, one of them being gone (the design's case (b)), over the store and the one left: checked in every state, and the
   reseat takes that set too, both other seats starting fresh from the level. A member that has not yet learnt that the seat ended may still drop a record by the ordinary rule (every member
   seen, the ended one included); `drop_while_opening`, which counts the ended one as seen, is found broken by Dagda's schedule. **Entry 117 runs:**
