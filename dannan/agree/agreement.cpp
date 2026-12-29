@@ -154,9 +154,6 @@ class Moves {
   std::map<Slot, Move> _moves DANNAN_GUARDED_BY(_mutex);
 };
 
-// One space served on this node: its store, the capability its proposers advertise,
-// and its requests one at a time (load, the rules, keep, answer).
-//
 // The slots of one space whose newest change may be held by no more than half of an even set: committed all the same, by the
 // half with the set's first member. It names slots only, never a value, so it is bounded by the slot table however long a
 // member is away. Lost with the process, so each start owes every slot of an even set once. Agreement::Owing works it off.
@@ -166,8 +163,19 @@ struct Owed {
     ReplicaSet set;
     contract::TimePoint due{};
     uint32_t misses = 0;
-    // Counted at each note, so a pass that began before the last one does not settle it.
+    // The last note's number, so a pass that began before it does not settle it.
     uint64_t noted = 0;
+    // The notes whose accept is still on its way, each till its own deadline: it may yet settle them, and a pass beside it
+    // would send the same value again.
+    std::map<uint64_t, contract::TimePoint> sending;
+    // Whether anything is owed that no accept on its way would settle.
+    bool standing = false;
+
+    contract::TimePoint ready() const {
+      auto out = due;
+      for (const auto& [_, until] : sending) out = std::max(out, until);
+      return out;
+    }
   };
   // A member that did not answer, not asked again until `until`.
   struct Away {
@@ -182,6 +190,19 @@ struct Owed {
   bool waiting DANNAN_GUARDED_BY(mutex) = false;
   uint64_t turn DANNAN_GUARDED_BY(mutex) = 0;
   contract::TimePoint wakes DANNAN_GUARDED_BY(mutex){};
+  uint64_t notes DANNAN_GUARDED_BY(mutex) = 0;
+  // The names of this node's accepts to other members whose calls have not ended, counted: a value leaving is in no note until
+  // its round ends, and a pass that brought it meanwhile would send it a second time.
+  std::map<Slot, std::map<Name, size_t, NameBefore>> leaving DANNAN_GUARDED_BY(mutex);
+
+  bool on_its_way(Slot slot, const Name& name) const DANNAN_REQUIRES(mutex) {
+    const auto at = leaving.find(slot);
+    return at != leaving.end() && at->second.contains(name);
+  }
+
+  std::map<Slot, Entry>::iterator first() DANNAN_REQUIRES(mutex) {
+    return std::min_element(slots.begin(), slots.end(), [](const auto& a, const auto& b) { return a.second.ready() < b.second.ready(); });
+  }
 };
 
 // Whether `held`, members of `set`, are more than half of it: past that, any part of the set that may decide has one of them.
@@ -191,6 +212,8 @@ bool more_than_half(const ReplicaSet& set, const std::vector<identity::NodeId>& 
   return static_cast<size_t>(count) * 2 > set.nodes.size();
 }
 
+// One space served on this node: its store, the capability its proposers advertise,
+// and its requests one at a time (load, the rules, keep, answer).
 // Lifetime: the core holds each space it serves, and nothing a store may hold holds a space:
 // a completion handed to the store reaches it weakly. Closed as the owner goes or unserves it,
 // a space refuses what is queued and what arrives, so no request outlives it waiting.
@@ -205,6 +228,29 @@ struct Space {
   std::shared_ptr<Entropy> entropy;
   // What this node owes to the space's even sets.
   Owed owed;
+  // One accept counted in Owed::leaving for as long as this lives: its call's.
+  struct Leaving {
+    std::weak_ptr<Space> space;
+    Slot slot;
+    std::vector<Name> names;
+    Leaving(const std::shared_ptr<Space>& of, Slot in, std::vector<Name> sent) : space(of), slot(in), names(std::move(sent)) {
+      contract::Lock lock(of->owed.mutex);
+      // One that names nothing, a bare move's, makes no entry.
+      for (const auto& each : names) ++of->owed.leaving[slot][each];
+    }
+    Leaving(const Leaving&) = delete;
+    Leaving& operator=(const Leaving&) = delete;
+    ~Leaving() {
+      const auto of = space.lock();
+      if (!of) return;
+      contract::Lock lock(of->owed.mutex);
+      for (const auto& each : names) {
+        const auto at = of->owed.leaving.find(slot);
+        if (const auto found = at->second.find(each); --found->second == 0) at->second.erase(found);
+        if (at->second.empty()) of->owed.leaving.erase(at);
+      }
+    }
+  };
   Moves moves;
   // A request: its work, given the step that runs the next; and its refusal, should the space
   // close before the work starts.
@@ -1340,12 +1386,18 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   // `silence`: how long the call may move nothing before the peer counts as silent; zero, only the deadline.
   // `moving`: noted as it moves, and by this node's own acceptor as by a peer's.
   // `as`: the class it and its answer travel in.
-  void send(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, Reply done,
-            std::chrono::milliseconds silence = {}, net::Progress moving = {}, sched::WorkClass as = sched::WorkClass::control) {
+  // Returned: what gives it up, as Agreement::Call's; nothing for this node's own acceptor.
+  contract::Cancel send(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, Reply done,
+                        std::chrono::milliseconds silence = {}, net::Progress moving = {}, sched::WorkClass as = sched::WorkClass::control) {
     contract::ReadLock lock(lifetime);
-    if (closed) return done(std::nullopt, "the node is stopping");
-    if (to == self) return serve_local(type, std::move(payload), std::move(done), std::move(moving));
-    call(to, type, std::move(payload), deadline, silence, std::move(moving), as, std::move(done));
+    if (closed) {
+      done(std::nullopt, "the node is stopping");
+    } else if (to == self) {
+      serve_local(type, std::move(payload), std::move(done), std::move(moving));
+    } else {
+      return call(to, type, std::move(payload), deadline, silence, std::move(moving), as, std::move(done));
+    }
+    return [] {};
   }
 
   // The inline bound for notices this node sends (agree.notice_inline), and the most it sends or
@@ -1471,7 +1523,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                {},
                size_t{request.limit} + 1,
                [](const SlotState& record, const Name&, const AcceptorState& state) { return counts_for(state, record.served ? record.served->version : 0); },
-               [request, answer](Held held) {
+               [request, answer, space](Held held) {
                  NamesAnswer out;
                  out.served = held.slot.served;
                  out.pending = held.slot.served && held.slot.pending_from;
@@ -1487,6 +1539,11 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                    out.names.push_back(held.names[i]);
                    out.changed_at.push_back(held.states[i].changed_at);
                    out.has_value.push_back(holds_value(held.states[i]) ? 1 : 0);
+                 }
+                 {
+                   contract::Lock lock(space->owed.mutex);
+                   if (space->owed.leaving.contains(request.slot))
+                     for (const auto& name : out.names) out.on_its_way.push_back(space->owed.on_its_way(request.slot, name) ? 1 : 0);
                  }
                  answer(net::Message{net::message::agree_names_reply, encode(out), {}});
                }}),
@@ -1793,7 +1850,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   std::function<void(Outcome)> done;
   // Told on `reply`, once: whether more than half of the set holds what committed, when every recipient has answered or been given up.
   std::function<void(bool)> spread;
-  std::unique_ptr<Attempt> attempt;
+  // Shared with the accepts of a finished transfer it has given way from.
+  std::shared_ptr<Attempt> attempt;
   // An unfinished transfer being finished before the run's own attempt: from, to.
   std::optional<std::pair<ReplicaSet, ReplicaSet>> finishing;
   // Noted as the run's calls move: a forwarder's operation's, else it counts nothing.
@@ -1807,6 +1865,45 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   // When the current attempt began.
   contract::TimePoint began{};
   size_t outstanding = 0;
+  // An accept whose call has not ended. It lives to the run's deadline, past its attempt and past the change's end: a dial
+  // or an acceptor slower than a round is no reason to take the value back.
+  struct Sending {
+    uint64_t generation;
+    identity::NodeId node;
+    net::Progress moved;
+    uint64_t seen = 0;
+    // When it was sent or last seen to have moved, and how long it may then move nothing before its attempt goes on without it.
+    contract::TimePoint since{};
+    std::chrono::milliseconds round{0};
+    // Gone on without: no longer in `outstanding`, though its answer still counts.
+    bool quiet = false;
+    contract::Cancel cancel;
+    // A finished transfer's, whose attempt has given way to the next: what its answers settle.
+    struct Owes {
+      ReplicaSet from;
+      ReplicaSet to;
+      std::vector<identity::NodeId> held;
+      size_t left = 0;
+      uint64_t note = 0;
+    };
+    std::shared_ptr<Owes> owes;
+    // Such a transfer's attempt, which answers a node that asks for names whole.
+    std::shared_ptr<Attempt> of;
+    // To another member of an even set: told to whoever looks the slot through.
+    std::unique_ptr<Space::Leaving> leaving;
+    // Not sent yet: a finished transfer's is still on its way there.
+    bool held_back = false;
+    // Its node has promised above it since, and refuses it.
+    bool outbid = false;
+  };
+  std::vector<std::shared_ptr<Sending>> sending;
+  // The accepts of finished transfers still on their way. They may carry what the run's own would, so a node is sent nothing
+  // beside one: a large value goes there once.
+  std::vector<std::shared_ptr<Sending>> coming;
+  // The wait for the next of them to have been quiet for its round.
+  contract::Cancel quiet_wait;
+  // The note of what this run's commit left owed while its accepts are on their way.
+  std::optional<uint64_t> owing;
   // The current attempt's recipients that refused its prepare or its accept for good.
   std::set<identity::NodeId> standing;
   std::string standing_why;
@@ -1844,10 +1941,10 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 
   bool late() const { return core->time->now() >= deadline; }
 
-  // How long this attempt's prepares, accepts and fetches wait for an answer: the first round's,
+  // How long this attempt waits for the answers to its prepares, accepts and fetches: the first round's,
   // doubled with each attempt up to the tuning's doublings, never past the deadline. A silent acceptor then counts as not
   // answering, so the attempt retries, or a fetch moves to the next holder, rather than waiting
-  // on it until the deadline.
+  // on it until the deadline. A prepare or a fetch is given up then, as the next asks the same again; an accept never is.
   std::chrono::milliseconds round() const {
     const auto doublings = std::min<uint32_t>(attempts > 0 ? attempts - 1 : 0, core->tuning.round_doublings);
     return std::min(core->tuning.first_round * (int64_t{1} << doublings), left());
@@ -1916,6 +2013,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     if (raise && attempt && !attempt->prepare().to && attempt->accept()) raise = std::max(*raise, attempt->accept()->raise_stamp.value_or(0));
     if (attempt) stamp_refused = std::max(stamp_refused, attempt->stamp_refused());
     if (late()) return fail(attempt ? attempt->why() : std::string(), true);
+    stop_quiet_wait();
     ++generation;
     ++attempts;
     began = core->time->now();
@@ -1927,14 +2025,14 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       std::optional<Attempt> fast;
       if (!ran([&] { fast = make_fast(); })) return;
       if (fast) {
-        attempt = std::make_unique<Attempt>(std::move(*fast));
+        attempt = std::make_shared<Attempt>(std::move(*fast));
         // A value-less change may decline before anything is sent.
         if (!attempt->accept()) return settle_or_retry();
         raise_stamps();
         return send_accept(*attempt->accept());
       }
     }
-    attempt = std::make_unique<Attempt>(finishing ? Attempt::transfer(finishing->first, finishing->second, slot, ballot) : make(ballot));
+    attempt = std::make_shared<Attempt>(finishing ? Attempt::transfer(finishing->first, finishing->second, slot, ballot) : make(ballot));
     if (attempt->is_stamped()) {
       const auto above_refused = stamp_refused + (stamp_refused < std::numeric_limits<uint64_t>::max() ? 1 : 0);
       if (!ran([&] { attempt->stamp_from(std::max(stamp_now(), above_refused)); })) return;
@@ -1964,7 +2062,9 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   }
 
   void prepared(uint64_t at, const identity::NodeId& node, const std::optional<net::Bytes>& answer, const Unanswered& unanswered) {
-    if (finished || at != generation || attempt->phase() != Attempt::Phase::preparing) return;
+    if (still_coming(node)) outbid(at, node, answer);
+    if (at != generation) return;
+    if (finished || attempt->phase() != Attempt::Phase::preparing) return promised_late(node, answer);
     // Only while preparing: told later, it says nothing of the accept already sent there.
     if (!answer && unanswered.standing) stands(node, unanswered.why);
     // Judged as the answer is handled, not as it was sent: a process held up may find both long past.
@@ -1986,6 +2086,30 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     }
     if (attempt->phase() == Attempt::Phase::comparing) return compare();
     promised(accept);
+  }
+
+  // A promise of generation `at`, though that one be over: `node` refuses each accept of an earlier one still on its way there.
+  void outbid(uint64_t at, const identity::NodeId& node, const std::optional<net::Bytes>& answer) {
+    if (!answer) return;
+    try {
+      if (decode_prepare_answer(*answer).refused) return;
+    } catch (const net::DecodeError&) {
+      return;
+    }
+    for (const auto& each : coming)
+      if (each->node == node && each->generation < at) each->outbid = true;
+  }
+
+  // A promise that came once enough had: not counted, but its node now refuses a finished transfer's accept still on its way. Where it
+  // lacks the value, that accept is ended and the one held back behind it goes whole.
+  void promised_late(const identity::NodeId& node, const std::optional<net::Bytes>& answer) {
+    if (!answer) return;
+    try {
+      attempt->promised_late(node, decode_prepare_answer(*answer));
+    } catch (const net::DecodeError&) {
+      return;
+    }
+    if (attempt->known_lacking(node)) end_coming(node);
   }
 
   // The promisers' revisions of the guarded prefix differ: each tells all it holds under it, read since it promised.
@@ -2239,22 +2363,139 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 
   void send_made(Made made) {
     outstanding += made.size();
-    for (const auto& [to, message] : made) send_accept_to(to, *message, generation);
+    for (const auto& [to, message] : made) send_accept_to(to, *message);
+    wait_for_quiet();
   }
 
-  // `made_by` is the generation whose accept it is, which its answer is given to.
-  void send_accept_to(const identity::NodeId& to, net::Bytes request, uint64_t made_by) {
-    // A value still crossing is no silence: the round bounds only an acceptor that moves nothing, so a value
-    // that takes longer than a round to send is not abandoned and sent again whole at each one.
-    core->send(
-        to, net::message::agree_accept, std::move(request), left(),
-        [self = shared_from_this(), at = made_by, to](std::optional<net::Bytes> replied, Unanswered unanswered) {
-          asio::post(self->strand, [self, at, to, replied = std::move(replied), unanswered = std::move(unanswered)] {
-            if (!replied && unanswered.standing) self->refused_for_good(at, to, std::move(unanswered.why));
-            self->accepted(at, to, replied);
+  // The current attempt's accept, in `to`'s own form. Its call is bounded by the run's deadline alone, never by the round.
+  void send_accept_to(const identity::NodeId& to, net::Bytes request) {
+    // An earlier attempt's still on its way there is superseded: no acceptor needs both, and a large value waits at its
+    // sender once.
+    for (auto it = sending.begin(); it != sending.end();) {
+      if ((*it)->node != to || (*it)->generation == generation) {
+        ++it;
+        continue;
+      }
+      const auto older = *it;
+      it = sending.erase(it);
+      if (older->held_back)
+        never_sent(*older);
+      else
+        older->cancel();
+    }
+    auto mine = std::make_shared<Sending>();
+    mine->generation = generation;
+    mine->node = to;
+    mine->moved = net::Progress::counted_under(moving);
+    mine->since = core->time->now();
+    mine->round = round();
+    if (to != core->self && owed_set().nodes.size() % 2 == 0)
+      if (const auto served = core->find(space)) mine->leaving = std::make_unique<Space::Leaving>(served, slot, attempt->names());
+    sending.push_back(mine);
+    // One heard lacking a value promised above the finished transfer's ballot, so it would refuse that accept: ended, not waited for.
+    const bool lacking = attempt->known_lacking(to);
+    if (lacking) end_coming(to);
+    mine->held_back = !lacking && still_coming(to);
+    if (!mine->held_back) send_now(mine, std::move(request));
+  }
+
+  bool still_coming(const identity::NodeId& to) const {
+    return std::any_of(coming.begin(), coming.end(), [&to](const auto& each) { return each->node == to; });
+  }
+
+  // Each settles what it left owed as its call ends.
+  void end_coming(const identity::NodeId& to) {
+    const auto each_one = coming;
+    for (const auto& each : each_one)
+      if (each->node == to) each->cancel();
+  }
+
+  // `mine`, held back, is given up: its node never had it, so it was taken nowhere there.
+  void never_sent(const Sending& mine) {
+    for (auto& each : sent)
+      if (each.generation == mine.generation) each.refused.insert(mine.node);
+  }
+
+  // The last of the finished transfers' accepts to `node` has ended, taken or not: what was held back for it is sent. Not once its attempt has given way or
+  // failed, or no time is left.
+  void send_held_back(const identity::NodeId& node) {
+    if (still_coming(node)) return;
+    const auto at = std::find_if(sending.begin(), sending.end(), [&node](const auto& each) { return each->held_back && each->node == node; });
+    if (at == sending.end()) return;
+    const auto mine = *at;
+    if (mine->generation != generation || (finished && attempt->phase() != Attempt::Phase::committed) || late() || core->stopped()) {
+      never_sent(*mine);
+      return accepted(mine, std::nullopt);
+    }
+    auto accept = attempt->accept_for(node, *attempt->accept());
+    if (!accept.to) accept.reserve = reserved;
+    mine->held_back = false;
+    mine->since = core->time->now();
+    send_now(mine, encode(AcceptMessage{space, told_of_floor(node, std::move(accept)), core->current_fingerprint()}));
+    wait_for_quiet();
+  }
+
+  void send_now(const std::shared_ptr<Sending>& mine, net::Bytes request) {
+    // The answer comes in a turn of its own, so `cancel` is set before it.
+    mine->cancel = core->send(
+        mine->node, net::message::agree_accept, std::move(request), left(),
+        [self = shared_from_this(), mine](std::optional<net::Bytes> replied, Unanswered unanswered) {
+          asio::post(self->strand, [self, mine, replied = std::move(replied), unanswered = std::move(unanswered)] {
+            if (!replied && unanswered.standing) self->refused_for_good(mine->generation, mine->node, std::move(unanswered.why));
+            self->accepted(mine, replied);
           });
         },
-        round(), moving, as);
+        {}, mine->moved, as);
+  }
+
+  bool waited_for(const Sending& each) const { return each.generation == generation && !each.quiet; }
+
+  void stop_quiet_wait() {
+    if (const auto cancel = std::exchange(quiet_wait, nullptr)) cancel();
+  }
+
+  // Waits for the first of the current attempt's accepts to have been quiet for its round. The wait holds the run weakly:
+  // the deadline's wait keeps it until it finishes, and its accepts' completions after.
+  void wait_for_quiet() {
+    stop_quiet_wait();
+    std::optional<contract::TimePoint> first;
+    for (const auto& each : sending)
+      if (waited_for(*each)) first = first ? std::min(*first, each->since + each->round) : each->since + each->round;
+    if (!first) return;
+    const auto wait = std::max(std::chrono::ceil<std::chrono::milliseconds>(*first - core->time->now()), std::chrono::milliseconds(0));
+    quiet_wait = core->schedule(wait, [weak = weak_from_this(), at = generation] {
+      if (const auto self = weak.lock())
+        asio::post(self->strand, [self, at] {
+          if (at == self->generation) self->go_on_without_quiet();
+        });
+    });
+  }
+
+  // The current attempt goes on without each accept that has moved nothing for its round, as if it had no answer. The accept
+  // itself is left on its way.
+  void go_on_without_quiet() {
+    const auto now = core->time->now();
+    // As the agreement ends its waits are brought forward, and nothing is waited for again.
+    const bool stopping = core->stopped();
+    bool any = false;
+    for (const auto& each : sending) {
+      if (!waited_for(*each)) continue;
+      if (const auto count = each->moved.count(); count != each->seen) {
+        each->seen = count;
+        each->since = now;
+      }
+      if (!stopping && now < each->since + each->round) continue;
+      each->quiet = true;
+      any = true;
+      if (outstanding > 0) --outstanding;
+    }
+    wait_for_quiet();
+    if (!any) return;
+    if (finished) {
+      if (attempt->phase() == Attempt::Phase::committed && outstanding == 0) all_in();
+      return;
+    }
+    if (accounting || attempt->phase() == Attempt::Phase::accepting) settle_or_retry();
   }
 
   // `node` will never take generation `at`'s accept: it is larger than the node will queue, or the node cannot read
@@ -2278,26 +2519,34 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     return attempt->prepare().set.may_block([this](const identity::NodeId& node) { return standing.contains(node); });
   }
 
-  void accepted(uint64_t at, const identity::NodeId& node, const std::optional<net::Bytes>& answer) {
+  void accepted(const std::shared_ptr<Sending>& mine, const std::optional<net::Bytes>& answer) {
+    const auto at = mine->generation;
+    const auto& node = mine->node;
     std::optional<AcceptAnswer> decoded;
     if (answer) try {
         decoded = decode_accept_answer(*answer);
       } catch (const net::DecodeError&) {
       }
+    if (decoded && sent_whole(mine, *decoded)) return;
+    mine->leaving.reset();
+    std::erase(sending, mine);
+    if (std::none_of(sending.begin(), sending.end(), [this](const auto& each) { return waited_for(*each); })) stop_quiet_wait();
     // Counted for whichever attempt sent it, a late answer to an earlier one included.
     tally(at, node, decoded);
     if (decoded && decoded->refused && decoded->refused->why == fast_path_behind && at == generation && attempt->is_fast()) {
       left_behind = true;
       if (finished && forget_last) forget_last();
     }
-    if (at != generation) return;
-    if (finished) return answered_late(at, node, decoded);
-    if (accounting) {
-      --outstanding;
-      return settle_or_retry();
+    if (std::erase(coming, mine) > 0) {
+      if (mine->owes) settle_transfer(*mine, decoded);
+      return send_held_back(node);
     }
+    if (at != generation) return;
+    // One gone on without was taken off `outstanding` then.
+    if (!mine->quiet && outstanding > 0 && (finished || accounting || attempt->phase() == Attempt::Phase::accepting)) --outstanding;
+    if (finished) return answered_late(at, node, decoded);
+    if (accounting) return settle_or_retry();
     if (attempt->phase() != Attempt::Phase::accepting) return;
-    --outstanding;
     // An acceptor that needs names whole is sent the accept again, those names whole, with the
     // reservation the first carried.
     if (decoded)
@@ -2307,26 +2556,30 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
         // Nothing was kept, but the value now goes whole and may be taken: only that accept's own answer settles this acceptor.
         for (auto& each : sent)
           if (each.generation == at) each.refused.erase(node);
-        ++outstanding;
-        return send_accept_to(node, encode(AcceptMessage{space, told_of_floor(node, std::move(*again)), core->current_fingerprint()}), at);
+        return send_again(node, std::move(*again));
       }
     if (attempt->prepare().to) send_due(*attempt->accept());
     if (attempt->phase() == Attempt::Phase::committed) return committed();
     settle_or_retry();
   }
 
+  // `node` needs names whole: the current attempt's accept again, for it.
+  void send_again(const identity::NodeId& node, Accept again) {
+    ++outstanding;
+    send_accept_to(node, encode(AcceptMessage{space, told_of_floor(node, std::move(again)), core->current_fingerprint()}));
+    wait_for_quiet();
+  }
+
   // An answer to the accept that committed without it: a node that needs a value whole is still sent it, and once every
-  // answer is in, what no more than half of an even set holds is owed to it.
+  // answer is in or gone on without, what no more than half of an even set holds is owed to it.
   void answered_late(uint64_t at, const identity::NodeId& node, const std::optional<AcceptAnswer>& answer) {
-    if (attempt->phase() != Attempt::Phase::committed || outstanding == 0) return;
-    --outstanding;
+    if (attempt->phase() != Attempt::Phase::committed) return;
     if (answer)
       if (auto again = attempt->on_accept(node, *answer)) {
         if (!again->to) again->reserve = reserved;
         for (auto& each : sent)
           if (each.generation == at) each.refused.erase(node);
-        ++outstanding;
-        return send_accept_to(node, encode(AcceptMessage{space, told_of_floor(node, std::move(*again)), core->current_fingerprint()}), at);
+        return send_again(node, std::move(*again));
       }
     if (outstanding == 0) all_in();
   }
@@ -2337,13 +2590,60 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     return more_than_half(prepare.set, attempt->accepted()) && (!prepare.to || more_than_half(*prepare.to, attempt->accepted()));
   }
 
-  void owe() const { Agreement::owe(core, space, slot, attempt->prepare().to ? *attempt->prepare().to : attempt->prepare().set); }
+  const ReplicaSet& owed_set() const { return attempt->prepare().to ? *attempt->prepare().to : attempt->prepare().set; }
 
-  // Every recipient of the committed accept has answered or been given up.
+  // Every recipient of the committed accept has answered or been gone on without; and again at each answer after. What too
+  // few hold is owed from the first, but brought by nothing else while an accept that may yet bring it is on its way.
   void all_in() {
     const bool held = widely_held();
-    if (!held) owe();
+    const bool ended = std::none_of(sending.begin(), sending.end(), [this](const auto& each) { return each->generation == generation; });
+    if (owing && (held || ended))
+      Agreement::accept_ended(core, space, slot, owed_set(), *std::exchange(owing, std::nullopt), held);
+    else if (!held && ended)
+      Agreement::owe(core, space, slot, owed_set());
+    else if (!held && !owing)
+      owing = Agreement::owe(core, space, slot, owed_set(), deadline);
     tell_spread(held);
+  }
+
+  // A finished transfer committed and gives way to the run's own attempt, which is not to take its accepts back: those still
+  // on their way settle what it left owed.
+  void leave_transfer() {
+    std::vector<std::shared_ptr<Sending>> left;
+    for (const auto& each : sending)
+      if (each->generation == generation) left.push_back(each);
+    std::erase_if(sending, [this](const auto& each) { return each->generation == generation; });
+    for (const auto& each : left) each->of = attempt;
+    coming.insert(coming.end(), left.begin(), left.end());
+    if (widely_held()) return;
+    if (left.empty()) {
+      Agreement::owe(core, space, slot, owed_set());
+      return;
+    }
+    const auto& prepare = attempt->prepare();
+    const auto owes = std::make_shared<Sending::Owes>(
+        Sending::Owes{prepare.set, *prepare.to, attempt->accepted(), left.size(), Agreement::owe(core, space, slot, *prepare.to, deadline)});
+    for (const auto& each : left) each->owes = owes;
+  }
+
+  // Whether `mine`, a finished transfer's accept the run has left, was asked for whole and sent so: it is still on its way, and
+  // what is held back behind it waits on. Not to a node that has promised above it since, which would refuse it.
+  bool sent_whole(const std::shared_ptr<Sending>& mine, const AcceptAnswer& answer) {
+    if (!mine->of || answer.refused || answer.need_whole.empty() || late() || core->stopped() || mine->outbid) return false;
+    auto again = mine->of->on_accept(mine->node, answer);
+    if (!again) return false;
+    send_now(mine, encode(AcceptMessage{space, told_of_floor(mine->node, std::move(*again)), core->current_fingerprint()}));
+    return true;
+  }
+
+  // The answer, or the end, of one accept of a finished transfer the run has left.
+  void settle_transfer(const Sending& mine, const std::optional<AcceptAnswer>& answer) const {
+    auto& owes = *mine.owes;
+    --owes.left;
+    if (answer && !answer->refused && answer->need_whole.empty()) owes.held.push_back(mine.node);
+    if (owes.note == 0) return;
+    const bool held = more_than_half(owes.from, owes.held) && more_than_half(owes.to, owes.held);
+    if (held || owes.left == 0) Agreement::accept_ended(core, space, slot, owes.to, std::exchange(owes.note, 0), held);
   }
   void tell_spread(bool held) {
     if (spread) asio::post(reply, [told = std::exchange(spread, nullptr), held] { told(held); });
@@ -2362,7 +2662,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       finishing.reset();
       ++finished_transfers;
       // The next attempt's answers are waited for, not the rest of this one's.
-      if (!widely_held()) owe();
+      leave_transfer();
       return begin(0);
     }
     // A read committed with no accept reserved nothing.
@@ -2462,6 +2762,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     core->notify(space, slot, *attempt);
     // One that sent no accept left nothing new anywhere.
     if (attempt->accept() && outstanding == 0) all_in();
+    // Held widely, nothing is owed: with nobody waiting to be told so, nothing is left to go on to without a silent member.
+    if (!spread && widely_held()) stop_quiet_wait();
     let_watch_go();
   }
 
@@ -2476,6 +2778,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     out.prefix_failed = attempt && attempt->prefix_failed();
     out.why = timed_out ? "not committed within the deadline" + (why.empty() ? std::string() : ": " + why) : std::move(why);
     asio::post(reply, [done = std::move(done), out = std::move(out)] { done(out); });
+    stop_quiet_wait();
     tell_spread(false);
     let_watch_go();
   }
@@ -4334,7 +4637,7 @@ struct Agreement::Repair : std::enable_shared_from_this<Repair> {
 struct Agreement::Owing : std::enable_shared_from_this<Owing> {
   // A slot not settled waits the tuning's page wait, doubled at each miss up to so many times; a member that does not answer, the same.
   static constexpr uint32_t doublings = 5;
-  // The longest one name may take: a large value over a slow link, silence being bounded by the run's own rounds.
+  // The longest one name may take: a large value over a slow link. A silent member's accept holds up no pass: the run goes on without it after its round.
   static constexpr std::chrono::minutes longest{5};
 
   std::shared_ptr<Core> core;
@@ -4367,10 +4670,10 @@ struct Agreement::Owing : std::enable_shared_from_this<Owing> {
     {
       contract::Lock lock(owed.mutex);
       if (owed.busy || owed.slots.empty()) return;
-      const auto first = std::min_element(owed.slots.begin(), owed.slots.end(), [](const auto& a, const auto& b) { return a.second.due < b.second.due; });
-      if (owed.waiting && owed.wakes <= first->second.due) return;
+      const auto ready = owed.first()->second.ready();
+      if (owed.waiting && owed.wakes <= ready) return;
       owed.waiting = true;
-      owed.wakes = first->second.due;
+      owed.wakes = ready;
       turn = ++owed.turn;
       wait = std::max(std::chrono::ceil<std::chrono::milliseconds>(owed.wakes - core->time->now()), std::chrono::milliseconds(0));
     }
@@ -4389,12 +4692,16 @@ struct Agreement::Owing : std::enable_shared_from_this<Owing> {
       if (owed.busy || turn != owed.turn) return;
       owed.waiting = false;
       if (owed.slots.empty()) return;
-      const auto first = std::min_element(owed.slots.begin(), owed.slots.end(), [](const auto& a, const auto& b) { return a.second.due < b.second.due; });
-      owed.busy = true;
-      pass->slot = first->first;
-      pass->set = first->second.set;
-      pass->noted = first->second.noted;
+      const auto first = owed.first();
+      // An accept sent since this was booked may put it off.
+      if (first->second.ready() <= core->time->now()) {
+        owed.busy = true;
+        pass->slot = first->first;
+        pass->set = first->second.set;
+        pass->noted = first->second.noted;
+      }
     }
+    if (pass->noted == 0) return wake(core, served);
     asio::post(pass->strand, [pass] { pass->ask(); });
   }
 
@@ -4472,6 +4779,7 @@ struct Agreement::Owing : std::enable_shared_from_this<Owing> {
       bool has_value = false;
       size_t held = 0;
       size_t named = 0;
+      bool on_its_way = false;
     };
     std::map<Name, Newest, NameBefore> names;
     for (const auto& [_, page] : pages)
@@ -4479,6 +4787,7 @@ struct Agreement::Owing : std::enable_shared_from_this<Owing> {
         auto& each = names[page->names[i]];
         const auto& at = page->changed_at[i];
         const bool has_value = page->has_value[i] != 0;
+        if (!page->on_its_way.empty() && page->on_its_way[i]) each.on_its_way = true;
         if (each.named++ == 0 || std::tie(at, has_value) > std::tie(each.changed_at, each.has_value)) {
           each.changed_at = at;
           each.has_value = has_value;
@@ -4491,7 +4800,12 @@ struct Agreement::Owing : std::enable_shared_from_this<Owing> {
     for (const auto& [name, each] : names) {
       // A member without the name at all agrees with one that holds it as removed.
       const auto held = each.held + (each.has_value ? 0 : pages.size() - each.named);
-      if (held * 2 <= set.nodes.size() && !missed.contains(name)) behind.push_back(name);
+      if (held * 2 > set.nodes.size() || missed.contains(name)) continue;
+      // An accept that may yet bring it is on its way from a member: left to that, and looked at again on a later pass.
+      if (each.on_its_way)
+        missed.insert(name);
+      else
+        behind.push_back(name);
     }
     bring();
   }
@@ -4499,6 +4813,14 @@ struct Agreement::Owing : std::enable_shared_from_this<Owing> {
   // One name at a time, as each may hold a large value.
   void bring() {
     if (core->stopped()) return finish(false);
+    {
+      // Again here, as a write may have begun since the page.
+      contract::Lock lock(served->owed.mutex);
+      while (!behind.empty() && served->owed.on_its_way(slot, behind.front())) {
+        missed.insert(std::move(behind.front()));
+        behind.pop_front();
+      }
+    }
     if (behind.empty()) {
       if (!next) return finish(missed.empty());
       after = next;
@@ -4544,16 +4866,46 @@ struct Agreement::Owing : std::enable_shared_from_this<Owing> {
   }
 };
 
-void Agreement::owe(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, const ReplicaSet& set) {
+uint64_t Agreement::owe(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, const ReplicaSet& set,
+                        std::optional<contract::TimePoint> until) {
   const auto served = core->find(space);
-  if (!served) return;
+  if (!served) return 0;
+  uint64_t note = 0;
   {
     const auto due = core->time->now() + core->tuning.page_wait;
     contract::Lock lock(served->owed.mutex);
     const auto [at, fresh] = served->owed.slots.try_emplace(slot);
-    ++at->second.noted;
-    if (fresh) at->second.due = due;
-    if (fresh || set.version > at->second.set.version) at->second.set = set;
+    auto& entry = at->second;
+    note = entry.noted = ++served->owed.notes;
+    if (fresh) entry.due = due;
+    if (fresh || set.version > entry.set.version) entry.set = set;
+    if (until)
+      entry.sending.emplace(note, *until);
+    else
+      entry.standing = true;
+  }
+  Owing::wake(core, served);
+  return note;
+}
+
+void Agreement::accept_ended(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, const ReplicaSet& set, uint64_t note, bool held) {
+  const auto served = core->find(space);
+  if (!served) return;
+  {
+    contract::Lock lock(served->owed.mutex);
+    const auto at = served->owed.slots.find(slot);
+    if (at != served->owed.slots.end()) {
+      auto& entry = at->second;
+      entry.sending.erase(note);
+      if (!held) entry.standing = true;
+      if (!entry.standing && entry.sending.empty()) served->owed.slots.erase(at);
+    } else if (held) {
+      return;
+    }
+  }
+  if (!held) {
+    owe(core, space, slot, set);
+    return;
   }
   Owing::wake(core, served);
 }

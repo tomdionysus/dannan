@@ -86,7 +86,7 @@ TEST(OperationIds, AreUniqueAndCarryTheNodeAndEpoch) {
   Agreement::Table table;
   table.genesis = ReplicaSet::of({node(1)}, 0);
   const auto call = [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
-                       sched::WorkClass, std::function<void(std::optional<net::Bytes>, std::string)>) {};
+                       sched::WorkClass, std::function<void(std::optional<net::Bytes>, std::string)>) { return contract::Cancel([] {}); };
   const auto advertises = [](const identity::NodeId&, const std::string&) { return true; };
   test::SteppedTime time;
   Agreement first(io.get_executor(), node(1), node(7), table, call, advertises, &time);
@@ -1181,7 +1181,10 @@ struct Unserved {
                       node(7),
                       Agreement::Table{},
                       [this](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
-                             sched::WorkClass, std::function<void(std::optional<net::Bytes>, std::string)>) { ++asked; },
+                             sched::WorkClass, std::function<void(std::optional<net::Bytes>, std::string)>) {
+                        ++asked;
+                        return contract::Cancel([] {});
+                      },
                       [](const identity::NodeId&, const std::string&) { return true; },
                       &time};
   Registers registers{agreement, "unfounded", &time};
@@ -1292,7 +1295,10 @@ TEST(Registers, AReadTravelsInTheClassItsCallerNames) {
                       node(7),
                       Agreement::Table{1, ReplicaSet::of({node(1), node(2), node(3)}, 0)},
                       [&asked](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
-                               sched::WorkClass as, std::function<void(std::optional<net::Bytes>, std::string)>) { asked.push_back(as); },
+                               sched::WorkClass as, std::function<void(std::optional<net::Bytes>, std::string)>) {
+                        asked.push_back(as);
+                        return contract::Cancel([] {});
+                      },
                       [](const identity::NodeId&, const std::string&) { return true; },
                       &time};
   agreement.serve("classes", "classes", std::make_shared<MemoryStore>(io.get_executor(), true));
@@ -1934,9 +1940,11 @@ std::shared_ptr<Told> repairing(World& world, Cluster& cluster, std::chrono::mil
   return told;
 }
 
+// To that time and no further: an event of its own ends it, as the world's next may be booked far past it.
 void run_for(World& world, uint64_t ms) {
-  const auto until = world.now_ms() + ms;
-  world.run_until([&] { return world.now_ms() >= until; }, 20'000'000);
+  const auto over = std::make_shared<bool>(false);
+  world.after(ms, [over] { *over = true; });
+  world.run_until([&] { return *over; }, 20'000'000);
 }
 
 TEST(AntiEntropy, ALostNoticeOnANameNeverChangedAgainIsRepaired) {
@@ -2017,9 +2025,11 @@ Outcome recovered(World& world, Cluster& cluster, size_t at, Recovered& into, st
   return out ? *out : Outcome{};
 }
 
+// How long each of these changes has.
+constexpr auto change_deadline = 5000ms;
 Outcome changed_in(World& world, Cluster& cluster, size_t at, Slot slot, const Name& name, Bytes value) {
   std::optional<Outcome> out;
-  cluster.agreement(at).change(Cluster::space, slot, {name}, cluster.genesis().nodes, Cluster::genesis_version, set_to(std::move(value)), {}, 5000ms,
+  cluster.agreement(at).change(Cluster::space, slot, {name}, cluster.genesis().nodes, Cluster::genesis_version, set_to(std::move(value)), {}, change_deadline,
                                world.io.get_executor(), [&](Outcome outcome) { out = std::move(outcome); });
   world.run_until([&] { return out.has_value(); }, 2'000'000);
   return out ? *out : Outcome{};
@@ -2144,14 +2154,46 @@ TEST(DecidingHalf, TheSecondOfTwoIsSentAgainAnAcceptItRefusedForNow) {
 TEST(DecidingHalf, TheSecondOfTwoIsSentAgainAnAcceptThatWasLost) {
   World world(77);
   Cluster cluster(world, 2, NetworkFaults{});
-  // Lost on the way to the second; the link is whole again well within the change's deadline.
+  // Lost on the way to the second with no word of it: for all its sender knows, it may still arrive until its change's
+  // deadline. The time this test looks at moved to after that deadline with the rule that an accept lives to it (0.16.0);
+  // before, an accept was given up at its round. The link is whole again long before.
+  const auto deadline = world.now_ms() + static_cast<uint64_t>(change_deadline.count());
   cluster.block(0, 1);
   const auto written = changed_in(world, cluster, 0, 0, numbered(0), reply("both"));
   ASSERT_TRUE(written.committed) << written.why;
   EXPECT_FALSE(held_by(world, cluster, 1, 0, numbered(0)).value);
   cluster.unblock_all();
-  run_for(world, 5000);
+  run_for(world, deadline - 100 - world.now_ms());
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 1u);
+  // One pass at once, and one more should a page be lost to its own wait.
+  const Agreement::Tuning tuning;
+  run_for(world, deadline + static_cast<uint64_t>((2 * tuning.page_wait).count()) - world.now_ms());
   EXPECT_EQ(held_by(world, cluster, 1, 0, numbered(0)).value, reply("both"));
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 0u);
+}
+
+// A session that breaks ends its calls at once: the accept is known not to be on its way, and the debt waits for no deadline.
+TEST(DecidingHalf, TheSecondOfTwoIsSentAgainAtOnceAnAcceptItsBrokenSessionEnded) {
+  World world(80);
+  Cluster cluster(world, 2, NetworkFaults{});
+  // Past the look every member takes at its start, so that it is not what brings the value.
+  run_for(world, 5000);
+  ASSERT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 0u);
+  ASSERT_EQ(cluster.agreement(1).owed_slots(Cluster::space), 0u);
+  const auto deadline = world.now_ms() + static_cast<uint64_t>(change_deadline.count());
+  cluster.blocked_ends_calls = true;
+  cluster.block(0, 1);
+  const auto written = changed_in(world, cluster, 0, 0, numbered(0), reply("both"));
+  ASSERT_TRUE(written.committed) << written.why;
+  run_for(world, 50);
+  EXPECT_FALSE(held_by(world, cluster, 1, 0, numbered(0)).value);
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 1u);
+  cluster.unblock_all();
+  const Agreement::Tuning tuning;
+  run_for(world, static_cast<uint64_t>((2 * tuning.page_wait).count()));
+  ASSERT_LT(world.now_ms(), deadline);
+  EXPECT_EQ(held_by(world, cluster, 1, 0, numbered(0)).value, reply("both"));
+  EXPECT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 0u);
 }
 
 // Behind by a whole write, it refuses the next one's fast accept: that write is sent it whole, not left for a third.
@@ -2199,6 +2241,593 @@ TEST(DecidingHalf, TheSecondOfTwoLongAwayIsBroughtAllItMissed) {
   cluster.recording = true;
   run_for(world, 120'000);
   EXPECT_TRUE(cluster.crossed.empty()) << cluster.crossed.size() << " answers crossed with nothing owed";
+}
+
+// An accept lives to its change's own deadline: a round only decides when others are tried. Each test keeps the accept
+// from its acceptor for several rounds, still at its sender (dialling, or queued) or in the acceptor's slow store.
+Change appending(std::string_view text);
+// A value large enough to tell an accept that carries it from one that carries the ballot alone.
+Bytes large_value() { return Bytes(4096, uint8_t{'v'}); }
+bool carries_large(net::MessageType type, const net::Bytes& payload) { return type == net::message::agree_accept && payload.size() >= large_value().size(); }
+struct AcceptsWait {
+  World world;
+  Cluster cluster;
+  bool waiting = true;
+  // The accepts, and the pages of names, that have arrived at each node.
+  std::map<size_t, size_t> accepts;
+  std::map<size_t, size_t> pages;
+  // The accepts that carried a large value there.
+  std::map<size_t, size_t> values;
+  AcceptsWait(uint64_t seed, size_t nodes, std::set<size_t> late) : world(seed), cluster(world, nodes, NetworkFaults{}) {
+    cluster.unsent = [this, late = std::move(late)](size_t from, size_t to, net::MessageType type) {
+      return waiting && from == 0 && type == net::message::agree_accept && late.contains(to);
+    };
+    cluster.arriving = [this](size_t, size_t to, net::MessageType type, const net::Bytes& payload) {
+      if (type == net::message::agree_accept) ++accepts[to];
+      if (carries_large(type, payload)) ++values[to];
+      if (type == net::message::agree_names) ++pages[to];
+    };
+    // Each member of an even set looks its slots through once at its start: done before anything here is counted.
+    run_for(world, 5000);
+    for (size_t i = 0; i < nodes; ++i) EXPECT_EQ(cluster.agreement(i).owed_slots(Cluster::space), 0u) << i;
+    accepts.clear();
+    pages.clear();
+  }
+  void let_go(size_t to) {
+    waiting = false;
+    cluster.sent_on(0, to);
+  }
+  // Another name of slot 0, held by all: a start looks through the slots its store holds, and no others.
+  void slot_held() {
+    waiting = false;
+    ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(1), reply("before")).committed);
+    run_for(world, 5000);
+    ASSERT_EQ(cluster.agreement(0).owed_slots(Cluster::space), 0u);
+    waiting = true;
+    accepts.clear();
+    pages.clear();
+  }
+};
+
+// Nothing is owed to an odd set, so nothing else would bring it.
+TEST(AcceptLives, OneStillAtItsSenderAfterItsRoundReachesTheThirdMember) {
+  AcceptsWait w(301, 3, {2});
+  ASSERT_TRUE(changed_in(w.world, w.cluster, 0, 0, numbered(0), reply("v")).committed);
+  run_for(w.world, 2000);
+  w.let_go(2);
+  run_for(w.world, 200);
+  EXPECT_EQ(held_by(w.world, w.cluster, 2, 0, numbered(0)).value, reply("v"));
+  EXPECT_EQ(w.accepts[2], 1u);
+}
+
+TEST(AcceptLives, OneStillAtItsSenderAfterItsRoundReachesTheSecondOfTwoAndSettlesWhatWasOwed) {
+  AcceptsWait w(302, 2, {1});
+  ASSERT_TRUE(changed_in(w.world, w.cluster, 0, 0, numbered(0), reply("v")).committed);
+  run_for(w.world, 2000);
+  EXPECT_EQ(w.cluster.agreement(0).owed_slots(Cluster::space), 1u);
+  w.let_go(1);
+  run_for(w.world, 200);
+  EXPECT_EQ(held_by(w.world, w.cluster, 1, 0, numbered(0)).value, reply("v"));
+  EXPECT_EQ(w.cluster.agreement(0).owed_slots(Cluster::space), 0u);
+  run_for(w.world, 60'000);
+  EXPECT_EQ(w.accepts[1], 1u) << "the value crossed again";
+  EXPECT_EQ(w.pages[1], 0u) << "the slot was looked through while its accept was on its way";
+}
+
+TEST(AcceptLives, OneItsAcceptorIsSlowToKeepIsNotTakenForLost) {
+  AcceptsWait w(303, 2, {});
+  std::vector<std::function<void()>> keeps;
+  w.cluster.store(1).slow_keep = [&](std::function<void()> keep, net::Progress) { keeps.push_back(std::move(keep)); };
+  ASSERT_TRUE(changed_in(w.world, w.cluster, 0, 0, numbered(0), reply("v")).committed);
+  run_for(w.world, 2000);
+  ASSERT_EQ(keeps.size(), 1u);
+  w.cluster.store(1).slow_keep = {};
+  keeps[0]();
+  run_for(w.world, 60'000);
+  EXPECT_EQ(held_by(w.world, w.cluster, 1, 0, numbered(0)).value, reply("v"));
+  EXPECT_EQ(w.cluster.agreement(0).owed_slots(Cluster::space), 0u);
+  EXPECT_EQ(w.accepts[1], 1u);
+  EXPECT_EQ(w.pages[1], 0u) << "the answer came, and the slot was looked through all the same";
+}
+
+// A look through a slot leaves a name whose accept is still on its way to that accept: beside it, the value would be sent
+// twice at once. The look is the one each member takes at its start: at the node sending, and at the one it is sent to.
+TEST(AcceptLives, ALookThroughTheSlotAtItsSenderSendsNoSecondBesideIt) {
+  AcceptsWait w(309, 2, {1});
+  ASSERT_NO_FATAL_FAILURE(w.slot_held());
+  w.cluster.crash(0);
+  w.cluster.restart(0);
+  ASSERT_TRUE(changed_in(w.world, w.cluster, 0, 0, numbered(0), reply("v")).committed);
+  // Leaving all the while, so its round never goes on without it.
+  size_t most = 0;
+  for (int i = 0; i < 40; ++i) {
+    run_for(w.world, 100);
+    w.cluster.unsent_moves(0, 1);
+    most = std::max(most, w.cluster.waiting_unsent(0, 1));
+  }
+  EXPECT_GT(w.pages[1], 0u) << "nothing was looked through";
+  EXPECT_EQ(most, 1u);
+  w.let_go(1);
+  run_for(w.world, 60'000);
+  EXPECT_EQ(held_by(w.world, w.cluster, 1, 0, numbered(0)).value, reply("v"));
+  EXPECT_EQ(w.accepts[1], 1u);
+  EXPECT_EQ(w.cluster.agreement(0).owed_slots(Cluster::space), 0u);
+}
+
+TEST(AcceptLives, ALookThroughTheSlotAtItsAcceptorFetchesNoneBesideIt) {
+  AcceptsWait w(310, 2, {1});
+  ASSERT_NO_FATAL_FAILURE(w.slot_held());
+  ASSERT_TRUE(changed_in(w.world, w.cluster, 0, 0, numbered(0), reply("v")).committed);
+  w.cluster.crash(1);
+  w.cluster.restart(1);
+  for (int i = 0; i < 40; ++i) {
+    run_for(w.world, 100);
+    w.cluster.unsent_moves(0, 1);
+  }
+  EXPECT_GT(w.pages[0], 0u) << "nothing was looked through";
+  EXPECT_FALSE(held_by(w.world, w.cluster, 1, 0, numbered(0)).value) << "brought beside the accept on its way";
+  w.let_go(1);
+  run_for(w.world, 60'000);
+  EXPECT_EQ(held_by(w.world, w.cluster, 1, 0, numbered(0)).value, reply("v"));
+  EXPECT_EQ(w.accepts[1], 1u);
+  EXPECT_EQ(w.cluster.agreement(1).owed_slots(Cluster::space), 0u);
+}
+
+// No answer at all by the change's deadline: it is owed then, and brought.
+TEST(AcceptLives, OneNeverSentByItsDeadlineIsOwedAndBrought) {
+  AcceptsWait w(304, 2, {1});
+  ASSERT_TRUE(changed_in(w.world, w.cluster, 0, 0, numbered(0), large_value()).committed);
+  run_for(w.world, 4500);
+  EXPECT_EQ(w.cluster.waiting_unsent(0, 1), 1u);
+  EXPECT_EQ(w.pages[1], 0u) << "looked for before the accept had ended";
+  // Ended at its deadline, it never leaves; the pass after it finds the slot behind and sends an accept of its own.
+  run_for(w.world, 3000);
+  EXPECT_GT(w.pages[1], 0u);
+  EXPECT_LE(w.cluster.waiting_unsent(0, 1), 1u);
+  EXPECT_EQ(w.accepts[1], 0u);
+  w.let_go(1);
+  run_for(w.world, 60'000);
+  // The value, and not the accepts: a member not heard from is sent the ballot alone first, and asks for the value whole.
+  EXPECT_EQ(w.values[1], 1u);
+  EXPECT_EQ(held_by(w.world, w.cluster, 1, 0, numbered(0)).value, large_value());
+  EXPECT_EQ(w.cluster.agreement(0).owed_slots(Cluster::space), 0u);
+}
+
+// Neither other member's accept leaves, so the change is tried again each round: a newer accept takes the older one's
+// place at the sender, a large value never waiting there twice; and whichever arrives, the change is made once.
+TEST(AcceptLives, ANewerOneTakesTheOlderOnesPlace) {
+  AcceptsWait w(305, 3, {1, 2});
+  std::optional<Outcome> out;
+  w.cluster.agreement(0).change(Cluster::space, 0, {numbered(0)}, w.cluster.genesis().nodes, Cluster::genesis_version, appending("once"), {}, 20'000ms,
+                                w.world.io.get_executor(), [&](Outcome outcome) { out = std::move(outcome); });
+  size_t most = 0;
+  for (size_t i = 0; i < 400; ++i) {
+    run_for(w.world, 10);
+    for (const size_t to : {size_t{1}, size_t{2}}) most = std::max(most, w.cluster.waiting_unsent(0, to));
+  }
+  ASSERT_FALSE(out) << out->why;
+  EXPECT_EQ(most, 1u);
+  EXPECT_EQ(w.cluster.waiting_unsent(0, 1), 1u);
+  w.let_go(1);
+  w.let_go(2);
+  w.world.run_until([&] { return out.has_value(); }, 2'000'000);
+  ASSERT_TRUE(out && out->committed) << (out ? out->why : "unanswered");
+  EXPECT_GT(out->attempts, 1u);
+  run_for(w.world, 1000);
+  for (size_t i = 0; i < 3; ++i) EXPECT_EQ(held_by(w.world, w.cluster, i, 0, numbered(0)).value, reply("once")) << i;
+}
+
+// It arrives after another member's later change: refused there, and the later value stands.
+TEST(AcceptLives, OneArrivingAfterALaterChangeAltersNothing) {
+  AcceptsWait w(306, 3, {2});
+  ASSERT_TRUE(changed_in(w.world, w.cluster, 0, 0, numbered(0), reply("earlier")).committed);
+  run_for(w.world, 1000);
+  ASSERT_EQ(w.cluster.waiting_unsent(0, 2), 1u);
+  ASSERT_TRUE(changed_in(w.world, w.cluster, 1, 0, numbered(0), reply("later")).committed);
+  ASSERT_EQ(w.cluster.waiting_unsent(0, 2), 1u) << "ended by the later change";
+  run_for(w.world, 1000);
+  ASSERT_EQ(w.cluster.waiting_unsent(0, 2), 1u) << "ended after the later change, " << w.world.now_ms();
+  ASSERT_EQ(held_by(w.world, w.cluster, 2, 0, numbered(0)).value, reply("later"));
+  const auto before = w.accepts[2];
+  w.let_go(2);
+  run_for(w.world, 1000);
+  EXPECT_EQ(w.accepts[2], before + 1) << "the late accept never arrived, so nothing was shown";
+  EXPECT_EQ(held_by(w.world, w.cluster, 2, 0, numbered(0)).value, reply("later"));
+}
+
+// A move of a pair's slot that its mover, the new second, restarted before finishing: finished by the first member on the way
+// to its own read, whose accept to the new second is still at its sender. The read's own accept there waits behind that one,
+// and does not take it back. The new second's promise of the read never comes, unless it is `heard`: it then refuses the move's.
+struct MoveFinished {
+  static constexpr size_t first = 0, second = 2, mover = second;
+  World world;
+  Cluster cluster;
+  bool waiting = true;
+  size_t values = 0, pages = 0;
+  // Whether what now arrives at the new second is a prepare for a change, not for the move.
+  bool heard, for_a_change = false;
+  explicit MoveFinished(uint64_t seed, bool is_heard = false) : world(seed), cluster(world, 3, NetworkFaults{}, true, 2), heard(is_heard) {}
+
+  void leave_it_and_read() {
+    ASSERT_TRUE(changed_in(world, cluster, first, 0, numbered(0), large_value()).committed);
+    ASSERT_TRUE(changed_in(world, cluster, first, 0, numbered(1), reply("beside it")).committed);
+    run_for(world, 1000);
+    ASSERT_EQ(cluster.agreement(first).owed_slots(Cluster::space), 0u);
+    const auto to = cluster.ids({first, second});
+    cluster.holding = [](size_t from, size_t at, net::MessageType type) { return from == mover && at != first && type == net::message::agree_accept; };
+    std::optional<Outcome> moved;
+    cluster.agreement(mover).transfer(Cluster::space, 0, cluster.genesis().nodes, Cluster::genesis_version, to, 1, 5000ms, world.io.get_executor(),
+                                      [&](Outcome outcome) { moved = std::move(outcome); });
+    ASSERT_TRUE(world.run_until(
+        [&] {
+          const auto slot = cluster.store(first).slot(0);
+          return slot && slot->pending_from;
+        },
+        100'000))
+        << (moved ? moved->why : "no word of the move");
+    cluster.crash(mover);
+    cluster.holding = nullptr;
+    cluster.restart(mover);
+    cluster.unsent = [this](size_t from, size_t at, net::MessageType type) {
+      return waiting && from == first && at == second && type == net::message::agree_accept;
+    };
+    cluster.arriving = [this](size_t, size_t at, net::MessageType type, const net::Bytes& payload) {
+      if (at == second && carries_large(type, payload)) ++values;
+      if (at == second && type == net::message::agree_names) ++pages;
+      for_a_change = at == second && type == net::message::agree_prepare && !decode_prepare(payload).prepare.to;
+    };
+    cluster.refused = [this](size_t at, net::MessageType type) -> std::optional<net::Message> {
+      if (heard || !for_a_change || at != second || type != net::message::agree_prepare) return std::nullopt;
+      return net::error_reply(501, "not_now", "not now");
+    };
+    std::optional<Outcome> read;
+    cluster.agreement(first).change(Cluster::space, 0, {numbered(0)}, to, 1, declining(), {}, 5000ms, world.io.get_executor(),
+                                    [&](Outcome outcome) { read = std::move(outcome); });
+    ASSERT_TRUE(world.run_until([&] { return read.has_value(); }, 2'000'000));
+    ASSERT_EQ(read->finished, 1u) << read->why;
+    run_for(world, 2000);
+    if (heard) return;
+    EXPECT_EQ(cluster.waiting_unsent(first, second), 1u) << "the move's accept was taken back, or another sent beside it";
+    EXPECT_EQ(cluster.agreement(first).owed_slots(Cluster::space), 1u);
+    EXPECT_EQ(pages, 0u);
+  }
+  void let_go() {
+    waiting = false;
+    cluster.refused = nullptr;
+    cluster.sent_on(first, second);
+  }
+};
+
+TEST(AcceptLives, AFinishedMovesStillAtItsSenderSettlesWhatTheMoveOwed) {
+  MoveFinished m(308);
+  ASSERT_NO_FATAL_FAILURE(m.leave_it_and_read());
+  m.let_go();
+  run_for(m.world, 60'000);
+  EXPECT_EQ(m.pages, 0u) << "brought by a pass, not by the move's accept";
+  EXPECT_EQ(m.values, 1u) << "the value crossed again";
+  for (const auto& [name, value] : {std::pair(numbered(0), large_value()), std::pair(numbered(1), reply("beside it"))})
+    EXPECT_EQ(held_by(m.world, m.cluster, MoveFinished::second, 0, name).value, value);
+  EXPECT_EQ(m.cluster.agreement(MoveFinished::first).owed_slots(Cluster::space), 0u);
+}
+
+// The new second promises the read, so it would refuse the move's accept, and with it the name the read never named. That accept
+// is ended, and both names are brought without it, the large one once.
+TEST(AcceptLives, AFinishedMoveItsMemberNowRefusesIsEndedAndEveryNameBrought) {
+  MoveFinished m(308, true);
+  ASSERT_NO_FATAL_FAILURE(m.leave_it_and_read());
+  m.let_go();
+  run_for(m.world, 60'000);
+  EXPECT_GT(m.pages, 0u);
+  EXPECT_EQ(m.values, 1u) << "the value crossed again";
+  for (const auto& [name, value] : {std::pair(numbered(0), large_value()), std::pair(numbered(1), reply("beside it"))})
+    EXPECT_EQ(held_by(m.world, m.cluster, MoveFinished::second, 0, name).value, value);
+  EXPECT_EQ(m.cluster.agreement(MoveFinished::first).owed_slots(Cluster::space), 0u);
+}
+
+// Every name the move carries is told as on its way, the one the read never named among them.
+TEST(AcceptLives, AFinishedMovesNamesAreToldAsOnTheirWay) {
+  MoveFinished m(311);
+  ASSERT_NO_FATAL_FAILURE(m.leave_it_and_read());
+  std::optional<net::Bytes> page;
+  m.cluster.call(MoveFinished::second, MoveFinished::first, net::message::agree_names,
+                 encode(NamesMessage{Cluster::space, 0, table_fingerprint(Cluster::slots, m.cluster.genesis()), {}, 10}), 1000ms,
+                 [&](std::optional<net::Bytes> answer, const std::string&) { page = std::move(answer); });
+  run_for(m.world, 1000);
+  ASSERT_TRUE(page);
+  const auto told = decode_names_answer(*page);
+  ASSERT_FALSE(told.refused);
+  ASSERT_EQ(told.names.size(), 2u);
+  ASSERT_EQ(told.on_its_way.size(), 2u);
+  for (size_t i = 0; i < 2; ++i) EXPECT_TRUE(told.on_its_way[i]) << i;
+}
+
+// A slot of `members` moves to a set with a new node in place of its third, which restarts before it finishes: finished by the
+// runner on the way to its own read. The accepts to the new node wait at their sender.
+template <size_t members>
+struct JoinFinishedOf {
+  static constexpr size_t runner = 0, other = 1, replaced = 2, joining = members;
+  World world{312};
+  Cluster cluster{world, members + 1, NetworkFaults{}, true, members};
+  std::vector<identity::NodeId> to;
+  bool waiting = true;
+  // The value's arrivals at the new node, and whether it has crossed to the other member in the move.
+  size_t values = 0;
+  bool moved = false;
+  // Told as a prepare arrives at the new node.
+  std::function<void()> asked;
+  std::optional<Outcome> read;
+
+  void leave_it() {
+    ASSERT_TRUE(changed_in(world, cluster, runner, 0, numbered(0), large_value()).committed);
+    run_for(world, 1000);
+    for (size_t i = 0; i <= members; ++i)
+      if (i != replaced) to.push_back(cluster.id(i));
+    cluster.holding = [](size_t from, size_t at, net::MessageType type) { return from == joining && at != runner && type == net::message::agree_accept; };
+    cluster.agreement(joining).transfer(Cluster::space, 0, cluster.genesis().nodes, Cluster::genesis_version, to, 1, 5000ms, world.io.get_executor(),
+                                        [](const Outcome&) {});
+    ASSERT_TRUE(world.run_until(
+        [&] {
+          const auto slot = cluster.store(runner).slot(0);
+          return slot && slot->pending_from;
+        },
+        100'000));
+    cluster.crash(joining);
+    cluster.restart(joining);
+    cluster.unsent = [this](size_t from, size_t at, net::MessageType type) {
+      return waiting && from == runner && at == joining && type == net::message::agree_accept;
+    };
+    cluster.arriving = [this](size_t, size_t at, net::MessageType type, const net::Bytes& payload) {
+      if (carries_large(type, payload)) {
+        if (at == joining) ++values;
+        if (at == other) moved = true;
+      }
+      if (at == joining && type == net::message::agree_prepare && asked) asked();
+    };
+  }
+  void begin_read() {
+    cluster.agreement(runner).change(Cluster::space, 0, {numbered(0)}, to, 1, declining(), {}, 10'000ms, world.io.get_executor(),
+                                     [this](Outcome outcome) { read = std::move(outcome); });
+  }
+  void let_go() {
+    waiting = false;
+    cluster.sent_on(runner, joining);
+  }
+};
+
+using JoinFinished = JoinFinishedOf<3>;
+
+// The joining node never promises the read, so what it holds is not known. The read's own accept would be the ballot alone:
+// overtaking the move's, it would be asked for whole, and the value cross twice.
+TEST(AcceptLives, AValueAFinishedMoveIsBringingIsNotSentBesideIt) {
+  JoinFinished j;
+  ASSERT_NO_FATAL_FAILURE(j.leave_it());
+  j.cluster.refused = [&j](size_t at, net::MessageType type) -> std::optional<net::Message> {
+    if (!j.moved || at != JoinFinished::joining || type != net::message::agree_prepare) return std::nullopt;
+    return net::error_reply(501, "not_now", "not now");
+  };
+  j.begin_read();
+  ASSERT_TRUE(j.world.run_until([&] { return j.read.has_value(); }, 2'000'000));
+  ASSERT_EQ(j.read->finished, 1u) << j.read->why;
+  EXPECT_EQ(j.cluster.waiting_unsent(JoinFinished::runner, JoinFinished::joining), 1u);
+  j.cluster.sent_on_last(JoinFinished::runner, JoinFinished::joining);
+  run_for(j.world, 100);
+  j.let_go();
+  run_for(j.world, 10'000);
+  EXPECT_EQ(j.values, 1u);
+  EXPECT_EQ(held_by(j.world, j.cluster, JoinFinished::joining, 0, numbered(0)).value, large_value());
+}
+
+// The move is widely held without the joining node, so nothing is owed there: only the move's own accept brings the name the
+// read never gave. Sent as the ballot alone, it is asked for whole after the run has left the move behind.
+TEST(AcceptLives, AFinishedMovesAcceptAskedForWholeBringsEveryName) {
+  JoinFinished j;
+  ASSERT_TRUE(changed_in(j.world, j.cluster, JoinFinished::runner, 0, numbered(1), reply("beside it")).committed);
+  ASSERT_NO_FATAL_FAILURE(j.leave_it());
+  // Never heard since it started again, not even of the move, so it is taken to hold what the move brings.
+  j.cluster.refused = [](size_t at, net::MessageType type) -> std::optional<net::Message> {
+    if (at != JoinFinished::joining || type != net::message::agree_prepare) return std::nullopt;
+    return net::error_reply(501, "not_now", "not now");
+  };
+  j.begin_read();
+  ASSERT_TRUE(j.world.run_until([&] { return j.read.has_value(); }, 2'000'000));
+  ASSERT_EQ(j.read->finished, 1u) << j.read->why;
+  EXPECT_EQ(j.cluster.waiting_unsent(JoinFinished::runner, JoinFinished::joining), 1u);
+  j.let_go();
+  run_for(j.world, 10'000);
+  EXPECT_EQ(j.values, 1u);
+  for (const auto& [name, value] : {std::pair(numbered(0), large_value()), std::pair(numbered(1), reply("beside it"))})
+    EXPECT_EQ(held_by(j.world, j.cluster, JoinFinished::joining, 0, name).value, value);
+}
+
+// The joining node promises the read, showing that it lacks the value, once enough others have. It now refuses the move's
+// accept, so the read's own is not held back for that one, nor sent as the ballot alone.
+TEST(AcceptLives, AMemberHeardLateToLackTheValueIsSentItInPlaceOfTheFinishedMoves) {
+  JoinFinished j;
+  ASSERT_NO_FATAL_FAILURE(j.leave_it());
+  j.begin_read();
+  ASSERT_TRUE(j.world.run_until([&] { return j.read.has_value(); }, 2'000'000));
+  ASSERT_EQ(j.read->finished, 1u) << j.read->why;
+  run_for(j.world, 100);
+  EXPECT_EQ(j.cluster.waiting_unsent(JoinFinished::runner, JoinFinished::joining), 1u);
+  j.let_go();
+  run_for(j.world, 10'000);
+  EXPECT_EQ(j.values, 1u);
+  EXPECT_EQ(held_by(j.world, j.cluster, JoinFinished::joining, 0, numbered(0)).value, large_value());
+}
+
+// The joining node promises the read and shows that it lacks the value. It would now refuse the move's accept, of a lower
+// ballot, so that one is not waited for: the read's own takes it the value, once.
+TEST(AcceptLives, AMemberHeardLackingTheValueIsSentItInPlaceOfTheFinishedMoves) {
+  JoinFinished j;
+  ASSERT_NO_FATAL_FAILURE(j.leave_it());
+  // The move has the other member's word, the read has not: it needs the joining node's.
+  j.cluster.holding = [&](size_t from, size_t at, net::MessageType type) {
+    return j.moved && from == JoinFinished::runner && at == JoinFinished::other && type == net::message::agree_prepare;
+  };
+  // Long after the read's accept is made, and well within its deadline.
+  bool booked = false;
+  j.asked = [&] {
+    if (!j.moved || booked) return;
+    booked = true;
+    j.world.after(2000, [&] { j.let_go(); });
+  };
+  j.begin_read();
+  ASSERT_TRUE(j.world.run_until([&] { return j.read.has_value(); }, 2'000'000));
+  ASSERT_TRUE(booked) << j.read->why;
+  EXPECT_EQ(j.read->finished, 1u) << j.read->why;
+  run_for(j.world, 10'000);
+  EXPECT_EQ(j.values, 1u);
+  EXPECT_EQ(held_by(j.world, j.cluster, JoinFinished::joining, 0, numbered(0)).value, large_value());
+}
+
+// The move's accept, the ballot alone, reaches the joining node, which asks for it whole and then promises the read. The promise
+// overtakes, and of five the read still waits for a third: the node would refuse the move's accept now, so the value goes in the
+// read's and not in both. The answers are `promise_ms` and `whole_ms` late; the other members hear of the read after `others_ms`.
+void asked_whole_then_promised(uint64_t promise_ms, uint64_t whole_ms, uint64_t others_ms) {
+  using Join = JoinFinishedOf<5>;
+  Join j;
+  ASSERT_NO_FATAL_FAILURE(j.leave_it());
+  // The move is not promised there, so the node is taken to hold what the move brings.
+  j.cluster.refused = [&j](size_t at, net::MessageType type) -> std::optional<net::Message> {
+    if (j.moved || at != Join::joining || type != net::message::agree_prepare) return std::nullopt;
+    return net::error_reply(501, "not_now", "not now");
+  };
+  bool asked_whole = false;
+  j.cluster.answers_late = [=](size_t to, net::MessageType type) -> uint64_t {
+    if (to != Join::joining) return 0;
+    return type == net::message::agree_accept ? whole_ms : type == net::message::agree_prepare ? promise_ms : 0;
+  };
+  j.cluster.altered = [&](size_t to, net::MessageType type, net::Bytes answer) {
+    if (to == Join::joining && type == net::message::agree_accept && !decode_accept_answer(answer).need_whole.empty()) asked_whole = true;
+    return answer;
+  };
+  bool waiting = true, promised = false;
+  j.cluster.holding = [&](size_t from, size_t at, net::MessageType type) {
+    return waiting && j.moved && from == Join::runner && at != Join::joining && type == net::message::agree_prepare;
+  };
+  j.asked = [&] {
+    if (!j.moved || !asked_whole || promised) return;
+    promised = true;
+    j.world.after(others_ms, [&] {
+      EXPECT_FALSE(j.read) << "the read did not wait for a third promise";
+      waiting = false;
+      for (size_t i = 0; i < Join::joining; ++i) j.cluster.release(Join::runner, i);
+    });
+  };
+  j.begin_read();
+  ASSERT_TRUE(j.world.run_until([&] { return j.moved; }, 2'000'000));
+  j.let_go();
+  ASSERT_TRUE(j.world.run_until([&] { return j.read.has_value(); }, 2'000'000));
+  ASSERT_TRUE(promised) << "the node was not asked for its promise after it asked for the value whole";
+  EXPECT_EQ(j.read->finished, 1u) << j.read->why;
+  run_for(j.world, 10'000);
+  EXPECT_EQ(j.values, 1u);
+  EXPECT_EQ(held_by(j.world, j.cluster, Join::joining, 0, numbered(0)).value, large_value());
+}
+
+TEST(AcceptLives, AFinishedMovesAcceptAskedForWholeIsNotSentToANodeThatHasPromisedAboveIt) { asked_whole_then_promised(0, 100, 180); }
+
+// The other members refuse the read's first round, so it is given up for the next with the joining node's promise of it still on
+// its way. The node made that promise all the same, and would refuse the move's accept it then asks for whole.
+TEST(AcceptLives, APromiseOfARoundGivenUpStillRefusesAFinishedMovesAccept) {
+  using Join = JoinFinishedOf<5>;
+  Join j;
+  ASSERT_NO_FATAL_FAILURE(j.leave_it());
+  std::set<size_t> refusing;
+  j.cluster.refused = [&](size_t at, net::MessageType type) -> std::optional<net::Message> {
+    if (type != net::message::agree_prepare) return std::nullopt;
+    if (!j.moved) return at == Join::joining ? std::optional(net::error_reply(501, "not_now", "not now")) : std::nullopt;
+    if (at == Join::joining || at == Join::runner || !refusing.insert(at).second) return std::nullopt;
+    PrepareAnswer answer;
+    answer.refused = Refusal{"not this one", std::nullopt, std::nullopt, std::nullopt};
+    return net::Message{net::message::agree_prepare_reply, encode(answer), {}};
+  };
+  // The first round's promise, then the ask for the value whole, then the next round's promise.
+  bool asked_whole = false;
+  size_t promises = 0;
+  j.cluster.answers_late = [&](size_t to, net::MessageType type) -> uint64_t {
+    if (!j.moved || to != Join::joining) return 0;
+    if (type == net::message::agree_accept) return 200;
+    return type != net::message::agree_prepare ? 0 : ++promises == 1 ? 140 : 600;
+  };
+  j.cluster.altered = [&](size_t to, net::MessageType type, net::Bytes answer) {
+    if (to == Join::joining && type == net::message::agree_accept && !decode_accept_answer(answer).need_whole.empty()) asked_whole = true;
+    return answer;
+  };
+  j.begin_read();
+  ASSERT_TRUE(j.world.run_until([&] { return j.moved; }, 2'000'000));
+  j.let_go();
+  ASSERT_TRUE(j.world.run_until([&] { return j.read.has_value(); }, 2'000'000));
+  EXPECT_EQ(j.read->finished, 1u) << j.read->why;
+  run_for(j.world, 10'000);
+  EXPECT_EQ(refusing.size(), 3u);
+  EXPECT_GE(promises, 2u) << "the read's first round was not given up";
+  EXPECT_TRUE(asked_whole) << "the node did not ask for the move's accept whole";
+  EXPECT_EQ(j.values, 1u);
+  EXPECT_EQ(held_by(j.world, j.cluster, Join::joining, 0, numbered(0)).value, large_value());
+}
+
+// The joining node's promise of the move itself comes late, and it refuses the read: neither is a promise above the move, whose
+// accept it would still take. Asked for whole, that accept brings both names.
+TEST(AcceptLives, AFinishedMovesAcceptAskedForWholeIsSentToANodeThatPromisedOnlyTheMove) {
+  JoinFinished j;
+  ASSERT_TRUE(changed_in(j.world, j.cluster, JoinFinished::runner, 0, numbered(1), reply("beside it")).committed);
+  ASSERT_NO_FATAL_FAILURE(j.leave_it());
+  size_t refusals = 0;
+  j.cluster.refused = [&](size_t at, net::MessageType type) -> std::optional<net::Message> {
+    if (!j.moved || at != JoinFinished::joining || type != net::message::agree_prepare) return std::nullopt;
+    ++refusals;
+    PrepareAnswer answer;
+    answer.refused = Refusal{"not this one", std::nullopt, std::nullopt, std::nullopt};
+    return net::Message{net::message::agree_prepare_reply, encode(answer), {}};
+  };
+  j.cluster.answers_late = [](size_t to, net::MessageType type) -> uint64_t {
+    if (to != JoinFinished::joining) return 0;
+    return type == net::message::agree_accept ? 300 : type == net::message::agree_prepare ? 150 : 0;
+  };
+  j.begin_read();
+  ASSERT_TRUE(j.world.run_until([&] { return j.moved; }, 2'000'000));
+  j.let_go();
+  ASSERT_TRUE(j.world.run_until([&] { return j.read.has_value(); }, 2'000'000));
+  EXPECT_EQ(j.read->finished, 1u) << j.read->why;
+  run_for(j.world, 10'000);
+  EXPECT_GT(refusals, 0u);
+  EXPECT_EQ(j.values, 1u);
+  for (const auto& [name, value] : {std::pair(numbered(0), large_value()), std::pair(numbered(1), reply("beside it"))})
+    EXPECT_EQ(held_by(j.world, j.cluster, JoinFinished::joining, 0, name).value, value);
+}
+
+TEST(AcceptLives, AFinishedMovesNeverSentIsOwedAndBrought) {
+  MoveFinished m(309);
+  ASSERT_NO_FATAL_FAILURE(m.leave_it_and_read());
+  run_for(m.world, 4000);
+  // Ended at its deadline, it never leaves. Both names it carried are owed, and a pass since may have one accept waiting for each.
+  EXPECT_LE(m.cluster.waiting_unsent(MoveFinished::first, MoveFinished::second), 2u);
+  m.let_go();
+  run_for(m.world, 60'000);
+  EXPECT_GT(m.pages, 0u);
+  EXPECT_EQ(m.values, 1u);
+  EXPECT_EQ(held_by(m.world, m.cluster, MoveFinished::second, 0, numbered(0)).value, large_value());
+  EXPECT_EQ(m.cluster.agreement(MoveFinished::first).owed_slots(Cluster::space), 0u);
+}
+
+// A prepare or a fetch given up for its round loses a round and no more: the next asks again.
+TEST(AcceptLives, APrepareGivenUpForItsRoundCostsOnlyThatRound) {
+  World world(307);
+  Cluster cluster(world, 3, NetworkFaults{});
+  cluster.unsent = [](size_t from, size_t, net::MessageType type) { return from == 0 && type == net::message::agree_prepare; };
+  std::optional<Outcome> out;
+  cluster.agreement(0).change(Cluster::space, 0, {numbered(0)}, cluster.genesis().nodes, Cluster::genesis_version, appending("once"), {}, 20'000ms,
+                              world.io.get_executor(), [&](Outcome outcome) { out = std::move(outcome); });
+  run_for(world, 1500);
+  ASSERT_FALSE(out);
+  EXPECT_LE(cluster.waiting_unsent(0, 1), 1u);
+  cluster.unsent = {};
+  for (const size_t to : {size_t{1}, size_t{2}}) cluster.sent_on(0, to);
+  world.run_until([&] { return out.has_value(); }, 2'000'000);
+  ASSERT_TRUE(out && out->committed) << (out ? out->why : "unanswered");
+  run_for(world, 1000);
+  for (size_t i = 0; i < 3; ++i) EXPECT_EQ(held_by(world, cluster, i, 0, numbered(0)).value, reply("once")) << i;
 }
 
 // More names than one page of the comparison holds, a few of them behind, on both sides of the page's end.
@@ -2569,6 +3198,7 @@ struct Alone {
             [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
                    net::Progress, sched::WorkClass, std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
               asked.push_back({to, type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done)});
+              return contract::Cancel([] {});
             },
             [](const identity::NodeId&, const std::string&) { return true; }, &time,
             [this](std::chrono::milliseconds after, std::function<void()> task) {
@@ -3361,7 +3991,7 @@ struct Holder {
     agreement.emplace(
         io.get_executor(), node(2), node(9), Agreement::Table{1, set},
         [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress, sched::WorkClass,
-           std::function<void(std::optional<net::Bytes>, Unanswered)>) {},
+           std::function<void(std::optional<net::Bytes>, Unanswered)>) { return contract::Cancel([] {}); },
         [](const identity::NodeId&, const std::string&) { return true; }, &time,
         [this](std::chrono::milliseconds after, std::function<void()> task) {
           waiting.push_back({after, std::move(task)});
@@ -3704,8 +4334,10 @@ struct Ending {
   std::unique_ptr<Agreement> agreement{new Agreement(
       io.get_executor(), node(1), node(9), Agreement::Table{1, ReplicaSet::of({node(2), node(3), node(4)}, 0)},
       [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds,
-             net::Progress, sched::WorkClass,
-             std::function<void(std::optional<net::Bytes>, Unanswered)> done) { asked.push_back({to, type, std::move(payload), deadline, std::move(done)}); },
+             net::Progress, sched::WorkClass, std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
+        asked.push_back({to, type, std::move(payload), deadline, std::move(done)});
+        return contract::Cancel([] {});
+      },
       [](const identity::NodeId&, const std::string&) { return true; }, &time,
       [this](std::chrono::milliseconds after, std::function<void()> task) {
         waiting.push_back({after, std::move(task)});

@@ -436,7 +436,8 @@ constexpr std::chrono::milliseconds recovery_deadline(std::chrono::milliseconds 
 /// None of it is on the wire, so nodes of one cluster may differ.
 struct DANNAN_API AgreementTuning {
   /// An attempt's first round's wait for each answer (agree::first_round). A prepare's is never
-  /// longer than promise_life.
+  /// longer than promise_life. It decides when the attempt goes on without a silent replica, never when an accept is
+  /// given up (0.16.0): that is the change's own deadline.
   std::chrono::milliseconds first_round = agree::first_round;
   /// How many times the round's wait doubles, attempt by attempt; at most 30.
   uint32_t round_doublings = 16;
@@ -616,13 +617,15 @@ class DANNAN_API Agreement {
  public:
   /// The way to call a peer: the reply's payload, or nothing and why. Told once. `deadline` is the most the
   /// call may take; `silence`, when not zero, how long it may go with nothing moving either way (no byte of the
-  /// request or the answer) before the peer counts as silent: a round bounds an acceptor's silence, not the time
-  /// a large value takes to cross. `moving` is noted each time the call does move, from any thread, so a member
-  /// making a forwarded operation tells its forwarder of it; an empty one counts nothing. `as` is the class the
-  /// request and its answer travel in, always on the control lane.
-  using Call = std::function<void(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
-                                  std::chrono::milliseconds silence, net::Progress moving, sched::WorkClass as,
-                                  std::function<void(std::optional<net::Bytes>, Unanswered)> done)>;
+  /// request or the answer) before the peer counts as silent and the call is given up; zero, only the deadline ends it.
+  /// A round bounds an acceptor's silence, not the time a large value takes to cross, and an accept is sent with none
+  /// (0.16.0): its change's deadline is its own, and a round only decides when the change goes on without it. `moving` is noted each time the call does move,
+  /// from any thread, so a member making a forwarded operation tells its forwarder of it; an empty one counts nothing. `as` is the class the request and its
+  /// answer travel in, always on the control lane. Returned (0.16.0): what gives the call up, `done` then told of no answer, if it was not told already; never
+  /// empty, and it keeps nothing of the call alive.
+  using Call = std::function<contract::Cancel(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
+                                              std::chrono::milliseconds silence, net::Progress moving, sched::WorkClass as,
+                                              std::function<void(std::optional<net::Bytes>, Unanswered)> done)>;
   /// Whether a node advertises `capability` (a space's owner's).
   using Advertises = std::function<bool(const identity::NodeId& node, const std::string& capability)>;
   /// Runs `task` once `after` has passed on the injected time: retries' backoff and the deadline.
@@ -1330,7 +1333,12 @@ class DANNAN_API Agreement {
   static void held_on(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, std::vector<Name> names,
                       std::function<void(std::optional<Held>)> done);
   // Notes that no more than half of `set`, an even one, holds what was decided in `slot`; Owing brings the others over.
-  static void owe(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, const ReplicaSet& set);
+  // `until`: its accept is still on its way, till then at the latest, so no pass starts before accept_ended() is told the
+  // note returned.
+  static uint64_t owe(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, const ReplicaSet& set,
+                      std::optional<contract::TimePoint> until = std::nullopt);
+  // The accept `note` was made for has ended, more than half of `set` holding what it carried, or not.
+  static void accept_ended(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, const ReplicaSet& set, uint64_t note, bool held);
   // Starts anti-entropy's rounds for a space just served.
   static void start_repair(const std::shared_ptr<Core>& core, const std::string& space, std::chrono::milliseconds interval);
 

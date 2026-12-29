@@ -131,6 +131,9 @@ struct DANNAN_API NamesAnswer {
   std::vector<Ballot> changed_at;
   std::vector<uint8_t> has_value;
   bool more = false;
+  /// Whether an accept this node sent for each name is still on its way to another, which may yet bring it there: whoever looks
+  /// the slot through leaves that name for later. Empty: none. Written beside `has_value`, only when set (0.16.0).
+  std::vector<uint8_t> on_its_way{};
 };
 // Whether `a` sorts before `b` in byte order, compared a byte at a time: the order a names page
 // keeps. Written out because GCC 14 at -O2 misreads std::vector's operator< (a memcmp whose bound

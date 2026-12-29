@@ -4381,6 +4381,78 @@ TEST(Node, WhatTheSecondOfTwoMissedIsBroughtToIt) {
   EXPECT_TRUE(eventually([&] { return pair.a->context().agreement().owed_slots("test") == 0; }, 30s)) << "the slot is still owed";
 }
 
+// An accept over real sessions lives to its change's deadline: neither its round nor the lane's own no-progress bound, the
+// shorter here, gives it up, and nothing sends the value again while it may still arrive. Lost all the same, the value is
+// brought in the background.
+TEST(Node, AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost) {
+  const auto stalling = std::make_shared<std::atomic<bool>>(false);
+  const auto placed = std::make_shared<std::atomic<int>>(0);
+  Pair pair({}, {}, true, {}, [stalling, placed](NodeConfig& c) {
+    c.control_no_progress = 200ms;
+    c.call_fault = [stalling, placed](const std::optional<identity::NodeId>&, const net::Endpoint&, net::MessageType type) {
+      if (type != net::message::agree_accept) return net::CallFault{};
+      placed->fetch_add(1);
+      return *stalling ? net::CallFault::stall() : net::CallFault{};
+    };
+  });
+  pair.b->start();
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  ASSERT_TRUE(eventually([&] { return knows(*pair.a, b) && knows(*pair.b, a); }));
+  auto kept = std::make_shared<MemoryStore>();
+  pair.a->context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+  pair.b->context().agreement().serve("test", "test", kept);
+  for (auto* node : {pair.a.get(), pair.b.get()}) node->context().nodes().advertise("test", {});
+  const auto advertising = [](Node& node, const identity::NodeId& id) {
+    for (const auto& record : node.context().nodes().active())
+      if (record.id == id) return record.adverts.contains("test");
+    return false;
+  };
+  ASSERT_TRUE(eventually([&] { return advertising(*pair.a, b) && advertising(*pair.b, a); }));
+  ASSERT_TRUE(eventually([&] { return pair.a->diagnostics().held_spaces.empty() && pair.b->diagnostics().held_spaces.empty(); }));
+  // The fault counts every accept A sends, whatever its space, so the roster's own are over first: what follows reaches B behind them.
+  ASSERT_TRUE(eventually([&] {
+    return pair.a->diagnostics().roster_step == "done" && pair.b->diagnostics().roster_step == "done" &&
+           pair.a->context().agreement().owed_slots(placement::roster_space) == 0;
+  }));
+  const auto founded = told_within([&](auto done) { pair.a->context().agreement().found("test", 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(founded.committed) << founded.why;
+  const auto grown = told_within(
+      [&](auto done) { pair.a->context().agreement().transfer("test", k_slot, {a}, 0, {a, b}, 1, 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(grown.committed) << grown.why;
+  // Nothing owed says it only once B has taken the move: before that nothing may have been reckoned yet.
+  ASSERT_TRUE(eventually([&] {
+    auto told = std::make_shared<std::promise<std::optional<agree::SlotState>>>();
+    auto future = told->get_future();
+    pair.b->context().agreement().recorded("test", k_slot, pair.io.context.get_executor(),
+                                           [told](std::optional<agree::SlotState> state) { told->set_value(std::move(state)); });
+    if (future.wait_for(10s) != std::future_status::ready) return false;
+    const auto state = future.get();
+    return state && state->served && state->served->version == 1;
+  }));
+  ASSERT_TRUE(eventually([&] { return pair.a->context().agreement().owed_slots("test") == 0; }));
+  const auto put = [](std::span<const std::optional<agree::Bytes>> current) {
+    return agree::Changed{std::vector<std::optional<agree::Bytes>>(current.size(), agree::Bytes(3, 'v')), {}};
+  };
+
+  *stalling = true;
+  placed->store(0);
+  const auto written = agree_now(*pair.a, {a, b}, 1, put, 60s, pair.io);
+  ASSERT_TRUE(written.committed) << written.why;
+  // Owed is what the change went on without, a round after it was sent.
+  ASSERT_TRUE(eventually([&] { return pair.a->context().agreement().owed_slots("test") == 1; }));
+  EXPECT_EQ(pair.a->stalled_calls(), 1u) << "the accept was given up with its round";
+  EXPECT_EQ(placed->load(), 1) << "the value was sent again";
+  EXPECT_EQ(kept->value_size(k_slot, "k"), std::nullopt);
+
+  *stalling = false;
+  // A stall released is a call that failed.
+  EXPECT_EQ(pair.a->release_stalled_calls(), 1u);
+  EXPECT_TRUE(eventually([&] { return kept->value_size(k_slot, "k") == std::optional<size_t>(3); }, 30s))
+      << "the write never reached the second, its accept lost";
+  EXPECT_TRUE(eventually([&] { return pair.a->context().agreement().owed_slots("test") == 0; }, 30s)) << "the slot is still owed";
+}
+
 // A schedule the test runs by hand (NodeConfig::schedule): each task with the delay it was
 // booked for, run only when the test says.
 using test::HandSchedule;

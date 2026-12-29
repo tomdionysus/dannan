@@ -354,8 +354,11 @@ struct Holders {
                       sched::WorkClass, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
       asked.push_back(to);
       const auto answer = answers.find(to);
-      if (type != net::message::found_fetch || answer == answers.end()) return world.after(1, [done] { done(std::nullopt, "no answer"); });
-      world.after(1, [done, bytes = agree::encode_genesis(answer->second)] { done(bytes, {}); });
+      if (type != net::message::found_fetch || answer == answers.end())
+        world.after(1, [done] { done(std::nullopt, "no answer"); });
+      else
+        world.after(1, [done, bytes = agree::encode_genesis(answer->second)] { done(bytes, {}); });
+      return contract::Cancel([] {});
     };
     out.active = [active] { return active; };
     out.publish = [](const std::string&, std::optional<net::Bytes>) {};

@@ -63,6 +63,7 @@ struct OneNode {
                       [this](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
                              sched::WorkClass, std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
                         if (answering) done(std::nullopt, {});
+                        return contract::Cancel([] {});
                       },
                       [](const identity::NodeId&, const std::string&) { return true; },
                       &time,

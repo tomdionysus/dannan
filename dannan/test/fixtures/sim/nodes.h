@@ -413,6 +413,17 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
   // The last progress the caller has seen: the request's last byte leaving, then each report the
   // answerer sends while it holds the request (0.16.0).
   auto last = std::make_shared<uint64_t>(network.world().now_ms() + sending);
+  // A request whose bytes are leaving is moving, as a Session notes each part it writes.
+  if (sending > 0) {
+    constexpr uint64_t part_ms = 50;
+    auto leave = std::make_shared<std::function<void()>>();
+    *leave = [&network, once, moving, until = network.world().now_ms() + sending, next = std::weak_ptr(leave)] {
+      if (*once) return;
+      moving.note();
+      if (const auto again = next.lock(); again && network.world().now_ms() + part_ms < until) network.world().after(part_ms, [again] { (*again)(); });
+    };
+    network.world().after(std::min(part_ms, sending), [leave] { (*leave)(); });
+  }
   if (no_progress.count() > 0) {
     std::string why = "RPC made no progress for " + std::to_string(no_progress.count()) + " ms (" + sched::frame_type_name(frame) +
                       ") peer=" + (to ? identity::to_string(network.id_at(*to)).substr(0, 12) : std::string("unknown")) +

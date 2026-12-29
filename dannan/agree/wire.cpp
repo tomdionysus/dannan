@@ -806,6 +806,7 @@ NamesMessage decode_names(std::span<const uint8_t> bytes) {
 net::Bytes encode(const NamesAnswer& answer) {
   if (answer.changed_at.size() != answer.names.size() || answer.has_value.size() != answer.names.size())
     throw std::invalid_argument("a names page's lists differ in length");
+  if (!answer.on_its_way.empty() && answer.on_its_way.size() != answer.names.size()) throw std::invalid_argument("a names page's lists differ in length");
   if (answer.pending && !answer.served) throw std::invalid_argument("a names page's pending move has no record");
   if (answer.pending_from && !answer.pending) throw std::invalid_argument("a names page names a set left with no pending move");
   Writer out;
@@ -817,7 +818,7 @@ net::Bytes encode(const NamesAnswer& answer) {
   for (size_t i = 0; i < answer.names.size(); ++i) {
     out.bytes(answer.names[i]);
     put(out, answer.changed_at[i]);
-    out.u8(answer.has_value[i] ? 1 : 0);
+    out.u8(static_cast<uint8_t>((answer.has_value[i] ? 1 : 0) | (!answer.on_its_way.empty() && answer.on_its_way[i] ? 2 : 0)));
   }
   out.u8(answer.more ? 1 : 0);
   if (answer.pending_from) put(out, *answer.pending_from);
@@ -842,8 +843,10 @@ NamesAnswer decode_names_answer(std::span<const uint8_t> bytes) {
     out.names.push_back(std::move(name));
     out.changed_at.push_back(get_ballot(in));
     const auto has = in.u8();
-    if (has > 1) throw DecodeError("a name's value presence is 0 or 1");
-    out.has_value.push_back(has);
+    if (has > 3) throw DecodeError("a name's value presence is 0 to 3");
+    out.has_value.push_back(has & 1);
+    if (has & 2) out.on_its_way.resize(count);
+    if (has & 2) out.on_its_way[i] = 1;
   }
   const auto more = in.u8();
   if (more > 1) throw DecodeError("a names page's more is 0 or 1");

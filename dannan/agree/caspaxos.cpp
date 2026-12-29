@@ -1297,6 +1297,30 @@ Accept Attempt::transfer_bases(std::vector<std::optional<Bytes>> current) {
   return accept;
 }
 
+bool Attempt::shows_other(size_t name, const identity::NodeId& node) const {
+  const auto other = [&base = _bases[name]](const NameState& answered) {
+    return answered.accepted != base.accepted || answered.summary != base.summary || !answered.has_value;
+  };
+  const auto& from = _from[name];
+  if (const auto at = std::find(from.begin(), from.end(), node); at != from.end()) return other(_per_name[name][static_cast<size_t>(at - from.begin())]);
+  const auto late = _late.find(node);
+  return late != _late.end() && other(late->second[name]);
+}
+
+void Attempt::promised_late(const identity::NodeId& from, const PrepareAnswer& answer) {
+  if (_phase == Phase::preparing || _prepare.to || answer.refused || answer.states.size() != _prepare.names.size()) return;
+  if (!std::binary_search(_recipients.begin(), _recipients.end(), from) || std::find(_promised.begin(), _promised.end(), from) != _promised.end()) return;
+  auto& shown = _late[from];
+  shown = answer.states;
+  for (auto& state : shown) state.value.reset();
+}
+
+bool Attempt::known_lacking(const identity::NodeId& node) const {
+  for (size_t i = 0; i < _bases.size() && i < _from.size(); ++i)
+    if (_bases[i].has_value && shows_other(i, node)) return true;
+  return false;
+}
+
 Accept Attempt::accept_for(const identity::NodeId& node, Accept accept) const {
   // A value-less change has no whole value to send: every recipient gets the compact accept,
   // and one lacking a base asks for it whole.
@@ -1314,12 +1338,7 @@ Accept Attempt::accept_for(const identity::NodeId& node, Accept accept) const {
     if (whole != _whole.end() && std::find(whole->second.begin(), whole->second.end(), i) != whole->second.end()) continue;
     // What `node` answered for this name, if it promised: the base's ballot and summary. One
     // not heard from is assumed to hold it; the rule asks whole where it does not.
-    const auto& from = _from[i];
-    const auto at = std::find(from.begin(), from.end(), node);
-    if (at != from.end()) {
-      const auto& answered = _per_name[i][static_cast<size_t>(at - from.begin())];
-      if (answered.accepted != _bases[i].accepted || answered.summary != _bases[i].summary || !answered.has_value) continue;
-    }
+    if (shows_other(i, node)) continue;
     bases[i] = _bases[i].accepted;
     summaries[i] = _bases[i].summary;
     if (i < _unchanged.size() && _unchanged[i]) {

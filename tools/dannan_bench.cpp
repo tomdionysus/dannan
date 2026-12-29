@@ -288,7 +288,10 @@ void measure_names(asio::any_io_executor executor, const contract::TimeSource& t
   auto agreement = std::unique_ptr<agree::Agreement>(new agree::Agreement(
       executor, self, epoch, agree::Agreement::Table{agree::default_slots, agree::ReplicaSet::of({self}, 0)},
       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress, sched::WorkClass,
-         std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) { done(std::nullopt, {}); },
+         std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) -> contract::Cancel {
+        done(std::nullopt, {});
+        return [] {};
+      },
       [](const identity::NodeId&, const std::string&) { return true; }, &time, {},
       [&](const std::string& key, std::optional<net::Bytes> value) {
         std::lock_guard lock(mutex);

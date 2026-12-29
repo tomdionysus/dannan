@@ -132,8 +132,11 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   `moving` is noted each time the call moves (a byte either way, or a report from the peer), as the node does with
   `net::CallWatch::moving`; a transport that does not know may leave it alone, and a large operation forwarded
   through it is then cut at the forwarder's round. `silence` is how long the call may move nothing before the peer
-  counts as silent. A program that builds its own `agree::Agreement` (Mimir and
-  Manannan's tests, say) adds the parameter. A transport that moves bytes maps it to its idle watch, as the
+  counts as silent, and zero says there is no such bound, only `deadline`: an accept is sent so, and a transport with a
+  silence of its own must not put it in zero's place. The function returns a `contract::Cancel`, never empty, that gives
+  the call up: `done` is then told of no answer, if it was not told already. It keeps nothing of the call alive (hold the
+  call weakly in it). A transport that cannot give a call up returns one that does nothing. A program that builds its own `agree::Agreement` (Mimir and
+  Manannan's tests, say) adds the parameters and the return. A transport that moves bytes maps it to its idle watch, as the
   node does with `net::CallWatch::no_progress`; one whose messages arrive whole may treat it as a bound on time
   without the answer, `std::min(deadline, silence)` when it is not zero.
 - Founding without a founder ([guide/founding.md](guide/founding.md)):

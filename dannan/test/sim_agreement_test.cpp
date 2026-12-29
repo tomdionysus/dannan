@@ -2699,7 +2699,7 @@ TEST(Simulation, AnUnusableTuningIsRefused) {
     agree::Agreement(
         world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, agree::ReplicaSet::of({self}, 0)},
         [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress, sched::WorkClass,
-           std::function<void(std::optional<net::Bytes>, std::string)>) {},
+           std::function<void(std::optional<net::Bytes>, std::string)>) { return contract::Cancel([] {}); },
         [](const identity::NodeId&, const std::string&) { return true; }, &time, {}, {}, {}, tuning);
   };
   EXPECT_NO_THROW(build({}));
@@ -2996,7 +2996,10 @@ TEST(Agreement, OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem) {
   auto agreement = std::make_unique<agree::Agreement>(
       world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, genesis},
       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress, sched::WorkClass,
-         std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
+         std::function<void(std::optional<net::Bytes>, std::string)> done) {
+        done(std::nullopt, "no network");
+        return contract::Cancel([] {});
+      },
       [](const identity::NodeId&, const std::string&) { return true; }, &time,
       [&world](std::chrono::milliseconds after, std::function<void()> task) { return world.schedule_cancel(after, std::move(task)); });
   agreement->serve("held", "held", store);
@@ -3060,7 +3063,10 @@ TEST(Agreement, ServesEachStoreThroughItsWrap) {
   auto agreement = std::make_unique<agree::Agreement>(
       world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, agree::ReplicaSet::of({self}, 0)},
       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress, sched::WorkClass,
-         std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
+         std::function<void(std::optional<net::Bytes>, std::string)> done) {
+        done(std::nullopt, "no network");
+        return contract::Cancel([] {});
+      },
       [](const identity::NodeId&, const std::string&) { return true; }, &time,
       [&world](std::chrono::milliseconds after, std::function<void()> task) { return world.schedule_cancel(after, std::move(task)); },
       agree::Agreement::Publish{}, agree::Agreement::Adverts{}, agree::Agreement::Tuning{}, agree::Agreement::Unknown{}, nullptr, nullptr,
@@ -3125,7 +3131,10 @@ TEST(Agreement, AKeepCompletedAfterItsAgreementHasGoneReachesNothingOfTheOwners)
   auto agreement = std::make_unique<agree::Agreement>(
       world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, genesis},
       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress, sched::WorkClass,
-         std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
+         std::function<void(std::optional<net::Bytes>, std::string)> done) {
+        done(std::nullopt, "no network");
+        return contract::Cancel([] {});
+      },
       [](const identity::NodeId&, const std::string&) { return true; }, &time,
       [&world](std::chrono::milliseconds after, std::function<void()> task) { return world.schedule_cancel(after, std::move(task)); },
       [&published](const std::string&, std::optional<net::Bytes>) { ++published; },
@@ -3169,7 +3178,10 @@ TEST(Agreement, ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts) {
   auto agreement = std::make_unique<agree::Agreement>(
       world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, agree::ReplicaSet::of({self}, 0)},
       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress, sched::WorkClass,
-         std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
+         std::function<void(std::optional<net::Bytes>, std::string)> done) {
+        done(std::nullopt, "no network");
+        return contract::Cancel([] {});
+      },
       [](const identity::NodeId&, const std::string&) { return true; }, &time,
       [&world, &waiting, deadline](std::chrono::milliseconds after, std::function<void()> task) {
         if (after >= deadline) return world.schedule_cancel(after, std::move(task));

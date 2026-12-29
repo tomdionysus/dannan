@@ -501,6 +501,24 @@ TEST(Client, StoppingFailsACallOnASessionThePeerRetired) {
   (void)back.get();
 }
 
+// A part's steps are its own and the whole's; the whole's own are not the part's.
+TEST(Progress, APartsStepsAreAlsoTheWholes) {
+  const auto whole = net::Progress::counted();
+  const auto one = net::Progress::counted_under(whole);
+  const auto two = net::Progress::counted_under(whole);
+  one.note();
+  one.note();
+  two.note();
+  whole.note();
+  EXPECT_EQ(one.count(), 2u);
+  EXPECT_EQ(two.count(), 1u);
+  EXPECT_EQ(whole.count(), 4u);
+  // Under one that counts nothing, it still counts its own.
+  const auto alone = net::Progress::counted_under(net::Progress());
+  alone.note();
+  EXPECT_EQ(alone.count(), 1u);
+}
+
 // A call that makes no progress for the lane's deadline fails, transiently,
 // for the caller to retry; one that is slow but inside it is untouched; zero
 // means no deadline.

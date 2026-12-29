@@ -21,6 +21,14 @@
   custody's, or without custody `cluster/operator-key`, mode 0600, which the node makes. See
   docs/guide/founding.md.
 - Added: `NodeConfig::found_at_each_start`, for a node that keeps nothing on disk and has no configured peer.
+- Mended: an accept was given up when its acceptor had moved nothing for the attempt's first round (250 ms), so a dial
+  slower than that lost the value, and the replica stayed without it. An accept now lives to its change's deadline; the
+  round only decides when the change goes on without that replica. One attempt's accept to a replica takes the place of an
+  older attempt's still on its way there, and a change that first finishes a move sends a replica nothing beside the move's
+  accept, so a large value waits at its sender once; a slot is brought to a replica by the background work only when no
+  accept that may still bring it is on its way. A finished move's accept still on its way answers a replica that asks for
+  its names whole: that request was dropped, and a node joining a set that held the move widely without it could stay
+  without the names. `agree::Agreement::Call` returns what gives the call up. See docs/upgrading.md.
 - Stated (no behaviour change, for Mimir): an acceptor's votes never depend on its node's clocks. An Agreement is
   given no wall clock and its acceptor reads no hybrid stamp, so a node out of bounds, or not issuing stamps, still
   promises and accepts and its peers' changes commit on it; its own transactions are refused at their beginning.

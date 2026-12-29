@@ -341,6 +341,9 @@ class Cluster {
   // What an answer is on arrival, in place of what the answering node `to` sent: a broken peer. Empty:
   // as sent.
   std::function<net::Bytes(size_t to, net::MessageType type, net::Bytes answer)> altered;
+  // How much longer than the link's own delay node `to`'s answer to a request of `type` is on its way, in ms: what it answered
+  // since may overtake it. Empty: no longer.
+  std::function<uint64_t(size_t to, net::MessageType type)> answers_late;
   // What node `to` answers a request of `type` with in place of serving it: an old peer's 501, say.
   // Empty, or nothing returned: served.
   std::function<std::optional<net::Message>(size_t to, net::MessageType type)> refused;
@@ -378,6 +381,9 @@ class Cluster {
   // Messages from `from` to `to` are lost until unblocked: a one-way partition.
   void block(size_t from, size_t to) { _blocked.insert({from, to}); }
   void unblock_all() { _blocked.clear(); }
+  // Whether a request to a blocked node ends its call at once, as a session that breaks ends its calls; else it is lost with
+  // no word of it, and the call runs to its deadline.
+  bool blocked_ends_calls = false;
 
   // Requests from `from` to `to` wait on the way until released, then arrive in the order sent: a
   // slow link, where block() is a broken one. Their callers' deadlines run on meanwhile.
@@ -391,6 +397,35 @@ class Cluster {
     auto waiting = std::move(found->second);
     _held.erase(found);
     for (auto& arrive : waiting) _world.after(0, std::move(arrive));
+  }
+
+  // Whether a request of `type` from `from` to `to` waits at its sender, as one still dialling or queued behind others does:
+  // it alone, until sent_on(). Its call ending meanwhile, it never leaves, where one held on its way (hold()) still
+  // arrives. Empty: none.
+  std::function<bool(size_t from, size_t to, net::MessageType type)> unsent;
+  void sent_on(size_t from, size_t to) {
+    auto waiting = std::exchange(_unsent[{from, to}], {});
+    for (auto& each : waiting)
+      if (!*each.ended) _world.after(0, std::move(each.arrive));
+  }
+  // Only the last sent of them: it overtakes the others.
+  void sent_on_last(size_t from, size_t to) {
+    auto& waiting = _unsent[{from, to}];
+    std::erase_if(waiting, [](const Unsent& each) { return *each.ended; });
+    if (waiting.empty()) return;
+    _world.after(0, std::move(waiting.back().arrive));
+    waiting.pop_back();
+  }
+  // Each waiting there moves on a part, as a large value leaving over a slow link does.
+  void unsent_moves(size_t from, size_t to) {
+    for (auto& each : _unsent[{from, to}])
+      if (!*each.ended) each.moving.note();
+  }
+  // How many wait there whose call has not ended.
+  size_t waiting_unsent(size_t from, size_t to) const {
+    const auto found = _unsent.find({from, to});
+    if (found == _unsent.end()) return 0;
+    return static_cast<size_t>(std::count_if(found->second.begin(), found->second.end(), [](const Unsent& each) { return !*each.ended; }));
   }
 
   // The node stops: its in-flight changes end, and its store keeps only what was durable.
@@ -433,9 +468,10 @@ class Cluster {
     node.agreement = std::make_unique<agree::Agreement>(
         _world.io.get_executor(), node.id, epoch, agree::Agreement::Table{node.slots, _genesis},
         [this, i](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
-                  net::Progress, sched::WorkClass as, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
+                  net::Progress moving, sched::WorkClass as, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
           // Nothing here moves byte by byte: a message arrives whole or not at all, so silence is time without the answer.
-          send(i, index(to), type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, sched::frame_for(as), std::move(done));
+          return send(i, index(to), type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, sched::frame_for(as),
+                      std::move(done), std::move(moving));
         },
         [](const identity::NodeId&, const std::string&) { return true; }, &_time,
         [this](std::chrono::milliseconds after, std::function<void()> task) { return _world.schedule_cancel(after, std::move(task)); },
@@ -480,17 +516,30 @@ class Cluster {
   // A call through the world: delivered after a delay unless lost, perhaps twice; its answer
   // comes back the same way; told once, by the answer or by its deadline. What a session would not
   // carry in its class is refused here as there, and fails the test.
-  void send(size_t from, size_t to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, sched::FrameType frame,
-            std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
+  // Returned: what gives the call up at its caller, a request already on its way arriving all the same. It holds the call weakly.
+  contract::Cancel send(size_t from, size_t to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, sched::FrameType frame,
+                        std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done, net::Progress moving = {}) {
+    using Finish = std::function<void(std::optional<net::Bytes>, agree::Unanswered)>;
     auto told = std::make_shared<bool>(false);
-    auto finish = [told, done = std::move(done)](std::optional<net::Bytes> reply, agree::Unanswered why) {
+    const auto once = std::make_shared<Finish>([told, done = std::move(done)](std::optional<net::Bytes> reply, agree::Unanswered why) {
       if (*told) return;
       *told = true;
       done(std::move(reply), std::move(why));
+    });
+    const auto finish = [once](std::optional<net::Bytes> reply, agree::Unanswered why) { (*once)(std::move(reply), std::move(why)); };
+    const contract::Cancel cancel = [weak = std::weak_ptr<Finish>(once)] {
+      if (const auto live = weak.lock()) (*live)(std::nullopt, "given up by its caller");
     };
     _world.after(static_cast<uint64_t>(deadline.count()), [finish] { finish(std::nullopt, "no answer within the deadline"); });
-    if (!carried(type, frame)) return _world.after(1, [finish] { finish(std::nullopt, "refused by the sender's own session"); });
-    if (to >= _nodes.size()) return;
+    if (!carried(type, frame)) {
+      _world.after(1, [finish] { finish(std::nullopt, "refused by the sender's own session"); });
+      return cancel;
+    }
+    if (to >= _nodes.size()) return cancel;
+    if (blocked_ends_calls && _blocked.contains({from, to})) {
+      _world.after(1, [finish] { finish(std::nullopt, "the session ended"); });
+      return cancel;
+    }
     const int copies = _world.random.one_in(_faults.duplicate_one_in) ? 2 : 1;
     for (int copy = 0; copy < copies; ++copy) {
       if (lost(from, to)) continue;
@@ -502,7 +551,7 @@ class Cluster {
           if (lost(to, from)) return;
           if (altered) reply.payload = altered(to, type, std::move(reply.payload));
           if (recording) crossed.push_back({from, to, type, reply.payload, size});
-          _world.after(delay(), [finish, reply = std::move(reply)] {
+          _world.after(delay() + (answers_late ? answers_late(to, type) : 0), [finish, reply = std::move(reply)] {
             if (const auto refusal = net::refusal_of(reply)) return finish(std::nullopt, agree::refused_by(*refusal));
             finish(reply.payload, {});
           });
@@ -512,13 +561,16 @@ class Cluster {
         if (auto now = agreement(to).serve_request(id(from), net::Message{type, payload, {}}, answer)) answer(std::move(*now));
       };
       const auto after = delay();
-      if (holding && holding(from, to, type))
+      if (unsent && unsent(from, to, type))
+        _unsent[{from, to}].push_back({told, std::move(arrive), moving});
+      else if (holding && holding(from, to, type))
         _held[{from, to}].push_back(std::move(arrive));
       else if (const auto held = _held.find({from, to}); held != _held.end())
         held->second.push_back(std::move(arrive));
       else
         _world.after(after, std::move(arrive));
     }
+    return cancel;
   }
 
   World& _world;
@@ -531,6 +583,13 @@ class Cluster {
   std::set<std::pair<size_t, size_t>> _blocked;
   // The requests waiting on each held link.
   std::map<std::pair<size_t, size_t>, std::vector<std::function<void()>>> _held;
+  // Those waiting at their senders, each with whether its call has ended.
+  struct Unsent {
+    std::shared_ptr<bool> ended;
+    std::function<void()> arrive;
+    net::Progress moving;
+  };
+  std::map<std::pair<size_t, size_t>, std::vector<Unsent>> _unsent;
 };
 
 }  // namespace dannan::test::sim

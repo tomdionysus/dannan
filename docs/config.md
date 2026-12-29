@@ -96,7 +96,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.agree.notice_inline` | bytes a commit notice carries inline (4096), up to the ceiling |
 | `cluster.agree.recover_alone` | the operator's statement that no other node can have counted this node's promises (off): a cluster of one that lost its roster store, founded again by this act; refused where another node is known; logged at WARN and shown in Status ([the guide](guide/losing-state.md)) |
 | `cluster.agree.notice_ceiling` | the most a notice carries inline, sent or taken (16384); alike on every node |
-| `cluster.agree.first_round_ms`, `.round_doublings` | an attempt's first wait for answers (250), doubled attempt by attempt up to this many times (16, at most 30) |
+| `cluster.agree.first_round_ms`, `.round_doublings` | an attempt's first wait for answers (250), doubled attempt by attempt up to this many times (16, at most 30). It decides when an attempt goes on without a replica that moves nothing; an accept already sent is not given up then, but lives to its change's deadline |
 | `cluster.agree.retry_jitter_ms` | the ceiling on a retry's random pause (50); 0: 1 ms, unjittered |
 | `cluster.agree.move_hold_ms` | how long a slot's writers give way after the last step of a move of it (500); 0: they do not |
 | `cluster.agree.notice_wait_ms`, `.page_wait_ms` | how long a commit notice waits for its answer (2000); a recovery's or repair's page from one replica (1000) |

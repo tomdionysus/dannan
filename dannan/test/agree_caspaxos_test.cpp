@@ -2159,6 +2159,29 @@ TEST(AgreementWire, EveryMessageRoundTrips) {
   EXPECT_FALSE(unrecorded.more);
 }
 
+// A name whose accept is still on its way says so beside its value's presence; a page with none is the bytes it was.
+TEST(AgreementWire, ANamesPageTellsWhichNamesAreOnTheirWay) {
+  NamesAnswer page{std::nullopt, three, false, std::nullopt, {bytes("a"), bytes("b"), bytes("c")}, {ballot(1, 1), ballot(2, 1), ballot(3, 1)},
+                   {1, 0, 1},    false};
+  const auto plain = encode(page);
+  EXPECT_TRUE(decode_names_answer(plain).on_its_way.empty());
+  page.on_its_way = {0, 0, 0};
+  EXPECT_EQ(encode(page), plain);
+  page.on_its_way = {0, 1, 1};
+  const auto told = encode(page);
+  ASSERT_EQ(told.size(), plain.size());
+  const auto back = decode_names_answer(told);
+  EXPECT_EQ(back.has_value, page.has_value);
+  EXPECT_EQ(back.on_its_way, page.on_its_way);
+  // The last name's flag stands before `more`.
+  auto unknown = told;
+  ASSERT_EQ(unknown[unknown.size() - 2], 3);
+  unknown[unknown.size() - 2] = 4;
+  EXPECT_THROW(decode_names_answer(unknown), net::DecodeError);
+  page.on_its_way = {1};
+  EXPECT_THROW(encode(page), std::invalid_argument);
+}
+
 // Named order 78: a names page with a pending move carries the set it leaves, after `more`, so an
 // answer with none is byte for byte what a 0.15.0 node writes and reads.
 TEST(AgreementWire, ANamesPageCarriesTheSetAPendingMoveLeaves) {

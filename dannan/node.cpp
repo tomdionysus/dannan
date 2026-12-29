@@ -860,13 +860,16 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     std::optional<NodeRecord> peer;
     for (auto& node : _members.active())
       if (node.id == to) peer = std::move(node);
-    if (!peer || !_net || _stopping || _calls_cancelled)
-      return asio::post(_io, [done] { done(std::nullopt, agree::Unanswered{"the peer is not reachable now", false, true}); });
-    // The round's silence is the client's no-progress watch: idle since the last byte moved, not since the call began.
+    if (!peer || !_net || _stopping || _calls_cancelled) {
+      asio::post(_io, [done] { done(std::nullopt, agree::Unanswered{"the peer is not reachable now", false, true}); });
+      return contract::Cancel([] {});
+    }
+    // The silence is the client's no-progress watch: idle since the last byte moved, not since the call began. None is
+    // told as none, or the lane's own setting would cancel a call its caller lets live to its deadline.
     net::CallWatch watch;
-    if (silence.count() > 0) watch.no_progress = silence;
+    watch.no_progress = silence;
     watch.moving = std::move(moving);
-    (void)place_call(
+    const auto handle = place_call(
         *peer, {peer->host, peer->port}, type, std::move(payload), sched::frame_for(as), deadline, _io.get_executor(),
         [done](net::CallOutcome outcome) {
           if (!outcome.reply) return done(std::nullopt, agree::Unanswered{outcome.failure, outcome.too_large});
@@ -874,6 +877,10 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
           done(std::move(outcome.reply->payload), {});
         },
         watch);
+    // Weakly: what the caller keeps the cancel in may be what the call's own completion keeps.
+    return contract::Cancel([call = std::weak_ptr<net::CallHandle>(handle)] {
+      if (const auto live = call.lock()) live->cancel();
+    });
   };
   // The slot advert and the genesis advert, through the roster's adverts like any hosted system's.
   const agree::Agreement::Publish advertise = [this](const std::string& key, std::optional<net::Bytes> value) {

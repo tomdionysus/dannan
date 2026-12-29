@@ -26,16 +26,26 @@ class DANNAN_API Progress {
   // One that counts, from zero.
   static Progress counted() {
     Progress out;
-    out._count = std::make_shared<std::atomic<uint64_t>>(0);
+    out._count = std::make_shared<Count>();
+    return out;
+  }
+  // One that counts from zero, each of its notes being one of `above`'s too: a part of a larger piece of work.
+  static Progress counted_under(const Progress& above) {
+    auto out = counted();
+    out._count->above = above._count;
     return out;
   }
   void note() const noexcept {
-    if (_count) _count->fetch_add(1, std::memory_order_relaxed);
+    for (auto* each = _count.get(); each; each = each->above.get()) each->noted.fetch_add(1, std::memory_order_relaxed);
   }
-  uint64_t count() const noexcept { return _count ? _count->load(std::memory_order_relaxed) : 0; }
+  uint64_t count() const noexcept { return _count ? _count->noted.load(std::memory_order_relaxed) : 0; }
 
  private:
-  std::shared_ptr<std::atomic<uint64_t>> _count;
+  struct Count {
+    std::atomic<uint64_t> noted{0};
+    std::shared_ptr<Count> above;
+  };
+  std::shared_ptr<Count> _count;
 };
 
 }  // namespace dannan::net

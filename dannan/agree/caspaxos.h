@@ -733,6 +733,13 @@ class DANNAN_API Attempt {
   // the delta if the change gave one, each with the base's ballot and summary. A node not heard
   // from is sent these too, and asks for what it lacks whole. Everything else whole.
   Accept accept_for(const identity::NodeId& node, Accept accept) const;
+  /// An answer to the prepare that came once enough had promised: it is never counted, but what it shows its node holds decides
+  /// the form of that node's accept as an early one's does (known_lacking(), accept_for()). A transfer's, a refusal and one
+  /// misshapen say nothing.
+  void promised_late(const identity::NodeId& from, const PrepareAnswer& answer);
+  // Whether `node` promised this attempt and showed other than some name's base: it is sent that name whole, and it now
+  // refuses every accept of a lower ballot.
+  bool known_lacking(const identity::NodeId& node) const;
   /// The recipients the accept is to be sent to now, each named once: ask again after each answer. A
   /// plain change's go at once. A transfer's joining nodes wait until a majority of the old set has
   /// accepted: from then on that set serves no change, so it forgets nothing that a joining node
@@ -768,6 +775,8 @@ class DANNAN_API Attempt {
   static Attempt made_fast(Attempt out, Ballot last, const std::vector<std::optional<Bytes>>& values, const std::vector<Ballot>& changed_at,
                            const std::vector<std::vector<Ballot>>& ancestry);
   bool counted(const identity::NodeId& from);
+  // Whether `node` answered the prepare holding other than the base of name `name`.
+  bool shows_other(size_t name, const identity::NodeId& node) const;
   void refuse(const identity::NodeId& from, const Refusal& refusal);
   // Whether `nodes` hold a majority of the set, and of `to` for a transfer.
   bool enough(const std::vector<identity::NodeId>& nodes) const;
@@ -863,6 +872,8 @@ class DANNAN_API Attempt {
   std::vector<NameState> _bases;
   std::vector<std::vector<NameState>> _per_name;
   std::vector<std::vector<identity::NodeId>> _from;
+  // What each that promised late showed, by name, without its values.
+  std::map<identity::NodeId, std::vector<NameState>> _late;
   std::vector<uint8_t> _unchanged;
   // Each name's current value once reduced, and the answers its reduction has asked for.
   std::vector<std::optional<std::optional<Bytes>>> _current;
