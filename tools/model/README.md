@@ -76,14 +76,27 @@ check; by the unchanged rule the step marked refused must not be allowed, with n
 | `rule_a_without_names` | 3 members, 5 rounds | `several_keys_model_rounds5 --cases` |
 | `drop_counts_lower_ballot_copy` | 5 members, 4 rounds; with three members it does no harm | `several_keys_model_members5 --cases` |
 
-`--all-mutations` does not run the cases, and still reports these three as not found.
+`--all-mutations` names these three as shown by their cases and does not sweep them.
 
-One is found neither way: `seen_outlives_incarnation`. The opening gives every seat its start in one step here, the
-restored member's too, so that member does hold the record it is counted as holding. Showing the fault needs a seat
-that takes its start in a step of its own. The clause stays in the rule.
+### Mutations run over one assignment
 
-`accept_at_floor_again`, `learning_refused_at_floor` and `tell_ignores_floor` were each found once, as the wording that
-stood before the mend, and are still to be found again as mutations.
+A sweep of every assignment runs out of time before it reaches three others, so each names the one it is run over:
+
+| Mutation | Assignment |
+|---|---|
+| `learning_refused_at_floor` | `xA,rA+wB` |
+| `tell_ignores_floor` | `xA+wB,xB` |
+| `accept_at_floor_again` | `wA,xA+wB`, together with `known_offer_taken_unmarked` |
+
+`accept_at_floor_again` has not been found broken alone. A second clause guards the same fault, so the two are changed
+together and must break, and the second changed alone over that assignment must hold.
+
+### Not found
+
+`seen_outlives_incarnation` is found by neither a sweep nor a case, and `--all-mutations` reports it so and fails. The
+opening gives every seat its start in one step here, the restored member's too, so that member does hold the record it
+is counted as holding. Showing the fault needs a seat that takes its start in a step of its own. The clause stays in
+the rule.
 
 ## What is not modelled
 

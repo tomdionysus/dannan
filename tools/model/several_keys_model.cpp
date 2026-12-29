@@ -282,6 +282,10 @@ struct MutationInfo {
   bool is_the_rule;             // since the mend it changes nothing: listed, not run
   bool needs_restored = false;  // it acts only where a member is restored
   bool needs_steps = false;     // it acts only where the opening after that is made in steps
+  std::string_view intents{};   // the one assignment it is run over, where a sweep would take too long to reach it
+  // A second place of the rule that guards the same fault: that one changed alone must hold over the intents, and
+  // both changed together must break.
+  Mutation guard = Mutation::kNone;
 };
 
 constexpr std::array<MutationInfo, 30> kMutations{{
@@ -303,11 +307,11 @@ constexpr std::array<MutationInfo, 30> kMutations{{
     {Mutation::kDropCountsOfferNotWhole, "drop_counts_offer_not_whole", 'B', false, false},
     {Mutation::kDropWhileValueHeldBelow, "drop_while_value_held_below", 'B', false, false},
     {Mutation::kNoBallotFloor, "no_ballot_floor", 'B', false, false},
-    {Mutation::kAcceptAtFloorAgain, "accept_at_floor_again", 'B', false, false},
+    {Mutation::kAcceptAtFloorAgain, "accept_at_floor_again", 'B', false, false, false, false, "wA,xA+wB", Mutation::kKnownOfferTakenUnmarked},
     {Mutation::kSeenWithoutPromise, "seen_without_promise", 'B', false, false},
-    {Mutation::kLearningRefusedAtFloor, "learning_refused_at_floor", 'B', false, false},
+    {Mutation::kLearningRefusedAtFloor, "learning_refused_at_floor", 'B', false, false, false, false, "xA,rA+wB"},
     {Mutation::kKnownOfferTakenUnmarked, "known_offer_taken_unmarked", 'A', false, false},
-    {Mutation::kTellIgnoresFloor, "tell_ignores_floor", 'B', false, false},
+    {Mutation::kTellIgnoresFloor, "tell_ignores_floor", 'B', false, false, false, false, "xA+wB,xB"},
     {Mutation::kSeenSetNotPassed, "seen_set_not_passed", 'B', true, false},
     {Mutation::kReadKeyNothingHeldByValue, "read_key_nothing_held_by_value", 'B', false, false},
     {Mutation::kReadKeyNoneIsRemoved, "read_key_none_is_removed", 'B', false, true},
@@ -422,10 +426,11 @@ struct Rule {
   Intents intents{};
   int rounds = 3;
   Mutation mutation = Mutation::kNone;
-  bool explicit_close = false;  // Close(m) and Lose(m) as actions; else the opening is checked for every set
-  bool restarts = false;        // Restart(m), which clears what m has seen
-  bool restored = false;        // Reseat(m), once: m was put back from a copy, and an opening gives it a new seat
-  bool opening_steps = false;   // with restored: the decision, the reading of each member and the opening are steps
+  bool explicit_close = false;        // Close(m) and Lose(m) as actions; else the opening is checked for every set
+  bool restarts = false;              // Restart(m), which clears what m has seen
+  bool restored = false;              // Reseat(m), once: m was put back from a copy, and an opening gives it a new seat
+  bool opening_steps = false;         // with restored: the decision, the reading of each member and the opening are steps
+  Mutation second = Mutation::kNone;  // changed together with the first
 };
 
 // The rule: the actions a state allows and the checks a state must pass. It holds no state of its own.
@@ -511,7 +516,7 @@ class Model {
   }
 
  private:
-  bool mutated(Mutation mutation) const { return _rule.mutation == mutation; }
+  bool mutated(Mutation mutation) const { return _rule.mutation == mutation || _rule.second == mutation; }
 
   int access_of(int v, int k) const { return v == 0 ? static_cast<int>(kAccessNone) : access_at(_rule.intents[v - 1], k); }
   bool changes(int v, int k) const { return access_of(v, k) == kAccessWrite || access_of(v, k) == kAccessRemove; }
@@ -1996,12 +2001,13 @@ struct Sweep {
 };
 
 // Runs the rule over the assignments; stops at the first broken one.
-Sweep sweep(const Options& options, char stage, Mutation mutation, bool restarts, bool restored, bool opening_steps, std::ostream& out) {
+Sweep sweep(const Options& options, char stage, Mutation mutation, bool restarts, bool restored, bool opening_steps, std::ostream& out,
+            Mutation second = Mutation::kNone) {
   std::vector<Intents> all = options.intents ? std::vector<Intents>{*options.intents} : assignments(stage, options.rounds);
   Sweep total;
   for (std::size_t i = 0; i < all.size(); ++i) {
     if (static_cast<int>(i % static_cast<std::size_t>(options.parts)) != options.part - 1) continue;
-    const Rule rule{all[i], options.rounds, mutation, options.explicit_close, restarts, restored, opening_steps};
+    const Rule rule{all[i], options.rounds, mutation, options.explicit_close, restarts, restored, opening_steps, second};
     const Result result = Explorer(rule, options.most).run();
     ++total.runs;
     total.states += result.states;
@@ -2066,7 +2072,6 @@ struct Case {
 
 std::vector<Case> cases() {
   constexpr int kA = 0;
-  constexpr int kB = 1;
   return {
       // An offer decided, and known decided at two members only by the values built on it.
       {Mutation::kRuleAWithoutNames,
@@ -2201,6 +2206,7 @@ int run(const Options& options) {
     if (total.broken != 0) return 1;
     return total.given_up != 0 ? 3 : 0;
   }
+  const std::vector<Case> by_hand = cases();
   int missed = 0;
   for (std::size_t i = 0; i < kMutations.size(); ++i) {
     const MutationInfo& info = kMutations[i];
@@ -2209,13 +2215,29 @@ int run(const Options& options) {
       std::cout << "mutation " << info.name << ": is the rule, not run\n";
       continue;
     }
+    const bool has_case = std::any_of(by_hand.begin(), by_hand.end(), [&](const Case& one) { return one.mutation == info.mutation; });
+    if (has_case) {
+      std::cout << "mutation " << info.name << ": shown by its case (--cases), not swept\n";
+      continue;
+    }
     Options whole = options;
     whole.part = whole.parts = 1;
-    const Sweep total = sweep(whole, info.stage == 'A' ? 'a' : 'b', info.mutation, options.restarts || info.needs_cycles,
-                              options.restored || info.needs_restored, options.opening_steps || info.needs_steps, std::cout);
-    if (total.broken == 0) ++missed;
-    std::cout << "mutation " << info.name << ": " << (total.broken != 0 ? "found broken" : "NOT FOUND") << ", " << total.runs << " assignments, "
-              << total.states << " states, " << total.given_up << " given up\n"
+    if (!info.intents.empty() && !read_intents(info.intents, whole)) return 2;
+    const char stage = info.stage == 'A' ? 'a' : 'b';
+    bool guard_holds = true;
+    if (info.guard != Mutation::kNone) {
+      const Sweep alone = sweep(whole, stage, info.guard, options.restarts, options.restored, options.opening_steps, std::cout);
+      guard_holds = alone.broken == 0 && alone.given_up == 0;
+      std::cout << "  " << mutation_name(info.guard) << " alone over " << info.intents << ": " << (guard_holds ? "holds" : "DOES NOT HOLD") << ", "
+                << alone.states << " states\n";
+    }
+    const Sweep total = sweep(whole, stage, info.mutation, options.restarts || info.needs_cycles, options.restored || info.needs_restored,
+                              options.opening_steps || info.needs_steps, std::cout, info.guard);
+    const bool found = total.broken != 0 && guard_holds;
+    if (!found) ++missed;
+    std::cout << "mutation " << info.name << (info.guard != Mutation::kNone ? " with " + std::string(mutation_name(info.guard)) : std::string()) << ": "
+              << (found ? "found broken" : "NOT FOUND") << ", " << total.runs << " assignments, " << total.states << " states, " << total.given_up
+              << " given up\n"
               << std::flush;
   }
   return missed != 0 ? 1 : 0;
