@@ -170,8 +170,9 @@ everything below.
   any other is offered the record and takes it; (b) what was seen is of one ballot: it is forgotten when the member's own copy rises, and passed on only between
   copies at the same ballot. Mutations `drop_counts_by_first_decision` (shown by the case),
   `seen_kept_as_ballot_rises` and `seen_passed_across_ballots` (both found broken over xA,wA,rA+wB, 16.0 and 16.7
-  million states). By the rule xA,wA,rA+wB holds to its end: 21517302 states, 0 broken. Running: xA+wB,wA,xA+wB (claim model-seventh, model-run37.log); three rounds in
-  hundredths, to 60 million states each, two workers (claim model-parts, model-run38.log; `build/model-remote38.sh` goes on where it was cut off). The coordinating session and Dagda are told.
+  million states). By the rule xA,wA,rA+wB holds to its end: 21517302 states, 0 broken. So does xA+wB,wA,xA+wB: 72728343 states, 0 broken, 1.5 GB (model-run37.log).
+  Running: three rounds in hundredths, to 60 million states each, two workers (claim model-parts, model-run38.log; `build/model-remote38.sh` goes on where it was cut
+  off); every option over two rounds and wA,xA,wA (claim model-options, model-run39.log, `build/model-remote39.sh`, the same); the CI step with its exit code (model-ci4.log). The coordinating session and Dagda are told.
   Then, all on the final rule: the cases (builds of 3 and 5 members); xA,wA,rA+wB and xA+wB,wA,xA+wB to their ends; three rounds in hundredths from part 1; the CI
   step with its exit code logged; the carried store; `--late-start`; restarts with more time; `--opening-in-steps`; `--explicit-close`; the assignments that broke
   put into CI if their size allows; the wording of 4.7; the README; the branch landed; the result to Dagda and the coordinating session.
