@@ -127,8 +127,7 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
 - **On the coordinating session:** review of each fix as it lands; an answer on step 8's first part before any code; rulings (a)
   to (d) on placement, spread, store floors and moving sets, which wait until the fixes are done; its waits table for Ilmarinen;
   a fresh yes for any version step.
-- **On this session, owed to the coordinating session:** both model lists of 36 side by side, with every NOT FOUND
-  and every part given up; each landing's counts.
+- **On this session, owed to the coordinating session:** each landing's counts.
 - **On other sessions:** Dagda's figures for its 300 s read (that node's extent size, capacity and reserves); Nightcap's figures
   from three separate machines (a queue per slot is looked at only if they show the queue to be the limit); Kvasir to judge
   `TxnState::lost`; whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp.
@@ -151,9 +150,11 @@ The maintainer's order, relayed 2026-12-29 19:14Z; the list is the coordinating 
      checker has now run. Lane c (17 to 31, 33 to 36; `build/model-lane-c.log`): all found broken but part 26
      (read_key_none_is_removed, "is the rule, not run") and part 30 (seen_outlives_incarnation, NOT FOUND, 4275968 states, 0 given
      up); parts 33 and 34 gave up on 3 and 5 assignments. Lane a (mutation 16) ended on 2026-12-29: all 32 orders given up past
-     20 million states, so it is neither found nor not found (`build/model-lane-a-n16.txt`). OWED: both lists of 36 side by side
-     to the coordinating session; rule_a_without_names and seen_outlives_incarnation closed by a run or named open; remove
-     `build/wt-model-old`. Until then the coordinating session's rulings that rested on "the model holds" are void, and the 4.7
+     20 million states, so it is neither found nor not found (`build/model-lane-a-n16.txt`). Both lists of 36 SENT to the coordinating
+     session (2026-12-29 23:59Z; `build/model36/side-by-side.md`): 30 identical, 5 the same verdict on more states; part 16
+     (drop_counts_offer_not_whole) found by the old checker and neither by the new; NOT FOUND by both, named open: 10
+     (rule_a_without_names) and 30 (seen_outlives_incarnation). Three runs proposed, waiting for its word; `build/wt-model-old`
+     kept until then. Until then the coordinating session's rulings that rested on "the model holds" are void, and the 4.7
      rule stays unproved while three-round parts end given up.
 5. **What Ilmarinen waits on.** `SimNetwork` holds and releases by message type already (74eb39ad, COMPLETED.md;
    `SimHold.AHoldTakesOnlyItsTypeLegAndLink`): check what its repack test 4 still lacks before building anything, take the
