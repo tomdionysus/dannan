@@ -171,7 +171,7 @@ everything below.
   run again before it counts:** that assignment, xA+wB,wA,xA+wB, given up at 60 million states with 0 broken (model-run30.log): past where the fifth and
   sixth breaks showed, but a sweep that gives up is no evidence, so it is run again
   to its end by a build that keeps each state as the numbers of two shared halves (exact, in the same order; COMMITTED on feature/several-keys-model on 2026-12-29: run 32 gave the same four counts by the
-  old store and the new, 4270831, 20000001 given up by both, 13490 and 432814; peak memory not measured yet, so the README names none); run 32 goes on with that
+  old store and the new, 4270831, 20000001 given up by both, 13490 and 432814; the largest two-round assignment, xA+wB,xB, to its end: 25333289 states, 0 broken, 0.76 GB); run 32 goes on with that
   assignment, to at most 400 million states (`build/model-remote32.sh`, model-run32.log); three rounds in hundredths (model-run31.log), the CI step,
   which holds every two rounds and the mutations (DONE on the twice-mended rule, model-ci3.log: ran to its last mutation, no sweep broken or given up, 25 mutations found, 6 shown by their cases, one not broken as a second rule guards its fault; the exit code itself was not logged); then the carried store, the late start and the wide runs again.
   Four breaks before it, each trace read by hand:
