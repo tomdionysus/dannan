@@ -54,7 +54,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **LEFT by the founding mend:** (1) the reading for empty sets is done and its one hole mended (COMPLETED.md). (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
   simulation: WRITTEN on feature/sim-served-record (build/wt-dial, off develop, LOCAL). 164 passed, 5 red (build/served-record.log), each read, none a product fault: two want a node of an earlier
   version (they now ask for one, `drawn_by_an_earlier_build`); two begin a change before the space's gate has opened, are refused and tried again, so count more than one attempt (they now wait for
-  the gate); one read node 0's advert at node 1 before it had come (it now waits for it). Now 169 of 169, clang 0. RUNNING: ASan (build/served-asan.log), check and tidy (build/served-ci.log). Then whole suite and docs, land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
+  the gate); one read node 0's advert at node 1 before it had come (it now waits for it). Now 169 of 169, clang 0, check 0, tidy 0; develop merged in. **ASan is RED (the Pi's served-asan.log), a fault of the simulator's own, older than this branch, whose changed schedule reaches it:**
+  in `SimNodes.AForwardedCompareAndSetOverSlowStores...` the test ends with a store's keep still queued. The network goes before the world; the world then drops the keep, with it the `Answer` it held,
+  and an `Answer` dropped untold answers as it goes: the reply in `SimTransport::place()` (fixtures/sim/nodes.h, the function given to `server->serve`) touches the freed network. A real session's
+  answer after its end goes nowhere. MEND, not yet written: that reply holds its answering transport weakly and tells nothing once it is gone or no longer serves, before it touches the network; a test
+  of its own beside `ADialWaitingWhenItsNodeStopsIsNeverTold`, red without it. ASan stopped there, after 140 tests: the rest of the filter has not run. Whole suite and docs run on the merged code
+  without the mend (build/served-suite.log), then check and tidy (build/served-ci2.log); they are run again on the final commit. Then ASan green, land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, LOCAL):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
   when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
   242 of 242, build 0 (build/whole-green2.log); the wider round's one red is explained below. Do not edit the worktree while a round syncs from it.
@@ -76,8 +81,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   missing test, on a set of five, FOUND A HOLE in this branch: while the run still gathers promises it has settled no value, so the guard says "not lacking", and the value goes once in the move's
   accept, which the node refuses, and again in the run's own. MENDED (Decisions): a node that has promised above a finished move's accept is not sent that accept whole (`Sending::outbid`). 225 of 225
   (build/lives-late-green3.log); red with the rule out, with the move's own promise counted, and with a refusal counted. The part for a promise whose round was given up stayed green when broken:
-  that test did not give the round up. Rewritten, running (build/lives-late-{green,red}4.log).
-  LEFT: develop merged in; the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
+  that test did not give the round up. Rewritten: 20 of 20 `AcceptLives.*`, and all four rounds (20 to 23) red (build/lives-late-{green,red}4.log). Committed, develop merged in.
+  Clang then found two faults gcc lets by: the benchmark tool still gave the old call type (it returns a cancel now), and a loop's name shadowed a field. Mended, 83816778.
+  RUNNING on that commit: whole suite and docs (build/lives-suite.log); clang, then check and tidy (build/lives-clang.log, build/lives-ci.log).
+  LEFT: the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
   (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
