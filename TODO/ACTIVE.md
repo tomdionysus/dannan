@@ -84,8 +84,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
     send both lists of 36 side by side, and remove build/wt-model-old.
   - Background tasks die with the session: check each log's tail and the claim board, release a claim whose job is gone, and run the job
     again rather than assume it finished.
-  - Open with the maintainer: rule 9 (above); whether the 64 MiB value test, a8271d1f's fetch in pieces and the fragment joining fit rule
-    15 (held until he answers).
+  - **The maintainer's rulings, 2026-12-29 (Decisions):** the split majority is fixed; the tie-break goes by a hash of the roster; the
+    hosted-contract check is built for 0.16.0; and Dannan transmits but never stores. All four join the 0.16.0 work, test first, after
+    the split case and the three mends. So item 2 above (the rule 9 options) is settled.
+  - **Rule 15 check in progress:** a read-only agent reads the 64 MiB commit test, a8271d1f's fetch in pieces and the fragment joining.
+    For each it answers which lane the bytes use and whose store keeps them. Its report goes to build/rules15-check.md. Report the
+    findings to the maintainer before changing anything.
 
 - **AUDIT OF THE OPUS 5.6 WINDOW (2026-12-26 17:30Z to 2026-12-29 12:56Z), the maintainer's order, relayed: DONE, reported in two parts on
   2026-12-29.** Reports (scratch, not tracked): build/audit-report-part1.md, -model.md, -g1..g5.md, -claims.md; my own checks in build/audit-notes.md.
