@@ -4,6 +4,21 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The retained-memory ledger refuses what can never fit, and says why (2026-12-29)
+
+2f437225, one squash of feature/ledger-refusal. A loader or speculative request above its class's budget ends at once with `never_fits`, where it waited to its deadline or for ever; so does a waiter that a raised
+floor leaves no room for. `MemoryRefusal` through a last optional parameter; `never_fit_refusals`, `deadline_waits`, `stopped_waits`, `cancelled_waits` counted apart; `ClassWaits::Outcome::gave_up` is gone.
+`try_acquire()` and `Budget::reserve()` have idle memory shed first for loader and speculative work; callers that hold a lock use `try_acquire_under_lock()`, so that no callback of a program's runs there.
+Seen red on the old code: 7 of 74; every break round red as meant. Gates on 4e534942, the same outside TODO: whole suite 3878 of 3878, build 0, docs 0, clang 0, check 0, tidy 0.
+
+## Step 3: the fence on the cluster's list (2026-12-29)
+
+a91c331e, one squash of feature/fence. Each member keeps a lease on the list (`cluster::Fence`, held by `ChainMember`), renewed by the members' answers and over within the fence time of any record that ends its
+seat. Fence time a third of `dead_after`, guard twice that, the list's heartbeat at most a quarter of the fence time; a founding that cannot carry it is refused as `settings_unfit`, with figures.
+`Ports::boot_time`, with no default, tells the lease by a clock that counts suspension. Nothing is decided under the lease yet; contract 2's `cut_off` state is step 7's.
+Named proof 520 of 520, every break round red as meant. Gates on 52b77409, the same outside TODO: whole suite 3861 of 3861, build 0, docs 0, clang 0, check 0, tidy 0; the simulator's, the founding's,
+the fence's and `AcceptLives.*` under ASan 233 of 233 (201 before the job's own time limit cut it, the other 32 from the same binary after).
+
 ## Wire version 5 alone (2026-12-29)
 
 761c66b4, one squash of feature/wire-5. Since step 2 a node counts an even set by another rule than builds of develop that also spoke version 4, and two nodes that count one set by different rules could each

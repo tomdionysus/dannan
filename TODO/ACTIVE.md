@@ -45,9 +45,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 761c66b4** (wire version 5), green on the hosted run in all 16 jobs, as is each landing before it. No hosted run is outstanding.
-  The coordinating session was told on 2026-12-29 that Dagda and Nightcap may pin it, not 4337915c; it sends them the id.
-- **IN PROGRESS, lands after the ledger piece (feature/request-arrival, build/wt-arrival, local, off 4e534942; seven tests red as meant, 6 of 8 run, the two `Answer.*` green (build/arrival-red.log); code, changelog, delivery guide and upgrade notes written; green 8 of 8, and five break rounds each red by its own tests (build/arrival-green.log); whole suite 3885 of 3885, build 0, docs 0 (build/arrival-suite.log); clang, check and tidy running (arrival-clang.log, arrival-ci.log); LEFT: those, clang, check, tidy and the Sim tests under ASan; asked by Dagda; decided 2026-12-29, see Decisions): a request's arrival time given to its handler.**
+- **develop's code head is 2f437225** (the memory ledger's refusals; the fence, a91c331e, before it): one hosted run, followed to its end. 761c66b4 (wire version 5) is green, 16 of 16 jobs.
+  The coordinating session was told on 2026-12-29 that Dagda and Nightcap may pin 761c66b4, not 4337915c; it sends them the id.
+- **IN PROGRESS, the next to land (feature/request-arrival, build/wt-arrival, local, off 4e534942; seven tests red as meant, 6 of 8 run, the two `Answer.*` green (build/arrival-red.log); code, changelog, delivery guide and upgrade notes written; green 8 of 8, and five break rounds each red by its own tests (build/arrival-green.log); whole suite 3885 of 3885, build 0, docs 0 (build/arrival-suite.log); clang, check and tidy running (arrival-clang.log, arrival-ci.log); LEFT: those, clang, check, tidy and the Sim tests under ASan; asked by Dagda; decided 2026-12-29, see Decisions): a request's arrival time given to its handler.**
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Taken: the
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
   Where it goes, by reading: `Session::read_header()` takes the time; it rides on the `WireFragment`; `MessageAssembler` keeps the FIRST fragment's in its
@@ -92,7 +92,7 @@ everything below.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
   by a retire, as now). Its 5's rest needs our 4; its 8 our 2 and 6; its 9 our 2 and 9; its 10 our 5 and 6; its 11 our 2
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
-- **Dagda's two asks on the memory ledger (2026-12-27), read against the code; written on `feature/ledger-refusal`, lands after the fence:** (1) A REAL FAULT, by reading, no test yet:
+- **Dagda's two asks on the memory ledger (2026-12-27), read against the code; LANDED in 2f437225:** (1) A REAL FAULT, by reading, no test yet:
   `RetainedMemoryLedger::ceiling()` counts only the floors, so durable loader or speculative bytes above what `available_locked()` ever allows them
   (outside control's and foreground's reserves, and for speculative loader's too) wait to the deadline, or for ever without one, though the header
   promises an empty answer at once; `try_acquire_or_notify()` keeps its retry in the same way. The mend: the ceiling says what
@@ -101,7 +101,7 @@ everything below.
   (Decisions): a reason and a count for that refusal, and a wait's three ends counted apart. For the hosts' relay when built. (2) NOT A HOLE: a cancel wakes the wait already (set the flag, then `Budget::wake()`), and it counts once;
   a host checks its largest unit at start with `Budget::declare()`. Dagda never called wake() and mends that itself; the cause of its
   300 s read is open until it sends that node's extent size, capacity and reserves.
-- **The ledger piece's design (2026-12-28; build/wt-ledger, feature/ledger-refusal, off develop; written, see STATE):** by reading
+- **The ledger piece's design (2026-12-28; build/wt-ledger, LANDED, 2f437225):** by reading
   `available_locked()`. (1) `ceiling()` takes `reclaimable` too. Control: the capacity. Otherwise `room(owner)` less the floors of the other
   lower classes, and less the class's own floor as well when reclaimable. Foreground, `rpc_frame`, `bulk_frame` and
   reclaimable bytes other than `transfer_buffers` stop there. The rest are held to the durable budget: loader to capacity less control's and
@@ -117,11 +117,7 @@ everything below.
   reclaimable request, since `BufferPool::give()` makes one under the pool's own lock, which the pool's shed callback takes (a deadlock). Not
   for foreground, whose reserve idle buffers already keep out of. A holder that gives back on another executor: that reserve is refused as
   `full`, the next gets in. Red tests first, each class and owner.
-  STATE, `feature/ledger-refusal`: tests, code, changelog and upgrade guide are written. The first seven tests SEEN RED on the old code (7 of 74); green
-  168 of 168, then 163 of 163 of the narrower set with five more; clang 0 before those five; check 0 and tidy 0 with them (06:35Z). Every break
-  round red as meant (ledger-breaks.log, ledger-breaks2.log), those that hung now fail in seconds. The fence, wire 5 with it, is merged in
-  (4e534942, local): whole suite 3878 of 3878, build 0, docs 0 (build/ledger-suite.log); clang whole build 0 (ledger-clang3.log); check 0 and tidy 0
-  (ledger-ci3.log). LEFT: one squash, after the fence.
+  LANDED: 2f437225 (COMPLETED.md).
   ADDED while writing it, with its reason: `try_acquire_under_lock()`, which has only a buffer pool's idle memory shed. Dannan's sessions and
   its request scheduler ask under their own locks, and a program can put its own shed callback on a node's ledger (`Node::memory()`); one
   that takes a lock whose holder is sending on that session would have stopped both for good. The hazard would have been this piece's own.
@@ -147,12 +143,8 @@ everything below.
   `found_at_each_start` has no settings key; record 1 lacks a system's catalogue, fixed domains and object classes (step 6), and
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
-- **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
-  (520 of 520 named tests, every break round red as meant, 2026-12-28). `settings_unfit` is in the design's reasons (section 5).
-  Wire 5, with the silent member and the relay mend, is merged in (52b77409, local): whole suite 3861 of 3861, build 0, docs 0 (build/fence-suite3.log). The simulator's, the founding's, the fence's and
-  `AcceptLives.*` tests are running under ASan (build/fence-asan.log). Clang whole build 0 (build/fence-clang3.log). `tools/ci.sh check` 0 and `tidy` 0 (build/fence-ci3.log). LEFT: that ASan run; land as one
-  commit after wire 5. contract 2's `cut_off` state is step 7's.
-  For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
+- **Step 3, the fence, has LANDED** (a91c331e; COMPLETED.md). contract 2's `cut_off` state is step 7's. For the hosts' relay (the coordinating
+  session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
 
