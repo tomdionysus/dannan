@@ -22,8 +22,8 @@ using std::chrono::milliseconds;
 
 namespace {
 
-// Whether the list may be asked for a change of this node's fields: it shows this node, by this disk.
-const Member* shown(const ChainView& view, const NodeId& self) { return view.seated ? view.list.find(self) : nullptr; }
+// This node as the list shows it. Where its seat is another disk's, its member begins no decision, so nothing is recorded.
+const Member* shown(const ChainView& view, const NodeId& self) { return view.list.find(self); }
 
 // The record that would have the list show `wanted`; none where it does. The incarnation is the list's own.
 std::optional<SystemChange> lacking(const Member& member, SystemFields wanted) {
