@@ -1878,8 +1878,15 @@ once they are on apt.
     first, and it is built test first.
   - Reason, for all three: the rules are the literal point of the system. A false roster view, a node with a lasting special role, or
     an unchecked contract each break one.
-  - On rule 15 the maintainer ruled that **Dannan may transmit but not store**. The three large-data items are under discussion with
-    him and stay held until he rules.
+  - **Rule 15: Dannan may transmit but not store.**
+    - DATA may carry any amount for the hosted systems; CONTROL carries only the small work of keeping the cluster formed.
+    - Dannan keeps only identity, roster and clock ceiling.
+    - The maintainer accepted this reading. The three large-data items are being checked against it, with findings reported
+      before any change:
+      - the 64 MiB commit;
+      - a8271d1f's fetch in pieces;
+      - the fragment joining.
+    - A hosted value kept by Dannan, or bulk carried on CONTROL, is a rule 15 finding and is fixed red first.
 
 - **2026-12-29, the maintainer: Dannan's purpose restated.** The Tir stack is soft-cluster distributed computing: a cluster made in
   software from any mix of machines, no master, no permanent role, nodes coming and going for a while or for good as normal operation.
