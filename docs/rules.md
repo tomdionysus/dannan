@@ -73,5 +73,23 @@ throughout a run while work goes on, not a fault injected now and then.
 
 ## The cases
 
-The map of existing cases to each rule, their exact assertions, and the gaps, is written here once
-it is drawn up (TODO/ACTIVE.md, "Resume here"). New cases are written red first.
+The map of existing cases to each rule, with their exact assertions, is written here as it is
+checked (TODO/ACTIVE.md, "Resume here"). New cases are written red first.
+
+### Gaps
+
+A gap is a rule, or part of one, that no case proves. Each fails the gate until a case closes it.
+
+- **GAP, rule 7 (convergence).** No case shows that replicas left apart converge without a later
+  write. It waits for anti-entropy, and 0.16.0 is not tagged while it is open.
+- **GAP, rule 11 (maintenance).** No case, on two or more nodes, shows background work progressing
+  beside sustained foreground load. The share and pool cases are single component.
+- **GAP, rule 14 (versions).** No case refuses a hosted system built against another contract
+  version. Node and wire versions are refused, but the hosted contract is not.
+- **GAP, rule 15 (what a node keeps).** No case lists a node's whole state directory after use and
+  finds only identity, roster and clock ceiling. Single files are checked; strays are not.
+- **GAP, rule 3 (one roster), under a split.** No case writes different values to one slot from both
+  sides of a split, and checks through the heal that exactly one value was decided. Membership's
+  reading gives both sides of some splits a majority, a limit recorded on 2026-12-08 and before the
+  maintainer for a ruling.
+

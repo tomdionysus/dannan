@@ -52,6 +52,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
        really lets both sides decide, it is a rule 3 finding. Read already: agreement commits on the three-node side only, but
        membership's reading gives both sides a majority. That is a limit the maintainer recorded on 2026-12-08, and it is now reported
        to the coordinating session for a ruling against rule 3.
+    1a. **The coordinating session's orders, 20:55Z** (they go ahead whatever the maintainer rules on the membership limit, which
+       it has put to him):
+       - **The split case.** Write a different value to one slot from both sides of a 3/2 split, and from both sides of a 2/2 split
+         under the even-set rule, through the heal. Assert that exactly one value is decided everywhere, and that the losing side's
+         caller got a failure with evidence. Show it red under a break that lets the minority decide.
+       - **Mend the three tests that claim more than they assert.** The SimHold deadline test must check the deadline's time. The
+         silence-timeout split test must check the three-node side's commit. TwoRostersNamingDifferentSetsNeverBothCommit must check
+         that the minority committed nothing. Show each red under a break; if the assertion a test lacks would ever have failed,
+         that is a finding.
+       - The gaps (rules 7, 11, 14, 15 and the split) are in docs/rules.md: DONE.
     2. Send the coordinating session the rule 9 options with a recommendation, which it puts to the maintainer. The even-set rule's
        first-member tie-break makes one node special. Options include a tie-break by a hash of the roster, or no tie-break, so that a
        pair decides nothing alone.
