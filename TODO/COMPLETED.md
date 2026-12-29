@@ -43,6 +43,8 @@ Gates, on 59573ac3, whose tree outside TODO is the landed one: the whole suite o
 declaring, placing and leaving tests 188 of 188; clang with the warning gate, whole build 0; hosted CI's `check` and `tidy` run on a Pi, both exit 0. Breaks:
 17 of 17 red for placing; for declaring 12 of 13, the 13th (the seat not looked at) found to repeat its member's rule, so the second look was removed, and
 breaking the member's rule turns that test red. TSan and x86-64 are the hosted run's, 52522383237.
+Two points the audit found (2026-12-29, C9): the clang run's claim was taken at 10:45Z, before 59573ac3 existed (10:46Z), so which tree
+it compiled cannot be told from its log; and `check` reported 588 of 589 files formatted with exit 0, which nothing explains. Neither is proven.
 
 ## The several-keys model before its seventh break (2026-12-29; a record, not a landing)
 

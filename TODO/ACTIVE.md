@@ -54,12 +54,15 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      in every state. A planted fault, `took_value_never_at_key` (30c73625), breaks no_one_order over wA,wB in 54 states. The gate sweeps the
      seven case mutations and counts seen_outlives_incarnation as not found.
      OWED before full acceptance: `--all-mutations` on the new checker, and on the same tree with the pre-047ae7e7 quick test alone (a
-     scratch copy), the two found-lists side by side; every NOT FOUND sent at once, each a gap until a run closes it. Both runs are under way.
+     scratch copy), the two found-lists side by side; every NOT FOUND sent at once, each a gap until a run closes it. Both ran out of time
+     whole (old: parts 1 to 32 of 36 done; new: 1 to 15), so the rest run one mutation a part (`--part i/36`): new 16, 32, then 17 to 31
+     and 33 to 36; old 33 to 36 (build/model-lane-*.log). So far both find the same, and both say NOT FOUND to rule_a_without_names (it
+     has a case) and the old one to seen_outlives_incarnation. The old checker breaks no_one_order on its case (run44, the case of order), as meant.
      The coordinating session's rulings that rested on "the model holds" are void until then. The 4.7 rule stays unproved while three-round
      parts end given up.
   2. 6d06b61b: the even-set quorum change said plainly here and in the CHANGELOG; the loosened asserts in node_test and reach_paths_test exact again
      where the spec allows; `incarnation = 1` and `leaving.free` built or refused by name; the list-chain machinery off until the list is read.
-     **DONE, f1d902ae on develop (COMPLETED.md); hosted run to follow.**
+     **DONE, f1d902ae on develop (COMPLETED.md); hosted run 52579721950 green, 16 of 16.**
   3. dc549b32: cancel() fixed at its cause (the widened port-lifetime contract is not the fix).
      **IN WORK, feature/wait-cancel-cause (worktree build/wt-fix3), rebased on a27ee4c8 as one WIP commit plus uncommitted node.cpp.**
      Two causes. (i) TimeWait::poll() saw the wait not over, then read the source unlocked, so cancel()/expire() could return mid-look
@@ -70,14 +73,27 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      build/diag2-sym.txt). Mend drafted: ScheduleGate keeps after()'s waits, stop() ends them beside `_scheduled->store(false)`, and an
      after() past that is refused. Open point for the coordinating session: a task already running at stop is not waited for on this
      path (the schedule path runs it under the gate). Re-entry and lock order are stated in time_wait.h and time_source.h (its checks 1
-     and 2). NEXT: build, node test green, break each mend for its red, TSan on the final tree, whole suite, clang; then send red, green
+     and 2). The book of waits is held by pointer, so the gate stays standard layout (the first build failed its static_assert).
+     NEXT: build, node test green, break each mend for its red, TSan on the final tree, whole suite, clang; then send red, green
      and TSan together. The contract narrows to "Ports outlive the node" only once (ii) is green; the test's clock is made before the
      io, the owner's order, which dc549b32's fixture orders keep, and they stay.
   4. The B list of part 1; the `Answer::hold()` contract in scheduler.h states on which threads shed callbacks run, with a test.
   5. Correct every overstated record (C1, C3, C6 to C9) here and in COMPLETED.md; report the unreported hosted reds.
      **DONE in the record, 2026-12-29:** each claim checked against its log first, then corrected in its own COMPLETED.md entry (C1, C3,
      C6 to C9, 281f2153's ASan count and the model CI exit claim); the six hosted runs read by `gh run view`, listed in the audit's entry
-     and each landing's own. Nothing in this file repeated them. Sent to the coordinating session.
+     and each landing's own. Nothing in this file repeated them. Accepted by the coordinating session (374548b9); C9 (step 4's clang tree, the
+     588 of 589) added after. OWED: for each of the six reds, its cause and whether develop's tip still has it, an unexplained one getting a
+     task. **Accepted 2026-12-29:** 52224375928 (tsan) an OOM kill in the order search, gone; 52297550593 (asan) the owed pass the route
+     table refused, mended by 799ea38f; 52040980308 (docs) mended by 62b34be3; 52041773312 and 52118430585 cancelled, superseded by the next
+     push. Two tasks come out of it:
+     5a. 52431628439 (deb x86-64), LevelZero.ARelayedPairMovesUpToAPunch at reach_paths_test.cpp:1500, control path nullopt where relayed
+         was expected: NOT EXPLAINED (0b9be8e1 waits for a CONTROL path; that a moment with none is harmless is only argued). Task: hold the
+         pair with no CONTROL path, show what the node does, and show the test red without the mend.
+     5b. 281f2153's order-search key: (a) encoding only; (b) worlds differing only in asks of a phase the attempt has left are merged.
+         Argued sound (step.cpp:118-120 takes only the current phase; phases only move forward; explore branches on the current phase
+         only); an E-list item until a run closes it. Proposed: a test that the full and the reduced key reach the same set of (states,
+         phases, records) for 1 to 3 members, red with a key that drops a current-phase ask, the three-part argument in its comment.
+         Accepted as proposed (2026-12-29): a small task after fix 3; on the E-list until it runs. (a) closed as encoding only.
   Each fix: at its cause, tests from the specification, red shown before green from real output, sent to the coordinating session as it lands.
   **No 0.16.0 landing counts as proved until it is re-gated.** Tags, live installs and force pushes need the maintainer's yes.
   The rulings (a) to (d) on placement, spread, store floors and moving sets wait until these fixes are done.
