@@ -1721,6 +1721,25 @@ TEST(Node, ABudgetChargesTheHostedOwnerNamed) {
   EXPECT_THROW((void)budget.acquire(sched::WorkClass::foreground, payload, 1, contract::TimePoint{}), std::invalid_argument);
 }
 
+// A hosted system is told why the ledger gave it nothing, by each of its calls (0.16.0).
+TEST(Node, ABudgetSaysWhyItGaveNoLease) {
+  Pair pair;
+  auto& budget = pair.a->context().budget();
+  const auto owner = budget.add_owner("test/reads");
+  const uint64_t too_much = budget.stats().capacity_bytes + 1;
+  auto why = sched::MemoryRefusal::full;
+  EXPECT_TRUE(budget.reserve(sched::WorkClass::loader, 1, &why));
+  EXPECT_EQ(why, sched::MemoryRefusal::none);
+  EXPECT_FALSE(budget.reserve(sched::WorkClass::loader, too_much, &why));
+  EXPECT_EQ(why, sched::MemoryRefusal::never_fits);
+  why = sched::MemoryRefusal::none;
+  EXPECT_FALSE(budget.reserve(sched::WorkClass::loader, owner, too_much, &why));
+  EXPECT_EQ(why, sched::MemoryRefusal::never_fits);
+  EXPECT_FALSE(budget.acquire(sched::WorkClass::loader, owner, 1, contract::Clock::now() - 1s, nullptr, &why));
+  EXPECT_EQ(why, sched::MemoryRefusal::deadline);
+  EXPECT_EQ(budget.stats().never_fit_refusals, 2u);
+}
+
 // A read waits for room under its deadline and its cancel flag, as Macha's do
 // on the ledger (distributed_store.cpp:1744): room let go admits the waiter,
 // a deadline that passes or a cancel ends the wait empty.

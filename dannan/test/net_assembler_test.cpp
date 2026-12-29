@@ -282,6 +282,18 @@ TEST(Assembler, RefusesWhatTheMemoryLedgerCannotHold) {
   EXPECT_THROW(assembler.push(first_of(3, 1800, 1801)), FrameRefused);
 }
 
+// A fragment is charged under the session's own lock: no other holder's shed callback is run there, which may wait for that very
+// lock (0.16.0).
+TEST(Assembler, AFullLedgerAsksNoOtherHolderToGiveBack) {
+  sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512, &ledger_clock);
+  int asked = 0;
+  const auto cache = memory.try_acquire(sched::WorkClass::speculative, sched::MemoryOwner::hosted, 3400, true, [&] { ++asked; });
+  ASSERT_TRUE(cache);
+  MessageAssembler assembler(4, 4096, 4096, &memory);
+  EXPECT_THROW(assembler.push(fragment(1, true, true, 1000, FrameType::loader)), FrameRefused);
+  EXPECT_EQ(asked, 0);
+}
+
 // A session's reader takes a fragment's memory before pushing it (on a node of Ilmarinen's,
 // 2026-12-03): what the ledger cannot hold now is not a refusal, the reader waits to be told
 // memory was released, and the fragment it held back then goes in, charged as it would have been.

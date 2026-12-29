@@ -52,6 +52,7 @@ struct Arbiter {
   ClassWaits::Fit available(WorkClass work, uint64_t bytes, bool* refused) {
     using Fit = ClassWaits::Fit;
     *refused = false;
+    if (bytes > capacity) return Fit::never;
     if (used > capacity - bytes) return Fit::wait_shared;
     if (work == WorkClass::foreground) return Fit::fits;
     if (classes.waiting(WorkClass::foreground)) return Fit::wait_shared;
@@ -152,7 +153,7 @@ ClassWaits::Bounds at_most(std::chrono::milliseconds window) {
 TEST(ClassWaits, ForegroundMayUseTheReserveAndLowerClassesMayNot) {
   Arbiter arbiter(100, 20);
   EXPECT_EQ(arbiter.acquire(WorkClass::loader, 80), ClassWaits::Outcome::admitted);
-  EXPECT_EQ(arbiter.acquire(WorkClass::speculative, 1, at_most(20ms)), ClassWaits::Outcome::gave_up);
+  EXPECT_EQ(arbiter.acquire(WorkClass::speculative, 1, at_most(20ms)), ClassWaits::Outcome::deadline);
   EXPECT_EQ(arbiter.acquire(WorkClass::foreground, 20), ClassWaits::Outcome::admitted);
 }
 
@@ -163,7 +164,7 @@ TEST(ClassWaits, AWaitingForegroundClosesBothLowerClassesAndAWaitingLoaderOnlySp
   ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::foreground) == 1; }));
   arbiter.release(WorkClass::foreground, 80);
   // Room for a loader, but a foreground waits.
-  EXPECT_EQ(arbiter.acquire(WorkClass::loader, 10, at_most(20ms)), ClassWaits::Outcome::gave_up);
+  EXPECT_EQ(arbiter.acquire(WorkClass::loader, 10, at_most(20ms)), ClassWaits::Outcome::deadline);
   arbiter.release(WorkClass::foreground, 20);
   EXPECT_EQ(viewer.get(), ClassWaits::Outcome::admitted);
   arbiter.release(WorkClass::foreground, 90);
@@ -171,7 +172,7 @@ TEST(ClassWaits, AWaitingForegroundClosesBothLowerClassesAndAWaitingLoaderOnlySp
   auto loader = std::async(std::launch::async, [&] { return arbiter.acquire(WorkClass::loader, 5); });
   ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::loader) == 1; }));
   // A waiting loader closes speculative, not foreground.
-  EXPECT_EQ(arbiter.acquire(WorkClass::speculative, 1, at_most(20ms)), ClassWaits::Outcome::gave_up);
+  EXPECT_EQ(arbiter.acquire(WorkClass::speculative, 1, at_most(20ms)), ClassWaits::Outcome::deadline);
   EXPECT_EQ(arbiter.acquire(WorkClass::foreground, 1), ClassWaits::Outcome::admitted);
   arbiter.release(WorkClass::loader, 80);
   EXPECT_EQ(loader.get(), ClassWaits::Outcome::admitted);
@@ -184,11 +185,11 @@ TEST(ClassWaits, AnOutsidePredicateDecidesPressure) {
   Arbiter arbiter(1000, 100);
   arbiter.pressured = true;
   EXPECT_EQ(arbiter.acquire(WorkClass::speculative, 1), ClassWaits::Outcome::admitted);  // under the minimum
-  EXPECT_EQ(arbiter.acquire(WorkClass::speculative, 1, at_most(20ms)), ClassWaits::Outcome::gave_up);
+  EXPECT_EQ(arbiter.acquire(WorkClass::speculative, 1, at_most(20ms)), ClassWaits::Outcome::deadline);
   EXPECT_EQ(arbiter.refusals, 1u);
   EXPECT_EQ(arbiter.acquire(WorkClass::loader, 1), ClassWaits::Outcome::admitted);  // nobody is watching
   arbiter.viewer_recent = true;
-  EXPECT_EQ(arbiter.acquire(WorkClass::loader, 1, at_most(20ms)), ClassWaits::Outcome::gave_up);
+  EXPECT_EQ(arbiter.acquire(WorkClass::loader, 1, at_most(20ms)), ClassWaits::Outcome::deadline);
   EXPECT_EQ(arbiter.refusals, 2u);
   EXPECT_EQ(arbiter.acquire(WorkClass::foreground, 1), ClassWaits::Outcome::admitted);  // never refused for it
 }
@@ -197,7 +198,7 @@ TEST(ClassWaits, ACountCeilingStandsBesideTheBytes) {
   Arbiter arbiter(1000, 100, 2);
   EXPECT_EQ(arbiter.acquire(WorkClass::loader, 1), ClassWaits::Outcome::admitted);
   EXPECT_EQ(arbiter.acquire(WorkClass::loader, 1), ClassWaits::Outcome::admitted);
-  EXPECT_EQ(arbiter.acquire(WorkClass::loader, 1, at_most(20ms)), ClassWaits::Outcome::gave_up);
+  EXPECT_EQ(arbiter.acquire(WorkClass::loader, 1, at_most(20ms)), ClassWaits::Outcome::deadline);
   EXPECT_EQ(arbiter.acquire(WorkClass::foreground, 1), ClassWaits::Outcome::admitted);
 }
 
@@ -237,11 +238,16 @@ TEST(ClassWaits, ACancelIsSeenAtThePollAndAStopAtOnce) {
   auto waiter = std::async(std::launch::async, [&] { return arbiter.acquire(WorkClass::loader, 1, bounds); });
   ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::loader) == 1; }));
   cancelled = true;
-  EXPECT_EQ(waiter.get(), ClassWaits::Outcome::gave_up);
+  EXPECT_EQ(waiter.get(), ClassWaits::Outcome::cancelled);
   auto stopped = std::async(std::launch::async, [&] { return arbiter.acquire(WorkClass::loader, 1); });
   ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::loader) == 1; }));
   arbiter.set([&] { arbiter.stopping = true; });
-  EXPECT_EQ(stopped.get(), ClassWaits::Outcome::gave_up);
+  EXPECT_EQ(stopped.get(), ClassWaits::Outcome::stopped);
+  // Each end is counted as itself.
+  contract::Lock lock(arbiter.mutex);
+  EXPECT_EQ(arbiter.classes.ended(ClassWaits::Outcome::cancelled), 1u);
+  EXPECT_EQ(arbiter.classes.ended(ClassWaits::Outcome::stopped), 1u);
+  EXPECT_EQ(arbiter.classes.ended(ClassWaits::Outcome::deadline), 0u);
 }
 
 // The order callers rely on: a deadline already passed gives up even with room.
@@ -249,8 +255,35 @@ TEST(ClassWaits, APassedDeadlineOutranksRoom) {
   Arbiter arbiter(100, 20);
   ClassWaits::Bounds bounds;
   bounds.deadline = contract::Clock::now() - 1ms;
-  EXPECT_EQ(arbiter.acquire(WorkClass::foreground, 1, bounds), ClassWaits::Outcome::gave_up);
+  EXPECT_EQ(arbiter.acquire(WorkClass::foreground, 1, bounds), ClassWaits::Outcome::deadline);
   EXPECT_EQ(arbiter.used, 0u);
+}
+
+// Looked at in this order: a stop, a cancel, a deadline, then what can never fit.
+TEST(ClassWaits, AnEndIsTheFirstThatHolds) {
+  Arbiter arbiter(100, 20);
+  std::atomic_bool cancelled{true};
+  ClassWaits::Bounds bounds;
+  bounds.deadline = contract::Clock::now() - 1ms;
+  EXPECT_EQ(arbiter.acquire(WorkClass::foreground, 101, bounds), ClassWaits::Outcome::deadline);
+  bounds.cancelled = &cancelled;
+  EXPECT_EQ(arbiter.acquire(WorkClass::foreground, 101, bounds), ClassWaits::Outcome::cancelled);
+  arbiter.set([&] { arbiter.stopping = true; });
+  EXPECT_EQ(arbiter.acquire(WorkClass::foreground, 101, bounds), ClassWaits::Outcome::stopped);
+}
+
+// What can never be admitted ends its wait at once, with no deadline to end it, and is never queued (0.16.0).
+TEST(ClassWaits, WhatCanNeverFitEndsTheWaitAtOnce) {
+  Arbiter arbiter(100, 20);
+  auto waiter = std::async(std::launch::async, [&] { return arbiter.acquire(WorkClass::foreground, 101); });
+  StopAtEnd stop{arbiter};
+  ASSERT_EQ(waiter.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(waiter.get(), ClassWaits::Outcome::never_fits);
+  EXPECT_EQ(arbiter.used, 0u);
+  contract::Lock lock(arbiter.mutex);
+  EXPECT_EQ(arbiter.classes.waits(WorkClass::foreground), 0u);
+  EXPECT_EQ(arbiter.classes.ended(ClassWaits::Outcome::never_fits), 1u);
+  EXPECT_FALSE(arbiter.classes.admits(ClassWaits::Fit::never, WorkClass::control));
 }
 
 // Served in arrival order (Dagda's finding, Decisions 2026-12-15): small work that comes and goes behind a large
@@ -293,7 +326,7 @@ TEST(ClassWaits, AnExpiredHeadPassesToTheNext) {
   ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::foreground) == 2; })) << "the next went ahead of the head";
   time.advance(1s);
   ASSERT_EQ(head.wait_for(10s), std::future_status::ready);
-  EXPECT_EQ(head.get(), ClassWaits::Outcome::gave_up);
+  EXPECT_EQ(head.get(), ClassWaits::Outcome::deadline);
   ASSERT_EQ(next.wait_for(10s), std::future_status::ready);
   EXPECT_EQ(next.get(), ClassWaits::Outcome::admitted);
   EXPECT_EQ(arbiter.admitted, (std::vector<uint64_t>{90, 10}));

@@ -13,13 +13,17 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <functional>
 #include <future>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
 #include "dannan/sched/memory_limit.h"
 #include "dannan/sched/retained_memory.h"
 #include "dannan/test/fixtures/gate.h"
+#include "dannan/test/fixtures/stepped_time.h"
 
 namespace {
 // The ledgers here wait on real time, as they always have.
@@ -148,7 +152,245 @@ TEST(RetainedMemory, MoreThanTheFloorsLeaveIsRefusedAtOnce) {
   EXPECT_TRUE(memory.try_acquire_or_notify(WorkClass::loader, hosted, 751, [] {}).refused);
   EXPECT_TRUE(memory.try_acquire_or_notify(WorkClass::speculative, hosted, 801, [] {}).refused);
   EXPECT_TRUE(memory.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::bulk_frame, 601, [] {}).refused);
-  EXPECT_FALSE(memory.acquire(WorkClass::foreground, hosted, 651, {}));
+  auto why = MemoryRefusal::none;
+  EXPECT_FALSE(memory.acquire(WorkClass::foreground, hosted, 651, ledger_clock.now() + 5s, nullptr, false, {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::never_fits);
+}
+
+// The most each class may ever hold, for each kind of owner (0.16.0): one byte more is refused at once, kept by no retry,
+// and the most itself is not. Loader's and speculative's durable budgets bind there, not only the whole: a request between
+// the two once waited out its deadline though nothing could ever admit it.
+TEST(RetainedMemory, WhatAClassCouldNeverHoldIsRefusedAtOnceWhateverItsOwner) {
+  struct Case {
+    WorkClass work;
+    MemoryOwner owner;
+    uint64_t loader_floor, speculative_floor, most;
+  };
+  for (const auto& c : {
+           Case{WorkClass::control, hosted, 0, 0, 1000},
+           Case{WorkClass::control, hosted, 100, 150, 1000},
+           Case{WorkClass::foreground, hosted, 0, 0, 900},
+           Case{WorkClass::foreground, MemoryOwner::bulk_frame, 100, 150, 600},
+           Case{WorkClass::loader, hosted, 0, 0, 700},
+           Case{WorkClass::loader, hosted, 0, 100, 700},
+           Case{WorkClass::loader, hosted, 0, 250, 650},
+           Case{WorkClass::loader, MemoryOwner::rpc_frame, 0, 0, 900},
+           Case{WorkClass::loader, MemoryOwner::bulk_frame, 0, 0, 850},
+           Case{WorkClass::speculative, hosted, 0, 0, 600},
+           Case{WorkClass::speculative, hosted, 400, 0, 500},
+           // Its own floor is its own, though larger than what its budget leaves.
+           Case{WorkClass::speculative, hosted, 0, 650, 650},
+           Case{WorkClass::speculative, MemoryOwner::rpc_frame, 0, 0, 900},
+           Case{WorkClass::speculative, MemoryOwner::bulk_frame, 0, 0, 850},
+       }) {
+    const auto what = std::string(work_class_name(c.work)) + " of owner " + std::to_string(static_cast<uint64_t>(c.owner)) + ", floors " +
+                      std::to_string(c.loader_floor) + " and " + std::to_string(c.speculative_floor);
+    auto memory = ledger();
+    memory.set_floors(c.loader_floor, c.speculative_floor);
+    const auto over = memory.try_acquire_or_notify(c.work, c.owner, c.most + 1, [] {});
+    EXPECT_TRUE(over.refused) << what;
+    EXPECT_FALSE(over.lease) << what;
+    EXPECT_EQ(memory.stats().release_waiters, 0u) << what;
+    EXPECT_TRUE(memory.try_acquire_or_notify(c.work, c.owner, c.most, [] {}).lease) << what;
+  }
+}
+
+// The same through a wait: it ends at once, before its deadline. The clock stands still, so only the refusal ends it.
+TEST(RetainedMemory, AWaitForWhatAClassCouldNeverHoldEndsAtOnce) {
+  struct Case {
+    WorkClass work;
+    MemoryOwner owner;
+    bool reclaimable;
+    uint64_t most;
+  };
+  for (const auto& c : {
+           Case{WorkClass::loader, hosted, false, 700},
+           Case{WorkClass::speculative, hosted, false, 600},
+           // Reclaimable bytes borrow what no floor keeps, their own class's included; idle buffers keep to the durable budget.
+           Case{WorkClass::loader, hosted, true, 850},
+           Case{WorkClass::speculative, hosted, true, 850},
+           Case{WorkClass::speculative, MemoryOwner::transfer_buffers, true, 600},
+       }) {
+    const auto what =
+        std::string(work_class_name(c.work)) + (c.reclaimable ? " reclaimable" : " durable") + " of owner " + std::to_string(static_cast<uint64_t>(c.owner));
+    test::SteppedTime still;
+    RetainedMemoryLedger memory(1000, 100, 200, 100, 50, &still);
+    if (c.reclaimable) memory.set_floors(25, 25);
+    std::atomic_bool cancelled{false};
+    const auto shed = c.reclaimable ? std::function<void()>([] {}) : std::function<void()>{};
+    auto waiter = std::async(std::launch::async,
+                             [&] { return memory.acquire(c.work, c.owner, c.most + 1, still.now() + 30s, &cancelled, c.reclaimable, shed).has_value(); });
+    EXPECT_EQ(waiter.wait_for(5s), std::future_status::ready) << what;
+    cancelled = true;
+    memory.wake();
+    EXPECT_FALSE(waiter.get()) << what;
+    EXPECT_TRUE(memory.acquire(c.work, c.owner, c.most, still.now() + 30s, nullptr, c.reclaimable, shed)) << what;
+  }
+}
+
+// A floor raised while someone waits may leave a request no room ever: it is refused then, not at its deadline, and the
+// waiter behind it goes on.
+TEST(RetainedMemory, ARaisedFloorRefusesTheWaiterItLeavesNoRoom) {
+  test::SteppedTime still;
+  RetainedMemoryLedger memory(1000, 100, 200, 100, 50, &still);
+  auto held = memory.try_acquire(WorkClass::foreground, hosted, 200);
+  ASSERT_TRUE(held);
+  std::atomic_bool cancelled{false};
+  auto large = std::async(std::launch::async, [&] { return memory.acquire(WorkClass::foreground, hosted, 800, still.now() + 30s, &cancelled).has_value(); });
+  while (memory.stats().waits[1] == 0) std::this_thread::yield();
+  auto behind = std::async(std::launch::async, [&] { return memory.acquire(WorkClass::foreground, hosted, 100, still.now() + 30s, &cancelled).has_value(); });
+  while (memory.stats().waits[1] < 2) std::this_thread::yield();
+  memory.set_floors(100, 100);
+  EXPECT_EQ(large.wait_for(5s), std::future_status::ready) << "waits for what it can never have";
+  EXPECT_EQ(behind.wait_for(5s), std::future_status::ready) << "held back by a waiter that can never be admitted";
+  cancelled = true;
+  memory.wake();
+  EXPECT_FALSE(large.get());
+  EXPECT_TRUE(behind.get());
+}
+
+// A loader or speculative caller that never waits has what may be shed shed, as a waiter does (0.16.0): without it, it
+// was refused for as long as nobody waited.
+TEST(RetainedMemory, ATryOfALowerClassHasReclaimableMemoryShed) {
+  for (const auto work : {WorkClass::loader, WorkClass::speculative}) {
+    auto memory = ledger();
+    std::optional<RetainedMemoryLedger::Lease> idle;
+    idle = memory.try_acquire(WorkClass::speculative, MemoryOwner::transfer_buffers, 600, true, [&] { idle.reset(); });
+    ASSERT_TRUE(idle);
+    EXPECT_TRUE(memory.try_acquire(work, hosted, 200)) << work_class_name(work);
+    EXPECT_FALSE(idle) << work_class_name(work);
+    EXPECT_EQ(memory.stats().shed_requests, 1u) << work_class_name(work);
+  }
+}
+
+// A try sheds for durable loader and speculative work alone: a pool takes reclaimable bytes under the very lock its own shed
+// callback takes, and the reserves already keep room for the classes above.
+TEST(RetainedMemory, ATryForReclaimableBytesOrAHigherClassShedsNothing) {
+  auto memory = ledger();
+  int asked = 0;
+  auto idle = memory.try_acquire(WorkClass::speculative, MemoryOwner::transfer_buffers, 600, true, [&] { ++asked; });
+  ASSERT_TRUE(idle);
+  auto why = MemoryRefusal::none;
+  EXPECT_FALSE(memory.try_acquire(WorkClass::loader, hosted, 400, true, [] {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::full);
+  EXPECT_EQ(asked, 0) << "for reclaimable bytes";
+  for (const auto work : {WorkClass::control, WorkClass::foreground}) {
+    EXPECT_FALSE(memory.try_acquire(work, hosted, 500, false, {}, &why)) << work_class_name(work);
+    EXPECT_EQ(why, MemoryRefusal::full) << work_class_name(work);
+    EXPECT_FALSE(memory.try_acquire_under_lock(work, hosted, 500)) << work_class_name(work);
+    EXPECT_EQ(asked, 0) << work_class_name(work);
+  }
+}
+
+// A class's floor is for its durable work: idle buffers larger than the budget are never let in by it.
+TEST(RetainedMemory, AFloorLetsInNoIdleBuffersBeyondTheBudget) {
+  test::SteppedTime still;
+  RetainedMemoryLedger memory(1000, 100, 600, 100, 50, &still);
+  memory.set_floors(0, 250);
+  auto why = MemoryRefusal::none;
+  EXPECT_FALSE(memory.try_acquire(WorkClass::speculative, MemoryOwner::transfer_buffers, 201, true, [] {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::never_fits);
+  EXPECT_TRUE(memory.try_acquire(WorkClass::speculative, MemoryOwner::transfer_buffers, 200, true, [] {}));
+}
+
+// Nothing is shed for a try that could never be admitted, nor twice for a holder that has been asked.
+TEST(RetainedMemory, ATryShedsNothingInVain) {
+  auto memory = ledger();
+  int asked = 0;
+  auto idle = memory.try_acquire(WorkClass::speculative, MemoryOwner::transfer_buffers, 600, true, [&] { ++asked; });
+  ASSERT_TRUE(idle);
+  EXPECT_FALSE(memory.try_acquire(WorkClass::speculative, hosted, 601));
+  EXPECT_EQ(asked, 0);
+  EXPECT_FALSE(memory.try_acquire(WorkClass::speculative, hosted, 200));
+  EXPECT_FALSE(memory.try_acquire(WorkClass::speculative, hosted, 200));
+  EXPECT_EQ(asked, 1);
+}
+
+// A holder may give back on its own executor, after the callback has returned: the try that asked is refused, no thread
+// waits, and the next one gets in.
+TEST(RetainedMemory, AHolderThatGivesBackOnAnotherExecutorServesTheNextTry) {
+  auto memory = ledger();
+  std::optional<RetainedMemoryLedger::Lease> idle;
+  std::promise<void> asked;
+  std::promise<void> refused;
+  idle = memory.try_acquire(WorkClass::speculative, MemoryOwner::transfer_buffers, 600, true, [&] { asked.set_value(); });
+  ASSERT_TRUE(idle);
+  std::thread holder([&] {
+    if (asked.get_future().wait_for(10s) != std::future_status::ready) return;
+    refused.get_future().wait();
+    idle.reset();
+  });
+  EXPECT_FALSE(memory.try_acquire(WorkClass::speculative, hosted, 200));
+  refused.set_value();
+  holder.join();
+  EXPECT_FALSE(idle) << "the holder was never asked";
+  EXPECT_TRUE(memory.try_acquire(WorkClass::speculative, hosted, 200));
+}
+
+// A caller that holds a lock has the pool's idle buffers shed and no one else's callback run: a session asks under its own
+// lock, and a holder's callback may wait for a lock whose owner is sending on that session (0.16.0).
+TEST(RetainedMemory, ATryUnderALockShedsIdleBuffersAndCallsNoOtherHolder) {
+  test::SteppedTime still;
+  RetainedMemoryLedger memory(1000, 100, 200, 100, 50, &still);
+  int asked = 0;
+  std::optional<RetainedMemoryLedger::Lease> cache = memory.try_acquire(WorkClass::speculative, hosted, 300, true, [&] {
+    ++asked;
+    cache.reset();
+  });
+  ASSERT_TRUE(cache);
+  std::optional<RetainedMemoryLedger::Lease> idle = memory.try_acquire(WorkClass::speculative, MemoryOwner::transfer_buffers, 500, true, [&] { idle.reset(); });
+  ASSERT_TRUE(idle);
+  // 800 of 900 used: 400 fits once the idle buffers are gone, the cache still held.
+  EXPECT_TRUE(memory.try_acquire_under_lock(WorkClass::loader, hosted, 400));
+  EXPECT_FALSE(idle);
+  EXPECT_EQ(asked, 0);
+  // What only the cache's bytes would make room for is refused here, and served by a try that may ask for them.
+  EXPECT_FALSE(memory.try_acquire_under_lock(WorkClass::loader, hosted, 650));
+  EXPECT_EQ(asked, 0);
+  EXPECT_TRUE(cache);
+  EXPECT_TRUE(memory.try_acquire(WorkClass::loader, hosted, 650));
+  EXPECT_EQ(asked, 1);
+}
+
+// A refusal says why, to a caller that asks, and each end of a wait has a count of its own (0.16.0): the cancelled, the
+// late and the stopped were one figure, and what could never fit was none.
+TEST(RetainedMemory, ARefusalSaysWhyAndIsCountedAsItself) {
+  auto memory = ledger();
+  auto why = MemoryRefusal::full;
+  auto held = memory.try_acquire(WorkClass::loader, hosted, 700, false, {}, &why);
+  ASSERT_TRUE(held);
+  EXPECT_EQ(why, MemoryRefusal::none);
+  EXPECT_FALSE(memory.try_acquire(WorkClass::loader, hosted, 1, false, {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::full);
+  EXPECT_FALSE(memory.try_acquire(WorkClass::loader, hosted, 701, false, {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::never_fits);
+  EXPECT_TRUE(memory.try_acquire_or_notify(WorkClass::loader, hosted, 701, [] {}).refused);
+  why = MemoryRefusal::none;
+  EXPECT_FALSE(memory.acquire(WorkClass::loader, hosted, 701, ledger_clock.now() + 5s, nullptr, false, {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::never_fits);
+  EXPECT_FALSE(memory.acquire(WorkClass::loader, hosted, 1, ledger_clock.now(), nullptr, false, {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::deadline);
+  std::atomic_bool cancelled{true};
+  EXPECT_FALSE(memory.acquire(WorkClass::loader, hosted, 1, ledger_clock.now() + 5s, &cancelled, false, {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::cancelled);
+  EXPECT_TRUE(memory.acquire(WorkClass::foreground, hosted, 1, ledger_clock.now() + 5s, nullptr, false, {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::none);
+  auto stats = memory.stats();
+  EXPECT_EQ(stats.never_fit_refusals, 3u);
+  EXPECT_EQ(stats.deadline_waits, 1u);
+  EXPECT_EQ(stats.cancelled_waits, 1u);
+  EXPECT_EQ(stats.stopped_waits, 0u);
+  memory.stop();
+  EXPECT_FALSE(memory.acquire(WorkClass::loader, hosted, 1, ledger_clock.now() + 5s, nullptr, false, {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::stopped);
+  why = MemoryRefusal::none;
+  EXPECT_FALSE(memory.try_acquire(WorkClass::control, hosted, 1, false, {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::stopped);
+  stats = memory.stats();
+  EXPECT_EQ(stats.stopped_waits, 1u);
+  EXPECT_EQ(stats.never_fit_refusals, 3u);
+  EXPECT_EQ(stats.deadline_waits, 1u);
+  EXPECT_EQ(stats.cancelled_waits, 1u);
 }
 
 // Reclaimable bytes, a pool's idle buffers say, do not use a floor up: they are given back when asked.
@@ -384,7 +626,9 @@ TEST(RetainedMemory, StoppingReleasesEveryWaiterEmpty) {
 
 TEST(RetainedMemory, ARequestLargerThanItsClassCanEverHaveIsRefusedAtOnce) {
   auto memory = ledger();
-  EXPECT_FALSE(memory.acquire(WorkClass::foreground, hosted, 901, {}));
+  auto why = MemoryRefusal::none;
+  EXPECT_FALSE(memory.acquire(WorkClass::foreground, hosted, 901, ledger_clock.now() + 5s, nullptr, false, {}, &why));
+  EXPECT_EQ(why, MemoryRefusal::never_fits);
 }
 
 // Discipline 5's guard on the parts: over the limit, every part and every

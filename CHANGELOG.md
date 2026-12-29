@@ -798,6 +798,20 @@
   before), past which the session closes "retired" and counts `TransportTraffic::retire_lingers_cut`, reported by `Node::traffic()`. The wire is
   unchanged: a 0.15 end, which closes outright, retires cleanly against a lingering one in either order.
 
+- Fixed, the retained-memory ledger refuses at once what a class could never hold. A loader or speculative request above
+  its class's budget, though below the node's memory, was queued as if room might come: a wait ran to its deadline, or
+  for ever without one, and `try_acquire_or_notify` kept a retry that could not succeed. A waiter that a raised floor
+  leaves no room for is now refused then.
+- Fixed, `RetainedMemoryLedger::try_acquire()` and `Budget::reserve()` for loader and speculative work have what may be
+  shed for them shed first, as a wait does. They were refused beside a pool of idle buffers that nobody was using.
+  The holder's give-back runs on the caller's thread, so a caller that holds a lock of its own uses the new
+  `RetainedMemoryLedger::try_acquire_under_lock()`, which has only a buffer pool's idle memory given back.
+- Added: a refused request says why. `sched::MemoryRefusal` (`never_fits`, `full`, `deadline`, `cancelled`, `stopped`)
+  comes through a last, optional parameter of the ledger's `acquire()` and `try_acquire()` and of `Budget`'s `acquire()`
+  and `reserve()`. `RetainedMemoryStats` gains `never_fit_refusals`, `deadline_waits` and `stopped_waits`;
+  `cancelled_waits` counts cancelled waits only, where it counted all three ends. `ClassWaits::Outcome::gave_up` is now
+  `stopped`, `cancelled` and `deadline`, with `never_fits` beside them. See docs/upgrading.md.
+
 # Current release
 
 ## 0.15.0: crypto behind ports, post-quantum by default

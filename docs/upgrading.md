@@ -330,6 +330,23 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   `demand_step_up`; and the OpenAPI fields `RouteOptions::parameters`, `request_body`, `responses`, `item_schema` and
   `ApiOptions::schemas`.
 
+- The retained-memory ledger (`sched::RetainedMemoryLedger`, and `Budget` in a hosted system's context):
+  - `Budget::reserve()` and the ledger's `try_acquire()` for loader and speculative work now have idle memory given back,
+    on the caller's thread, when they find no room. A node's own is the buffer pool's, whose giving back takes no lock of
+    yours. A program that holds reclaimable leases of its own (through `Node::memory()`, or a ledger it built) calls
+    these under no lock that its shed callbacks take, or the thread waits for itself. Dannan's sessions, which ask under
+    their own locks, have the pool's memory given back and call no callback of yours there
+    (`try_acquire_under_lock()`, new). Foreground and control requests, and reclaimable ones, shed nothing here.
+  - A request its class could never hold ends at once, where a loader or speculative one waited until its deadline. Ask
+    why with the new last parameter, `sched::MemoryRefusal*`: `never_fits` is not worth another try, `full` is.
+    `Budget::declare()` finds such a unit at the start.
+  - Calls compile unchanged. A program that implements `Budget` itself, as a test's fake might, adds the parameter to its
+    overrides of `acquire()` and both of `reserve()`.
+  - `ClassWaits::Outcome::gave_up` is gone: name `stopped`, `cancelled` or `deadline`. `ClassWaits::gave_up()` is
+    `ended(outcome)`. `ClassWaits::Fit::never` is new, for a limit that knows a request can never be admitted.
+  - `RetainedMemoryStats::cancelled_waits` falls for a program that watched it: deadlines and stops are now in
+    `deadline_waits` and `stopped_waits`. Watch `never_fit_refusals`; anything but 0 is a unit larger than its budget.
+
 **Destroying an Agreement, or the node that owns it.** `~Agreement` ends every call in flight by posting each
 call's ending to the executor its caller passed, so those endings run after the destructor has returned. A program
 that destroys one stops or drains those executors first, or keeps alive whatever its completions capture: a

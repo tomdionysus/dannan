@@ -56,6 +56,23 @@ enum class MemoryOwner : uint64_t {
 /// @throws std::invalid_argument for a name that is not well formed.
 constexpr MemoryOwner memory_owner(std::string_view name) { return static_cast<MemoryOwner>(contract::name_number(name)); }
 
+/// Why the ledger gave no lease (0.16.0).
+enum class MemoryRefusal {
+  /// It gave one.
+  none,
+  /// The class could never hold that much for that owner, at the reserves and floors as they are: asking again, or
+  /// waiting, brings nothing until they change. Budget::declare() finds it at the start.
+  never_fits,
+  /// No room now, or a waiter ahead holds it back: a later try may be admitted.
+  full,
+  /// A wait's deadline passed.
+  deadline,
+  /// A wait was cancelled.
+  cancelled,
+  /// The ledger has stopped, and admits nothing more.
+  stopped,
+};
+
 /// The ledger as it stands, for Status.
 struct DANNAN_API RetainedMemoryStats {
   /// The total budget.
@@ -89,8 +106,15 @@ struct DANNAN_API RetainedMemoryStats {
   std::array<uint64_t, 4> waits{};
   /// Times a reclaimable holder was asked to shed.
   uint64_t shed_requests = 0;
-  /// Waits that ended cancelled.
+  /// Requests, waiting or not, refused because the class could never hold them (0.16.0). Not 0: a unit of work is larger
+  /// than the node's budget for it, which more memory or a smaller unit mends and time does not.
+  uint64_t never_fit_refusals = 0;
+  /// Waits that ended cancelled. Until 0.16.0 those that ended at a deadline or a stop were counted here too.
   uint64_t cancelled_waits = 0;
+  /// Waits that ended at their deadline (0.16.0).
+  uint64_t deadline_waits = 0;
+  /// Waits that ended because the ledger stopped (0.16.0).
+  uint64_t stopped_waits = 0;
   /// Bytes restored at recovery (restore()).
   uint64_t restored_bytes = 0;
   /// Holders waiting now to be told of a release (try_acquire_or_notify(), 0.14.0): a session's
@@ -122,9 +146,10 @@ struct DANNAN_API RetainedMemoryStats {
 /// reserve both, so bulk transfers can never leave the control lane without room to read its
 /// heads, leases and calls (law 1).
 /// Reclaimable memory may borrow idle headroom only with a shed callback, which a higher class that
-/// would otherwise wait calls before waiting. The buffer pool's idle buffers (reclaimable, as
-/// MemoryOwner::transfer_buffers) are shed for a waiter of any class, and keep out of foreground's and
-/// loader's reserves as durable bytes do (0.16.0). Thread-safe.
+/// would otherwise wait calls before waiting, and so does a loader or speculative caller of
+/// try_acquire() (0.16.0). The buffer pool's idle buffers (reclaimable, as
+/// MemoryOwner::transfer_buffers) are shed for a waiter of any class, and keep out of foreground's
+/// and loader's reserves as durable bytes do (0.16.0). Thread-safe.
 class DANNAN_API RetainedMemoryLedger {
   /// @cond internal
   struct Anchor;
@@ -190,13 +215,23 @@ class DANNAN_API RetainedMemoryLedger {
   /// @param cancelled when set and the ledger woken (wake()), the wait ends empty.
   /// @param reclaimable the bytes may be shed: they borrow idle headroom, and `shed` is called when a
   ///   higher class would otherwise wait.
+  /// @param why when not null, set to why there is no lease, or to MemoryRefusal::none (0.16.0).
   /// @return the lease; empty when the deadline passes, it is cancelled, or the ledger stops, and at
-  ///   once when the class could never hold that much.
+  ///   once when the class could never hold that much, or a floor raised meanwhile leaves it no room ever.
   std::optional<Lease> acquire(WorkClass, MemoryOwner, uint64_t bytes, TimePoint deadline, std::atomic_bool* cancelled = nullptr, bool reclaimable = false,
-                               std::function<void()> shed = {});
+                               std::function<void()> shed = {}, MemoryRefusal* why = nullptr);
   /// Never waits: a lease if `bytes` may be held now and no waiter ahead holds it back (waiters are
-  /// served by class, highest first, then in arrival order), else empty.
-  std::optional<Lease> try_acquire(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable = false, std::function<void()> shed = {});
+  /// served by class, highest first, then in arrival order), else empty. For loader and speculative bytes that are not
+  /// themselves reclaimable, what may be shed for the class is, first (0.16.0): those callbacks run here, on the caller's
+  /// thread, so call this under no lock that a shed callback takes. A holder that gives back later, on another executor,
+  /// serves a later try.
+  /// @param why when not null, set to why there is no lease, or to MemoryRefusal::none (0.16.0).
+  std::optional<Lease> try_acquire(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable = false, std::function<void()> shed = {},
+                                   MemoryRefusal* why = nullptr);
+  /// As try_acquire(), for a caller that holds a lock of its own (0.16.0): of what may be shed only a buffer pool's idle
+  /// buffers are, whose giving back takes the pool's lock alone. No other holder's callback runs, so none can wait for
+  /// the caller's lock.
+  std::optional<Lease> try_acquire_under_lock(WorkClass, MemoryOwner, uint64_t bytes);
 
   /// What try_acquire_or_notify() gave.
   struct Attempt {
@@ -268,8 +303,8 @@ class DANNAN_API RetainedMemoryLedger {
   static constexpr size_t index(WorkClass work) noexcept { return static_cast<size_t>(work); }
   // What `owner`'s bytes outside control may fill, every class's together.
   uint64_t room(MemoryOwner) const noexcept;
-  // The most `owner` may ever hold in `work`, at the floors as they are.
-  uint64_t ceiling(WorkClass, MemoryOwner) const noexcept DANNAN_REQUIRES(_mutex);
+  // The most one request of `owner` may ever hold in `work`, at the floors as they are.
+  uint64_t ceiling(WorkClass, MemoryOwner, bool reclaimable) const noexcept DANNAN_REQUIRES(_mutex);
   // Whether `bytes` more stay within `work`'s own floor.
   bool within_floor_locked(WorkClass, uint64_t bytes) const noexcept DANNAN_REQUIRES(_mutex);
   // What the lower classes other than `work` have not yet taken of their floors.
@@ -278,9 +313,14 @@ class DANNAN_API RetainedMemoryLedger {
   std::vector<std::function<void()>> take_retries_locked() DANNAN_REQUIRES(_mutex);
   static void run(std::vector<std::function<void()>>& retries) noexcept;
   ClassWaits::Fit available_locked(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable) const DANNAN_REQUIRES(_mutex);
-  // Fits now, and no waiter ahead holds it back: what a try-once may take.
-  bool admissible_locked(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable) const DANNAN_REQUIRES(_mutex);
-  std::vector<std::function<void()>> request_shedding_locked(WorkClass incoming) DANNAN_REQUIRES(_mutex);
+  // Why a try-once may not take it now; none: it fits, and no waiter ahead holds it back.
+  MemoryRefusal refusal_locked(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable) const DANNAN_REQUIRES(_mutex);
+  // What a try has shed for it.
+  enum class Sheds { nothing, idle_buffers, all };
+  // One try, with what `sheds` says shed for it first; `retry`, when not null, is kept if it is full.
+  std::optional<Lease> try_once(WorkClass, MemoryOwner, uint64_t requested, bool reclaimable, std::function<void()> shed, Sheds sheds,
+                                std::function<void()>* retry, MemoryRefusal& why);
+  std::vector<std::function<void()>> request_shedding_locked(WorkClass incoming, Sheds sheds) DANNAN_REQUIRES(_mutex);
   Lease admit_locked(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable, std::function<void()> shed) DANNAN_REQUIRES(_mutex);
   void release(uint64_t id);
   // False when `id` holds nothing.
@@ -308,6 +348,7 @@ class DANNAN_API RetainedMemoryLedger {
   std::array<uint64_t, 4> _admissions DANNAN_GUARDED_BY(_mutex){};
   ClassWaits _classes DANNAN_GUARDED_BY(_mutex);
   uint64_t _shed_requests DANNAN_GUARDED_BY(_mutex) = 0;
+  uint64_t _never_fits DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _restored DANNAN_GUARDED_BY(_mutex) = 0;
   std::vector<std::function<void()>> _retries DANNAN_GUARDED_BY(_mutex);
   uint64_t _release_waits DANNAN_GUARDED_BY(_mutex) = 0;

@@ -39,8 +39,14 @@ class DANNAN_API ClassWaits {
  public:
   enum class Outcome {
     admitted,
-    // Stopped, cancelled, or past its deadline.
-    gave_up,
+    // Looked at in this order (0.16.0: one outcome, gave_up, before): stopping() said so,
+    stopped,
+    // its cancel flag was set,
+    cancelled,
+    // or its deadline had passed.
+    deadline,
+    // available() answered that it can never be admitted (0.16.0).
+    never_fits,
     // No deadline, and nothing released anywhere for the whole window.
     no_progress,
   };
@@ -58,6 +64,8 @@ class DANNAN_API ClassWaits {
     wait_shared,
     // Waits on its own owner's share or its class's ceiling: it holds back nothing.
     wait_own,
+    // Can never be admitted, as the limit's own figures stand: the wait ends at once (0.16.0).
+    never,
   };
 
   struct Bounds {
@@ -87,7 +95,7 @@ class DANNAN_API ClassWaits {
   //   first_wait(): this waiter has just begun to wait, once per waiter.
   //   before_sleep(lock): true if it let go of the lock and did something, so look
   //                 again before sleeping; a limit's way to ask holders to give back.
-  // `stopping()` ends the wait as gave_up; the caller calls wake_all() when it sets it. The
+  // `stopping()` ends the wait as stopped; the caller calls wake_all() when it sets it. The
   // waiter has left the queue by the time this returns. The analysis cannot follow a lock
   // through callables: the callers hold theirs by contract.
   template <typename Lock, typename Stopping, typename Available, typename FirstWait, typename BeforeSleep>
@@ -98,24 +106,21 @@ class DANNAN_API ClassWaits {
     auto window_start = _time->now();
     auto seen = _releases;
     // Leaving wakes the waiter behind, which may now go ahead.
-    const auto leave = [&] {
-      if (!queued) return;
+    const auto end = [&](Outcome outcome) {
+      ++_ended[static_cast<size_t>(outcome)];
+      if (!queued) return outcome;
       --_waiting[index(work)];
       if (Waiter* next = unlink(self)) next->wake.notify_one();
+      return outcome;
     };
     for (;;) {
       const auto now = _time->now();
-      if (stopping() || (bounds.cancelled && bounds.cancelled->load(std::memory_order_relaxed)) ||
-          (bounds.deadline != contract::TimePoint{} && now >= bounds.deadline)) {
-        leave();
-        ++_gave_up;
-        return Outcome::gave_up;
-      }
+      if (stopping()) return end(Outcome::stopped);
+      if (bounds.cancelled && bounds.cancelled->load(std::memory_order_relaxed)) return end(Outcome::cancelled);
+      if (bounds.deadline != contract::TimePoint{} && now >= bounds.deadline) return end(Outcome::deadline);
       const Fit fit = available();
-      if (admits(fit, queued ? &self : nullptr, work)) {
-        leave();
-        return Outcome::admitted;
-      }
+      if (fit == Fit::never) return end(Outcome::never_fits);
+      if (admits(fit, queued ? &self : nullptr, work)) return end(Outcome::admitted);
       self.holding = fit != Fit::wait_own;
       if (!queued) {
         queued = true;
@@ -133,9 +138,7 @@ class DANNAN_API ClassWaits {
           seen = _releases;
           window_start = now;
         } else if (now - window_start >= bounds.no_progress) {
-          leave();
-          ++_no_progress;
-          return Outcome::no_progress;
+          return end(Outcome::no_progress);
         }
         until = window_start + bounds.no_progress;
       }
@@ -183,9 +186,9 @@ class DANNAN_API ClassWaits {
 
   uint64_t waiting(WorkClass work) const noexcept { return _waiting[index(work)]; }
   uint64_t waits(WorkClass work) const noexcept { return _waits[index(work)]; }
-  // Waits that ended without admission for a stop, a cancel or a deadline.
-  uint64_t gave_up() const noexcept { return _gave_up; }
-  uint64_t no_progress() const noexcept { return _no_progress; }
+  // Calls to wait() that ended so, those that never had to queue among them (0.16.0; gave_up() before).
+  uint64_t ended(Outcome outcome) const noexcept { return _ended[static_cast<size_t>(outcome)]; }
+  uint64_t no_progress() const noexcept { return ended(Outcome::no_progress); }
   const std::array<uint64_t, 4>& all_waits() const noexcept { return _waits; }
 
  private:
@@ -242,6 +245,7 @@ class DANNAN_API ClassWaits {
         return !held_back(self, work);
       case Fit::wait_shared:
       case Fit::wait_own:
+      case Fit::never:
         return false;
     }
     return false;
@@ -252,8 +256,8 @@ class DANNAN_API ClassWaits {
   Waiter* _tail = nullptr;
   std::array<uint64_t, 4> _waiting{};
   std::array<uint64_t, 4> _waits{};
-  uint64_t _gave_up = 0;
-  uint64_t _no_progress = 0;
+  // By Outcome.
+  std::array<uint64_t, 6> _ended{};
   uint64_t _releases = 0;
 };
 

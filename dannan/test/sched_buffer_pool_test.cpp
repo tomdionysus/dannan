@@ -221,6 +221,21 @@ TEST(BufferPool, IdleBuffersAreFreedForAWaiter) {
   }
 }
 
+// A node's default figures (0.16.0): with 52 MiB idle, a 16 MiB request of a 64 MiB class gets in at once, by a wait and
+// by a try, though the idle buffers fill what is left of its budget.
+TEST(BufferPool, ABackgroundRequestGetsInPastIdleBuffersAtANodesDefaultFigures) {
+  for (const bool waits : {false, true}) {
+    RetainedMemoryLedger ledger(384 * mib, 64 * mib, 192 * mib, 64 * mib, 32 * mib, &ledger_clock);
+    BufferPool pool(256 * mib, mib, &ledger);
+    for (int i = 0; i < 4; ++i) pool.give(filled(13 * mib));
+    ASSERT_GE(pool.stats().held_bytes, 52 * mib);
+    const auto lease = waits ? ledger.acquire(WorkClass::speculative, MemoryOwner::hosted, 16 * mib, contract::Clock::now() + std::chrono::seconds(10))
+                             : ledger.try_acquire(WorkClass::speculative, MemoryOwner::hosted, 16 * mib);
+    EXPECT_TRUE(lease) << (waits ? "waiting" : "trying");
+    EXPECT_EQ(pool.stats().held_bytes, 0u);
+  }
+}
+
 // A pool that goes without detach() leaves the ledger its room, and nothing to ask for it back.
 TEST(BufferPool, APoolThatHasGoneLeavesTheLedgerItsRoom) {
   RetainedMemoryLedger ledger(64 * mib, 8 * mib, 8 * mib, 8 * mib, 8 * mib, &ledger_clock);

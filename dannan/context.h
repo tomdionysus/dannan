@@ -508,23 +508,30 @@ class DANNAN_API Budget {
   /// @return the owner, which is sched::memory_owner(name).
   /// @throws std::invalid_argument for a name that is not well formed, or whose number another holds.
   virtual sched::MemoryOwner add_owner(const std::string& name) = 0;
-  /// Holds `bytes` until the lease goes, charged to MemoryOwner::hosted. Waits on nothing.
+  /// Holds `bytes` until the lease goes, charged to MemoryOwner::hosted. Waits on nothing. For loader and speculative work
+  /// that finds no room, what may be shed for it is, first (0.16.0): the node's idle buffers, and any reclaimable lease a
+  /// program took on Node::memory(), whose shed callback runs on this thread. Call this under no lock that one takes.
+  /// @param why when not null, set to why there is no lease, or to MemoryRefusal::none (0.16.0): never_fits is not worth
+  ///   another try, full is.
   /// @return the lease; nothing when the class has no room now.
-  virtual std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, uint64_t bytes) = 0;
+  virtual std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, uint64_t bytes, sched::MemoryRefusal* why = nullptr) = 0;
   /// As reserve(), charged to `owner`, the hosted system's own. One never added is charged all the
   /// same, and shows by number.
   /// @throws std::invalid_argument for one of Dannan's own owners.
-  virtual std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, sched::MemoryOwner owner, uint64_t bytes) = 0;
+  virtual std::optional<sched::RetainedMemoryLedger::Lease> reserve(sched::WorkClass work, sched::MemoryOwner owner, uint64_t bytes,
+                                                                    sched::MemoryRefusal* why = nullptr) = 0;
   /// Waits until `bytes` may be held, as the node's ledger does, charged to `owner` as reserve().
   /// Waits on other holders and on the deadline.
   /// @param deadline on the steady clock (contract::Clock::now() plus what is left), not the node's
   ///   time(): a stepped clock's reading would put it far off either way.
   /// @param cancelled when set and wake() is called, the wait ends with nothing.
+  /// @param why as reserve() (0.16.0): never_fits, deadline, cancelled or stopped.
   /// @return the lease; nothing once the deadline passes or it is cancelled, and at once when the
   ///   class could never hold that much.
   /// @throws std::invalid_argument for no deadline (a default TimePoint).
   virtual std::optional<sched::RetainedMemoryLedger::Lease> acquire(sched::WorkClass work, sched::MemoryOwner owner, uint64_t bytes,
-                                                                    contract::TimePoint deadline, std::atomic_bool* cancelled = nullptr) = 0;
+                                                                    contract::TimePoint deadline, std::atomic_bool* cancelled = nullptr,
+                                                                    sched::MemoryRefusal* why = nullptr) = 0;
   /// Wakes every acquire() to check its cancel flag again. Never waits.
   virtual void wake() = 0;
   /// The node's ledger as it stands, every owner's bytes among it.

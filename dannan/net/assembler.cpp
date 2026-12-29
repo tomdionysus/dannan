@@ -47,7 +47,7 @@ void MessageAssembler::charge(MemoryHold& memory, sched::FrameType frame, size_t
     memory->push_back(std::move(*reserved));
     return;
   }
-  auto lease = _memory->try_acquire(sched::work_class(frame), _owner, charged_bytes(bytes));
+  auto lease = _memory->try_acquire_under_lock(sched::work_class(frame), _owner, charged_bytes(bytes));
   if (!lease) throw FrameRefused("process retained-memory reassembly saturated");
   memory->push_back(std::move(*lease));
 }

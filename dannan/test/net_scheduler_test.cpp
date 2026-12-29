@@ -417,6 +417,22 @@ TEST(Scheduler, AnAnswerDroppedUnansweredRefusesTheCall) {
   EXPECT_EQ(refusal_of(second.get()).value_or(Refusal{}).code, "abandoned") << "the dropped answer freed its place: the second ran rather than being refused";
 }
 
+// A request is charged under the scheduler's own lock: no other holder's shed callback is run there, which may wait for that very
+// lock (0.16.0).
+TEST(Scheduler, AFullLedgerAsksNoOtherHolderToGiveBack) {
+  sched::RetainedMemoryLedger memory(1 << 20, 64 << 10, 256 << 10, 64 << 10, 64 << 10, &ledger_clock);
+  std::atomic<int> asked{0};
+  const auto cache = memory.try_acquire(sched::WorkClass::speculative, sched::MemoryOwner::hosted, 950 << 10, true, [&] { ++asked; });
+  ASSERT_TRUE(cache);
+  RequestScheduler scheduler(
+      routes(), ServerLimits{}, [&](const membership::NodeRecord&, FrameType, const Message&, Answer&) { return Handled::processed({message::ok, {}, {}}); },
+      &ledger_clock, std::make_shared<status::NullSink>(), &memory);
+  auto answer = ask(scheduler, peer(1), 1, put_object, FrameType::loader, Bytes(64 << 10, 1));
+  ASSERT_TRUE(answered_within(answer, 2s));
+  EXPECT_TRUE(refusal_of(answer.get()));
+  EXPECT_EQ(asked.load(), 0);
+}
+
 // A deferred request's bytes stay charged until it is answered, not until its
 // handler returns.
 TEST(Scheduler, ADeferredRequestIsChargedUntilAnswered) {

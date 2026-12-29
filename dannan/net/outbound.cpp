@@ -69,7 +69,7 @@ bool OutboundQueue::push(uint64_t request_id, sched::FrameType frame, Message me
     refused = "message of " + std::to_string(bytes) + " bytes is larger than the " + std::to_string(largest_outbound(_limits)) +
               " a session will ever queue (session_limits.outbound)";
   } else if (_memory) {
-    lease = _memory->try_acquire(sched::work_class(frame), _owner, sizeof(Item) + message.payload.size());
+    lease = _memory->try_acquire_under_lock(sched::work_class(frame), _owner, sizeof(Item) + message.payload.size());
     if (!lease) refused = memory_refusal;
   }
   if (refused.empty())

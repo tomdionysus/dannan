@@ -231,7 +231,7 @@ void RequestScheduler::submit(std::shared_ptr<const membership::NodeRecord> peer
     if (_stopping) return;
     std::optional<sched::RetainedMemoryLedger::Lease> lease;
     if (_memory) {
-      lease = _memory->try_acquire(sched::work_class(frame.frame), sched::MemoryOwner::rpc_frame, sizeof(Job) + (frame.message.memory ? 0 : bytes));
+      lease = _memory->try_acquire_under_lock(sched::work_class(frame.frame), sched::MemoryOwner::rpc_frame, sizeof(Job) + (frame.message.memory ? 0 : bytes));
       refused = !lease;
     }
     Queue which;

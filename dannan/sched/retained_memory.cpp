@@ -8,6 +8,7 @@
 #include "dannan/sched/retained_memory.h"
 
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 #include <utility>
 
@@ -21,6 +22,17 @@ int priority(WorkClass work) { return 3 - static_cast<int>(work); }
 
 // Nothing is free: a zero-byte request still holds one byte.
 uint64_t charge(uint64_t bytes) { return std::max<uint64_t>(1, bytes); }
+
+// Lower-class bytes the durable budget does not count. Idle transfer buffers are reclaimable, yet stay out of foreground's
+// reserve as durable work does: a foreground caller that never waits never has them shed. Reassembly's exemption is bounded
+// by the transport's own reassembly limits; the class reserves still apply to it.
+bool beyond_durable_budget(MemoryOwner owner, bool reclaimable) {
+  return (reclaimable && owner != MemoryOwner::transfer_buffers) || owner == MemoryOwner::rpc_frame || owner == MemoryOwner::bulk_frame;
+}
+
+// By ClassWaits::Outcome: admitted, stopped, cancelled, deadline, never_fits, no_progress.
+constexpr std::array<MemoryRefusal, 6> refusal_of_outcome{MemoryRefusal::none,     MemoryRefusal::stopped,    MemoryRefusal::cancelled,
+                                                          MemoryRefusal::deadline, MemoryRefusal::never_fits, MemoryRefusal::full};
 
 // Dannan's own owners by name; null for anyone else's.
 const char* own_name(MemoryOwner owner) {
@@ -107,9 +119,15 @@ uint64_t RetainedMemoryLedger::room(MemoryOwner owner) const noexcept {
 }
 
 // set_floors() keeps both floors inside any room.
-uint64_t RetainedMemoryLedger::ceiling(WorkClass work, MemoryOwner owner) const noexcept {
+uint64_t RetainedMemoryLedger::ceiling(WorkClass work, MemoryOwner owner, bool reclaimable) const noexcept {
   if (work == WorkClass::control) return _capacity;
-  return room(owner) - (work == WorkClass::loader ? 0 : _loader_floor) - (work == WorkClass::speculative ? 0 : _speculative_floor);
+  // As available_locked() has them, with nothing held: the floors kept, then the durable budget or the class's own floor.
+  const auto most =
+      room(owner) - (work == WorkClass::loader && !reclaimable ? 0 : _loader_floor) - (work == WorkClass::speculative && !reclaimable ? 0 : _speculative_floor);
+  if (!lower(work) || beyond_durable_budget(owner, reclaimable)) return most;
+  const auto budget = _capacity - _control_reserve - _foreground_reserve - (work == WorkClass::speculative ? _loader_reserve : 0);
+  const auto own_floor = reclaimable ? 0 : work == WorkClass::loader ? _loader_floor : _speculative_floor;
+  return std::min(most, std::max(budget, own_floor));
 }
 
 bool RetainedMemoryLedger::within_floor_locked(WorkClass work, uint64_t bytes) const noexcept {
@@ -130,12 +148,14 @@ uint64_t RetainedMemoryLedger::kept_from_locked(WorkClass work, bool reclaimable
 // lower classes' durable budgets are their own, and the reassembly reserve is reassembly's alone.
 ClassWaits::Fit RetainedMemoryLedger::available_locked(WorkClass work, MemoryOwner owner, uint64_t bytes, bool reclaimable) const {
   using Fit = ClassWaits::Fit;
-  if (bytes > _capacity || _used > _capacity - bytes) return Fit::wait_shared;
+  // First, so that the figures below are never less than `bytes`, but for speculative's budget where its floor is larger.
+  if (bytes > ceiling(work, owner, reclaimable)) return Fit::never;
+  if (_used > _capacity - bytes) return Fit::wait_shared;
   if (work == WorkClass::control) return Fit::fits;
   const auto non_control = _capacity - _control_reserve;
-  if (bytes > non_control || _used > non_control - bytes) return Fit::wait_shared;
+  if (_used > non_control - bytes) return Fit::wait_shared;
   const auto share = room(owner);
-  if (bytes > share || _used > share - bytes) return Fit::wait_own;
+  if (_used > share - bytes) return Fit::wait_own;
   // Control's wait comes before a floor (law 1); foreground's does not.
   if (lower(work) && _classes.waiting(WorkClass::control)) return Fit::wait_shared;
   if (!reclaimable && within_floor_locked(work, bytes)) return Fit::reserved_in_turn;
@@ -152,29 +172,27 @@ ClassWaits::Fit RetainedMemoryLedger::available_locked(WorkClass work, MemoryOwn
     if (held + bytes <= _reassembly_reserve) return Fit::reserved;
   }
   if (work == WorkClass::speculative && _classes.waiting(WorkClass::loader)) return Fit::wait_shared;
-  // Idle transfer buffers are reclaimable, yet stay out of foreground's reserve as durable work does: a foreground
-  // caller that never waits never has them shed.
-  if (reclaimable && owner != MemoryOwner::transfer_buffers) return Fit::fits;
-  // Reassembly's exemption from the durable-lower budget is bounded by the
-  // transport's own reassembly limits; the class reserves above still apply.
-  if (owner == MemoryOwner::rpc_frame || owner == MemoryOwner::bulk_frame) return Fit::fits;
+  if (beyond_durable_budget(owner, reclaimable)) return Fit::fits;
   const auto durable_lower = non_control - _foreground_reserve;
-  if (bytes > durable_lower || _lower_durable + _idle_buffers > durable_lower - bytes) return Fit::wait_own;
+  if (_lower_durable + _idle_buffers > durable_lower - bytes) return Fit::wait_own;
   if (work == WorkClass::loader) return Fit::fits;
   const auto speculative = durable_lower - _loader_reserve;
   return bytes <= speculative && _speculative_durable + _idle_buffers <= speculative - bytes ? Fit::fits : Fit::wait_own;
 }
 
-bool RetainedMemoryLedger::admissible_locked(WorkClass work, MemoryOwner owner, uint64_t bytes, bool reclaimable) const {
-  return _classes.admits(available_locked(work, owner, bytes, reclaimable), work);
+MemoryRefusal RetainedMemoryLedger::refusal_locked(WorkClass work, MemoryOwner owner, uint64_t bytes, bool reclaimable) const {
+  if (_stopping) return MemoryRefusal::stopped;
+  const auto fit = available_locked(work, owner, bytes, reclaimable);
+  if (fit == ClassWaits::Fit::never) return MemoryRefusal::never_fits;
+  return _classes.admits(fit, work) ? MemoryRefusal::none : MemoryRefusal::full;
 }
 
-std::vector<std::function<void()>> RetainedMemoryLedger::request_shedding_locked(WorkClass incoming) {
+std::vector<std::function<void()>> RetainedMemoryLedger::request_shedding_locked(WorkClass incoming, Sheds sheds) {
   std::vector<std::function<void()>> callbacks;
   for (auto& [_, allocation] : _allocations) {
     if (!allocation.reclaimable || allocation.shed_requested) continue;
     // Idle buffers go for a waiter of any class, their own included.
-    if (allocation.owner != MemoryOwner::transfer_buffers && priority(allocation.work) >= priority(incoming)) continue;
+    if (allocation.owner != MemoryOwner::transfer_buffers && (sheds == Sheds::idle_buffers || priority(allocation.work) >= priority(incoming))) continue;
     allocation.shed_requested = true;
     ++_shed_requests;
     callbacks.push_back(allocation.shed);
@@ -201,11 +219,11 @@ RetainedMemoryLedger::Lease RetainedMemoryLedger::admit_locked(WorkClass work, M
 }
 
 std::optional<RetainedMemoryLedger::Lease> RetainedMemoryLedger::acquire(WorkClass work, MemoryOwner owner, uint64_t requested, TimePoint deadline,
-                                                                         std::atomic_bool* cancelled, bool reclaimable, std::function<void()> shed) {
+                                                                         std::atomic_bool* cancelled, bool reclaimable, std::function<void()> shed,
+                                                                         MemoryRefusal* why) {
   if (reclaimable && !shed) throw std::invalid_argument("reclaimable retained memory requires a shed callback");
   const auto bytes = charge(requested);
   contract::Lock lock(_mutex);
-  if (bytes > ceiling(work, owner)) return std::nullopt;
   ClassWaits::Bounds bounds;
   bounds.deadline = deadline;
   bounds.cancelled = cancelled;
@@ -214,7 +232,7 @@ std::optional<RetainedMemoryLedger::Lease> RetainedMemoryLedger::acquire(WorkCla
       lock, work, bounds, [&]() DANNAN_NO_THREAD_SAFETY_ANALYSIS { return _stopping; },
       [&]() DANNAN_NO_THREAD_SAFETY_ANALYSIS { return available_locked(work, owner, bytes, reclaimable); }, [&] { queued = true; },
       [&](contract::Lock& held) DANNAN_NO_THREAD_SAFETY_ANALYSIS {
-        auto callbacks = request_shedding_locked(work);
+        auto callbacks = request_shedding_locked(work, Sheds::all);
         if (callbacks.empty()) return false;
         // Shedding runs a holder's code: never under the ledger's lock. Best effort: a lease not let go stays charged,
         // and the waiter stays bounded by its deadline.
@@ -223,6 +241,8 @@ std::optional<RetainedMemoryLedger::Lease> RetainedMemoryLedger::acquire(WorkCla
         held.lock();
         return true;
       });
+  if (why) *why = refusal_of_outcome[static_cast<size_t>(outcome)];
+  if (outcome == ClassWaits::Outcome::never_fits) ++_never_fits;
   std::optional<Lease> lease;
   if (outcome == ClassWaits::Outcome::admitted) lease = admit_locked(work, owner, bytes, reclaimable, std::move(shed));
   if (!queued) return lease;
@@ -234,36 +254,51 @@ std::optional<RetainedMemoryLedger::Lease> RetainedMemoryLedger::acquire(WorkCla
 }
 
 std::optional<RetainedMemoryLedger::Lease> RetainedMemoryLedger::try_acquire(WorkClass work, MemoryOwner owner, uint64_t requested, bool reclaimable,
-                                                                             std::function<void()> shed) {
+                                                                             std::function<void()> shed, MemoryRefusal* why) {
   if (reclaimable && !shed) throw std::invalid_argument("reclaimable retained memory requires a shed callback");
-  const auto bytes = charge(requested);
-  contract::Lock lock(_mutex);
-  if (_stopping || !admissible_locked(work, owner, bytes, reclaimable)) return std::nullopt;
-  return admit_locked(work, owner, bytes, reclaimable, std::move(shed));
+  // Reclaimable bytes have nothing shed for them: a pool takes some under the very lock its own callback takes.
+  MemoryRefusal refused;
+  auto lease = try_once(work, owner, requested, reclaimable, std::move(shed), lower(work) && !reclaimable ? Sheds::all : Sheds::nothing, nullptr, refused);
+  if (why) *why = refused;
+  return lease;
+}
+
+std::optional<RetainedMemoryLedger::Lease> RetainedMemoryLedger::try_acquire_under_lock(WorkClass work, MemoryOwner owner, uint64_t requested) {
+  MemoryRefusal refused;
+  return try_once(work, owner, requested, false, {}, lower(work) ? Sheds::idle_buffers : Sheds::nothing, nullptr, refused);
 }
 
 RetainedMemoryLedger::Attempt RetainedMemoryLedger::try_acquire_or_notify(WorkClass work, MemoryOwner owner, uint64_t requested, std::function<void()> retry) {
-  const auto bytes = charge(requested);
   Attempt attempt;
+  MemoryRefusal why;
+  attempt.lease = try_once(work, owner, requested, false, {}, Sheds::all, &retry, why);
+  attempt.refused = why == MemoryRefusal::never_fits || why == MemoryRefusal::stopped;
+  return attempt;
+}
+
+std::optional<RetainedMemoryLedger::Lease> RetainedMemoryLedger::try_once(WorkClass work, MemoryOwner owner, uint64_t requested, bool reclaimable,
+                                                                          std::function<void()> shed, Sheds sheds, std::function<void()>* retry,
+                                                                          MemoryRefusal& why) {
+  const auto bytes = charge(requested);
   contract::Lock lock(_mutex);
-  if (!_stopping && bytes <= ceiling(work, owner) && !admissible_locked(work, owner, bytes, false)) {
-    // As a waiter does: what may be shed is, before the retry is left to a release.
-    auto callbacks = request_shedding_locked(work);
+  why = refusal_locked(work, owner, bytes, reclaimable);
+  if (why == MemoryRefusal::full && sheds != Sheds::nothing) {
+    // As a waiter does: what may be shed is, before it is refused or its retry is left to a release.
+    auto callbacks = request_shedding_locked(work, sheds);
     if (!callbacks.empty()) {
       lock.unlock();
       run(callbacks);
       lock.lock();
+      why = refusal_locked(work, owner, bytes, reclaimable);
     }
   }
-  if (_stopping || bytes > ceiling(work, owner)) {
-    attempt.refused = true;
-  } else if (admissible_locked(work, owner, bytes, false)) {
-    attempt.lease = admit_locked(work, owner, bytes, false, {});
-  } else {
-    _retries.push_back(std::move(retry));
+  if (why == MemoryRefusal::none) return admit_locked(work, owner, bytes, reclaimable, std::move(shed));
+  if (why == MemoryRefusal::never_fits) ++_never_fits;
+  if (why == MemoryRefusal::full && retry) {
+    _retries.push_back(std::move(*retry));
     ++_release_waits;
   }
-  return attempt;
+  return std::nullopt;
 }
 
 std::vector<std::function<void()>> RetainedMemoryLedger::take_retries_locked() { return std::exchange(_retries, {}); }
@@ -386,7 +421,10 @@ RetainedMemoryStats RetainedMemoryLedger::stats() const {
   out.admissions = _admissions;
   out.waits = _classes.all_waits();
   out.shed_requests = _shed_requests;
-  out.cancelled_waits = _classes.gave_up();
+  out.never_fit_refusals = _never_fits;
+  out.cancelled_waits = _classes.ended(ClassWaits::Outcome::cancelled);
+  out.deadline_waits = _classes.ended(ClassWaits::Outcome::deadline);
+  out.stopped_waits = _classes.ended(ClassWaits::Outcome::stopped);
   out.restored_bytes = _restored;
   out.release_waiters = _retries.size();
   out.release_waits = _release_waits;

@@ -255,6 +255,18 @@ TEST(Outbound, AMessageLargerThanItWillEverQueueIsRefusedForGood) {
   }
 }
 
+// A message is charged under the session's own lock: no other holder's shed callback is run there, which may wait for that very
+// lock (0.16.0).
+TEST(Outbound, AFullLedgerAsksNoOtherHolderToGiveBack) {
+  sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512, &ledger_clock);
+  int asked = 0;
+  const auto cache = memory.try_acquire(sched::WorkClass::speculative, sched::MemoryOwner::hosted, 3400, true, [&] { ++asked; });
+  ASSERT_TRUE(cache);
+  OutboundQueue queue(&memory);
+  EXPECT_THROW(queue.push(1, FrameType::loader, msg(1000), false), OutboundRefused);
+  EXPECT_EQ(asked, 0);
+}
+
 // A queue built with limits holds them: past its messages a request is refused, and refused
 // replies' substitutes stop at with_refusals().
 TEST(Outbound, AQueueHoldsItsOwnLimits) {
