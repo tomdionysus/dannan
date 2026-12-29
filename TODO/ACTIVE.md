@@ -76,7 +76,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
     AStoppedNode tests fail at node_test.cpp:1596, 1619, 1622 and 1623. With the gate booking a wait after a stop, AStoppedNodeBeginsNoWait
     fails alone at 1619 and 1623. The claim is released. Not yet run: the whole suite on the final tree (claim 2 cores, -j2).
     Then commit, push, and send the red, green and TSan results with checks 1 to 3 and the open points, as Fix 3's entry below says.
-  - **Model lanes** (build/model-lane-a.log, model-lane-c.log; claims model-cases and model-lane-c): when they end, release the claims,
+  - **Model lanes.** Lane c (new checker, mutations 17-31 and 33-36) is DONE, and its claim is released (build/model-lane-c.log):
+    - every mutation is found broken, except part 26, read_key_none_is_removed ("is the rule, not run"), and part 30,
+      seen_outlives_incarnation, which is NOT FOUND (4275968 states, 0 given up);
+    - parts 33 and 34 gave up on 3 and 5 assignments, though both were still found broken.
+    Lane a (mutation 16, build/model-lane-a.log, claim model-cases) is still running. When it ends, release the claim,
     send both lists of 36 side by side, and remove build/wt-model-old.
   - Background tasks die with the session: check each log's tail and the claim board, release a claim whose job is gone, and run the job
     again rather than assume it finished.
