@@ -82,9 +82,15 @@ everything below.
      **Step 4 (placement over the list, capabilities in it): branch `feature/list-placement` (worktree build/wt-place): `dannan/cluster/place.{h,cpp}` and `cluster_place_test.cpp` are written and pushed: 15 tests `ClusterPlacing.*` green on a Pi, 16 of 17 deliberate breaks each turned
    one or more of them red; the 17th (the list's order decides) did not compile, is mended, and runs with the next round. **(1) Written on the branch, under proof:** `NodeConfig::systems`, carried by the
    founding's and the join's record, and `cluster/declaring.h`, beside `Leaving`, which proposes a `system` record where the declaration has changed at a start
-   (tests `ClusterDeclaring.*`, two in `SimClusterList.*`; round `build/declaring-green-breaks.sh`, log `build/declaring-breaks.log`). Next: (2) `all_publish` goes: placement reads
-   capabilities from the list, and an acceptor judges its own store (Decisions, 2026-12-29; still to read: what an acceptor whose store keeps no floor does with
-   `raise_stamp`, caspaxos.cpp 126, 234, 295, 368, 843, 947 to 995, 1194); (3) it places by the list. (3) moves sets: how far it can go before step 5's formations is
+   (tests `ClusterDeclaring.*`, two in `SimClusterList.*`; round `build/declaring-green-breaks.sh`, log `build/declaring-breaks.log`). Next: (2) `all_publish` goes, on a branch of
+   its own, `feature/acceptor-judges` (worktree build/wt-judges, off develop, nothing written yet), as it needs no placement. Read on 2026-12-29: where stores
+   may differ in keeping the floors, every change, transfer and finished transfer must count who told a floor, and a finished transfer has no answer that is both
+   sound and always ends. Asked of the coordinating session (an API change inside the minor): `serve()` refuses by name a store whose `keeps_stamp_floor()` says
+   no, so no such set exists; then `raise_stamps` always asks, `told_of_floor`, `stamps_served`, `guards_served`, `prefixes_served`, `summaries_served`,
+   `all_publish` and their four adverts go, and the notice advert stays. Stores outside Dannan: Dagda's durable store (agreed to keep both) and Mimir's wrapper of
+   another store (`mimir/cluster/space.cpp`), which names neither floor and so inherits "no" without a word. Tests to be rewritten to the new requirement, none
+   deleted: agree_guarded_change_test, agree_prefix_guard_test, agree_registers_test (3753), agree_stepwise_test (471); docs: guide/transactions.md, upgrading.md,
+   CHANGELOG; (3) it places by the list. (3) moves sets: how far it can go before step 5's formations is
    to be read and decided first.** Found so far (2026-12-29): Dannan itself places and moves only its own roster space
    (`RosterKeeper::place`, by `Agreement::transfer`); every other set is named and moved by the host. Read: design 4.7's opening and 4.11,
      placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h. Still to read: registers.cpp's `place(` calls, node.cpp where sets are chosen from the
@@ -157,7 +163,7 @@ everything below.
   sixth breaks showed, but a sweep that gives up is no evidence, so it is run again
   to its end by a build that keeps each state as the numbers of two shared halves (exact, in the same order; not committed in build/wt-model until run 32
   shows the same counts as the old store: `build/model-remote32.sh`, model-run32.log); three rounds in hundredths (model-run31.log), the CI step,
-  which holds every two rounds and the mutations (model-ci3.log); then the carried store, the late start and the wide runs again.
+  which holds every two rounds and the mutations (DONE on the twice-mended rule, model-ci3.log: ran to its last mutation, no sweep broken or given up, 25 mutations found, 6 shown by their cases, one not broken as a second rule guards its fault; the exit code itself was not logged); then the carried store, the late start and the wide runs again.
   Four breaks before it, each trace read by hand:
   (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
   only while that accept has not been taken; (2) a REMOVED VALUE COMES BACK: a member answers a round with the old
@@ -187,7 +193,7 @@ everything below.
   assignments (model-run9.log) that is every two rounds of removals.
   **Every mutation, one at a time (model-run17.log, before `--late-start` was added):** each of the other 29 is found broken, shown by its case, or is the rule itself.
   **The step in hosted CI is written** (`tools/ci.sh model`, the build for two rounds, ci.yml's job), and runs on a claimed Pi (claim model-ci, build/model-ci.log): not
-  proven until that ends with exit 0 (run again on the mended rule: build/model-ci3.log). Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
+  proven until that ends with exit 0 (it did, on the twice-mended rule, 2026-12-29: build/model-ci3.log). Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
   **The carried store is written** (feature/several-keys-model, model-run22.log): over wA,xA the rule holds to the end (126585 states, 0 broken) and
   `drop_while_opening` is found broken in 14602 states; over every two rounds of removals 0 broken in 21 of 23 assignments
   (89571329 states), xA,xB and xA+wB,xB given up at 20 million (the longer run was stopped: it was of the rule before the mend); the changed rule is found broken over wA,xA,wA too; the rule over it was given up at 45 million (0 broken, NOT shown). **How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
@@ -1745,7 +1751,7 @@ once they are on apt.
 
 ## Decisions
 
-- **2026-12-29, what takes the place of `all_publish` (step 4, 4.11; the direction, to be proven by tests before it is built on):**
+- **2026-12-29, what takes the place of `all_publish` (step 4, 4.11; a direction; its second point gives way to the simpler rule under item 7 if the coordinating session accepts that):**
   - The guards, prefix and summaries adverts say nothing any more: every node a session can be made with speaks wire version 5, and every build that does checks
     them. A node that does not serve the space refuses the request itself.
   - The stamp floor depends on the node's store, so the node asked judges it: an acceptor whose store keeps no floor refuses what needs one, by the name
