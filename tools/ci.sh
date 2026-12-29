@@ -267,6 +267,7 @@ case "$step" in
       "$model" --intents "$intents"
     done
     "$model" --restored --intents wA,xA,wA
+    "$model" --carried --intents wA,xA
     "$model" --all-mutations
     ;;
   install-debs)

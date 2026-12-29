@@ -30,6 +30,8 @@ than once. A run covers every assignment of the stage's intents to the rounds.
   seat again only as the rule for such a member allows.
 - `--opening-in-steps`: with `--restored`: the decision that ends the seat, the opener's reading of each other member
   and the opening are steps of their own, so that rounds, tellings and drops may fall between them.
+- `--carried`: with `--opening-in-steps`: the store of the seat that ended is whole and kept. The opening counts it only
+  where one of the two other members is gone; where both answered, it is left out.
 - `--late-start`: with `--restored`: the restored member's new seat starts in a step after the opening, however far the
   others have gone since; until then it answers nothing. Not to be given with `--explicit-close`.
 
@@ -110,7 +112,7 @@ as a failure. The clause stays in the rule.
 
 - More than three members, more than two keys, more than four rounds, but for the cases above.
 - The count floor: no check reads a count across a drop.
-- A store carried into a new incarnation. The design names it as a case; it is owed.
+- A store carried into a new incarnation beyond two rounds. `--carried` held to the end over `wA,xA` (126585 states).
 - Time, leases and the fence.
 
 An exploration that ends without a finding holds for these bounds only. One that is given up at
