@@ -4,6 +4,14 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The relay tests wait for a CONTROL path (2026-12-29)
+
+0b9be8e1, one squash of feature/relayed-path-waits; tests only. Hosted run 52431628439 was red in deb (x86-64) on `LevelZero.ARelayedPairMovesUpToAPunch`: no path from A to B just after a relayed call was
+answered. Two nodes may each open a CONTROL path to the other at once; they keep the lower id's, and the higher id's own is retired before it has admitted the other, so for a moment it has none. Calls
+wait through that. Forced by making the admission 300 ms late: 4 of 30 runs red at the same line, the call answered in all. A new test,
+`LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep`, holds the gap open and is red when an admission serves no waiting call. The four tests that read the path once now wait for the same
+path, no bound raised; 30 of 30 each with the gap widened. Gates: whole suite 3800 of 3800, build 0, docs 0; clang 0, check 0, tidy 0.
+
 ## Simulated nodes write the served-spaces record (2026-12-29)
 
 751c9b07, one squash of feature/sim-served-record. Left by the founding mend. `SimNodes` starts each node as a new node of this build starts, its record of served spaces written, so its spaces are held until

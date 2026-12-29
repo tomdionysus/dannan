@@ -52,21 +52,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
   Dagda agrees to the shape, the order and the limits (2026-12-28): the stamp makes late work rarer and is NOT a safety; its header comment must say so. Dagda's own checks at the write are the safety.
 - **LEFT by the founding mend:** nothing; both pieces have landed (COMPLETED.md). The workaround for older hosts (restart each node once after the founding) is on the relay list below.
-- **FIRST, a red on develop: nothing lands until it is mended.** Hosted run 52431628439 (code 751c9b07): 15 of 16 jobs green, deb (x86-64) red, 3798 of 3799. The one:
-  `LevelZero.ARelayedPairMovesUpToAPunch` (reach_paths_test.cpp:1500), 117 ms in: the echo from A to B was answered, then A's `path()` to B read nothing where the test wants `relayed`
-  (log: build/hosted-52431628439-deb.log). The landed change touches only the simulator's nodes.
-  CAUSE, SHOWN: each node also calls the other on its own account (chains, by CONTROL), so both may open a relay at once; both ends keep the session the lower node id dialled
-  (`Client::reconcile_locked()`), and the higher end's own is retired before it has admitted the other, so for a moment `path_of()` finds none. With that admission made 300 ms late the test failed 4 of 30
-  runs, each at the same line with the same empty path; the call before it was answered in all 30 (build/relay-gap1.log). Calls already wait through the gap; the test read the path at one instant.
-  MEND on `feature/relayed-path-waits` (build/wt-relaypath, LOCAL), tests only: `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` holds the gap open and shows a call waits through it;
-  the four relay tests that read a CONTROL path once now wait for the same path. PROOF: with the gap widened each of the four passes 30 of 30; the
-  new test alone goes red when a waiting call is not served (build/relay-gap2.log, relay-gap3.log). Whole suite 3800 of 3800, build 0, docs 0 (relay-suite.log); clang 0. RUNNING, do not start again: check
-  and tidy (relay-ci.log). Accepted by the coordinating session on three conditions: the break red (it is), the landing commit names each changed test and why, no bound raised (none is).
-  NEXT: green, one squash onto develop, push, follow its hosted run.
+- **The red on develop is mended (0b9be8e1, COMPLETED.md); its hosted run must end green before the next landing.**
 - **IN HAND: the silent second member (feature/accept-lives, build/wt-lives, LOCAL, final commit e036e871, off develop's code head).** An accept lives to its change's deadline; the round only
   decides when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md).
   GATES on e036e871: whole suite 3823 of 3823, build 0, docs 0 (build/lives-suite2.log); clang 0, check 0, tidy 0; ASan of the simulator's, the founding's and `AcceptLives.*`
-  tests 192 of 192, no report. EVERY GATE IS GREEN. NEXT, once the red above is mended: one squash onto develop, COMPLETED.md, its hosted run followed, the report.
+  tests 192 of 192, no report. With the relay mend merged in (f8224abc):
+  whole suite 3824 of 3824, build 0, docs 0 (build/lives-suite3.log). EVERY GATE IS GREEN. NEXT, once the hosted run above is green: one squash onto develop, COMPLETED.md, its hosted run followed, the report.
   PROOF: every break round red as meant (build/lives-rounds.log, lives-late-red4.log), 11 only together with 10, the case being guarded twice; with the old rule back (an accept lives only its round)
   8 of 129 go red (build/lives-node-red.log).
   FOR THE REPORT to the coordinating session (none told yet but the two reds' causes):
