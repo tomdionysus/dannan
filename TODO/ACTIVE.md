@@ -36,6 +36,25 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
+- **AUDIT OF THE OPUS 5.6 WINDOW (2026-12-26 17:30Z to 2026-12-29 12:56Z), the maintainer's order, relayed: DONE, reported in two parts on
+  2026-12-29.** Reports (scratch, not tracked): build/audit-report-part1.md, -model.md, -g1..g5.md, -claims.md; my own checks in build/audit-notes.md.
+  The history rewrite and its one force push are clean; no test was deleted, skipped or disabled and no gate narrowed. Findings that bind the work:
+  the 4.7 model's mended rule breaks at three rounds (run38, part 13, `no_one_order` by xA+wB,rA+wB,xA), and 047ae7e7 weakened that very check
+  on an unproven "checker's fault" reading; most three-round parts ended given up; the mutation gate excuses seen_outlives_incarnation by hand.
+  **RESUMED, the maintainer: "Resume, fixes first"; on 77fcc7ba: "Undo, show the fault"** (the one-command convergence check comes back and
+  fails openly, marked as waiting for the repair job; anti-entropy is planned into 0.16.0). **The order of fixes (the coordinating session's):**
+  1. The 4.7 model: read run38's trace against the rule and against 047ae7e7's order search; unless a run proves the checker wrong, restore
+     `no_one_order` as before 047ae7e7. No three-round claim counts while parts end given up. seen_outlives_incarnation counts as a failure until a
+     run shows its clause redundant; the mutations moved to cases run in sweeps as well.
+  2. 6d06b61b: the even-set quorum change said plainly here and in the CHANGELOG; the loosened asserts in node_test and reach_paths_test exact again
+     where the spec allows; `incarnation = 1` and `leaving.free` built or refused by name; the list-chain machinery off until the list is read.
+  3. dc549b32: cancel() fixed at its cause (the widened port-lifetime contract is not the fix).
+  4. The B list of part 1; the `Answer::hold()` contract in scheduler.h states on which threads shed callbacks run, with a test.
+  5. Correct every overstated record (C1, C3, C6 to C9) here and in COMPLETED.md; report the unreported hosted reds.
+  Each fix: at its cause, tests from the specification, red shown before green from real output, sent to the coordinating session as it lands.
+  **No 0.16.0 landing counts as proved until it is re-gated.** Tags, live installs and force pushes need the maintainer's yes.
+  The rulings (a) to (d) on placement, spread, store floors and moving sets wait until these fixes are done.
+
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
@@ -77,8 +96,7 @@ everything below.
   2 to 5. LANDED, each in COMPLETED.md: (g6), the admin spread and page base, (g5), (p1), the administrators kept by the cluster, (c1)
      and (u1). Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: LANDED together, 6d06b61b.
-  7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule three times on 2026-12-29; all three mends are in, and every
-     sweep is run again on the final rule; see the model's item below.
+  7. The model of 4.7, NOT passed, and BROKEN on the final rule at three rounds (run38, 13:42Z on 2026-12-29): fix 1 of the audit's order above.
      Then steps 4 to 9; step 4 does not wait on the model; step 5, the store port, only after the model passes.
      **Step 4 (placement over the list, capabilities in it): its first part has LANDED, ef3a4732 (COMPLETED.md). What is left of it waits for the coordinating
    session: the failure domains and the spread ((a) and (b) below), and (2) `all_publish` goes, on a branch of its own, `feature/acceptor-judges` (worktree
@@ -1733,6 +1751,11 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-29, the maintainer, after the audit of the Opus 5.6 window: "Resume, fixes first".** The audit's own findings are fixed before any new
+  work, in the coordinating session's order ("Resume here"). Reason: work done in that window is not trusted until each finding is fixed and re-gated.
+- **2026-12-29, the maintainer, on 77fcc7ba (the quiet-command convergence test): "Undo, show the fault".** The check after one quiet command comes back,
+  so the test fails openly, marked as waiting for the repair job; anti-entropy is planned into 0.16.0. Reason: a stronger run-up hid a real divergence
+  (a failed command's element left on a minority node) that only repair can mend.
 - **2026-12-29, the coordinating session's four rulings (its own, inside 0.16.0):** (a) a member's failure domain is a field of its record in the list, given at
   founding or join, changed only by an operator's act recorded in the chain; placement reads it; a test shows that changing it moves copies, and the guide says so.
   (b) `SpaceSettings::spread`: empty means over failure domains, the default; the one other value has a fixed name in the header; an unknown name is refused by name.
@@ -1740,7 +1763,7 @@ once they are on apt.
   the relay list and in docs/upgrading.md. Dagda is told to check its store, Mimir is to be told of its wrapper. (d) moving sets goes to step 5; step 8's first part
   (the clock, on steps 1 and 2) is built meanwhile; Dagda is told that any part of its needing sets to move waits for our step 5. Reason: each closes a gap found
   while building step 4, and none changes a released interface.
-- **2026-12-29, 4.7: past a removal is judged by the ballot of the teller's own copy, and what was seen is of one ballot (design wording owed once the model passes):** a removal
+- **2026-12-29, 4.7: past a removal is judged by the ballot of the teller's own copy, and what was seen is of one ballot (design wording owed once the model passes; made in the audited window and resting on a model that now breaks, so UNPROVED until fix 1 is done):** a removal
   carried on is decided again under a higher ballot, and a value sent between the two may stand at one member, never decided, above the first ballot only. The first decision's ballot is
   not known to a member anyway, only its own copy's.
 - **2026-12-29, a part does not repeat a check that its collaborator already makes where no test can reach the second one:** the declaring part no longer looks at whether the

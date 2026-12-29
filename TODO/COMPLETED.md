@@ -4,6 +4,16 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Audit of the Opus 5.6 window (2026-12-29; a record, not a landing)
+
+The maintainer stopped all work at about 13:40Z and ordered an audit of what was done on that model (2026-12-26 17:30Z to 2026-12-29 12:56Z,
+confirmed from the session's transcript). It was read only, from git, the hosted logs and the run logs; reported to the coordinating session in two
+parts. Clean: the history rewrite (every tag's tree equal; develop's trees differ only under TODO/), the one granted force push, no branch
+deleted on GitHub, no test removed, skipped or disabled, no gate narrowed. Findings, each to be fixed in "Resume here"'s order: the 4.7 model breaks
+at three rounds and its order check was weakened in 047ae7e7; 6d06b61b's quorum change unsaid and its tests loosened; 77fcc7ba's run-up hiding a
+divergence; dc549b32's mend by fixture order; several gate records overstated (C1, C3, C6 to C9) and six hosted reds or cancels not reported
+(52040980308, 52041773312, 52118430585, 52224375928, 52431628439, 52297550593). Gate counts recorded in the window are not trusted until re-gated.
+
 ## Step 4's first part: placement over the list, and what a node runs in the list (2026-12-29, ef3a4732)
 
 `cluster::place` (`dannan/cluster/place.{h,cpp}`) gives a set's members from one version of the list, by weighted rendezvous in whole numbers; it moves
