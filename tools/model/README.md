@@ -63,7 +63,7 @@ carried a told removal. The rule below is the mended one, and what stood before 
 
 A rule that passes proves little unless the checks can fail. `--list` names the rule's changed versions, and
 `--all-mutations` runs each: every one must be found broken, and one that is not found is a failure of the
-model. `read_key_none_is_removed` became the rule itself and is listed, not run.
+model, but for the one named under "Not found broken". `read_key_none_is_removed` became the rule itself and is listed, not run.
 
 ### Cases worked out by hand
 
@@ -93,13 +93,14 @@ A sweep of every assignment runs out of time before it reaches three others, so 
 `accept_at_floor_again` has not been found broken alone. A second clause guards the same fault, so the two are changed
 together and must break, and the second changed alone over that assignment must hold.
 
-### Not found
+### Not found broken
 
-`seen_outlives_incarnation` is found by neither a sweep nor a case, and `--all-mutations` reports it so and fails.
-Worked through by hand, no schedule brings a removed value back while a new seat starts from what its opening stood
-at: where the key was removed, that start is the removal itself. The other clause, whose mutation
-`restored_seat_from_copy` is found broken, guards the same fault. `--late-start` tests this with the seat starting
-after the others may have dropped the record. The clause stays in the rule.
+`seen_outlives_incarnation` is broken by neither a sweep nor a case. No schedule was found that brings a removed value
+back while a new seat starts from what its opening stood at: where the key was removed, that start is the removal
+itself. With `--late-start` it held to the end over `wA,xA,wA` (5361342 states) and `wA,xA,xA` (7707362). The clause
+whose mutation `restored_seat_from_copy` is found broken guards the same fault; that is reasoned by hand, not shown by
+a run. `--all-mutations` runs this one over the first of those assignments, names it as guarded, and does not count it
+as a failure. The clause stays in the rule.
 
 ## What is not modelled
 

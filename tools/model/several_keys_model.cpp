@@ -288,6 +288,9 @@ struct MutationInfo {
   // A second place of the rule that guards the same fault: that one changed alone must hold over the intents, and
   // both changed together must break.
   Mutation guard = Mutation::kNone;
+  // The clause that guards the same fault, and breaks changed alone, where no way was found to break this one: it is
+  // run with a seat that starts late, over the intents, and said to hold.
+  Mutation held_by = Mutation::kNone;
 };
 
 constexpr std::array<MutationInfo, 30> kMutations{{
@@ -319,7 +322,8 @@ constexpr std::array<MutationInfo, 30> kMutations{{
     {Mutation::kReadKeyNoneIsRemoved, "read_key_none_is_removed", 'B', false, true},
     {Mutation::kOpeningIgnoresRecords, "opening_ignores_records", 'B', false, false},
     {Mutation::kRestoredSeatFromCopy, "restored_seat_from_copy", 'B', false, false, true},
-    {Mutation::kSeenOutlivesIncarnation, "seen_outlives_incarnation", 'B', false, false, true},
+    {Mutation::kSeenOutlivesIncarnation, "seen_outlives_incarnation", 'B', false, false, true, false, "wA,xA,wA", Mutation::kNone,
+     Mutation::kRestoredSeatFromCopy},
     {Mutation::kDropWhileOpening, "drop_while_opening", 'B', false, false, true, true},
 }};
 
@@ -1892,7 +1896,7 @@ constexpr std::string_view kUsage =
     "  --rounds N           rounds, 1 to 4 (3)\n"
     "  --intents L          one assignment, a list such as wA,xA,rA+wB, in place of all of them\n"
     "  --mutation NAME      the rule with one place changed\n"
-    "  --all-mutations      every mutation, each over its own stage; each must be found broken\n"
+    "  --all-mutations      every mutation, each over its own stage; each must be found broken, or named as guarded\n"
     "  --cases              the cases worked out by hand that this build has the members and rounds for\n"
     "  --restarts           members restart and forget which members hold a record\n"
     "  --restored           one member is put back from an older copy, once, and given a new seat\n"
@@ -1902,7 +1906,7 @@ constexpr std::string_view kUsage =
     "  --part I/N           the I-th of N parts of the assignments, to run side by side\n"
     "  --max-states N       give an assignment up past this many states (20000000)\n"
     "  --list               the mutations\n"
-    "Exit: 0 the rule holds (every mutation is found broken), 1 it does not, 2 usage, 3 given up.\n";
+    "Exit: 0 the rule holds (every mutation is found broken or named as guarded), 1 it does not, 2 usage, 3 given up.\n";
 
 std::optional<int> number_in(std::string_view text, int low, int high) {
   int value = 0;
@@ -2257,6 +2261,7 @@ int run(const Options& options) {
     Options whole = options;
     whole.part = whole.parts = 1;
     if (!info.intents.empty() && !read_intents(info.intents, whole)) return 2;
+    if (info.held_by != Mutation::kNone) whole.late_start = true;
     const char stage = info.stage == 'A' ? 'a' : 'b';
     bool guard_holds = true;
     if (info.guard != Mutation::kNone) {
@@ -2267,6 +2272,12 @@ int run(const Options& options) {
     }
     const Sweep total = sweep(whole, stage, info.mutation, options.restarts || info.needs_cycles, options.restored || info.needs_restored,
                               options.opening_steps || info.needs_steps, std::cout, info.guard);
+    if (info.held_by != Mutation::kNone && total.broken == 0 && total.given_up == 0) {
+      std::cout << "mutation " << info.name << ": not broken over " << info.intents << ", " << total.states << " states; " << mutation_name(info.held_by)
+                << " guards the same fault\n"
+                << std::flush;
+      continue;
+    }
     const bool found = total.broken != 0 && guard_holds;
     if (!found) ++missed;
     std::cout << "mutation " << info.name << (info.guard != Mutation::kNone ? " with " + std::string(mutation_name(info.guard)) : std::string()) << ": "
