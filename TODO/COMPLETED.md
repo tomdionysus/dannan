@@ -26,6 +26,11 @@ deleted on GitHub, no test removed, skipped or disabled, no gate narrowed. Findi
 at three rounds and its order check was weakened in 047ae7e7; 6d06b61b's quorum change unsaid and its tests loosened; 77fcc7ba's run-up hiding a
 divergence; dc549b32's mend by fixture order; several gate records overstated (C1, C3, C6 to C9) and six hosted reds or cancels not reported
 (52040980308, 52041773312, 52118430585, 52224375928, 52431628439, 52297550593). Gate counts recorded in the window are not trusted until re-gated.
+Corrected (fix 5): C1 (dc549b32's mended runs, three failed), C3 (the fence's ASan, 32 of 233 seen), C6 (quiet from each's seed counts, no
+log), C7 (split heal's times, no log), C8 (use-after-move, 317 sources, not 319), C9 (goodbye's wiring, four of eleven red), and 281f2153's
+ASan count (no log), each in its own entry. The hosted runs, read by `gh run view`: 52040980308 (5c3ff092, the lone-genesis and split-heal
+landing) docs (x86-64) red; 52041773312 (922f97b7) cancelled; 52118430585 (c05ac55c) cancelled, no jobs; 52224375928 (6d06b61b, steps 1 and 2)
+tsan (x86-64) red, both asan cancelled; 52431628439 (381a4c6a, the sim-served branch) deb (x86-64) red; 52297550593 (dc549b32) asan (x86-64) red.
 
 ## Step 4's first part: placement over the list, and what a node runs in the list (2026-12-29, ef3a4732)
 
@@ -86,7 +91,7 @@ Moved from the plan as it stood. The branch has not landed, and these figures ar
   assignments (model-run9.log) that is every two rounds of removals.
   **Every mutation, one at a time (model-run17.log, before `--late-start` was added):** each of the other 29 is found broken, shown by its case, or is the rule itself.
   **The step in hosted CI is written** (`tools/ci.sh model`, the build for two rounds, ci.yml's job), and runs on a claimed Pi (claim model-ci, build/model-ci.log): not
-  proven until that ends with exit 0 (it did, on the twice-mended rule, 2026-12-29: build/model-ci3.log). Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
+  proven until that ends with exit 0 (this said it did, on the twice-mended rule, by build/model-ci3.log; that log has no exit line, so the exit is unproven, audit 2026-12-29). Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
   **The carried store is written** (feature/several-keys-model, model-run22.log): over wA,xA the rule holds to the end (126585 states, 0 broken) and
   `drop_while_opening` is found broken in 14602 states; over every two rounds of removals 0 broken in 21 of 23 assignments
   (89571329 states), xA,xB and xA+wB,xB given up at 20 million (the longer run was stopped: it was of the rule before the mend); the changed rule is found broken over wA,xA,wA too; the rule over it was given up at 45 million (0 broken, NOT shown). **How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
@@ -124,7 +129,8 @@ a91c331e, one squash of feature/fence. Each member keeps a lease on the list (`c
 seat. Fence time a third of `dead_after`, guard twice that, the list's heartbeat at most a quarter of the fence time; a founding that cannot carry it is refused as `settings_unfit`, with figures.
 `Ports::boot_time`, with no default, tells the lease by a clock that counts suspension. Nothing is decided under the lease yet; contract 2's `cut_off` state is step 7's.
 Named proof 520 of 520, every break round red as meant. Gates on 52b77409, the same outside TODO: whole suite 3861 of 3861, build 0, docs 0, clang 0, check 0, tidy 0; the simulator's, the founding's,
-the fence's and `AcceptLives.*` under ASan 233 of 233 (201 before the job's own time limit cut it, the other 32 from the same binary after). Hosted run 52472901777: green.
+the fence's and `AcceptLives.*` under ASan: 32 of 233 seen passing here (16 and 16, build/fence-asan-rest.log). The other 201 are a script's count, on the Pi, of a run its own time
+limit killed; no gtest line of them was kept (corrected by the audit, 2026-12-29: this said 233 of 233). Hosted run 52472901777: green.
 
 ## Wire version 5 alone (2026-12-29)
 
@@ -158,7 +164,7 @@ the record is named and acknowledged. Five tests went red, none a product fault:
 space's gate had opened, one read an advert before it had come. ASan then found a fault of the simulator's own, older than this branch: an `Answer` dropped untold at the world's end replied through a
 network already destroyed. That reply now goes nowhere once its node has stopped (TODO/2026-11-15-simulation-harness.md).
 `SimNodes.AnAnswerLetGoAfterItsNodeStoppedIsNeverSent` is red without the mend, alone of 33. Gates: whole suite 3799 of 3799, build 0, docs 0; clang 0, check 0, tidy 0; the simulator's and the
-founding's tests under ASan 170 of 170.
+founding's tests under ASan 170 of 170. Unreported until the audit (2026-12-29): the branch's push, 381a4c6a, ran hosted run 52431628439, deb (x86-64) red.
 
 ## A step on a set with no member ends unanswered (2026-12-29)
 
@@ -172,9 +178,9 @@ refuse an empty set on the caller's own thread, by contract.
 ## The merge class's convergence is judged after a quiet command from each node (2026-12-29)
 
 77fcc7ba, one commit of feature/quiet-from-each. A test's fault, older than the branch that showed it. In a merging store a command that FAILED may leave its own element on a minority of nodes;
-one quiet command from another node need not learn of it, and the store rightly keeps it. No acknowledged write was concerned. Of 3000 seeds 48 differed on develop and 38 on the silent member's
-branch, every one so; none of develop's is among the 40 the suite runs. The simulation now runs a quiet command from each node before it compares them, the expectation unchanged: 0 of 3000
-(on the branch's code), and the broken reducer still refused. Gates: whole suite 3797 of 3797, build 0, docs 0; clang 0, check 0, tidy 0.
+one quiet command from another node need not learn of it, and the store rightly keeps it. No acknowledged write was concerned. This said that of 3000 seeds 48
+differed on develop, 38 on the silent member's branch, and 0 of 3000 after; no log of any such sweep was kept, so those counts are unproven (audit, 2026-12-29). The simulation now
+runs a quiet command from each node before it compares them, the expectation unchanged, and the broken reducer still refused. Tom's ruling since: undone, the one-command check restored to fail openly (ACTIVE.md). Gates: whole suite 3797 of 3797, build 0, docs 0; clang 0, check 0, tidy 0.
 
 ## The simulator tells no dial after its node has stopped (2026-12-28)
 
@@ -200,8 +206,8 @@ Hosted run 52370727055: red in tsan (x86-64) and both asan jobs, one and the sam
 1e28a896, one squash of feature/stamp-once. An owner's direct copy could replace a held one stamped ahead of this node's clock, so a node that had said
 goodbye was put back by its own older copy, offered as a session opens and at each ping answered. A direct copy is outdated now when its session began no
 later than the owner's last direct word was heard and its stamp is older (Decisions; `Membership::observe()`'s third parameter, `net::Established::began`).
-Six `LastWord.*` tests, the old rule failing 5 of them; each part's break red; 11 of 11 wiring tests of the server, the client and the log, each red with its
-part out. Gates over the merged tree: whole suite 3791 of 3791, build 0, docs 0; clang whole build 0; check 0, tidy 0. Hosted run 52340530214: green, 16 of 16. Known bound: a hello made before the goodbye whose connection is taken after it was heard counts as later.
+Six `LastWord.*` tests, the old rule failing 5 of them; each part's break red; 11 wiring tests of the server, the client and the log, green; with each part out,
+four of them red, not each (server 1 of 4, client 2 of 4, log 1 of 4: build/goodbye-breaks.log; corrected by the audit, 2026-12-29). Gates over the merged tree: whole suite 3791 of 3791, build 0, docs 0; clang whole build 0; check 0, tidy 0. Hosted run 52340530214: green, 16 of 16. Known bound: a hello made before the goodbye whose connection is taken after it was heard counts as later.
 
 
 ## The owed pass between real nodes: a page of names in any class (2026-12-28)
@@ -222,11 +228,14 @@ going (561 s in hosted ASan); bounded in the world's time, 32 ms, 74 of 74 named
 
 281f2153: `ClusterStepOrders`' search has an exact, smaller key (1,431 s under hosted ASan before; 27 s under ASan on a Pi after), and a write held by
 exactly half of an even set is owed to the set until more than half hold it (Decisions). Gates: whole suite 3778 of 3778, build 0, docs 0; clang whole
-build 0; check 0, tidy 0; ASan 35 of 35 of both causes' tests; TSan `ClusterStep*` 15 of 15; seven breaks red as meant. Its hosted run 52262970419: 14 of
+build 0; check 0, tidy 0; ASan over both causes' tests (no log of it was kept: unproven, audit 2026-12-29); TSan `ClusterStep*` 15 of 15; seven breaks red as meant. Its hosted run 52262970419: 14 of
 16; asan (arm64) red for a test clock that ended after its io context, asan (x86-64) for the 64 MiB test, which this did not cure (ACTIVE.md).
 
 dc549b32: a moved test clock ends before the io context its waits post to, and what `Ports` names outlives the io context's threads (Decisions; the header,
-the guide and the upgrade notes say it). Four tests, each red under ASan and UBSan with the look or the post held in place, each green with the mend.
+the guide and the upgrade notes say it). Four tests, each red under ASan and UBSan with the look or the post held in place. Not each green with the mend, as this said: mended runs
+hold-new-12 and hold-new-13 (run 1 each) failed `Node.NodesJoinWhileAdvertsChangeAndNothingIsShared`, and poll-new run 1 failed it and
+`Node.ARestartOnASharedIoContextLeavesNothingBehind` (build/hold-proof2.log, build/poll-proof.log); unreported until the audit, 2026-12-29.
+The mend itself was ruled not the fix: fix 3 of the audit (ACTIVE.md) mends `TimeWait` at its cause. Its hosted run 52297550593: asan (x86-64) red.
 Of the third's six held runs, two caught a look (one each order, as meant) and four say nothing. The 64 MiB test says what each end answered when it
 fails. Gates: whole suite 3779 of 3779, build 0, docs 0, check 0, tidy 0, all before one last failure-only line of a test; with it, clang whole build 0 and that
 test passing.
@@ -245,6 +254,7 @@ Gates, on the Pis, at 25c3eb69: whole suite 3769 of 3769 (build 0); docs target 
 22 rounds; weak tests and wrong breaks were mended, none explained away.
 Found on the way: `Node.ARestoreRecoversASpaceItsRecordNamesFromItsPeer` failed by chance. Ids are random, and the first of two that lost its
 state may have decided alone, so its recovery is refused, rightly. The test predated the rule; the order is now chosen and both are tested.
+Its hosted run 52224375928: tsan (x86-64) red, both asan jobs cancelled; said only in ACTIVE.md at the time (audit, 2026-12-29).
 
 ## The use-after-move gate (2026-12-27)
 
@@ -252,7 +262,7 @@ f3f1c866, one squash commit of feature/use-after-move. `tools/ci.sh tidy` runs c
 tree as a hosted job and any hit fails it; no suppressions. Fourteen places beyond the roster keeper rewritten so the move and the use
 are on separate paths (admin/api, cluster_administrators, sign_on; agree/agreement, file_store; contract/completion.h; net/client (two),
 scheduler; reach/paths; supervise/command). Gates, on the Pis: the step itself RED on roster_keeper.cpp alone with the old by-value
-signature (exit 1, its five uses named), green on that file as mended, and the whole tree at ZERO, 319 sources of 319, in 36 minutes
+signature (exit 1, its five uses named), green on that file as mended, and the whole tree at ZERO, clang-tidy over 317 sources, in 36 minutes (corrected by the audit, 2026-12-29: this said 319 of 319; the step names 328)
 on two cores; clang compile with the warning gate, whole build 0; docs target 0; whole suite 3499 of 3499 (build 0, tests 0).
 Hosted run 52171261270: 16 of 16 jobs green; the `tidy` job took 8 minutes of its 60.
 
@@ -339,7 +349,8 @@ One squash onto develop, d812f818, from feature/split-heal-time (b9412650). Test
 - What: the slow heal after a short split, (g6), was the simulator's: it left the calls waiting on a closed route to hang for
   the 30 s exchange budget. The real client ends them at once, and has a test for it now.
 - Gate: whole suite 3315 of 3315 (build/g6-suite.log) before develop was merged in, then the simulator tests 197 of 197
-  (build/g6-merged.log). Heals: 27.3 to 27.5 s without the mend, 567 to 594 ms with it, at ten seeds.
+  (build/g6-merged.log). This said heals took 27.3 to 27.5 s without the mend and 567 to 594 ms with it, at ten seeds; no log of those times was kept, so they
+  are unproven (audit, 2026-12-29). Hosted run 52040980308 on this landing: docs (x86-64) red, mended by the next commit; unreported until the audit.
 - Not done: no whole suite was run here on this and the recovery together; hosted CI on d812f818 is the first.
 
 ## A replica the fast path left behind is brought up (2026-12-27)

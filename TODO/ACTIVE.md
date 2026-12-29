@@ -75,6 +75,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      io, the owner's order, which dc549b32's fixture orders keep, and they stay.
   4. The B list of part 1; the `Answer::hold()` contract in scheduler.h states on which threads shed callbacks run, with a test.
   5. Correct every overstated record (C1, C3, C6 to C9) here and in COMPLETED.md; report the unreported hosted reds.
+     **DONE in the record, 2026-12-29:** each claim checked against its log first, then corrected in its own COMPLETED.md entry (C1, C3,
+     C6 to C9, 281f2153's ASan count and the model CI exit claim); the six hosted runs read by `gh run view`, listed in the audit's entry
+     and each landing's own. Nothing in this file repeated them. Sent to the coordinating session.
   Each fix: at its cause, tests from the specification, red shown before green from real output, sent to the coordinating session as it lands.
   **No 0.16.0 landing counts as proved until it is re-gated.** Tags, live installs and force pushes need the maintainer's yes.
   The rulings (a) to (d) on placement, spread, store floors and moving sets wait until these fixes are done.
