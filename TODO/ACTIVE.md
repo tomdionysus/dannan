@@ -59,8 +59,10 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   (`Client::reconcile_locked()`), and the higher end's own is retired before it has admitted the other, so for a moment `path_of()` finds none. With that admission made 300 ms late the test failed 4 of 30
   runs, each at the same line with the same empty path; the call before it was answered in all 30 (build/relay-gap1.log). Calls already wait through the gap; the test read the path at one instant.
   MEND on `feature/relayed-path-waits` (build/wt-relaypath, LOCAL), tests only: `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` holds the gap open and shows a call waits through it;
-  the four relay tests that read a CONTROL path once now wait for the same path. RUNNING, do not start again: the four against the widened gap, a break of the new test, whole suite and docs
-  (build/relay-gap2.log, relay-gap3.log, relay-suite.log); clang, check and tidy (relay-clang.log, relay-ci.log). NEXT: green, one squash onto develop, push, follow its hosted run.
+  the four relay tests that read a CONTROL path once now wait for the same path. PROOF: with the gap widened each of the four passes 30 of 30; the
+  new test alone goes red when a waiting call is not served (build/relay-gap2.log, relay-gap3.log). Whole suite 3800 of 3800, build 0, docs 0 (relay-suite.log); clang 0. RUNNING, do not start again: check
+  and tidy (relay-ci.log). Accepted by the coordinating session on three conditions: the break red (it is), the landing commit names each changed test and why, no bound raised (none is).
+  NEXT: green, one squash onto develop, push, follow its hosted run.
 - **IN HAND: the silent second member (feature/accept-lives, build/wt-lives, LOCAL, final commit e036e871, off develop's code head).** An accept lives to its change's deadline; the round only
   decides when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md).
   GATES on e036e871: whole suite 3823 of 3823, build 0, docs 0 (build/lives-suite2.log); clang 0, check 0, tidy 0; ASan of the simulator's, the founding's and `AcceptLives.*`
@@ -84,7 +86,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      save two accepted by the coordinating session or by count.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), lands NEXT after it, before the fence** (Decisions, 2026-12-28). SEEN RED on the old code: 7 of 35, each on the version. The silent member's branch is
   merged in, 8286c1cf, local; the changelog and the upgrade guide now say that a names page differs from version 4's too. On it: whole suite 3823 of 3823, build 0, docs 0
-  (build/wire5-suite2.log), clang 0. RUNNING, do not start again: check and tidy (build/wire5-ci2.log). LEFT: those; one squash after the silent member's; its run followed; counts to the coordinating session, with the id that Dagda and Nightcap may pin; the record.
+  (build/wire5-suite2.log), clang 0, check 0, tidy 0: every gate green on 8286c1cf. LEFT: one squash after the silent member's;clang 0. RUNNING, do not start again: check and tidy (build/wire5-ci2.log). LEFT: those; one squash after the silent member's; its run followed; counts to the coordinating session, with the id that Dagda and Nightcap may pin; the record.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
   replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
