@@ -84,7 +84,7 @@ everything below.
      and (u1). Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: LANDED together, 6d06b61b.
   7. The model of 4.7, NOT passed: IN WORK beside the arrival time's last check. More time settles none of the mutations not found:
-     each gets a hand-written case replayed step by step (worked out in build/model-4.7-design.md; see the model's item below). No run is going.
+     three of the seven are shown by hand-written cases; see the model's item below.
      Then steps 3 to 9; step 5, the store port, only after the model passes.
   8. The gate: whole suite, sanitizers, fuzzing, the upgrade proven on data written by the released 0.15 line
      (Decisions, 2026-12-28), and the maintainer's fresh yes for the tag.
@@ -159,11 +159,12 @@ everything below.
   after it, each given seven minutes (run 12): nine found broken, one is the rule itself, and six ran out of time, which
   is neither a pass nor a finding: `drop_counts_lower_ballot_copy`, `drop_counts_offer_not_whole`,
   `accept_at_floor_again`, `learning_refused_at_floor`, `tell_ignores_floor`, and `seen_outlives_incarnation` again.
-  **Why they are not found (2026-12-29, read from the code, nothing run yet):** `rule_a_without_names` needs FIVE rounds, and the model has four;
-  `drop_counts_lower_ballot_copy` needs FIVE members, and does no harm with three; `drop_counts_offer_not_whole` needs four rounds, wA,xA,xA+wB,xB;
-  `seen_outlives_incarnation` cannot show while the opening gives every seat the level in one step; the other three each broke once as the old
-  wording and need only their own assignment. NEXT: a `--case` mode that replays a list of steps (under the mutation it ends broken, under the
-  rule a named step is not offered), members and rounds set at compile time, those three cases, then the three assignments. All in build/wt-model. **Entry 117 runs:**
+  **Three of them are now shown by cases (2026-12-29):** `--cases` replays a schedule worked out by hand, twice: with the change it must end broken at
+  its last step, and by the unchanged rule its marked step must be refused. `drop_counts_offer_not_whole` (3 members, 4 rounds), `rule_a_without_names`
+  (5 rounds) and `drop_counts_lower_ballot_copy` (5 members) all do both (model-run15.log); the last two have builds of their own. `seen_outlives_incarnation`
+  cannot show while the opening gives every seat the level in one step; its clause stays. LEFT: `accept_at_floor_again` (NOT broken by wA,xA,wA,
+  4,841,155 states), `learning_refused_at_floor` and `tell_ignores_floor`, being run on short assignments (build/model-run14.log), and the
+  unchanged rule over the same ones (build/model-run15.log); what stays unfound gets a case. Then make `--all-mutations` count the cases. **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
   `drop_while_opening` is found broken in 2562214 states. Then: a carried
