@@ -158,16 +158,21 @@ everything below.
   together with `known_offer_taken_unmarked`, which holds alone there (alone, the first held over wA,xA,wA and wA,xA,xA, 4.8 and 6.5 million states).
   The seventh, `seen_outlives_incarnation`, is not found broken. With the restored seat starting in a step of its own (`--late-start`, model-run18.log) it held to
   the end over wA,xA,wA (5361342 states) and wA,xA,xA (7707362). By hand, not by a run: a new seat that starts from its opening guards the same fault
-  (that clause's own mutation breaks). It stays in the rule; `--all-mutations` now names it as guarded and does not fail (build/model-run20.log checks this).
+  (that clause's own mutation breaks). It stays in the rule; `--all-mutations` names it as guarded and does not fail (model-run20.log).
   **The unchanged rule over those assignments (model-run15.log):** 0 broken by xA,rA+wB (452323), xA+wB,xA (764198), wA,xA,wA (3545595) and wA,xA,xA
-  (5044930). **NOT shown: xA+wB,xB**, given up at 20 million; build/model-run19.log takes it further in a build for two rounds.
+  (5044930). **xA+wB,xB, given up until now, is explored to its end: 33093073 states, 0 broken, 4 GB (model-run19.log, a build for two rounds).** With the 22 other
+  assignments (model-run9.log) that is every two rounds of removals.
   **Every mutation, one at a time (model-run17.log, before `--late-start` was added):** each of the other 29 is found broken, shown by its case, or is the rule itself.
-  RUNNING: model-run18.log's stage b sweep, run 19 and run 20. **Entry 117 runs:**
+  **The step in hosted CI is written** (`tools/ci.sh model`, the build for two rounds, ci.yml's job), and runs on a claimed Pi (claim model-ci, build/model-ci.log): not
+  proven until that ends with exit 0. Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
+  **NEXT, the carried store, not begun in the code. How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
+  is over the two others (the store not counted), or, one of them being gone (the design's case (b)), over the store and the one left: checked in every state, and the
+  reseat takes that set too, both other seats starting fresh from the level. A member that has not yet learnt that the seat ended may still drop a record by the ordinary rule (every member
+  seen, the ended one included); `drop_while_opening`, which counts the ended one as seen, must be found broken here by Dagda's schedule (wA,xA). **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
-  `drop_while_opening` is found broken in 2562214 states. Then: a carried
-  store; three rounds in parts; restarts with more time; `--explicit-close`; a step in hosted CI (the three builds, `--cases`, a bounded
-  sweep and the mutations); the 243 -Wsign-conversion warnings; the wording of
+  `drop_while_opening` is found broken in 2562214 states. Then: the opener's
+  digest of records; three rounds in parts; restarts with more time; `--explicit-close`; the wording of
   4.7; and the result to Dagda and the coordinating session.
 - **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
   revision 4 waited); `transaction.h` is with Kvasir to judge.
