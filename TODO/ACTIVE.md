@@ -102,6 +102,13 @@ everything below.
      field of the member, given at its founding or join and changed by an operator's act, that placement reads, so a change of it moves the placement version.
      (b) `SpaceSettings::spread` is a name with no meaning given anywhere, and 4.7 makes it an input of `place`. Recommended: empty means over failure
      domains, the default; one other name means domains are not looked at; a name the node does not know is refused, never guessed.
+     **Read for step 8's first part (2026-12-29; no code until the coordinating session answers):** what stops a stamp today is `HybridClock::now()` throwing
+     `ClockOutOfBounds` in two cases (hlc.cpp 73-79): the out-of-bounds flag, set by `Node::judge_clock()` (node.cpp 2543), and a last stamp or durable ceiling
+     more than `max_ahead` past the wall, which is the lone node restarted behind its ceiling. `admit()` judges nothing while the flag is set (164-170).
+     `judge_clock()` counts the agreed roster less the departed, with an offset per peer from the wall-clock probe (`membership/clock_offsets`), and gives a
+     yes or no, never a middle value. Wanted: the middle offset over the members reached, itself among them, with "known" only at a deciding half of the list;
+     `now()` stamps from the corrected time, or just past the ceiling, and reports. To settle first: a stamp may then run ahead of the wall without
+     bound where `max_ahead` bounded it (what a peer's `merge()` does with it), and samples aged by elapsed time and not by the wall that is being corrected.
   8. The gate: whole suite, sanitizers, fuzzing, the upgrade proven on data written by the released 0.15 line
      (Decisions, 2026-12-28), and the maintainer's fresh yes for the tag.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
