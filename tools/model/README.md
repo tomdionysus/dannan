@@ -63,13 +63,31 @@ A rule that passes proves little unless the checks can fail. `--list` names the 
 `--all-mutations` runs each: every one must be found broken, and one that is not found is a failure of the
 model. `read_key_none_is_removed` became the rule itself and is listed, not run.
 
-Two are not found broken yet, and count as failures until they are, or until their clause is shown to be redundant:
-`rule_a_without_names`, by a full sweep of three rounds and by three rounds with a restored member; and
-`seen_outlives_incarnation`, by three rounds with a restored member.
+### Cases worked out by hand
+
+Some faults lie past what a sweep reaches: they need five rounds, or five members, or more states than there is time
+for. For these the schedule is written out step by step and replayed: `--cases` runs those that the build has the
+members and rounds for. Each is replayed twice. With the change every step must be allowed and the last must break a
+check; by the unchanged rule the step marked refused must not be allowed, with nothing broken before it.
+
+| Mutation | Needs | Program |
+|---|---|---|
+| `drop_counts_offer_not_whole` | 3 members, 4 rounds | `several_keys_model --cases` |
+| `rule_a_without_names` | 3 members, 5 rounds | `several_keys_model_rounds5 --cases` |
+| `drop_counts_lower_ballot_copy` | 5 members, 4 rounds; with three members it does no harm | `several_keys_model_members5 --cases` |
+
+`--all-mutations` does not run the cases, and still reports these three as not found.
+
+One is found neither way: `seen_outlives_incarnation`. The opening gives every seat its start in one step here, the
+restored member's too, so that member does hold the record it is counted as holding. Showing the fault needs a seat
+that takes its start in a step of its own. The clause stays in the rule.
+
+`accept_at_floor_again`, `learning_refused_at_floor` and `tell_ignores_floor` were each found once, as the wording that
+stood before the mend, and are still to be found again as mutations.
 
 ## What is not modelled
 
-- More than three members, more than two keys, more than four rounds.
+- More than three members, more than two keys, more than four rounds, but for the cases above.
 - The count floor: no check reads a count across a drop.
 - A store carried into a new incarnation. The design names it as a case; it is owed.
 - Time, leases and the fence.

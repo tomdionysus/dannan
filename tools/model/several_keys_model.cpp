@@ -20,7 +20,9 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <initializer_list>
 #include <iostream>
+#include <numeric>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -32,14 +34,24 @@
 
 namespace {
 
-constexpr int kMembers = 3;
+// The sweep is over three members and up to four rounds. A case (--cases) may need more of either, and has a build of
+// its own, so that the sweep's states stay as small as they are.
+#ifndef DANNAN_MODEL_MEMBERS
+#define DANNAN_MODEL_MEMBERS 3
+#endif
+#ifndef DANNAN_MODEL_ROUNDS
+#define DANNAN_MODEL_ROUNDS 4
+#endif
+
+constexpr int kMembers = DANNAN_MODEL_MEMBERS;
 constexpr int kKeys = 2;
-constexpr int kMaxRounds = 4;
+constexpr int kMaxRounds = DANNAN_MODEL_ROUNDS;
 constexpr int kDecidingHalf = kMembers / 2 + 1;
 // Value ids: 0 is "nothing held", r is what round r first sent. Round r has ballot r.
 constexpr int kValues = kMaxRounds + 1;
 
-static_assert(kMembers == 3 && kKeys == 2, "the intents and the packing below are written for three members and two keys");
+static_assert((kMembers == 3 || kMembers == 5) && kKeys == 2, "the intents and the packing below are written for three or five members and two keys");
+static_assert(kMaxRounds >= 1 && kMaxRounds <= 7, "a held copy packs its value and its ballot in three bits each");
 
 // Masks (of members, of keys, of value ids) are worked on as unsigned and stored as bytes.
 using Mask = unsigned;
@@ -349,7 +361,7 @@ struct Action {
   std::uint8_t ballot = 0;
   std::uint8_t quorum = 0;
   std::uint8_t outcome = kOutcomeNone;
-  std::uint8_t put_back = 0;  // bit (member * kKeys + key): the keys at which this action put an offer back
+  std::uint16_t put_back = 0;  // bit (member * kKeys + key): the keys at which this action put an offer back
 };
 
 struct Step {
@@ -735,7 +747,7 @@ class Model {
       slot.ben = Held{};
       slot.forget_seen();
       clear_bit(me.stale, k);
-      add_bit(action.put_back, m * kKeys + k);
+      action.put_back = static_cast<std::uint16_t>(Mask{action.put_back} | bit(m * kKeys + k));
     }
   }
 
@@ -1631,7 +1643,8 @@ Mask permuted(Mask mask, const std::array<int, kMembers>& to) {
 }
 
 State canonical(const State& s) {
-  std::array<int, kMembers> to{0, 1, 2};
+  std::array<int, kMembers> to{};
+  std::iota(to.begin(), to.end(), 0);
   State best = s;
   while (std::next_permutation(to.begin(), to.end())) {
     State p = s;
@@ -1832,6 +1845,7 @@ struct Options {
   bool restored = false;
   bool opening_steps = false;
   bool list = false;
+  bool cases = false;
   bool help = false;
   int part = 1;
   int parts = 1;
@@ -1845,6 +1859,7 @@ constexpr std::string_view kUsage =
     "  --intents L          one assignment, a list such as wA,xA,rA+wB, in place of all of them\n"
     "  --mutation NAME      the rule with one place changed\n"
     "  --all-mutations      every mutation, each over its own stage; each must be found broken\n"
+    "  --cases              the cases worked out by hand that this build has the members and rounds for\n"
     "  --restarts           members restart and forget which members hold a record\n"
     "  --restored           one member is put back from an older copy, once, and given a new seat\n"
     "  --opening-in-steps   with --restored: other steps may fall between the decision and the opening\n"
@@ -1882,6 +1897,8 @@ bool read_options(const std::vector<std::string_view>& args, Options& options) {
     const std::string_view name = args[i];
     if (name == "--all-mutations") {
       options.all_mutations = true;
+    } else if (name == "--cases") {
+      options.cases = true;
     } else if (name == "--restarts") {
       options.restarts = true;
     } else if (name == "--restored") {
@@ -2001,6 +2018,181 @@ Sweep sweep(const Options& options, char stage, Mutation mutation, bool restarts
   return total;
 }
 
+// One entry of a case: an action, taken by each of the members named in turn.
+struct CaseStep {
+  ActionKind kind = ActionKind::kPromise;
+  int round = 0;
+  Mask members = 0;  // who acts; Decide: the members read; Tell: the members told
+  Outcome outcome = kOutcomeNone;
+  int value = 0;
+  int ballot = 0;
+  int from = 0;  // Tell: the member that tells
+  int key = 0;
+  bool refused = false;  // the first step the unchanged rule does not allow
+};
+
+constexpr Mask members_of(std::initializer_list<int> members) {
+  Mask mask = 0;
+  for (const int m : members) mask |= bit(m);
+  return mask;
+}
+
+CaseStep promises(int round, std::initializer_list<int> members) { return {.kind = ActionKind::kPromise, .round = round, .members = members_of(members)}; }
+CaseStep decides(int round, std::initializer_list<int> read, Outcome outcome) {
+  return {.kind = ActionKind::kDecide, .round = round, .members = members_of(read), .outcome = outcome};
+}
+CaseStep accepts(int round, std::initializer_list<int> members) { return {.kind = ActionKind::kAccept, .round = round, .members = members_of(members)}; }
+CaseStep learns(int value, int ballot, std::initializer_list<int> members) {
+  return {.kind = ActionKind::kLearn, .members = members_of(members), .value = value, .ballot = ballot};
+}
+CaseStep tells(int from, std::initializer_list<int> told, int key) {
+  return {.kind = ActionKind::kTell, .members = members_of(told), .from = from, .key = key};
+}
+CaseStep drops(std::initializer_list<int> members, int key) { return {.kind = ActionKind::kDropRecord, .members = members_of(members), .key = key}; }
+CaseStep refused(CaseStep step) {
+  step.refused = true;
+  return step;
+}
+
+// A schedule worked out by hand, for a changed rule whose fault lies past what a sweep reaches. With the change it
+// ends broken; the unchanged rule does not allow the step marked refused.
+struct Case {
+  Mutation mutation = Mutation::kNone;
+  int members = 3;
+  int rounds = 0;
+  std::string_view intents;
+  std::vector<CaseStep> steps;
+};
+
+std::vector<Case> cases() {
+  constexpr int kA = 0;
+  constexpr int kB = 1;
+  return {
+      // An offer decided, and known decided at two members only by the values built on it.
+      {Mutation::kRuleAWithoutNames,
+       3,
+       5,
+       "wAB,wB,wAB,wA,wB",
+       {promises(1, {0, 1}), decides(1, {0, 1}, kOutcomeOwn), accepts(1, {0, 1}), learns(1, 1, {2}), promises(2, {1, 2}), decides(2, {1, 2}, kOutcomeOwn),
+        accepts(2, {2}), promises(3, {0, 1}), decides(3, {0, 1}, kOutcomeReoffer), accepts(3, {0}), learns(1, 1, {1}), promises(4, {1, 2}),
+        decides(4, {1, 2}, kOutcomeOwn), accepts(4, {1, 2}), promises(5, {0, 2}), decides(5, {0, 2}, kOutcomeReread), promises(5, {0, 2}),
+        refused(decides(5, {0, 2}, kOutcomeReoffer)), accepts(5, {0})}},
+      // An offer not yet whole counted as past the removal, and put back once the record is dropped.
+      {Mutation::kDropCountsOfferNotWhole,
+       3,
+       4,
+       "wA,xA,xA+wB,xB",
+       {promises(1, {0, 1}), decides(1, {0, 1}, kOutcomeOwn), accepts(1, {0, 1, 2}), promises(2, {1, 2}), decides(2, {1, 2}, kOutcomeOwn), accepts(2, {1, 2}),
+        learns(2, 2, {1, 2}), promises(3, {0, 1}), decides(3, {0, 1}, kOutcomeOwn), accepts(3, {0}), refused(tells(1, {0}, kA)), tells(1, {2}, kA),
+        drops({1, 2}, kA), promises(4, {1, 2}), decides(4, {1, 2}, kOutcomeOwn), accepts(4, {0})}},
+      // A copy below the ballot the removal was decided at counted, and replaced by an accept that comes late.
+      {Mutation::kDropCountsLowerBallotCopy,
+       5,
+       4,
+       "wA,xA,wA,rA+wB",
+       {promises(1, {0, 1, 2}), decides(1, {0, 1, 2}, kOutcomeOwn), accepts(1, {0, 1, 2, 3, 4}), promises(2, {0, 1, 2}), decides(2, {0, 1, 2}, kOutcomeOwn),
+        accepts(2, {0, 1}), promises(3, {2, 3, 4}), decides(3, {2, 3, 4}, kOutcomeOwn), promises(4, {0, 2, 3}), decides(4, {0, 2, 3}, kOutcomeCarry),
+        accepts(4, {2, 3, 4}), learns(2, 4, {0, 2, 3, 4}), tells(2, {0, 1, 4}, kA), tells(2, {3}, kA), drops({2, 3}, kA), refused(accepts(3, {1}))}},
+  };
+}
+
+bool is_action(const CaseStep& want, int member, const Action& action) {
+  if (action.kind != want.kind) return false;
+  switch (want.kind) {
+    case ActionKind::kDecide:
+      return action.round == want.round && action.quorum == want.members && action.outcome == want.outcome;
+    case ActionKind::kLearn:
+      return action.member == member && action.value == want.value && action.ballot == want.ballot;
+    case ActionKind::kTell:
+      return action.member == want.from && action.other == member && action.key == want.key;
+    case ActionKind::kDropRecord:
+      return action.member == member && action.key == want.key;
+    default:
+      return action.member == member && action.round == want.round;
+  }
+}
+
+struct Replay {
+  bool refused_as_marked = false;  // stopped at the step marked refused, with nothing broken before it
+  bool broken_at_end = false;      // every step was allowed, and the last alone broke a check
+  std::string text;                // the steps taken, and how it ended
+};
+
+Replay replay(const Case& one, const Rule& rule) {
+  struct Single {
+    CaseStep step;
+    int member;
+  };
+  std::vector<Single> singles;
+  for (const CaseStep& step : one.steps) {
+    if (step.kind == ActionKind::kDecide) {
+      singles.push_back({step, 0});
+      continue;
+    }
+    for (int m = 0; m < kMembers; ++m) {
+      if (has(step.members, m)) singles.push_back({step, m});
+    }
+  }
+  const Model model(rule);
+  State now = model.initial();
+  Replay result;
+  std::vector<Step> steps;
+  for (std::size_t i = 0; i < singles.size(); ++i) {
+    model.successors(now, steps, false);
+    const auto taken = std::find_if(steps.begin(), steps.end(), [&](const Step& step) { return is_action(singles[i].step, singles[i].member, step.action); });
+    if (taken == steps.end()) {
+      result.refused_as_marked = singles[i].step.refused;
+      result.text += "  step " + std::to_string(i + 1) + " of " + std::to_string(singles.size()) + " is not allowed\n";
+      return result;
+    }
+    result.text += "  " + std::to_string(i + 1) + ". " + model.action_text(taken->action) + "\n" + model.state_text(taken->next);
+    auto bad = model.check_step(now, *taken);
+    if (!bad) bad = model.check(taken->next);
+    if (bad) {
+      result.broken_at_end = i + 1 == singles.size();
+      result.text += "  BROKEN " + bad->invariant + " at step " + std::to_string(i + 1) + " of " + std::to_string(singles.size()) + ": " + bad->text + "\n";
+      return result;
+    }
+    now = taken->next;
+  }
+  result.text += "  every step is allowed and nothing is broken\n";
+  return result;
+}
+
+int run_cases() {
+  int run = 0;
+  int failed = 0;
+  for (const Case& one : cases()) {
+    const std::string_view name = mutation_name(one.mutation);
+    Options options;
+    if (one.members != kMembers || one.rounds > kMaxRounds) {
+      std::cout << "case " << name << ": not run, it needs " << one.members << " members and " << one.rounds << " rounds\n";
+      continue;
+    }
+    ++run;
+    if (!read_intents(one.intents, options)) {
+      ++failed;
+      std::cout << "case " << name << ": its intents cannot be read\n";
+      continue;
+    }
+    Rule rule;
+    rule.intents = *options.intents;
+    rule.rounds = options.rounds;
+    const Replay kept = replay(one, rule);
+    rule.mutation = one.mutation;
+    const Replay changed = replay(one, rule);
+    const bool good = kept.refused_as_marked && changed.broken_at_end;
+    if (!good) ++failed;
+    std::cout << "case " << name << " by " << one.intents << ": " << (good ? "broken with the change, refused by the rule" : "NOT AS WORKED OUT") << "\n"
+              << " with the change\n"
+              << changed.text << " by the rule\n"
+              << kept.text;
+  }
+  std::cout << run << " cases run, " << failed << " not as worked out\n";
+  if (run == 0) return 2;
+  return failed != 0 ? 1 : 0;
+}
+
 int run(const Options& options) {
   if (!options.all_mutations) {
     const Sweep total = sweep(options, options.stage, options.mutation, options.restarts, options.restored, options.opening_steps, std::cout);
@@ -2045,5 +2237,5 @@ int main(int argc, char** argv) {
     for (const MutationInfo& info : kMutations) std::cout << info.name << " (stage " << info.stage << (info.is_the_rule ? ", is the rule" : "") << ")\n";
     return 0;
   }
-  return run(options);
+  return options.cases ? run_cases() : run(options);
 }
