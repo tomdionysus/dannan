@@ -17,6 +17,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "dannan/agree/founding.h"
 #include "dannan/cluster/cluster.h"
@@ -131,6 +132,44 @@ TEST(SimClusterList, ANodeBesideAFoundedOneJoinsItAndStaysOverARestart) {
   const Answer again = found_here(world, nodes, 1);
   EXPECT_EQ(again.value.result, FoundResult::already_founded);
   EXPECT_EQ(again.value.cause, cluster::MemberCause::joined);
+}
+
+// 4.1: what a host declares is in the record its node founds or joins by, and what it declares anew at a restart is recorded.
+TEST(SimClusterList, WhatAHostDeclaresIsShownFromTheFirstRecordAndAfterAChange) {
+  World world(2713);
+  SimNodes nodes(world, 2, {}, 0, 0, false);
+  const auto runs = [](uint64_t capacity) {
+    return cluster::SystemFields{
+        .system = "macha", .holds_heads = true, .stores_objects = true, .capacity = capacity, .stored_format = 1, .capabilities = {"guards"}, .incarnation = 1};
+  };
+  const auto offered = std::make_shared<uint64_t>(10);
+  nodes.configure = [runs, offered](size_t i, NodeConfig& config) { config.systems = {runs(i == 0 ? 5 : *offered)}; };
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until([&] { return lists(nodes.node(0), nodes.id(1)) && lists(nodes.node(1), nodes.id(0)); }, steps));
+  ASSERT_EQ(found_here(world, nodes, 0).value.result, FoundResult::founded);
+  const auto shown = [&](size_t i) {
+    const auto view = nodes.node(0).chain_view();
+    const cluster::Member* const member = view->list.find(nodes.id(i));
+    return member == nullptr ? std::vector<cluster::SystemFields>{} : member->systems;
+  };
+  EXPECT_EQ(shown(0), std::vector{runs(5)});
+  const auto both = [&](size_t i) { return nodes.node(i).chain_view()->list.members.size() == 2; };
+  ASSERT_TRUE(world.run_until([&] { return both(0) && both(1); }, steps));
+  EXPECT_EQ(shown(1), std::vector{runs(10)});
+  world.run_until([] { return false; }, 100'000);
+  EXPECT_EQ(nodes.node(0).chain_view()->version, 2u) << "nothing is recorded twice";
+
+  *offered = 20;
+  nodes.restart(1);
+  ASSERT_TRUE(world.run_until([&] { return shown(1) == std::vector{runs(20)}; }, steps));
+  EXPECT_EQ(nodes.node(0).chain_view()->version, 3u);
+}
+
+TEST(SimClusterList, ASystemDeclaredTwiceIsRefusedBeforeTheNodeStarts) {
+  World world(2714);
+  SimNodes nodes(world, 1, {}, 0, 0, false);
+  nodes.configure = [](size_t, NodeConfig& config) { config.systems = {{.system = "macha"}, {.system = "macha"}}; };
+  EXPECT_THROW(nodes.start_all(), std::invalid_argument);
 }
 
 // 4.5: whole nodes hear each other by the list's own questions, and one that is gone is marked, then retired.

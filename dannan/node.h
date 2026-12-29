@@ -27,6 +27,7 @@
 #include "dannan/cluster/chain_driver.h"
 #include "dannan/cluster/chain_log.h"
 #include "dannan/cluster/chain_member.h"
+#include "dannan/cluster/declaring.h"
 #include "dannan/cluster/found_act.h"
 #include "dannan/cluster/join.h"
 #include "dannan/cluster/join_act.h"
@@ -90,6 +91,11 @@ struct DANNAN_API NodeConfig {
   /// For a kind of node that keeps nothing on disk, and only for it: found a cluster of one at each start, by the
   /// found act and under its refusals (the cluster design, 4.4). Refused beside any `bootstrap` peer.
   bool found_at_each_start = false;
+  /// What this node runs of each hosted system, declared by the program that hosts them: the list shows it from the node's
+  /// founding or join on, and a declaration changed since is recorded after the start. The capacity is the size offered, an
+  /// operator's setting, never what is free. An `incarnation` is not read: Dannan gives it. A system the list shows and this
+  /// lacks stays as it is; to take one off, declare it holding no heads and storing no objects. Throws as cluster::declared().
+  std::vector<cluster::SystemFields> systems;
   /// Whether the node accepts inbound connections: yes, no, or found out by dial-back.
   reach::Inbound inbound = reach::Inbound::automatic;
   /// The node's key custody (identity/key_custody.h), opened at start; it must have been made
@@ -800,6 +806,7 @@ class DANNAN_API Node final : public Context {
   std::unique_ptr<cluster::JoinAct> _join_act;
   std::unique_ptr<cluster::SilenceWatch> _silence;
   std::unique_ptr<cluster::Leaving> _leaving;
+  std::unique_ptr<cluster::Declaring> _declaring;
   // The operator's route (the cluster design, 3.12), after the acts it runs, so it goes first: the desk, what withdraws
   // Dannan's own acts from it, and the server on the loopback address, none in a simulated node.
   std::unique_ptr<cluster::OperatorDesk> _operator_desk;

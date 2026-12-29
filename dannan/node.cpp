@@ -1297,6 +1297,7 @@ void Node::start_list() {
   _joiner->start();
   _silence->start();
   _leaving->start();
+  _declaring->start();
   if (_config.found_at_each_start) found_at_start();
 }
 
@@ -1357,8 +1358,9 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   act.driver = _chain_driver.get();
   act.entropy = &_suite.entropy;
   act.stamp = [this] { return _hlc->now(); };
-  const auto self = [id = _identity.id, mark = _chain_log->mark()] {
-    return cluster::FoundedChange::First{.node = id, .incarnation = incarnation, .systems = {}, .mark = mark};
+  const std::vector<cluster::SystemFields> systems = cluster::declared(_config.systems);
+  const auto self = [id = _identity.id, mark = _chain_log->mark(), systems] {
+    return cluster::FoundedChange::First{.node = id, .incarnation = incarnation, .systems = systems, .mark = mark};
   };
   act.self = self;
   act.settings = [this] {
@@ -1469,6 +1471,17 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   leaving.every = _config.heartbeat;
   leaving.round = _config.agreement_tuning.first_round;
   _leaving = std::make_unique<cluster::Leaving>(std::move(leaving));
+
+  cluster::Declaring::Ports declaring;
+  declaring.executor = _io.get_executor();
+  declaring.self = _identity.id;
+  declaring.member = _chain_member.get();
+  declaring.driver = _chain_driver.get();
+  declaring.schedule = schedule;
+  declaring.stamp = [this] { return _hlc->now(); };
+  declaring.systems = systems;
+  declaring.every = _config.heartbeat;
+  _declaring = std::make_unique<cluster::Declaring>(std::move(declaring));
   open_operator_desk();
 }
 
@@ -1562,6 +1575,7 @@ void Node::stop() {
   if (_operator_listener) _operator_listener->stop();
   // A founding act in flight ends, unfounded; nothing more is answered.
   _founding->stop();
+  _declaring->stop();
   _leaving->stop();
   _silence->stop();
   _joiner->stop();

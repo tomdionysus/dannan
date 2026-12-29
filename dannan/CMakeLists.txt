@@ -83,11 +83,13 @@ add_library(dannan SHARED
   cluster/operator_files.cpp
   cluster/operator_desk.cpp
   cluster/operator_route.cpp
+  cluster/declaring.cpp
   cluster/leaving.cpp
   cluster/silence.cpp
   cluster/chain_member.cpp
   cluster/chain_wire.cpp
   cluster/change.cpp
+  cluster/place.cpp
   cluster/step.cpp
   agree/caspaxos.cpp
   agree/memory_store.cpp

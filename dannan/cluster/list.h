@@ -45,7 +45,7 @@ struct SystemFields {
   /// The stored-format version it reads and writes.
   uint32_t stored_format = 0;
   /// The capabilities it has, by name (whether it checks guards, keeps the stamp floor, ...).
-  std::vector<std::string> capabilities;
+  std::vector<std::string> capabilities = {};
   /// That system's incarnation on this member; a new one is a different seat in every set.
   uint64_t incarnation = 0;
   bool operator==(const SystemFields&) const = default;
