@@ -168,8 +168,9 @@ everything below.
   million states). By the rule xA,wA,rA+wB holds to its end: 21517302 states, 0 broken. So does xA+wB,wA,xA+wB: 72728343 states, 0 broken, 1.5 GB (model-run37.log).
   Running: three rounds in hundredths, to 60 million states each, two workers (claim model-parts, model-run38.log; `build/model-remote38.sh` goes on where it was cut
   off); every option over two rounds and wA,xA,wA (claim model-options, model-run39.log, `build/model-remote39.sh`, the same); the CI step with its exit code (model-ci4.log). The coordinating session and Dagda are told.
-  The CI step's two rounds are through on the final rule: 23 assignments, 32623340 states, 0 broken, 0 given up; its mutations are running. The first four
+  The CI step's two rounds are through on the final rule: 23 assignments, 32623340 states, 0 broken, 0 given up; the whole step ended with exit 0 (model-ci4.log). The first six
   hundredths of three rounds each gave up one assignment at 60 million states: a sweep that gives up is no evidence, so those are run to their ends or the bound is stated.
+  The first three of them run now to 250 million states (claim model-ends, model-run40.log, `build/model-remote40.sh`).
   Then: the assignments that broke put into CI if their size allows; the wording of 4.7; the README's figures; the branch landed (clang, check and tidy first); the
   result to Dagda and the coordinating session.
 - **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
