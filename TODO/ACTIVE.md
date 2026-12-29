@@ -49,12 +49,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
     pushed, not yet on develop; accepted by the coordinating session. Next, in order:
     1. **Ahead of everything:** read SimNodes.VotesTakenBackDuringASplitGiveBothSidesAMajorityUntilItHeals and
        SimNodes.ASplitLongerThanTheSilenceTimeoutGivesBothSidesAMajority against rule 3 and report to the coordinating session. If either
-       really lets both sides decide, it is a rule 3 finding.
+       really lets both sides decide, it is a rule 3 finding. Read already: agreement commits on the three-node side only, but
+       membership's reading gives both sides a majority. That is a limit the maintainer recorded on 2026-12-08, and it is now reported
+       to the coordinating session for a ruling against rule 3.
     2. Send the coordinating session the rule 9 options with a recommendation, which it puts to the maintainer. The even-set rule's
        first-member tie-break makes one node special. Options include a tie-break by a hash of the roster, or no tie-break, so that a
        pair decides nothing alone.
-    3. Map the cases. The candidates are in build/rules-candidates.md (scratch). An extraction agent was running when the session was
-       cleared and its report is lost; run it again from that brief. Then fill "The cases" in docs/rules.md, name the gaps (7, likely 11
+    3. Map the cases. The candidates are in build/rules-candidates.md (scratch). The extraction finished: build/rules-extraction.md (scratch)
+       maps the cases by file:line and names the gaps: rules 11 (no multi-node background-under-load case), 14 (no refusal of a hosted
+       system built against another contract version), 15 (no whole state-directory check) and 7, plus three tests whose names claim
+       more than they assert. Then fill "The cases" in docs/rules.md, name the gaps (7, likely 11
        multi-node and 15), write the new cases red first, and wire the gate.
   - **Fix 3** (build/wt-fix3, feature/wait-cancel-cause, uncommitted on WIP 85304981): on the final tree, clang build 0 with no warnings,
     and TSan `TimeWait.*:Node.*` 144 passed with 0 reports. Not finished at the clear: fix3-break.sh (log build/fix3-breaks.log, at
