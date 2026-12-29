@@ -76,8 +76,8 @@ everything below.
   2 to 5. LANDED, each in COMPLETED.md: (g6), the admin spread and page base, (g5), (p1), the administrators kept by the cluster, (c1)
      and (u1). Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: LANDED together, 6d06b61b.
-  7. The model of 4.7, NOT passed: IN WORK. More time settles none of the mutations not found:
-     six of the seven are now shown broken, three by hand-written cases; see the model's item below.
+  7. The model of 4.7, NOT passed: IN WORK. Three rounds broke the rule on 2026-12-29; its mend is under proof, and every sweep
+     is run again by the mended rule; see the model's item below.
      Then steps 3 to 9; step 5, the store port, only after the model passes.
   8. The gate: whole suite, sanitizers, fuzzing, the upgrade proven on data written by the released 0.15 line
      (Decisions, 2026-12-28), and the maintainer's fresh yes for the tag.
@@ -132,7 +132,7 @@ everything below.
   A member drops a removal's record (its ballot floor rises to 3); the same removal reaches it late at its first ballot, 1, and is
   taken, as 4.7 says; it then holds something, so the floor no longer binds it, and it takes a held-up accept at ballot 2, deciding a value beneath
   the one decided at 3. **The mend, under proof:** what a member takes at a key where it held nothing leaves it promised there at no less than
-  its floor (mutation `taken_below_floor_unbound`, with the trace as its case). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THIS MEND and is
+  its floor (mutation `taken_below_floor_unbound`, with the trace as its case: broken with the old wording, refused by the mended rule). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THIS MEND and is
   run again before it counts:** the cases and that assignment (model-run28.log), three rounds in hundredths (model-run29.log), the CI step,
   which holds every two rounds and the mutations (model-ci2.log); then the carried store, the late start and the wide runs again.
   Four breaks before it, each trace read by hand:
@@ -142,9 +142,9 @@ everything below.
   with nothing: being seen to hold a removal is to carry that member's highest promise, its floor included, and the
   drop raises the floor to the highest of them; (3) a learning at exactly the open floor is refused where its accept
   is taken: it is to be taken as the accept is, whole or not at all; (4) a member told an offer is decided is to take
-  a later copy of it as whole. A fifth break was the model's own: a told removal brought the offer's other keys
-  whatever the floor; it is to bring them only as the giver holds them now. Each case that broke now passes, but the
-  fifth ran out of its minute before its end; each old wording is a mutation. The two-round sweep then
+  a later copy of it as whole. One more was the model's own fault, not the rule's: a told removal brought the offer's other keys
+  whatever the floor; it is to bring them only as the giver holds them now. Each case that broke now passes, but
+  that one ran out of its minute before its end; each old wording is a mutation. The two-round sweep then
   stopped at `no_one_order` by xA+wB,rA+wB: read by hand, the checker's fault and not the rule's (a read of nothing
   made after a removal's record was dropped was placed only before the removal). The checker now searches for a full
   order before it calls a skew (047ae7e7), and a run shows both sides: that case has 408257 states and 0 broken, and
