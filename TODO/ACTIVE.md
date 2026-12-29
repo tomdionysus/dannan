@@ -45,10 +45,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 761c66b4** (wire version 5). Two hosted runs are followed to their ends: 52454198381 (4337915c, an accept lives to its change's deadline), green, and wire 5's behind it. The run before them,
-  52446784590 (0b9be8e1), was green in all 16 jobs.
-  (Nightcap knows its finding is mended by 5bac3f8a and that its pin waits for wire 5.)
-- **IN PROGRESS, lands after the ledger piece (feature/request-arrival, build/wt-arrival, local, off 4e534942; seven tests red as meant, 6 of 8 run, the two `Answer.*` green (build/arrival-red.log); code, changelog, delivery guide and upgrade notes written; the green run and five break rounds running, build/arrival-green.log; LEFT: those, then suite, docs, clang, check, tidy and the Sim tests under ASan; asked by Dagda; decided 2026-12-29, see Decisions): a request's arrival time given to its handler.**
+- **develop's code head is 761c66b4** (wire version 5), green on the hosted run in all 16 jobs, as is each landing before it. No hosted run is outstanding.
+  The coordinating session was told on 2026-12-29 that Dagda and Nightcap may pin it, not 4337915c; it sends them the id.
+- **IN PROGRESS, lands after the ledger piece (feature/request-arrival, build/wt-arrival, local, off 4e534942; seven tests red as meant, 6 of 8 run, the two `Answer.*` green (build/arrival-red.log); code, changelog, delivery guide and upgrade notes written; green 8 of 8, and five break rounds running, the first three red as meant (build/arrival-green.log); LEFT: the other two, then suite, docs, clang, check, tidy and the Sim tests under ASan; asked by Dagda; decided 2026-12-29, see Decisions): a request's arrival time given to its handler.**
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Taken: the
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
   Where it goes, by reading: `Session::read_header()` takes the time; it rides on the `WireFragment`; `MessageAssembler` keeps the FIRST fragment's in its

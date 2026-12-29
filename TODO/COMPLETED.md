@@ -9,7 +9,7 @@ left green. `ACTIVE.md` is the plan and this is the record.
 761c66b4, one squash of feature/wire-5. Since step 2 a node counts an even set by another rule than builds of develop that also spoke version 4, and two nodes that count one set by different rules could each
 decide a different value: they are refused at the handshake, by name. A version over a rule bit (Decisions, 2026-12-28). The names page's flag for an accept on its way, new in 4337915c, cannot be read by
 version 4 either. No release spoke 4. The operator's loopback route has its own version, untouched. Seen red on the old code: 7 of 35, each on the version. Gates on the commit that landed: whole suite
-3824 of 3824, build 0, docs 0, clang 0, check 0, tidy 0.
+3824 of 3824, build 0, docs 0, clang 0, check 0, tidy 0. Hosted run 52454256747: 16 of 16 jobs.
 
 ## An accept lives to its change's deadline: the silent second member (2026-12-29)
 
@@ -19,7 +19,7 @@ its way, so a pass does not send them again; a change that first finishes a move
 (`Run::sent_whole`), and is not sent whole to a node that has promised above it; a committed change's quiet wait is taken back once more than half hold the value. `taken_since`, which guarded nothing, is
 gone. `Agreement::Call` returns a `contract::Cancel`. LEFT: a write begun at the other member after its page was read, on a name already behind, may still be doubled.
 Seen red: 8 of 129 with the old rule back; every break round as meant, round 11 only together with 10, the case being guarded twice. Gates: with the relay mend merged in, whole suite 3824 of 3824,
-build 0, docs 0; clang 0, check 0, tidy 0; the simulator's, the founding's and `AcceptLives.*` under ASan 192 of 192 (before that merge, which changed tests only).
+build 0, docs 0; clang 0, check 0, tidy 0; the simulator's, the founding's and `AcceptLives.*` under ASan 192 of 192 (before that merge, which changed tests only). Hosted run 52454198381: 16 of 16 jobs.
 
 ## The relay tests wait for a CONTROL path (2026-12-29)
 
