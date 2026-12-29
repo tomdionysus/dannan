@@ -59,11 +59,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      parts end given up.
   2. 6d06b61b: the even-set quorum change said plainly here and in the CHANGELOG; the loosened asserts in node_test and reach_paths_test exact again
      where the spec allows; `incarnation = 1` and `leaving.free` built or refused by name; the list-chain machinery off until the list is read.
-     **IN WORK, feature/audit-chain-fixes, uncommitted.** Done so far: node_test's two pair writes check that the evidence names A, the first,
-     exactly once (and at most two); the 64 MiB test no longer waits for B to vote first (281f2153's re-send brings it); reach_paths_test
-     bounds circuits_relayed to 2 or 3 (one DATA, a CONTROL from one end or each). `incarnation = 1` is a floor by design (Decisions, "A
-     retired node's coming back"): the comment now says so; the audit's "hard-coded" was wrong there. Left: `leaving.free`; the CHANGELOG and
-     plan wording of the quorum change; the list-chain machinery off by default; a build and red/green runs.
+     **IN WORK, feature/audit-chain-fixes, uncommitted, building on a Pi (gcc, -Werror, full suite).** Done: node_test's pair writes check
+     the evidence names A exactly once; the 64 MiB test no longer waits for B to vote first; reach_paths_test bounds circuits_relayed to 2
+     or 3. `incarnation = 1` is a floor by design (comment says so; the audit was wrong there). `leaving.free` is true by fact until step 5
+     (named in code and in Decisions). The quorum change is said plainly in Decisions (the CHANGELOG NOTICE always said it). The list is
+     off by default: `cluster.list` / `NodeConfig::keep_list`; off, no chain, desk, key or port file, the list's messages refused as
+     `no_list`, found_act()/leaving()/chain_view() throw, found_at_each_start refused without it; docs/config.md, founding.md, CHANGELOG.
+     New tests: NodeOperator.ANodeNotToldToKeepTheListBuildsNoneOfIt, AFounderAtEachStartKeepsTheList, the settings toggle, and a guard
+     ClusterChainMember.ANodeSeatedAgainAboveItsRetirementHoldsItsSeat (the coordinating session asked about chain_member.cpp:75: a node
+     is never both seated and retired, ChainView::retired() and JoinedChange enforce it). Left: the run, a clang build, the break of
+     retired()'s member guard shown red, commit, send.
   3. dc549b32: cancel() fixed at its cause (the widened port-lifetime contract is not the fix).
   4. The B list of part 1; the `Answer::hold()` contract in scheduler.h states on which threads shed callbacks run, with a test.
   5. Correct every overstated record (C1, C3, C6 to C9) here and in COMPLETED.md; report the unreported hosted reds.
