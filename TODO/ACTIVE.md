@@ -89,9 +89,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   On it: that test green, clang 0, docs 0; **whole suite 3821 passed, ONE RED, another**: `Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost` (node_test.cpp:4429), a test of this branch,
   counts two accepts stalled where it wants one. CAUSE KNOWN, the test's own fault (a trace naming each accept, 450 runs green alone, red under load; build/accept-hunt2.log): the second accept is of the
   space `dannan.roster`, the other node's "place" step still under way when the stall began; the value itself went once. Its hook counts every accept the node sends, whatever the space.
-  MEND, not written: the test waits, before it stalls, until both nodes' `Diagnostics::roster_step` is "done" AND every accept sent has been answered (a roster accept held back behind a move's may still
-  leave after "done"), and until the test's own move has reached the other node, for `owed_slots` is 0 also before anything is reckoned. Expectations unchanged. Then prove it under the same load
-  (build/accept-hunt-remote.sh, a Pi's tree accept-gate). RUNNING: check and tidy (build/lives-ci.log).
+  MEND WRITTEN (318bf190, local), its expectations unchanged: before it stalls, the test waits until both nodes' `Diagnostics::roster_step` is "done" and nothing is owed in the roster's space, and until the
+  other node has recorded the test's own move, for `owed_slots` is 0 also before anything is reckoned. NOT PROVEN yet: running under the load that made it red (build/accept-hunt3.log, a Pi's tree
+  accept-gate). RUNNING: check and tidy of the commit before it (build/lives-ci.log); the changed file needs both again on the final commit.
   LEFT: the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
   (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
