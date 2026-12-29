@@ -152,26 +152,21 @@ everything below.
   23 assignments, 26498631 states, 0 broken, 1 given up (xA+wB,xB, past 20000002 states).
   **The restored member of entry 110 is in (`--restored`; run 10, 2026-12-26):** two rounds wA,xA 13490 states and three
   rounds wA,xA,wA 5297981 states, 0 broken; its mutation `restored_seat_from_copy` is found broken in 1550 states.
-  Two changed versions are NOT found: `seen_outlives_incarnation` (5348079 states, wA,xA,wA) and
-  `rule_a_without_names` (its sweep of 112 assignments, 4928572 states; and with a restored member, wAB,wA,wA, 146561
-  states). Either such a clause is redundant for three members or the cases are too small; until one is shown the
-  clause stays in the rule. Every other mutation up to `drop_at_deciding_half` is found broken again (run 10). Of the 16
-  after it, each given seven minutes (run 12): nine found broken, one is the rule itself, and six ran out of time, which
-  is neither a pass nor a finding: `drop_counts_lower_ballot_copy`, `drop_counts_offer_not_whole`,
-  `accept_at_floor_again`, `learning_refused_at_floor`, `tell_ignores_floor`, and `seen_outlives_incarnation` again.
-  **Three of them are now shown by cases (2026-12-29):** `--cases` replays a schedule worked out by hand, twice: with the change it must end broken at
-  its last step, and by the unchanged rule its marked step must be refused. `drop_counts_offer_not_whole` (3 members, 4 rounds), `rule_a_without_names`
-  (5 rounds) and `drop_counts_lower_ballot_copy` (5 members) all do both (model-run15.log); the last two have builds of their own. `seen_outlives_incarnation`
-  cannot show while the opening gives every seat the level in one step; its clause stays.
-  **The other three are found in seconds over one named assignment (2026-12-29, model-run16.log):** `learning_refused_at_floor` by xA,rA+wB;
-  `tell_ignores_floor` by xA+wB,xB; `accept_at_floor_again` by wA,xA+wB, ONLY together with `known_offer_taken_unmarked`, which holds alone there: the
-  first was not broken alone over that kind of assignment (wA,xA,wA and wA,xA,xA, 4.8 and 6.5 million states), so two clauses guard one fault.
-  `--all-mutations` names the cases and runs these three so. LEFT: `seen_outlives_incarnation` (a seat taking its start in a step of its own), the whole list
-  on the final source (build/model-run17.log) and the unchanged rule over the short assignments (build/model-run15.log). **Entry 117 runs:**
+  **The seven changed rules a sweep did not find (2026-12-29):** three are shown by hand-worked cases (`--cases`, model-run15.log):
+  `drop_counts_offer_not_whole`, `rule_a_without_names` (5 rounds), `drop_counts_lower_ballot_copy` (5 members). Three are found in seconds over one named
+  assignment (model-run16.log): `learning_refused_at_floor` by xA,rA+wB; `tell_ignores_floor` by xA+wB,xB; `accept_at_floor_again` by wA,xA+wB, ONLY
+  together with `known_offer_taken_unmarked`, which holds alone there (alone, the first held over wA,xA,wA and wA,xA,xA, 4.8 and 6.5 million states).
+  The seventh, `seen_outlives_incarnation`, is not found: by hand it does no harm while a new seat starts from its opening, so that clause guards
+  the same fault. `--late-start` (feature/several-keys-model) tests it with the seat starting in a step of its own: held by wA,xA and xA,wA; three
+  rounds and the stage b sweep are running (build/model-run18.log). The clause stays.
+  **The unchanged rule over those assignments (model-run15.log):** 0 broken by xA,rA+wB (452323), xA+wB,xA (764198), wA,xA,wA (3545595) and wA,xA,xA
+  (5044930). **NOT shown: xA+wB,xB**, given up at 20 million; build/model-run19.log takes it further in a build for two rounds.
+  RUNNING: every mutation on the final source (build/model-run17.log). **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
   `drop_while_opening` is found broken in 2562214 states. Then: a carried
-  store; three rounds in parts; restarts with more time; `--explicit-close`; a step in hosted CI; the wording of
+  store; three rounds in parts; restarts with more time; `--explicit-close`; a step in hosted CI (the three builds, `--cases`, a bounded
+  sweep and the mutations); the 243 -Wsign-conversion warnings; the wording of
   4.7; and the result to Dagda and the coordinating session.
 - **Contract 2's headers have LANDED on develop** (build step 0; 3282 of 3282, in COMPLETED.md). Dagda is told (its header
   revision 4 waited); `transaction.h` is with Kvasir to judge.
@@ -1717,6 +1712,9 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-29, a changed rule may be shown needed together with the clause that also guards its fault.** Changed alone, that second clause must
+  hold over the same assignment; both changed must break (the coordinating session's rule for tests, applied to the model). A clause found
+  harmful neither way is reported as guarded by the other, and stays in the rule: taking it out would rest the case on one clause.
 - **A test waits for a CONTROL path, and never reads it once after a call (2026-12-29, accepted by the coordinating session).** Two nodes that each open a CONTROL path at once keep the lower id's, and the
   higher id's end has none until it has admitted that one. The product promises that a call waits through the gap, which `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` proves; a test
   of which path is used waits for that path within its usual bound. The same path is still demanded.
