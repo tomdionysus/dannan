@@ -92,6 +92,13 @@ name, on a node that holds stores of an earlier version, on one that is joining 
 reach is founded already. A kind of node that keeps nothing on disk sets `NodeConfig::found_at_each_start` and
 founds as it starts; that is refused where a peer is configured (`NodeConfig::bootstrap`).
 
+**What a node runs.** The program that hosts the systems declares each in `NodeConfig::systems`: its name, whether
+it holds heads and stores objects, the capacity it offers, its stored format and its capabilities. The record a node
+founds or joins by says it, and where the declaration has changed at a start, a record of the change follows. The
+capacity is an operator's setting, never the space that is free. A system the list shows and the declaration leaves
+out stays as it is, so that a line lost from a configuration moves no data; to take a system off a node, declare it
+holding no heads and storing no objects.
+
 **The settings a founding fixes.** The founding node's own configuration (`docs/config.md`) gives the list its
 times, and they are the whole cluster's from then on: changing `cluster.dead_after_ms` or `cluster.heartbeat_ms` on a
 node later does not change the list.
