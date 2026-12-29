@@ -86,9 +86,8 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
   - B4 mended, d00938c3. B6, ruled at the second asking: the limit documented in administrators.h and docs/upgrading.md.
   - B9 verified, B12 and B13 no mend (reasons in NOTES.md); B3 goes with small task 5a; B7, B10, B11 to the full code review.
   - Then one batched build on a Pi: the B8 proof, the new tests, the suites, clang.
-- **Fix 6** on `feature/convergence-repair` (`build/wt-fix6`, not pushed): d15a028f undoes 77fcc7ba, so
-  `Simulation.EveryCommandSeesTheMergeWritesAcknowledgedBeforeIt` judges after one quiet command again, marked WAITS FOR THE
-  REPAIR JOB. Red not yet run (next Pi build). Design found: existing anti-entropy (0.13.0) repairs notices, not replicas;
+- **Fix 6** on `feature/convergence-repair` (`build/wt-fix6`, not pushed): d15a028f undid 77fcc7ba (one quiet command from
+  node 0 again), and b5d46b75 judges the merge class after repair's passes. Design found: existing anti-entropy (0.13.0) repairs notices, not replicas;
   repair reads use the default `Reduce{}`, which would drop a merge write; 77fcc7ba's evidence is that a merging identity command
   from the node holding the divergence converges every seed. Ruled: replica repair on by default (DECISIONS.md).
   Written, not yet built, on the branch: e8870c25 (the job, `Agreement::Replicas` in agreement.cpp beside `Repair`;
