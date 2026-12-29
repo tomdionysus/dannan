@@ -46,20 +46,20 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
 - **develop's code head is 2f437225** (the memory ledger's refusals; the fence, a91c331e, before it); hosted runs 52472901777 (the fence) and 52472950183 are followed to their ends. The coordinating session and Dagda were told of both. 761c66b4 (wire version 5) is green, 16 of 16 jobs.
-  The coordinating session was told on 2026-12-29 that Dagda and Nightcap may pin 761c66b4, not 4337915c; it sends them the id.
-- **IN PROGRESS, the next to land (feature/request-arrival, build/wt-arrival, local, off 4e534942; seven tests red as meant, 6 of 8 run, the two `Answer.*` green (build/arrival-red.log); code, changelog, delivery guide and upgrade notes written; green 8 of 8, and five break rounds each red by its own tests (build/arrival-green.log); whole suite 3885 of 3885, build 0, docs 0 (build/arrival-suite.log); clang, check and tidy running (arrival-clang.log, arrival-ci.log); LEFT: those, clang, check, tidy and the Sim tests under ASan; asked by Dagda; decided 2026-12-29, see Decisions): a request's arrival time given to its handler.**
-  The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Taken: the
-  time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
-  Where it goes, by reading: `Session::read_header()` takes the time; it rides on the `WireFragment`; `MessageAssembler` keeps the FIRST fragment's in its
-  `Partial` and puts it on the `Frame` at its three returns; `RequestScheduler::run()` gives it to the `Answer`. Red first: a queue wait, a ledger pause, a message in fragments.
+  The coordinating session was told on 2026-12-29 that Dagda and Nightcap may pin 761c66b4, not 4337915c; it sends them the id. Dagda asked and was told that 761c66b4 carries the owed pass's mend (799ea38f).
+- **IN PROGRESS, the next to land: a request's arrival time given to its handler (feature/request-arrival, build/wt-arrival, local, off 4e534942, whose code is develop's; asked by Dagda; see Decisions).**
+  Written with its changelog, delivery guide and upgrade notes. Red as meant, then green 8 of 8; five break rounds each red by its own tests; whole suite 3885 of 3885, build 0, docs 0; clang whole build 0.
+  RUNNING: check and tidy (build/arrival-ci.log); the simulator's, session's, scheduler's and assembler's tests under ASan (build/arrival-asan.log: green only with "run 0" and a PASSED line).
+  LEFT: those green, one squash onto develop identical to the branch outside TODO, its hosted run, its commit id to Dagda, and `Answer::arrived()` on the hosts' relay list.
   The names (2026-12-29): `WireFragment::arrived` and `Frame::arrived`, both optional and last; a frame submitted without one counts from its submission (`Job::queued`); `Answer::arrived()`, an
   optional, empty once the answer is given; `Answer::to(reply, arrived)` for a transport that delivers requests itself, and the simulator gives the serving node's own clock there. A handler
   that takes only `const Message&` is told nothing. The ledger's test uses one small message on a session started after the ledger is filled, so its FIRST fragment is what waits.
-  The tests: `Scheduler.AHandlerIsToldWhenItsRequestArrivedNotWhenItsTurnCame`, `Scheduler.AnOnSessionHandlerIsToldWhenItsMessageArrived`, `Answer.TellsWhenItsRequestArrivedUntilItIsGiven` (holds
-  already), `Assembler.AMessageArrivedWhenItsFirstFragmentWasRead`, `Session.ARequestThatWaitedForMemoryArrivedWhenItWasRead`, `Session.ARequestInFragmentsArrivedWithItsFirst` and
-  `SimNodes.AHostedHandlerIsToldWhenItsRequestArrivedOnItsOwnNodesClock`. Left after the code: break rounds (stamped after the ledger's wait; the last fragment's time; the worker's start), the changelog,
-  `docs/guide/delivery.md`, `docs/guide/admission.md` and `docs/upgrading.md`, the relay list, the gates, and the landed commit named to Dagda.
-  Dagda agrees to the shape, the order and the limits (2026-12-28): the stamp makes late work rarer and is NOT a safety; its header comment must say so. Dagda's own checks at the write are the safety.
+- **RELAY LIST for the hosts at 0.16.0 (given to the coordinating session with the release):** `Ports::boot_time`, a new last member with no default, and
+  `cluster::Reason::settings_unfit` (the fence); the list's heartbeat of 2.5 s at the defaults; wire version 5; `sched::MemoryRefusal`, the new counters, `cancelled_waits` counting
+  cancelled waits only, `Outcome::gave_up` split, `try_acquire()` and `reserve()` shedding on the caller's thread, `try_acquire_under_lock()`, and `Budget`'s changed overrides (the ledger's
+  piece); `Agreement::owed_slots()`; `Membership::observe()`'s third parameter and `Established::began`; how long the ports must live; `Agreement::Call` returning a `contract::Cancel`,
+  `silence` zero meaning none; `Answer::arrived()`, once landed, read through `bind_deferred`, which narrows an overrun and does not close it; with two nodes, a decided write may be on
+  one disk (docs/upgrading.md); and, for a host pinned to a develop commit before the registers' genesis mend: restart every node once after founding a running cluster.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
   replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
@@ -92,39 +92,8 @@ everything below.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
   by a retire, as now). Its 5's rest needs our 4; its 8 our 2 and 6; its 9 our 2 and 9; its 10 our 5 and 6; its 11 our 2
   and 5; its 12 the model, then 5 and 6; its administrators' adapter `UserStore`.
-- **Dagda's two asks on the memory ledger (2026-12-27), read against the code; LANDED in 2f437225:** (1) A REAL FAULT, by reading, no test yet:
-  `RetainedMemoryLedger::ceiling()` counts only the floors, so durable loader or speculative bytes above what `available_locked()` ever allows them
-  (outside control's and foreground's reserves, and for speculative loader's too) wait to the deadline, or for ever without one, though the header
-  promises an empty answer at once; `try_acquire_or_notify()` keeps its retry in the same way. The mend: the ceiling says what
-  `available_locked()` says (the larger of that budget and the class's own floor; reassembly and reclaimable bytes, idle buffers excepted, as now),
-  red first, for each class and owner. After step 2, in 0.16.0, with the new API
-  (Decisions): a reason and a count for that refusal, and a wait's three ends counted apart. For the hosts' relay when built. (2) NOT A HOLE: a cancel wakes the wait already (set the flag, then `Budget::wake()`), and it counts once;
-  a host checks its largest unit at start with `Budget::declare()`. Dagda never called wake() and mends that itself; the cause of its
-  300 s read is open until it sends that node's extent size, capacity and reserves.
-- **The ledger piece's design (2026-12-28; build/wt-ledger, LANDED, 2f437225):** by reading
-  `available_locked()`. (1) `ceiling()` takes `reclaimable` too. Control: the capacity. Otherwise `room(owner)` less the floors of the other
-  lower classes, and less the class's own floor as well when reclaimable. Foreground, `rpc_frame`, `bulk_frame` and
-  reclaimable bytes other than `transfer_buffers` stop there. The rest are held to the durable budget: loader to capacity less control's and
-  foreground's reserves, speculative to that less loader's too; but never below the class's own floor (not for reclaimable bytes), which is
-  let in whatever the budget says. (2) One rule in one place: `available_locked()` answers a new `ClassWaits::Fit::never`
-  for a request above the ceiling, and `wait()` ends at once with a new outcome for it. So a waiter that a raised floor (`set_floors()`) makes
-  impossible is refused then, not at its deadline; `acquire()`'s and `try_acquire_or_notify()`'s own ceiling checks go.
-  (3) `ClassWaits::Outcome::gave_up` becomes `stopped`, `cancelled` and `deadline` (looked at in that order), each counted; Dagda may name
-  `gave_up`: tell it, and say so in upgrading.md. (4) The reason: an enum `MemoryRefusal` (none, never_fits, full, deadline, cancelled, stopped) told
-  through a last parameter `MemoryRefusal* why = nullptr` of `acquire()`, `try_acquire()` and `Budget::acquire()` and `reserve()`, so callers
-  compile unchanged; a program that implements `Budget` changes its overrides. `RetainedMemoryStats` gains the count of each.
-  (5) `try_acquire()` sheds for loader and speculative as `try_acquire_or_notify()` does, once, outside the lock, then looks again; NOT for a
-  reclaimable request, since `BufferPool::give()` makes one under the pool's own lock, which the pool's shed callback takes (a deadlock). Not
-  for foreground, whose reserve idle buffers already keep out of. A holder that gives back on another executor: that reserve is refused as
-  `full`, the next gets in. Red tests first, each class and owner.
-  LANDED: 2f437225 (COMPLETED.md).
-  ADDED while writing it, with its reason: `try_acquire_under_lock()`, which has only a buffer pool's idle memory shed. Dannan's sessions and
-  its request scheduler ask under their own locks, and a program can put its own shed callback on a node's ledger (`Node::memory()`); one
-  that takes a lock whose holder is sending on that session would have stopped both for good. The hazard would have been this piece's own.
-  `Budget::reserve()` and `try_acquire()` shed everything, and are called under no lock a shed callback takes. Dagda ANSWERED
-  (2026-12-28, by reading its code): it holds no shed callback and implements no `Budget`, so neither change touches it; it names
-  `Outcome::gave_up` in two places and moves to the three outcomes with its pin. OWED to it: the name of the develop commit that removes
-  `gave_up`, when this lands. No alias is kept.
+- **The memory ledger's piece has LANDED** (2f437225; COMPLETED.md; its reasons under Decisions, 2026-12-29). Dagda was told that this commit removes `gave_up`.
+  A cancel already wakes the wait (`Budget::wake()`), which was no hole. The cause of Dagda's 300 s read is open until it sends that node's extent size, capacity and reserves.
 - **Idle transfer buffers and the forge's 300 s reads (2026-12-27):** in 0.14.2 the pool's idle buffers are ordinary speculative bytes, bound 256 MiB,
   so on a node whose speculative share is 64 MiB they keep a 16 MiB read out until its deadline. By the code and Dagda's sizes; not reproduced, and
   the holder not read on the node. ALREADY MENDED on develop (d1c79a57): shed for a waiter of any class. Left, with the ledger's mend: a case with
@@ -1744,6 +1713,9 @@ once they are on apt.
 - **A test waits for a CONTROL path, and never reads it once after a call (2026-12-29, accepted by the coordinating session).** Two nodes that each open a CONTROL path at once keep the lower id's, and the
   higher id's end has none until it has admitted that one. The product promises that a call waits through the gap, which `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` proves; a test
   of which path is used waits for that path within its usual bound. The same path is still demanded.
+- **2026-12-29, what the memory ledger's piece fixed as rules.** A plain try sheds idle memory for loader and speculative work on the caller's thread, so it is called under no lock a shed callback takes.
+  Dannan's sessions and scheduler ask under their own locks and use `try_acquire_under_lock()`, which sheds a buffer pool's idle memory only: a program's own callback there could stop both for good.
+  A reclaimable request sheds nothing, since `BufferPool::give()` makes one under the lock the pool's callback takes; nor does foreground, whose reserve idle buffers already keep out of. No alias of `gave_up` is kept.
 - **2026-12-29, a request's arrival time is given to its handler in 0.16.0 (the coordinating session's).** Taken when the first fragment's header is read, from the injected clock, carried on the `Frame`; built
   after the ledger piece. Red first: the wait in the queue, the ledger's pause, a message in fragments. The API text says that the stamp narrows an overrun and does not close it: a write that must not run
   over needs its own check, a generation or a ballot. Reason: a handler counting from its own start does not see the time its request waited here.
