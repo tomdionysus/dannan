@@ -45,7 +45,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 5cf124ab** (the empty-set mend, COMPLETED.md); its hosted run is followed to its end, and so is 52413682876, of 77fcc7ba. The run before it, 52404052992, was green in all 16 jobs, every sanitizer
+- **develop's code head is 5cf124ab** (the empty-set mend, COMPLETED.md); its hosted run, 52416549459, is followed to its end. The run before it, 52413682876 (77fcc7ba), was green in all 16 jobs, every sanitizer
   included. (Nightcap knows its finding is mended by 5bac3f8a and that its pin waits for wire 5.)
 - **ASKED by Dagda, 2026-12-28; the coordinating session decides (my recommendation: yes, after the ledger piece): a request's arrival time given to its handler.** Not planned until answered.
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Proposed: the
@@ -59,7 +59,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   and an `Answer` dropped untold answers as it goes: the reply in `SimTransport::place()` (fixtures/sim/nodes.h, the function given to `server->serve`) touches the freed network. A real session's
   answer after its end goes nowhere. MEND, written (b0b9afc7; its line in the harness document is still to be written, before the final commit's gates): that reply holds its answering transport weakly and tells nothing once it is gone or no longer serves, before it touches the network; a test
   of its own beside `ADialWaitingWhenItsNodeStopsIsNeverTold`, red without it. ASan stopped there, after 140 tests: the rest of the filter has not run. The whole suite begun without
-  the mend was stopped. RUNNING: `SimNodes.*` green, then red without the mend (build/served-{green,red}.log); ASan (build/served-asan.log). Then clang, whole suite, docs, check and tidy on the final commit; land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
+  the mend was stopped. PROVEN: `SimNodes.*` 33 of 33, and the new test alone red without the mend (build/served-{green,red}.log). RUNNING: ASan (build/served-asan.log). Then the harness document's line, clang, whole suite, docs, check and tidy on the final commit; land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, LOCAL):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
   when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
   242 of 242, build 0 (build/whole-green2.log); the wider round's one red is explained below. Do not edit the worktree while a round syncs from it.
@@ -86,7 +86,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   **Whole suite on that commit: 3821 passed, ONE RED; docs 0.** `CancelledWaits.AChangeEndedEarlyTakesBackItsDeadline` (agree_registers_test.cpp:4301): a change on three nodes commits with its third
   member unanswered, and a 5 s wait is still booked. CAUSE: `Run::quiet_wait`, the wait to go on without a silent member, left booked by `succeed()` though more than half hold the value and nobody waits
   for its spread. A fault of the branch, mended in the code (31c32f02), the test unchanged. The wait stays only where the value is owed or its spread is to be told.
-  RUNNING on it: whole suite and docs (build/lives-suite.log); clang, then check and tidy (build/lives-clang.log, build/lives-ci.log).
+  On it: that test green, clang 0, docs 0; **whole suite 3821 passed, ONE RED, another**: `Node.AnAcceptOutlivesItsRoundAndIsBroughtOnceItIsLost` (node_test.cpp:4429), a test of this branch,
+  counts two accepts stalled where it wants one. Its hook counts every accept the node sends, whatever the space; whether the second is another space's (the roster's) or the value sent twice is
+  NOT known yet, and nothing lands until it is. RUNNING: check and tidy (build/lives-ci.log).
   LEFT: the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
   (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
