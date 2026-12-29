@@ -84,7 +84,8 @@ everything below.
    founding's and the join's record, and `cluster/declaring.h`, beside `Leaving`, which proposes a `system` record where the declaration has changed at a start
    (tests `ClusterDeclaring.*`, two in `SimClusterList.*`; round `build/declaring-green-breaks.sh`, log `build/declaring-breaks.log`). Next: (2) the registers
    layer reads capabilities from the list, in place of `all_publish`; (3) it places by the list. (3) moves sets: how far it can go before step 5's formations is
-   to be read and decided first.** Read: design 4.7's opening and 4.11,
+   to be read and decided first.** Found so far (2026-12-29): Dannan itself places and moves only its own roster space
+   (`RosterKeeper::place`, by `Agreement::transfer`); every other set is named and moved by the host. Read: design 4.7's opening and 4.11,
      placement.{h,cpp}, list.h, cluster.h, change.{h,cpp}, registers.h. Still to read: registers.cpp's `place(` calls, node.cpp where sets are chosen from the
      nodes heard, agreement.cpp's `all_publish`, join.cpp where `systems` is left empty. The work, in order, tests first: a pure function over
      `cluster::List` answering in the list's order; `systems` filled at a founding and a join; the registers layer placing by it.
@@ -151,7 +152,8 @@ everything below.
   **THE SIXTH (the same assignment by that mend, at 40471511 states, model-run28.log):** after the late record at ballot 1 the member LEARNS the old wA at
   ballot 2, below its floor, and shows a removed value beside the other key of the offer that removed it. **Mend, under proof:** a removal's record held below
   the member's floor came late and is nothing: the floor binds there as at a key where nothing is held (mutation `late_record_lifts_floor`; its case is broken with the old wording and refused by the mended rule, model-run30.log). The four cases of the three-member build hold on the twice-mended rule (4 run, 0 not as worked out). **EVERY FIGURE BELOW IS OF THE RULE BEFORE THESE TWO MENDS and is
-  run again before it counts:** the cases and that assignment (model-run30.log), three rounds in hundredths (model-run31.log), the CI step,
+  run again before it counts:** that assignment, xA+wB,wA,xA+wB, given up at 60 million states with 0 broken (model-run30.log): past where the fifth and
+  sixth breaks showed, but a sweep that gives up is no evidence, so it is run again to its end where there is more memory; three rounds in hundredths (model-run31.log), the CI step,
   which holds every two rounds and the mutations (model-ci3.log); then the carried store, the late start and the wide runs again.
   Four breaks before it, each trace read by hand:
   (1) an accept already taken is taken again at exactly the floor after its record's drop: the exception is to stand
