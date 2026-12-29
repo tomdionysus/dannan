@@ -144,7 +144,7 @@ everything below.
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
   (520 of 520 named tests, every break round red as meant, 2026-12-28). `settings_unfit` is in the design's reasons (section 5).
   Wire 5, with the silent member and the relay mend, is merged in (52b77409, local): whole suite 3861 of 3861, build 0, docs 0 (build/fence-suite3.log). The simulator's, the founding's, the fence's and
-  `AcceptLives.*` tests are running under ASan (build/fence-asan.log). LEFT: the clang compile, `tools/ci.sh check` and `tidy` (build/branch-ci-steps.sh, on a machine that has `run-clang-tidy`); land as one
+  `AcceptLives.*` tests are running under ASan (build/fence-asan.log). Clang whole build 0 (build/fence-clang3.log). LEFT: `tools/ci.sh check` and `tidy`, running (build/fence-ci3.log); land as one
   commit after wire 5. contract 2's `cut_off` state is step 7's.
   For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
