@@ -68,6 +68,7 @@ class ClusterFoundAct : public testing::Test {
     settings.heartbeat = milliseconds(100);
     settings.dead_after = milliseconds(900);
     settings.placement_function = 3;
+    set_fence_defaults(settings);
     driver = std::make_unique<ChainDriver>(
         ChainDriver::Ports{.executor = io.get_executor(),
                            .self = id_of(1),
@@ -258,6 +259,38 @@ TEST_F(ClusterFoundAct, ItRefusesOverOldStoresAndNamesThem) {
   EXPECT_EQ(answer.value.refusal.names, "dagda /srv/heads, lir /srv/lir");
   EXPECT_NE(answer.message.find("found again"), std::string::npos) << answer.message;
   EXPECT_EQ(member->view()->version, 0u);
+}
+
+TEST_F(ClusterFoundAct, ItRefusesSettingsThatCannotCarryTheFenceAndNamesTheOne) {
+  peers = {id_of(2)};
+  const Settings fit = settings;
+  const auto refused_over = [&](std::string_view name) {
+    const Answer answer = run_whole();
+    EXPECT_EQ(answer.fault, Fault::refused) << name;
+    EXPECT_EQ(answer.value.result, FoundResult::refused) << name;
+    EXPECT_EQ(answer.value.refusal.reason, Reason::settings_unfit) << name;
+    EXPECT_EQ(answer.value.refusal.names, name);
+    EXPECT_NE(answer.message.find(name), std::string::npos) << answer.message;
+    EXPECT_EQ(member->view()->version, 0u) << name;
+    settings = fit;
+  };
+  settings.heartbeat = fit.fence / 4 + milliseconds(1);
+  refused_over("heartbeat");
+  settings.heartbeat = milliseconds(0);
+  refused_over("heartbeat");
+  settings.guard = fit.fence;
+  refused_over("fence");
+  settings.dead_after = milliseconds(11);
+  set_fence_defaults(settings);
+  refused_over("dead_after");
+  settings.dead_after = milliseconds(2);
+  set_fence_defaults(settings);
+  refused_over("dead_after");
+  EXPECT_TRUE(asked.empty()) << "refused before any peer is asked";
+  settings.dead_after = milliseconds(12);
+  set_fence_defaults(settings);
+  EXPECT_TRUE(run_whole().ok()) << "the shortest that will do";
+  EXPECT_EQ(member->view()->list.settings, settings) << "founded with what was given";
 }
 
 TEST_F(ClusterFoundAct, ItRefusesWhereAPeerIsFoundedAndNamesIt) {

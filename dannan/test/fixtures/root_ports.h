@@ -23,7 +23,7 @@ class EmptyEnvironment final : public config::Environment {
 
 // What a test's root holds: the steady clock, the system's wall clock, the POSIX disk and a
 // console sink, with an empty environment. ports() hands them out with any of them replaced by
-// the test's own (a stepped time, a recording sink, a faulting disk). It outlives everything built
+// the test's own (a stepped time, a recording sink, a faulting disk); its time is the boot time too. It outlives everything built
 // from what it hands out.
 class RootPorts {
  public:
@@ -44,13 +44,15 @@ class RootPorts {
   Ports ports() { return ports(With{}); }
   Ports ports(With with) {
     return {with.time ? *with.time : _steady,  with.wall ? *with.wall : _wall, with.environment ? *with.environment : _environment,
-            with.files ? *with.files : _files, with.log ? *with.log : *_log,   _suite};
+            with.files ? *with.files : _files, with.log ? *with.log : *_log,   _suite,
+            with.time ? *with.time : _boot};
   }
   storage::PosixFileSystem& files() { return _files; }
   const crypto::Suite& suite() const { return _suite; }
 
  private:
   const contract::SteadyTimeSource _steady;
+  const contract::BootTimeSource _boot;
   const contract::SystemWallClock _wall;
   const EmptyEnvironment _environment;
   storage::PosixFileSystem _files;

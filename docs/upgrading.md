@@ -86,6 +86,14 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   no `summary` when it is made, as `MemoryStore` does. A codec that sets no `chain` behaves as before.
 - `reach::PathStats` gains `end_circuits` (`reach::CircuitEndStats`: circuit, relay, far end, lane, carrier). A
   relayed circuit's carriers can now change during its life, from CONTROL up to DATA.
+- `dannan::Ports` gains a last member, `boot_time`: a clock that counts the time the machine was suspended. The root
+  that makes the ports adds `const contract::BootTimeSource boot;` and gives it last; there is no default, because a
+  node whose clock stands still while it is suspended could take a lease for its own that has run out. A test's root
+  gives the time source it gives as `time`. `run_node_program` makes it itself.
+- `cluster::Reason` gains a last value, `settings_unfit`: a founding whose times cannot carry the list's fence, a
+  `cluster.dead_after_ms` under 12 with the rest at their defaults. A switch over the reasons takes a case for it. The
+  list's members ask one another more often than `cluster.heartbeat_ms` where that is too long for the fence
+  (docs/guide/founding.md, "The settings a founding fixes").
 - `reach::observe_from` and `reach::simultaneous_open` take the caller's `contract::TimeSource` after the
   io_context, and a last `BoundTold`: a program that calls either directly passes its time source. Their timeouts,
   windows and pauses count on that time, and `reach::Paths::stop()` ends every one under way. A node built through

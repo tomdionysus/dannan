@@ -624,36 +624,53 @@ bool ListReader::apply(const SpaceSettingsChange& change) {
   return false;
 }
 
-bool ListReader::apply(const SettingChange& change) {
-  Settings& settings = _list.settings;
+bool ListReader::apply(const SettingChange& change) { return put_setting(_list.settings, change) && change.name == SettingName::placement_function; }
+
+bool Settings::fence_holds() const {
+  if (fence.count() == 0) return true;
+  constexpr double million = 1'000'000;
+  const double fast = million + rate_fast_ppm;
+  const double slow = million + rate_slow_ppm;
+  return fence < dead_after && slow > 0 && slow <= fast && static_cast<double>(guard.count()) * slow > static_cast<double>(fence.count()) * fast;
+}
+
+void set_fence_defaults(Settings& settings) {
+  settings.fence = settings.dead_after / 3;
+  settings.guard = settings.fence * 2;
+  settings.rate_fast_ppm = 50'000;
+  settings.rate_slow_ppm = -50'000;
+  settings.heartbeat = std::min(settings.heartbeat, std::max(std::chrono::milliseconds(1), settings.fence / 4));
+}
+
+std::string_view unfit_for_fence(const Settings& settings) {
+  if (settings.heartbeat.count() <= 0) return "heartbeat";
+  if (settings.fence.count() <= 0) return "dead_after";
+  if (!settings.fence_holds()) return "fence";
+  if (settings.heartbeat <= settings.fence / 4) return {};
+  // No heartbeat is shorter than a millisecond.
+  return settings.heartbeat.count() == 1 ? "dead_after" : "heartbeat";
+}
+
+bool put_setting(Settings& settings, const SettingChange& change) {
   switch (change.name) {
     case SettingName::dead_after:
-      set_time(settings.dead_after, change.value);
-      break;
+      return set_time(settings.dead_after, change.value);
     case SettingName::heartbeat:
-      set_time(settings.heartbeat, change.value);
-      break;
+      return set_time(settings.heartbeat, change.value);
     case SettingName::fence:
-      set_time(settings.fence, change.value);
-      break;
+      return set_time(settings.fence, change.value);
     case SettingName::guard:
-      set_time(settings.guard, change.value);
-      break;
+      return set_time(settings.guard, change.value);
     case SettingName::rate_fast_ppm:
-      set_number(settings.rate_fast_ppm, change.value);
-      break;
+      return set_number(settings.rate_fast_ppm, change.value);
     case SettingName::rate_slow_ppm:
-      set_number(settings.rate_slow_ppm, change.value);
-      break;
+      return set_number(settings.rate_slow_ppm, change.value);
     case SettingName::notice:
-      set_time(settings.notice, change.value);
-      break;
+      return set_time(settings.notice, change.value);
     case SettingName::automatic_retire:
-      if (change.value == 0 || change.value == 1) settings.automatic_retire = change.value == 1;
-      break;
+      return (change.value == 0 || change.value == 1) && set(settings.automatic_retire, change.value == 1);
     case SettingName::keep_objects_for:
-      set_time(settings.keep_objects_for, change.value);
-      break;
+      return set_time(settings.keep_objects_for, change.value);
     case SettingName::placement_function:
       return set_number(settings.placement_function, change.value);
   }

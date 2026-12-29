@@ -88,10 +88,11 @@ int main() {
   const dannan::crypto::openssl::StandardSuite crypto;
   const dannan::contract::SteadyTimeSource steady;
   const dannan::contract::SystemWallClock wall;
+  const dannan::contract::BootTimeSource boot;
   dannan::storage::PosixFileSystem files;
   const dannan::config::ProcessEnvironment environment;
   dannan::status::ConsoleSink log(wall);
-  const dannan::Ports ports{steady, wall, environment, files, log, crypto.suite()};
+  const dannan::Ports ports{steady, wall, environment, files, log, crypto.suite(), boot};
   const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
   const auto hkdf = std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384);
 

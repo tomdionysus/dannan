@@ -101,6 +101,8 @@ enum class Reason : uint8_t {
   /// Dagda's half alone: an object put that neither names the heads space it is for nor says that it
   /// is kept for the grace time only.
   no_space_named,
+  /// A founding whose settings cannot carry the fence. Names the setting.
+  settings_unfit,
 };
 
 /// The reason's name as the design writes it: "not_founded", "no_majority", and so on.
@@ -170,12 +172,14 @@ constexpr std::string_view reason_name(Reason reason) noexcept {
       return "numbers_spent";
     case Reason::no_space_named:
       return "no_space_named";
+    case Reason::settings_unfit:
+      return "settings_unfit";
   }
   return "unknown";
 }
 
 /// The last reason, for a loop over them all.
-inline constexpr Reason last_reason = Reason::no_space_named;
+inline constexpr Reason last_reason = Reason::settings_unfit;
 
 /// Exactly one of the names above; anything else is not a reason.
 constexpr std::optional<Reason> parse_reason(std::string_view name) noexcept {

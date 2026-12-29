@@ -28,6 +28,7 @@
 
 #include "dannan/cluster/founding.h"
 #include "dannan/contract/hlc.h"
+#include "dannan/export.h"
 
 namespace dannan::cluster {
 
@@ -119,6 +120,10 @@ struct Settings {
   /// The version of the placement function in force; a node that lacks it does not place.
   uint32_t placement_function = 0;
   bool operator==(const Settings&) const = default;
+  /// Whether no lease can outlast the guard: a guard counted on the fastest clock is longer than a fence
+  /// time counted on the slowest, and the fence time is shorter than `dead_after`. A fence time of
+  /// nought holds: nobody has a lease by another's word.
+  DANNAN_API bool fence_holds() const;
 };
 
 /// A hold: the named system keeps the member's seats (or any member's) from being retired or moved

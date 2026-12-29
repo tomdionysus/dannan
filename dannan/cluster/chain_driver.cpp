@@ -113,9 +113,17 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     if (ports.heard) ports.heard(node);
   }
 
+  void note_lease() DANNAN_REQUIRES(_gate) {
+    const bool leased = ports.member->leased_until().has_value();
+    if (leased == _leased) return;
+    _leased = leased;
+    if (ports.leased) ports.leased(leased);
+  }
+
   // The questions.
 
   void tick() DANNAN_REQUIRES(_gate) {
+    note_lease();
     ask_all();
     if (ports.member->stand(ports.self, ports.member->question()).voted) note_in_flight();
     turn();
@@ -129,6 +137,10 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     }
   }
 
+  // How long a heartbeat's question waits for its answer: a lost one leaves time for another before the
+  // lease runs out.
+  milliseconds patience() const DANNAN_REQUIRES(_gate) { return std::min(ports.round, std::max(heartbeat(), _view->list.settings.fence / 2)); }
+
   // One question at a time to each node; one wanted meanwhile is asked when the answer is in.
   void ask(const NodeId& node) DANNAN_REQUIRES(_gate) {
     const auto [asking, begun] = _asking.try_emplace(node, false);
@@ -137,9 +149,11 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
       return;
     }
     const ChainQuestion question = ports.member->question();
-    ports.call(node, net::message::chain_question, encode_question(question), ports.round,
-               [self = shared_from_this(), node, question](std::optional<Bytes> payload, const std::string&) {
-                 self->post([node, question, payload = std::move(payload)](Core& core) DANNAN_REQUIRES(core._gate) { core.answered(node, question, payload); });
+    const contract::TimePoint sent = ports.member->now();
+    ports.call(node, net::message::chain_question, encode_question(question), patience(),
+               [self = shared_from_this(), node, question, sent](std::optional<Bytes> payload, const std::string&) {
+                 self->post([node, question, sent, payload = std::move(payload)](Core& core)
+                                DANNAN_REQUIRES(core._gate) { core.answered(node, question, sent, payload); });
                });
   }
 
@@ -152,7 +166,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     }
   }
 
-  void answered(const NodeId& node, const ChainQuestion& question, const std::optional<Bytes>& payload) DANNAN_REQUIRES(_gate) {
+  void answered(const NodeId& node, const ChainQuestion& question, contract::TimePoint sent, const std::optional<Bytes>& payload) DANNAN_REQUIRES(_gate) {
     const auto asking = _asking.find(node);
     const bool again = asking->second;
     _asking.erase(asking);
@@ -161,13 +175,14 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     bool more = false;
     if (standing) {
       tell_heard(node);
-      const Learnt came = ports.member->heard(node, question, *standing);
+      const Learnt came = ports.member->heard(node, question, sent, *standing);
       if (came == Learnt::chains_differ) tell_differs(node);
       more = came == Learnt::learnt && standing->holds > ports.member->view()->version;
       look(!more);
       note_vote(node, *standing);
       if (standing->voted && standing->founding == _view->founding && standing->holds == _view->version) note_in_flight();
     }
+    note_lease();
     if (more || again) ask(node);
     turn();
   }
@@ -208,6 +223,7 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     std::erase_if(_reached, [this](const auto& each) DANNAN_REQUIRES(_gate) { return !listed(each.first); });
     settle();
     if (ports.moved) ports.moved(_view);
+    note_lease();
     // The first record begins the heartbeat: before it there is nobody to ask, and none is set.
     if (first && _started) return tick();
     if (spread) ask_all();
@@ -253,6 +269,15 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
     _jobs.erase(job);
   }
 
+  // The proposer's rule alone: such a record already accepted somewhere is completed like any other.
+  bool breaks_the_fence(const ListChange& change) const DANNAN_REQUIRES(_gate) {
+    const auto* setting = std::get_if<SettingChange>(&change);
+    if (setting == nullptr) return false;
+    Settings settings = _view->list.settings;
+    const bool held = settings.fence_holds();
+    return put_setting(settings, *setting) && held && !settings.fence_holds();
+  }
+
   // Begins the next attempt, where one is wanted and may begin. Called whenever either may have changed.
   void turn() DANNAN_REQUIRES(_gate) {
     if (_active || _jobs.empty()) return;
@@ -267,8 +292,11 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
         job.change = job.wanted(*_view);
         job.judged = _view->version;
       }
-      if (job.change) return false;
-      finish(job, {.how = ChangeCame::How::not_called_for, .version = _view->version, .may_yet_be = false, .silent = {}});
+      const bool breaks = job.change && breaks_the_fence(job.change->change);
+      if (job.change && !breaks) return false;
+      finish(
+          job,
+          {.how = breaks ? ChangeCame::How::breaks_the_fence : ChangeCame::How::not_called_for, .version = _view->version, .may_yet_be = false, .silent = {}});
       return true;
     });
     if (_jobs.empty() || _resting != 0) return;
@@ -439,17 +467,19 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
 
   void fetch(const std::shared_ptr<const Fetch>& fetching) DANNAN_REQUIRES(_gate) {
     const ChainQuestion question = ports.member->question(fetching->founding);
+    const contract::TimePoint sent = ports.member->now();
     ports.call(fetching->node, net::message::chain_question, encode_question(question), ports.round,
-               [self = shared_from_this(), fetching, question](std::optional<Bytes> payload, const std::string&) {
-                 self->post([fetching, question, payload = std::move(payload)](Core& core)
-                                DANNAN_REQUIRES(core._gate) { core.fetched(fetching, question, payload); },
+               [self = shared_from_this(), fetching, question, sent](std::optional<Bytes> payload, const std::string&) {
+                 self->post([fetching, question, sent, payload = std::move(payload)](Core& core)
+                                DANNAN_REQUIRES(core._gate) { core.fetched(fetching, question, sent, payload); },
                             [fetching] { fetching->end(std::nullopt); });
                });
   }
-  void fetched(const std::shared_ptr<const Fetch>& fetching, const ChainQuestion& question, const std::optional<Bytes>& payload) DANNAN_REQUIRES(_gate) {
+  void fetched(const std::shared_ptr<const Fetch>& fetching, const ChainQuestion& question, contract::TimePoint sent, const std::optional<Bytes>& payload)
+      DANNAN_REQUIRES(_gate) {
     const std::optional<ChainStanding> standing = standing_in(payload);
     if (!standing) return fetching->end(std::nullopt);
-    const Learnt came = ports.member->heard(fetching->node, question, *standing);
+    const Learnt came = ports.member->heard(fetching->node, question, sent, *standing);
     const bool more = came == Learnt::learnt && standing->holds > ports.member->view()->version;
     look(!more);
     if (more) return fetch(fetching);
@@ -496,6 +526,8 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
   contract::IoMutex _gate;
   bool _stopped DANNAN_GUARDED_BY(_gate) = false;
   bool _started DANNAN_GUARDED_BY(_gate) = false;
+  // What `leased` was last told.
+  bool _leased DANNAN_GUARDED_BY(_gate) = false;
   View _view DANNAN_GUARDED_BY(_gate);
   std::vector<Job> _jobs DANNAN_GUARDED_BY(_gate);
   std::optional<Active> _active DANNAN_GUARDED_BY(_gate);

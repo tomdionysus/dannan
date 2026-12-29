@@ -40,7 +40,8 @@ class DANNAN_API FoundAct {
     std::function<contract::HlcStamp()> stamp;
     /// This node as the first list shows it: its id, its incarnation, and what it runs.
     std::function<FoundedChange::First()> self;
-    /// The settings the founding begins with.
+    /// The settings the founding begins with. Where they cannot carry the fence the act refuses with
+    /// `settings_unfit` and changes none of them.
     std::function<Settings()> settings;
     /// Whether this node has asked to join a founding.
     std::function<bool()> joining;

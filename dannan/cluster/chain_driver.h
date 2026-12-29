@@ -44,6 +44,8 @@ struct DANNAN_API ChangeCame {
     may_not_propose,
     /// The change wanted would not read back from its record (encode_change): nothing was made.
     not_a_change,
+    /// With this setting a lease could outlast the guard (Settings::fence_holds): nothing was made.
+    breaks_the_fence,
     /// The driver was stopped.
     stopped,
   };
@@ -82,6 +84,9 @@ class DANNAN_API ChainDriver {
     std::function<void(const NodeId&)> differs;
     /// Told on the strand of a node that itself asked or answered.
     std::function<void(const NodeId&)> heard{};
+    /// Told on the strand when this node gains the fence's lease and when it is seen to have lost it, at
+    /// the next heartbeat at the latest. Whoever keeps a vote asks ChainMember::leased_until() instead.
+    std::function<void(bool)> leased{};
     /// How long one call may take.
     std::chrono::milliseconds round{1000};
   };
@@ -97,7 +102,7 @@ class DANNAN_API ChainDriver {
   void start();
   /// Ends every change in hand as `stopped`, and answers and asks nothing more. It waits for what runs
   /// on the strand; the member is not used after it returns. Not to be called on the strand: not
-  /// from `moved`, `differs`, `heard`, a Wanted or an answer to serve().
+  /// from `moved`, `differs`, `heard`, `leased`, a Wanted or an answer to serve().
   void stop();
 
   /// Answers `chain_step` or `chain_question` from `from`: the answer's payload, or none for a

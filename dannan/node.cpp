@@ -726,6 +726,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _suite(ports.crypto),
       _files(ports.files),
       _steady(&ports.time),
+      _boot_time(&ports.boot_time),
       _wall(&ports.wall),
       _environment(ports.environment),
       _log(std::shared_ptr<void>(), &ports.log),
@@ -1313,7 +1314,7 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   _chain_log->open(fresh).or_throw();
   // Its own list says which incarnation it has since; a node that holds none begins at 1.
   constexpr uint64_t incarnation = 1;
-  _chain_member = std::make_unique<cluster::ChainMember>(*_chain_log, *_steady, _identity.id, incarnation, _identity.durability_epoch, true);
+  _chain_member = std::make_unique<cluster::ChainMember>(*_chain_log, *_boot_time, _identity.id, incarnation, _identity.durability_epoch, true);
 
   const contract::Schedule schedule = [this](std::chrono::milliseconds wait, std::function<void()> task) { return after(wait, std::move(task)); };
   cluster::ChainDriver::Ports driver;
@@ -1339,6 +1340,12 @@ void Node::open_chain(const agree::Agreement::Call& call) {
   };
   driver.heard = [this](const identity::NodeId& node) { _silence->heard(node); };
   driver.moved = [this](const std::shared_ptr<const cluster::ChainView>&) { _joiner->moved(); };
+  driver.leased = [log = status::ScopedLogger(_log, "list")](bool leased) {
+    if (leased)
+      log.info("this node has its lease on the cluster's list");
+    else
+      log.warn("this node has no lease on the cluster's list: it may decide nothing until enough of the list's members answer it");
+  };
   driver.round = _config.agreement_tuning.first_round;
   _chain_driver = std::make_unique<cluster::ChainDriver>(std::move(driver));
 
@@ -1360,6 +1367,12 @@ void Node::open_chain(const agree::Agreement::Call& call) {
     // Long enough for a host to place its hold first.
     settings.notice = _config.dead_after;
     settings.automatic_retire = true;
+    cluster::set_fence_defaults(settings);
+    if (settings.heartbeat < _config.heartbeat) {
+      status::ScopedLogger(_log, "list")
+          .info("a founding here has the list's members ask one another every " + std::to_string(settings.heartbeat.count()) +
+                " ms, a quarter of its fence time, where cluster.heartbeat_ms is " + std::to_string(_config.heartbeat.count()));
+    }
     return settings;
   };
   act.joining = [this] { return _joiner->asked().has_value(); };

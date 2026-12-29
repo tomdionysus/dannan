@@ -20,6 +20,7 @@
 #include "dannan/cluster/chain_log.h"
 #include "dannan/cluster/chain_wire.h"
 #include "dannan/cluster/change.h"
+#include "dannan/cluster/fence.h"
 #include "dannan/cluster/step.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
@@ -82,7 +83,8 @@ enum class MayBegin : uint8_t {
 /// Thread-safe. Every call but `view` waits for the disk, or for one that does.
 class DANNAN_API ChainMember {
  public:
-  /// `log` is open, and is used by nothing else from here on; it and `time` outlive this. `epoch` is
+  /// `log` is open, and is used by nothing else from here on; it and `time` outlive this. `time` counts
+  /// the time the machine was suspended (contract::BootTimeSource): the lease is told by it. `epoch` is
   /// drawn at random at every start of the process. `may_vote`: false where this node stands as
   /// restored: it may have forgotten a vote. `incarnation` is this node's own, unless the chain shows a
   /// higher one of it.
@@ -90,6 +92,12 @@ class DANNAN_API ChainMember {
 
   /// The chain and the list, at the version held. Never waits for the disk.
   std::shared_ptr<const ChainView> view() const;
+
+  /// This member's clock now: what a question's sending time is read from, just before it is sent.
+  contract::TimePoint now() const { return _time.now(); }
+  /// Until when this node holds the fence's lease with nothing more heard, on that clock; none where it
+  /// does not hold it now (the design's 4.6). Never waits for the disk.
+  std::optional<contract::TimePoint> leased_until() const;
 
   /// The hash of the record held at `version`; none where it is not held.
   std::optional<RecordHash> hash_at(uint64_t version) const;
@@ -111,9 +119,9 @@ class DANNAN_API ChainMember {
   /// The answer to `from`'s question. It gives the records of the founding asked about to any node
   /// that asks, a retired one too, which so learns that it is retired.
   ChainStanding stand(const NodeId& from, const ChainQuestion& question) const;
-  /// Takes `from`'s answer to `asked`: learns its records and notes its acknowledgement. Nothing is
-  /// learnt from an answer of another founding than the one asked about.
-  Learnt heard(const NodeId& from, const ChainQuestion& asked, const ChainStanding& standing);
+  /// Takes `from`'s answer to `asked`, sent when now() was `sent`: learns its records and notes its
+  /// acknowledgement. Nothing is learnt from an answer of another founding than the one asked about.
+  Learnt heard(const NodeId& from, const ChainQuestion& asked, contract::TimePoint sent, const ChainStanding& standing);
 
   /// Whether a step of this node's own may begin now.
   MayBegin may_begin() const;
@@ -134,7 +142,9 @@ class DANNAN_API ChainMember {
   MayBegin can_count() const DANNAN_REQUIRES(_mutex);
   MayBegin paced() const DANNAN_REQUIRES(_mutex);
   StepAttempt attempt(std::optional<Bytes> own) DANNAN_REQUIRES(_mutex);
-  void show() DANNAN_REQUIRES(_mutex);
+  // Whether this node has voted out of the newest version.
+  bool voted() const DANNAN_REQUIRES(_mutex);
+  void show(contract::TimePoint now) DANNAN_REQUIRES(_mutex);
 
   const contract::TimeSource& _time;
   const NodeId _self;
@@ -154,6 +164,7 @@ class DANNAN_API ChainMember {
 
   mutable contract::Mutex _view_mutex;
   std::shared_ptr<const ChainView> _view DANNAN_GUARDED_BY(_view_mutex);
+  Fence _fence DANNAN_GUARDED_BY(_view_mutex);
 };
 
 }  // namespace dannan::cluster

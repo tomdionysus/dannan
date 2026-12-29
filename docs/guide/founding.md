@@ -92,6 +92,25 @@ name, on a node that holds stores of an earlier version, on one that is joining 
 reach is founded already. A kind of node that keeps nothing on disk sets `NodeConfig::found_at_each_start` and
 founds as it starts; that is refused where a peer is configured (`NodeConfig::bootstrap`).
 
+**The settings a founding fixes.** The founding node's own configuration (`docs/config.md`) gives the list its
+times, and they are the whole cluster's from then on: changing `cluster.dead_after_ms` or `cluster.heartbeat_ms` on a
+node later does not change the list.
+
+| The list's setting | Taken from | By default |
+|---|---|---|
+| dead_after | `cluster.dead_after_ms` | 30 s |
+| fence time, how long a member's lease on the list lasts unrenewed | a third of dead_after | 10 s |
+| guard time, how long others wait before they go on without a member | twice the fence time | 20 s |
+| heartbeat, how often the members ask one another | `cluster.heartbeat_ms`, or a quarter of the fence time where that is shorter | 2.5 s |
+
+The list's heartbeat is therefore often **shorter than the one configured**: with both settings at their defaults it
+is 2.5 s, not 5 s. One lost answer then does not cost a member its lease. Nothing else in the node beats faster for it,
+and the founding node logs the figure it uses.
+
+A founding whose times cannot carry the fence is refused as `settings_unfit`, before any peer is asked. The answer
+names the setting and gives the figures, and nothing is founded or changed. With the figures above that is a
+`cluster.dead_after_ms` under 12.
+
 **Joining.** Every other node joins by itself. It asks its peers which founding they hold, writes the one it will
 ask on its disk, and asks a member of it. Where its peers hold two foundings it asks neither, and names both in a
 warning, until an operator says which, by the address of any member of it that the node can reach:

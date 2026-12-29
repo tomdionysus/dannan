@@ -359,6 +359,52 @@ TEST(ClusterChange, AFormerMemberIsMissingUntilItJoinsOrIsGone) {
   EXPECT_TRUE(told.list().holds[1].ended_for.empty()) << "a hold for that member alone is its host's to end";
 }
 
+TEST(ClusterChange, AFenceHoldsWhenTheGuardOutlastsItOnTheWorstClocksAndItIsShorterThanDeadAfter) {
+  using std::chrono::milliseconds;
+  Settings settings;
+  EXPECT_TRUE(settings.fence_holds()) << "no fence time: no lease";
+  settings.dead_after = milliseconds(3000);
+  settings.fence = milliseconds(950);
+  settings.guard = milliseconds(1051);
+  settings.rate_fast_ppm = 50'000;
+  settings.rate_slow_ppm = -50'000;
+  EXPECT_TRUE(settings.fence_holds());
+  settings.guard = milliseconds(1050);
+  EXPECT_FALSE(settings.fence_holds()) << "as long as it, and no longer";
+  settings.guard = milliseconds(9000);
+  settings.dead_after = milliseconds(950);
+  EXPECT_FALSE(settings.fence_holds());
+  settings.dead_after = milliseconds(951);
+  EXPECT_TRUE(settings.fence_holds());
+  settings.rate_slow_ppm = 50'001;
+  EXPECT_FALSE(settings.fence_holds()) << "the slowest clock is faster than the fastest";
+  settings.rate_slow_ppm = -1'000'000;
+  EXPECT_FALSE(settings.fence_holds()) << "a clock that stands still";
+  settings.rate_fast_ppm = -2'000'000;
+  settings.rate_slow_ppm = -2'000'000;
+  EXPECT_FALSE(settings.fence_holds()) << "clocks that run backwards";
+}
+
+TEST(ClusterChange, TheFencesDefaultsHoldAndLeaveTimeForAQuestionLost) {
+  using std::chrono::milliseconds;
+  Settings settings;
+  settings.dead_after = milliseconds(30'000);
+  settings.heartbeat = milliseconds(5000);
+  set_fence_defaults(settings);
+  EXPECT_EQ(settings.fence, milliseconds(10'000));
+  EXPECT_EQ(settings.guard, milliseconds(20'000));
+  EXPECT_EQ(settings.heartbeat, milliseconds(2500));
+  EXPECT_EQ(settings.rate_fast_ppm, 50'000);
+  EXPECT_EQ(settings.rate_slow_ppm, -50'000);
+  EXPECT_TRUE(settings.fence_holds());
+  settings.heartbeat = milliseconds(100);
+  set_fence_defaults(settings);
+  EXPECT_EQ(settings.heartbeat, milliseconds(100)) << "a shorter one is kept";
+  settings.dead_after = milliseconds(6);
+  set_fence_defaults(settings);
+  EXPECT_EQ(settings.heartbeat, milliseconds(1)) << "never nought";
+}
+
 TEST(ClusterChange, EachSettingChangesItsOwnFieldAndOnlyOneMovesPlacement) {
   Settings want = some_settings();
   Told told(founding_of({1}));
