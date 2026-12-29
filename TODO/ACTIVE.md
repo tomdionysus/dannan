@@ -39,25 +39,25 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  The registers' genesis set has landed. The quiet-command test mend, the empty-set mend and the simulator's served-spaces record have landed. Next, in order: the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  The registers' genesis set has landed. The quiet-command test mend, the empty-set mend, the simulator's served-spaces record and the relay tests' mend have landed. Next, in order: the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 751c9b07** (the simulator's served-spaces record, COMPLETED.md); its hosted run is followed to its end. The run before it, 52416549459 (5cf124ab), was green in all 16 jobs.
+- **develop's code head is 0b9be8e1** (the relay tests' mend, COMPLETED.md). Its hosted run is 52446784590, and nothing lands until it ends green. The run before it, 52431628439 (751c9b07), was red on the
+  test that mend puts right, 15 of 16 jobs green.
   (Nightcap knows its finding is mended by 5bac3f8a and that its pin waits for wire 5.)
 - **PLANNED, after the ledger piece (asked by Dagda; decided 2026-12-29, see Decisions): a request's arrival time given to its handler.**
   The gap, by reading: `RequestScheduler::run()` gives the handler no time, and `Job::queued` is late, since `Session::admit()` holds a fragment already read while the ledger is full. Proposed: the
   time the first fragment's header is read, on the `Frame`, read from the `Answer`; no wire change. It does not cover the sender's queue, the way, or the socket's buffer while the reader is paused.
   Dagda agrees to the shape, the order and the limits (2026-12-28): the stamp makes late work rarer and is NOT a safety; its header comment must say so. Dagda's own checks at the write are the safety.
-- **LEFT by the founding mend:** nothing; both pieces have landed (COMPLETED.md). The workaround for older hosts (restart each node once after the founding) is on the relay list below.
-- **The red on develop is mended (0b9be8e1, COMPLETED.md); its hosted run must end green before the next landing.**
-- **IN HAND: the silent second member (feature/accept-lives, build/wt-lives, LOCAL, final commit e036e871, off develop's code head).** An accept lives to its change's deadline; the round only
+- **IN HAND: the silent second member (feature/accept-lives, build/wt-lives, LOCAL, final commit f8224abc).** An accept lives to its change's deadline; the round only
   decides when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md).
   GATES on e036e871: whole suite 3823 of 3823, build 0, docs 0 (build/lives-suite2.log); clang 0, check 0, tidy 0; ASan of the simulator's, the founding's and `AcceptLives.*`
   tests 192 of 192, no report. With the relay mend merged in (f8224abc):
-  whole suite 3824 of 3824, build 0, docs 0 (build/lives-suite3.log). EVERY GATE IS GREEN. NEXT, once the hosted run above is green: one squash onto develop, COMPLETED.md, its hosted run followed, the report.
+  whole suite 3824 of 3824, build 0, docs 0 (build/lives-suite3.log). Clang 0 on f8224abc;
+  check and tidy are running again on it (build/lives-ci3.log). NEXT, once they and the hosted run above are green (message and record drafted: build/msg-lives.txt, build/rec-lives.md): one squash onto develop, COMPLETED.md, its hosted run followed, the report.
   PROOF: every break round red as meant (build/lives-rounds.log, lives-late-red4.log), 11 only together with 10, the case being guarded twice; with the old rule back (an accept lives only its round)
   8 of 129 go red (build/lives-node-red.log).
   FOR THE REPORT to the coordinating session (none told yet but the two reds' causes):
@@ -77,7 +77,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
      save two accepted by the coordinating session or by count.
 - **Wire version 5 (build/wt-wire5, feature/wire-5), lands NEXT after it, before the fence** (Decisions, 2026-12-28). SEEN RED on the old code: 7 of 35, each on the version. The silent member's branch is
   merged in, 8286c1cf, local; the changelog and the upgrade guide now say that a names page differs from version 4's too. On it: whole suite 3823 of 3823, build 0, docs 0
-  (build/wire5-suite2.log), clang 0, check 0, tidy 0: every gate green on 8286c1cf. LEFT: one squash after the silent member's; its run followed; counts to the coordinating session, with the id that Dagda and Nightcap may pin; the record.
+  (build/wire5-suite2.log), clang 0, check 0, tidy 0: every gate green on 8286c1cf.
+  With the relay mend merged in as well (988bd6c0): whole suite 3824 of 3824, build 0, docs 0 (build/wire5-suite3.log), clang 0; check and tidy running (build/wire5-ci3.log). LEFT: one squash after the silent member's; its run followed; counts to the coordinating session, with the id that Dagda and Nightcap may pin; the record.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's
   requests one at a time (`Space::queue`, agreement.cpp), so one space never gives its store two keeps at once; a first read or change of a name costs two round trips and two keeps on each
   replica, one of each again on the fast path. Nightcap was told that several spaces are sound and the only way today to get keeps side by side, and was asked for its figures
@@ -165,9 +166,10 @@ everything below.
   carried holds and the kind and rule of each old space (step 9), all before any release; `systems` is empty until step 4.
   Any test that founds a set of two or four with random ids chooses their order (`choose_first` in node_test.cpp).
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
-  (520 of 520 named tests, every break round red as meant, 2026-12-28). Develop as of the empty-set mend is
-  merged in (local): whole suite 3835 of 3835, build 0, docs 0 (build/fence-suite.log); `settings_unfit` is in the design's reasons (section 5). LEFT: wire 5 merged in; the whole suite with the docs
-  target, the clang compile, `tools/ci.sh check` and `tidy` (build/branch-ci-steps.sh, on a machine that has `run-clang-tidy`); land as one commit. contract 2's `cut_off` state is step 7's.
+  (520 of 520 named tests, every break round red as meant, 2026-12-28). `settings_unfit` is in the design's reasons (section 5).
+  Wire 5, with the silent member and the relay mend, is merged in (52b77409, local): whole suite 3861 of 3861, build 0, docs 0 (build/fence-suite3.log). The simulator's, the founding's, the fence's and
+  `AcceptLives.*` tests are running under ASan (build/fence-asan.log). LEFT: the clang compile, `tools/ci.sh check` and `tidy` (build/branch-ci-steps.sh, on a machine that has `run-clang-tidy`); land as one
+  commit after wire 5. contract 2's `cut_off` state is step 7's.
   For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
   peers. Cut off, its recovery fails and says why; healed, it commits from the other two. A red there is ours to mend.
@@ -1765,6 +1767,9 @@ once they are on apt.
 
 ## Decisions
 
+- **A test waits for a CONTROL path, and never reads it once after a call (2026-12-29, accepted by the coordinating session).** Two nodes that each open a CONTROL path at once keep the lower id's, and the
+  higher id's end has none until it has admitted that one. The product promises that a call waits through the gap, which `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` proves; a test
+  of which path is used waits for that path within its usual bound. The same path is still demanded.
 - **2026-12-29, a request's arrival time is given to its handler in 0.16.0 (the coordinating session's).** Taken when the first fragment's header is read, from the injected clock, carried on the `Frame`; built
   after the ledger piece. Red first: the wait in the queue, the ledger's pause, a message in fragments. The API text says that the stamp narrows an overrun and does not close it: a write that must not run
   over needs its own check, a generation or a ballot. Reason: a handler counting from its own start does not see the time its request waited here.
