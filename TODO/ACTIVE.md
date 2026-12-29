@@ -69,27 +69,24 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-29 23:20Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
-("continue development autonomously please. Ask me interactively if there is something you need my direction on."); his four
-rulings (recorded 22:38Z) are in DECISIONS.md.
+**State, 2026-12-29 23:07Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
+("continue development autonomously please. Ask me interactively if there is something you need my direction on."); his
+rulings (four recorded 22:38Z, B4 and B6 at 23:04Z) are in DECISIONS.md.
 
 - **In progress:** fix 3's whole suite on corvus-jupiter (2 cores claimed as `fix3-suite` to 00:47Z, log `build/fix3-suite.log`,
-  run by `build/named-on.sh` from `build/wt-fix3`; still compiling at 23:20Z, a fresh build at -j2); release the claim when it
-  ends.
-- **Fix 4** on `feature/audit-mends` (`build/wt-mends`, not pushed), readings in `build/rationalise/NOTES.md`:
+  run by `build/named-on.sh` from `build/wt-fix3`, a fresh build at -j2); release the claim when it ends.
+- **Fix 4** on `feature/audit-mends` (`build/wt-mends`, not pushed), readings in `build/rationalise/NOTES.md`; all read:
   - B8 mended, c6ea2b98: `breaks_the_fence` (dannan/cluster/chain_driver.cpp 273) refuses a setting that takes the fence time to
     nought; test `ClusterChainDriver.ASettingThatWouldTakeTheFenceAwayIsRefused`. Proof owed: red with the mend undone, green.
   - `Answer::hold()` contract, 6c335a69: scheduler.h says shed callbacks run on the caller's thread; test
     `Scheduler.AHoldRunsOtherHoldersShedCallbacksOnTheHandlersThread` (shows what the code does; it cannot be red first).
-  - B9 verified: agreement.cpp's two ledger calls (1135, 1338) hold no lock. B12 read, no mend (reasons in NOTES.md).
-  - B6: a design limit (random keys: an unreadable record's name cannot be reserved), to the maintainer.
-  - B4 FINDING: `tools/dannan_node.cpp` (357 vs 361-363) and `tools/dannan_bench.cpp` destroy a node before its io stops,
-    against node.h 405-408; `run_node_program` unwinds a started node without `stop()` on an exception. No deterministic red
-    test for a tool's root: ask before mending.
-  - B3 goes with small task 5a. Still to read: B5, B7, B10, B11, B13.
-  - Then one batched build on a Pi: the B8 proof, the new test, the suites, clang.
-- **Hosted run** for 182c4ec8 (52629301390) is followed (`build/ci-182c4ec8.log`); later develop pushes are TODO-only and start
-  none.
+  - B5: the CHANGELOG line for agreement's rounds in any class on the control lane, e7d6f49f.
+  - B4, ruled "mend, say why": in progress, uncommitted. `tools/dannan_node.cpp` and `tools/dannan_bench.cpp` get a guard after
+    each node that stops it and then ends the io; `run_node_program` stops a started node on unwind. No red test is possible.
+  - B6, ruled "key by name": an administrator record's key derives from its sign-in name. Test first, after B4.
+  - B9 verified, B12 and B13 no mend (reasons in NOTES.md); B3 goes with small task 5a; B7, B10, B11 to the full code review.
+  - Then one batched build on a Pi: the B8 proof, the new tests, the suites, clang.
+- **Hosted run** for 182c4ec8 (52629301390): the watches stopped on GitHub's API rate limit at 23:06Z; its result is still to read.
 - **The CLAUDE.md draft** is in `build/claude-md-draft.md` for the maintainer.
 - **develop** is level with GitHub (worktree `build/wt-develop`); the last code head is still f1d902ae. main is 80c2d952
   (0.15.0). Wire version 5 is on develop. The main checkout is detached at 76bc79e9 for the index.
@@ -98,7 +95,7 @@ rulings (recorded 22:38Z) are in DECISIONS.md.
 **Next, in order** (the order to 0.16.0 is the next section):
 1. Fix 3: read the suite's counts, release the claim; if green, commit cleanly, push `feature/wait-cancel-cause`, send red, green
    and TSan with the two open points to the coordinating session, clang check on a Pi, land on develop.
-2. Fix 4: read the rest, ask the maintainer B4 and B6 in one round, the batched proof, clang check, land.
+2. Fix 4: finish B4, then B6 test first, the batched proof, clang check, land.
 3. Then the order to 0.16.0 from fix 6.
 
 **Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):
@@ -111,7 +108,9 @@ rulings (recorded 22:38Z) are in DECISIONS.md.
   on it. Nothing is done on the split except on the maintainer's word.
 - **A stale node named alone,** before step 9 (DECISIONS.md, the entry of 2026-12-29 that ends "OWED by Dannan").
 - **Whether clang becomes a gate compiler** as well as a check before landing (DECISIONS.md has both readings).
-- **Two closed pull requests still reach old commits on GitHub** after the history rewrite: his to settle.**Who waits on what:**
+- **Two closed pull requests still reach old commits on GitHub** after the history rewrite: his to settle.
+
+**Who waits on what:**
 - **On the 0.16.0 tag:** Ilmarinen 0.2.0 (the maintainer's first concern), Dagda 0.9.0, Mimir 0.3.0 through Dagda, Anghammarad's
   store, Aonbharr 0.2.0. Manannan 0.6.0 ships on 0.15.0. Dagda and Nightcap may pin develop at 761c66b4 or later.
 - **On the maintainer:** the word to start; the questions above; the yes for a tag, a live install or a force push.

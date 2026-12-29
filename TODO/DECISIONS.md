@@ -42,7 +42,7 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
-- **Two rulings of the maintainer on fix 4, 2026-12-29 23:25Z** (one interactive round):
+- **Two rulings of the maintainer on fix 4, 2026-12-29 23:04Z** (one interactive round):
   - **Audit B4: mend the roots without a red test, saying why.** `tools/dannan_node.cpp` and `tools/dannan_bench.cpp` end the
     io threads before a node goes out of scope, and `run_node_program` stops a started node in its unwind, as node.h's lifecycle
     contract asks. Reason: a tool's `main()` has no deterministic red test; only a sanitizer would show the fault.
