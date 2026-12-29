@@ -39,7 +39,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 - **The forge is decommissioned (2026-12-27, the maintainer's order, relayed). GitHub only, fast-forward, no deletions. The hold is LIFTED (2026-12-28).**
   "Finish their releases" (the maintainer's answer, relayed): 0.16.0 keeps steps 1 to 9 except a step that exists only for the forge; none does (all
   nine confirmed). The gate's upgrade item is replaced (Decisions, 2026-12-28). Steps 1 and 2 have landed.
-  The registers' genesis set has landed. Next, in order: the quiet-command test mend, the silent second member (the finding below), the empty-set mend, wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
+  The registers' genesis set has landed. The quiet-command test mend has landed. Next, in order: the empty-set mend, the simulator's served-spaces record, the silent second member (the finding below), wire version 5 (Decisions, 2026-12-28), the fence's landing (Step 3 below), the memory ledger's piece, the model of 4.7, steps 4 to 9, the gate. "Both remotes" and "the forge waits" below are history.
   Saved first: every one of the forge's branches and tags is on GitHub at the same commit, the nine `-local-20261226` among them;
   two verified bundles (the nine; everything) in build/forge-dannan-20261227. The forge remote's push address is disabled in this repository.
 
@@ -58,12 +58,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   unanswered, by name, before `look()`; red test first. COMMITTED on
   feature/empty-set-step (8a661947, develop merged as a44774db; build/wt-empty, LOCAL), with its CHANGELOG line: the answer is posted, and an earlier silence is still told as unknown.
   `Registers.FinishingATransactionWhereNoNodeServesItsRecordSaysSo`, which also covers a met part given with an empty set, is red with either half of the mend taken out; `Registers*:Agree*:Transact*`
-  243 of 243 (build/empty-step.log); clang 0. RUNNING: whole suite and docs, with the quiet-command change merged in (ae45344f, build/empty-suite.log). Then check and tidy, its landing. Read and clean: the sweep, `transact()`, `txn_begin()`, `Admission`, `Registers`, the wire's decoder. Refused on the caller's own thread, by contract,
+  243 of 243 (build/empty-step.log); clang 0. Whole suite 3798 of 3798, docs 0 (build/empty-suite.log). RUNNING: check and tidy (build/empty-ci.log); at 0 it lands. Read and clean: the sweep, `transact()`, `txn_begin()`, `Admission`, `Registers`, the wire's decoder. Refused on the caller's own thread, by contract,
   where the caller itself gives an empty set: `change()`, `read()`, `transfer()`, `forget()` and their kind. The rest is read and clean too: `RosterKeeper::place()` (its roster came from a served slot), a founding record (an empty set is refused), `seed()`
   (the caller's own thread), a recovery between unfounded nodes (caught up with nothing read, harmless: none has promised), and the two other callers of `finish_on()`, which this one mend covers. (2) `SimNodes` writes the served-spaces record as a new node's first start does, for every
   simulation: WRITTEN on feature/sim-served-record (build/wt-dial, off develop, LOCAL). 164 passed, 5 red (build/served-record.log), each read, none a product fault: two want a node of an earlier
   version (they now ask for one, `drawn_by_an_earlier_build`); two begin a change before the space's gate has opened, are refused and tried again, so count more than one attempt (they now wait for
-  the gate); one read node 0's advert at node 1 before it had come (it now waits for it). To run green, then clang, check and tidy, land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
+  the gate); one read node 0's advert at node 1 before it had come (it now waits for it). Now 169 of 169. RUNNING: ASan (build/served-asan.log). Then clang, check and tidy, whole suite, land. The workaround for older hosts (restart each node once after the founding) is on the relay list below.
 - **The silent second member (feature/accept-lives, build/wt-lives, LOCAL, 5b1c1c78):** the mend, its docs and tests are written. An accept lives to its change's deadline; the round only decides
   when others are tried. A host that makes its own `Agreement` returns a `contract::Cancel` from its call function (docs/upgrading.md). STATE at 22:45Z: `AcceptLives.*:Registers*:Agree*:Transfer*:DecidingHalf*`
   242 of 242, build 0 (build/whole-green2.log); the wider round's one red is explained below. Do not edit the worktree while a round syncs from it.
@@ -79,15 +79,13 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   THE OPEN RED IS EXPLAINED, the test's fault: `Simulation.EveryCommandSeesTheMergeWritesAcknowledgedBeforeIt`, seed 17, "node 1's replica differs from node 0's". A command that failed had left its own
   element on node 1 alone; the one quiet command read from a majority without node 1, so it could not know of it, and a merging store keeps it. Of 3000 seeds 38 differ on this branch, every one by a
   command's own element on one node (two in one seed), never a merge write acknowledged. MEND: a quiet command from each node in turn, the expectation unchanged: 0 of 3000, `Simulation.*` 41 of 41,
-  the broken reducer still refused (build/trace-mended.log). It is feature/quiet-from-each (736fe191, build/wt-trace, off develop, LOCAL), an own commit on develop.
-  DEVELOP has it too: 48 of the same 3000 seeds, every odd element a failed command's own and on one or two of the five nodes, never a majority; none is in the 40 seeds the suite runs. So the
-  fault is older than this branch, which only moved the schedule. Told to the coordinating session. The test mend's gates: whole suite 3797 of 3797, build 0, docs 0, clang 0; check and tidy
-  running (build/quiet-ci.log). When both are 0: land it, merge develop in here, and run the wider round again.
+  the broken reducer still refused (build/trace-mended.log).
+  DEVELOP had it too (48 of the same 3000 seeds), so it is older than this branch; the mend has LANDED as 77fcc7ba (COMPLETED.md). To do here: merge develop in, run the wider round again.
   RUNNING: break rounds 1 to 15 and 17 to 20 (build/lives-rounds.log, claim lives-rounds), red as meant, 1 to 19, save two. Round 11 is
   guarded twice and goes red with 10 (round 12 is both). Round 13 stayed green: the check that a leaving accept is still listed matters only where two accepts that name nothing leave one slot at
   once; `Leaving` is to count name by name on both sides, so the check is not needed and goes (Decisions). Round 20 (the known-lacking guard in `sent_whole`) stayed green too, and
-  its case can happen: the node promises the read, lacking the value, while the read waits for another promise, and only then its "send it whole" to the left accept arrives. Its test is being
-  written; both changes, then rounds 13 (gone) and 20 again.
+  its case can happen: the node promises the read, lacking the value, while the read waits for another promise, and only then its "send it whole" to the left accept arrives. Its test
+  first stayed green with the guard broken (of three, the read waited for no other promise); it now uses five, and runs both ways (build/lives-late-green2.log, -red2.log).
   LEFT: develop merged in; the changed tests red on the unmended code (a built tree is kept for it); the Sim filter under ASan; clang, check and tidy, whole suite and docs; one squash; one report
   (counts, causes, prepares and fetches keep the round, the points above) to the coordinating session.
 - **OPEN, not planned: a queue per slot (Nightcap's load run on `Registers`, 2026-12-28; answered from the code, nothing measured here).** A replica takes a served space's

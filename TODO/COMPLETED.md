@@ -4,6 +4,13 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The merge class's convergence is judged after a quiet command from each node (2026-12-29)
+
+77fcc7ba, one commit of feature/quiet-from-each. A test's fault, older than the branch that showed it. In a merging store a command that FAILED may leave its own element on a minority of nodes;
+one quiet command from another node need not learn of it, and the store rightly keeps it. No acknowledged write was concerned. Of 3000 seeds 48 differed on develop and 38 on the silent member's
+branch, every one so; none of develop's is among the 40 the suite runs. The simulation now runs a quiet command from each node before it compares them, the expectation unchanged: 0 of 3000
+(on the branch's code), and the broken reducer still refused. Gates: whole suite 3797 of 3797, build 0, docs 0; clang 0, check 0, tidy 0.
+
 ## The simulator tells no dial after its node has stopped (2026-12-28)
 
 676a8bd2, one commit of feature/sim-dial-end. Hosted run 52370727055 (5bac3f8a) was red in tsan (x86-64) and both asan jobs, all at one freed read in
