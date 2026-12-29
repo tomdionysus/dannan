@@ -56,8 +56,10 @@ throughout a run while work goes on, not a fault injected now and then.
    share, and what a departed member carried is placed elsewhere by the rest. No placement depends
    on a particular node.
 9. **No node special.** Any member may go and the cluster carries on while quorum stands; nothing
-   depends on which node founded it or came first. Open question to the maintainer: the even-set
-   rule lets the roster's first member break a tie in a pair and in four.
+   depends on which node founded it or came first. Where an even set needs a tie broken (a pair,
+   four), the node that breaks it is picked by a hash of the agreed roster, so it changes with every
+   roster and no node holds the role for good (the maintainer, 2026-12-29). Until that lands, the
+   first member breaks ties, and this is a GAP.
 10. **Durability.** The agreed roster, a node's identity and its custody survive the crash or
     restart of a minority (law 4).
 11. **Maintenance.** Maintenance and repair progress under sustained foreground load, their share
@@ -90,6 +92,7 @@ A gap is a rule, or part of one, that no case proves. Each fails the gate until 
   finds only identity, roster and clock ceiling. Single files are checked; strays are not.
 - **GAP, rule 3 (one roster), under a split.** No case writes different values to one slot from both
   sides of a split, and checks through the heal that exactly one value was decided. Membership's
-  reading gives both sides of some splits a majority, a limit recorded on 2026-12-08 and before the
-  maintainer for a ruling.
+  reading gives both sides of some splits a majority. The maintainer ruled on 2026-12-29 that this is
+  to be fixed, not kept as a limit: a majority is counted only against the last roster agreed across
+  the whole cluster.
 

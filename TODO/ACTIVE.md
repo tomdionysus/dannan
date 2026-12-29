@@ -1867,6 +1867,20 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-29, the maintainer: three rulings on the rules gate's gaps.**
+  - **The split majority is fixed, not kept as a limit.** A majority is counted only against the last roster agreed across the whole
+    cluster. A minority side always reads minority, and votes taken back or a silence timeout never shrink what a majority means until
+    a new roster is agreed. The split tests are shown red first. This supersedes the limit recorded on 2026-12-08.
+  - **Rule 9's tie-break is by a hash of the agreed roster**, not the first member, so the node that breaks ties changes with every
+    roster and none holds the role for good.
+  - **Rule 14: the hosted-contract version check is built for 0.16.0.** A hosted system declares the contract version it was built
+    against when it registers, and a mismatch is refused with evidence naming both versions. Its absence in the code is confirmed
+    first, and it is built test first.
+  - Reason, for all three: the rules are the literal point of the system. A false roster view, a node with a lasting special role, or
+    an unchecked contract each break one.
+  - On rule 15 the maintainer ruled that **Dannan may transmit but not store**. The three large-data items are under discussion with
+    him and stay held until he rules.
+
 - **2026-12-29, the maintainer: Dannan's purpose restated.** The Tir stack is soft-cluster distributed computing: a cluster made in
   software from any mix of machines, no master, no permanent role, nodes coming and going for a while or for good as normal operation.
   Dannan is its core layer: it forms the cluster and keeps it formed, and all that entails. Macha already runs on Dannan and Dagda.
