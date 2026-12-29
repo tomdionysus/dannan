@@ -45,7 +45,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 - **This Mac's disk is nearly full** (mostly not this repository's; told to the coordinating session, which takes it to the maintainer).
   Look at `df` before a long run that logs here: a round whose log cannot be written does not run. Delete nothing outside this repository.
-- **develop's code head is 761c66b4** (wire version 5). Two hosted runs are followed to their ends: 52454198381 (4337915c, an accept lives to its change's deadline) and wire 5's behind it. The run before them,
+- **develop's code head is 761c66b4** (wire version 5). Two hosted runs are followed to their ends: 52454198381 (4337915c, an accept lives to its change's deadline), green, and wire 5's behind it. The run before them,
   52446784590 (0b9be8e1), was green in all 16 jobs.
   (Nightcap knows its finding is mended by 5bac3f8a and that its pin waits for wire 5.)
 - **IN PROGRESS, lands after the ledger piece (feature/request-arrival, build/wt-arrival, local, off 4e534942; API written with its values unset, and seven tests, whose red run is under way; the code follows; asked by Dagda; decided 2026-12-29, see Decisions): a request's arrival time given to its handler.**
@@ -151,7 +151,7 @@ everything below.
 - **Step 3, the fence (build/wt-fence, feature/fence; the design is under Decisions): IN PROGRESS, its landing.** Written, and its proof complete
   (520 of 520 named tests, every break round red as meant, 2026-12-28). `settings_unfit` is in the design's reasons (section 5).
   Wire 5, with the silent member and the relay mend, is merged in (52b77409, local): whole suite 3861 of 3861, build 0, docs 0 (build/fence-suite3.log). The simulator's, the founding's, the fence's and
-  `AcceptLives.*` tests are running under ASan (build/fence-asan.log). Clang whole build 0 (build/fence-clang3.log). LEFT: `tools/ci.sh check` and `tidy`, running (build/fence-ci3.log); land as one
+  `AcceptLives.*` tests are running under ASan (build/fence-asan.log). Clang whole build 0 (build/fence-clang3.log). `tools/ci.sh check` 0 and `tidy` 0 (build/fence-ci3.log). LEFT: that ASan run; land as one
   commit after wire 5. contract 2's `cut_off` state is step 7's.
   For the hosts' relay (the coordinating session has them): `Ports::boot_time` and `cluster::Reason::settings_unfit`.
 - **Dagda's `AgreeFounding.ALoneGenesisNodeThatLostItsDisk` (2026-12-27):** told that the node must not state `alone`: it has
