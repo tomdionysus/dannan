@@ -165,10 +165,11 @@ everything below.
   **Every mutation, one at a time (model-run17.log, before `--late-start` was added):** each of the other 29 is found broken, shown by its case, or is the rule itself.
   **The step in hosted CI is written** (`tools/ci.sh model`, the build for two rounds, ci.yml's job), and runs on a claimed Pi (claim model-ci, build/model-ci.log): not
   proven until that ends with exit 0. Dannan's warnings are on and clean; `-Wsign-conversion` is off for the whole project, so its warnings are no task.
-  **NEXT, the carried store, not begun in the code. How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
+  **The carried store is written** (feature/several-keys-model, model-run22.log): over wA,xA the rule holds to the end (126585 states, 0 broken) and
+  `drop_while_opening` is found broken in 14602 states; every two rounds of stage b and wA,xA,wA are running. **How:** `--carried` (with it `--restored --opening-in-steps`). The seat that ends keeps its store as it was at that moment. The opening
   is over the two others (the store not counted), or, one of them being gone (the design's case (b)), over the store and the one left: checked in every state, and the
   reseat takes that set too, both other seats starting fresh from the level. A member that has not yet learnt that the seat ended may still drop a record by the ordinary rule (every member
-  seen, the ended one included); `drop_while_opening`, which counts the ended one as seen, must be found broken here by Dagda's schedule (wA,xA). **Entry 117 runs:**
+  seen, the ended one included); `drop_while_opening`, which counts the ended one as seen, is found broken by Dagda's schedule. **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
   `drop_while_opening` is found broken in 2562214 states. Then: the opener's
