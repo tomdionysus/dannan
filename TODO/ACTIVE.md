@@ -69,12 +69,11 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-29 23:30Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
+**State, 2026-12-29 23:54Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
 ("continue development autonomously please. Ask me interactively if there is something you need my direction on."); his
 rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECISIONS.md.
 
-- **In progress:** fix 3's whole suite on corvus-jupiter (2 cores claimed as `fix3-suite` to 00:47Z, log `build/fix3-suite.log`,
-  run by `build/named-on.sh` from `build/wt-fix3`, a fresh build at -j2); release the claim when it ends.
+- **Landed:** fix 3, e93cfbde on develop (23:54Z), counts in COMPLETED.md; results sent to the coordinating session.
 - **Fix 4** on `feature/audit-mends` (`build/wt-mends`, not pushed), readings in `build/rationalise/NOTES.md`; all read:
   - B8 mended, c6ea2b98: `breaks_the_fence` (dannan/cluster/chain_driver.cpp 273) refuses a setting that takes the fence time to
     nought; test `ClusterChainDriver.ASettingThatWouldTakeTheFenceAwayIsRefused`. Proof owed: red with the mend undone, green.
@@ -100,16 +99,14 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
   whole suite, B8 red with the mend undone, then fix 6's red on the same tree.
 - **Hosted run** for 182c4ec8 (52629301390): still rate-limited at 23:21Z; a single read is set for about 00:17Z.
 - **The CLAUDE.md draft** is in `build/claude-md-draft.md` for the maintainer.
-- **develop** is level with GitHub (worktree `build/wt-develop`); the last code head is still f1d902ae. main is 80c2d952
+- **develop** is level with GitHub (worktree `build/wt-develop`); the last code head is e93cfbde (fix 3). main is 80c2d952
   (0.15.0). Wire version 5 is on develop. The main checkout is detached at 76bc79e9 for the index.
-- **Claims held:** 2 cores on corvus-jupiter (fix 3's suite), 2 on corvus-saturn (fix 4's batch).
+- **Claims held:** 2 cores on corvus-saturn (fix 4's batch).
 
 **Next, in order** (the order to 0.16.0 is the next section):
-1. Fix 3: read the suite's counts, release the claim; if green, commit cleanly, push `feature/wait-cancel-cause`, send red, green
-   and TSan with the two open points to the coordinating session, clang check on a Pi, land on develop.
-2. Fix 4: the batched proof, clang check, land.
-3. Fix 6: build, the red with the call broken and the green, the whole suite, clang, land with the undo.
-4. Then the order to 0.16.0 from the small tasks.
+1. Fix 4: the batched proof, clang check, land.
+2. Fix 6: build, the red with the call broken and the green, the whole suite, clang, land with the undo.
+3. Then the order to 0.16.0 from the small tasks.
 
 **Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):
 - **Rule 15, still to learn:** which store Mimir serves (findings in `build/rules15-check.md`).
@@ -130,7 +127,7 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
 - **On the coordinating session:** review of each fix as it lands; an answer on step 8's first part before any code; rulings (a)
   to (d) on placement, spread, store floors and moving sets, which wait until the fixes are done; its waits table for Ilmarinen;
   a fresh yes for any version step.
-- **On this session, owed to the coordinating session:** fix 3's results; both model lists of 36 side by side, with every NOT FOUND
+- **On this session, owed to the coordinating session:** both model lists of 36 side by side, with every NOT FOUND
   and every part given up; each landing's counts.
 - **On other sessions:** Dagda's figures for its 300 s read (that node's extent size, capacity and reserves); Nightcap's figures
   from three separate machines (a queue per slot is looked at only if they show the queue to be the limit); Kvasir to judge
@@ -140,15 +137,7 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
 
 The maintainer's order, relayed 2026-12-29 19:14Z; the list is the coordinating session's. Each item is sent for review as it lands.
 
-1. **Fix 3: cancel() mended at its cause** (dc549b32's widened contract was not the fix). `feature/wait-cancel-cause`, worktree
-   `build/wt-fix3`: one WIP commit 85304981 plus uncommitted work. Two causes: `TimeWait::poll()` read the source unlocked while
-   cancel() or expire() returned (mended by the `_looking` mutex); and `Node::after()` started waits that nothing ended at stop()
-   (mended: the gate keeps after()'s waits, stop() ends them, an after() past that is refused). On the final tree: clang build 0
-   with no warnings; TSan `TimeWait.*:Node.*` 144 passed, 0 reports; green 16 of 16; three breaks red as meant
-   (contract_time_wait_test.cpp 366 and 374; node_test.cpp 1596, 1619, 1622, 1623; 1619 and 1623 alone), in `build/fix3-breaks.log`.
-   OWED: the whole suite on the final tree (2 cores, `-j2`); then commit over the WIP, push, and send red, green and TSan with
-   checks 1 to 3 and the open points. Open points: a task already running at stop is not waited for on the after() path; a stop
-   between book_wait and keep_wait is not covered by a test.
+1. **Fix 3:** landed, e93cfbde (COMPLETED.md).
 2. **Fix 4:** the B list of the audit's part 1 (B3 to B13, `build/audit-report-part1.md`), and the `Answer::hold()` contract in
    scheduler.h saying on which threads shed callbacks run, with a test.
 3. **Fix 6:** undo 77fcc7ba (the maintainer: "Undo, show the fault"), so the one-command convergence check fails openly, marked as
@@ -249,6 +238,8 @@ These were placed after 0.16.0 on 2026-12-15; the maintainer ruled on 2026-12-29
 waits for them (DECISIONS.md). They come after the order's items 1 to 6 and before its re-gate. Each keeps its detail in the
 archive at the lines given. Items marked "to confirm" were proposed and never ruled.
 
+- **Fix 3's two open points** (2026-12-29): on the `Node::after()` path a task already running at stop() is not waited
+  for; no test covers a stop between `book_wait` and `keep_wait` (dannan/node.cpp).
 - **Owed from the old plan, found on 2026-12-29 (archive 293-1027):**
   - **(p0), a space first served after a majority of the genesis set has retired can never found** (485-499): ruled into
     0.16.0, "not a documented limit", with five conditions; the part it was folded into was superseded and no file names it
@@ -320,8 +311,7 @@ archive at the lines given. Items marked "to confirm" were proposed and never ru
 
 ## Where things are
 
-- **Branches with work not on develop:** `feature/wait-cancel-cause` (`build/wt-fix3`; fix 3, uncommitted work);
-  `feature/audit-mends` (`build/wt-mends`; fix 4); `feature/several-keys-model` (`build/wt-model`; the model, and
+- **Branches with work not on develop:** `feature/audit-mends` (`build/wt-mends`; fix 4); `feature/several-keys-model` (`build/wt-model`; the model, and
   `build/wt-model-old`, removed once the lists are sent); `feature/acceptor-judges` (`build/wt-judges`; nothing written);
   `feature/spa-dotted-path` (`build/wt-spa`; four red commits). The main checkout is detached at develop so the basemind index
   covers current code (worktrees under `build/` are not indexed: read them by path).

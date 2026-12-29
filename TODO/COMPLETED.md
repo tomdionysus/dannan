@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Audit fix 3: a wait's cancel mended at its cause, and a node's clock waits ended at stop (2026-12-29, e93cfbde)
+
+- `TimeWait::poll()` read its source unlocked while `cancel()` or `expire()` returned (the ASan finding dc549b32 had only
+  widened the contract over); a `_looking` mutex makes both wait out a look in progress. `Node::stop()` left the waits
+  `Node::after()` had begun (five per node) running on the clock; the gate now keeps them, stop() ends them, and an after()
+  past the stop is refused.
+- Tests: TimeWait.ACancelReturnsOnlyAfterALookAtTheSourceHasEnded, TimeWait.AnExpireReturnsOnlyAfterALookAtTheSourceHasEnded,
+  Node.AStoppedNodeReadsItsClockNoMore, Node.AStoppedNodeBeginsNoWaitOnItsClock.
+- Gates: three breaks red where meant (contract_time_wait_test.cpp 366, 374; node_test.cpp 1596, 1619, 1622, 1623;
+  `build/fix3-breaks.log`); named green 16 of 16; whole suite 3919 of 3919 on corvus-jupiter (release, -j2); TSan
+  `TimeWait.*:Node.*` 144, no reports; clang with the warning gate clean. Two open points went to the pool.
+
 ## Audit fix 2: the list kept only when told to, and the pair writes checked exactly (2026-12-29, f1d902ae)
 
 One squash of feature/audit-chain-fixes, on 6d06b61b's findings. `cluster.list` (`NodeConfig::keep_list`, off): without it no chain, operator key,
