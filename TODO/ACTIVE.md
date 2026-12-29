@@ -83,10 +83,9 @@ everything below.
   2 to 5. LANDED, each in COMPLETED.md: (g6), the admin spread and page base, (g5), (p1), the administrators kept by the cluster, (c1)
      and (u1). Starting a seed by name is the operator's loopback route, with step 2.
   6. Steps 1 and 2 of the design: LANDED together, 6d06b61b.
-  7. The model of 4.7 beside them on a spare core, NOT passed. Of its six unfinished mutations, 15 and 16 were
-     run 30 minutes each and ended at the time limit with orders given up past 20,000,001 states, not found broken; 19, 21,
-     23 and 29 were stopped unread when the scheduler asked for the core (build/model-run13.log). More time alone does not
-     settle 15 and 16: they need a smaller scenario that aims at each. No run is going. Then steps 3 to 9; step 5, the store port, only after the model passes.
+  7. The model of 4.7, NOT passed: IN WORK beside the arrival time's last check. More time settles none of the mutations not found:
+     each gets a hand-written case replayed step by step (worked out in build/model-4.7-design.md; see the model's item below). No run is going.
+     Then steps 3 to 9; step 5, the store port, only after the model passes.
   8. The gate: whole suite, sanitizers, fuzzing, the upgrade proven on data written by the released 0.15 line
      (Decisions, 2026-12-28), and the maintainer's fresh yes for the tag.
 - **Dagda's map:** its steps 6 and 7 wait on nothing (today's roster; `Nodes::members()` kept on disk and shortened only
@@ -160,7 +159,11 @@ everything below.
   after it, each given seven minutes (run 12): nine found broken, one is the rule itself, and six ran out of time, which
   is neither a pass nor a finding: `drop_counts_lower_ballot_copy`, `drop_counts_offer_not_whole`,
   `accept_at_floor_again`, `learning_refused_at_floor`, `tell_ignores_floor`, and `seen_outlives_incarnation` again.
-  A longer run of those six was begun and stopped for the forge (build/model-remote13.sh starts it again). **Entry 117 runs:**
+  **Why they are not found (2026-12-29, read from the code, nothing run yet):** `rule_a_without_names` needs FIVE rounds, and the model has four;
+  `drop_counts_lower_ballot_copy` needs FIVE members, and does no harm with three; `drop_counts_offer_not_whole` needs four rounds, wA,xA,xA+wB,xB;
+  `seen_outlives_incarnation` cannot show while the opening gives every seat the level in one step; the other three each broke once as the old
+  wording and need only their own assignment. NEXT: a `--case` mode that replays a list of steps (under the mutation it ends broken, under the
+  rule a named step is not offered), members and rounds set at compile time, those three cases, then the three assignments. All in build/wt-model. **Entry 117 runs:**
   `--opening-in-steps` makes the decision that ends a seat, the opener's reading of each member and the opening steps
   of their own; two rounds wA,xA 126578 states, 0 broken; three rounds wA,xA,wA 20000002 states, 0 broken, given up at the limit; its mutation
   `drop_while_opening` is found broken in 2562214 states. Then: a carried
@@ -1716,6 +1719,9 @@ once they are on apt.
 - **2026-12-29, what the memory ledger's piece fixed as rules.** A plain try sheds idle memory for loader and speculative work on the caller's thread, so it is called under no lock a shed callback takes.
   Dannan's sessions and scheduler ask under their own locks and use `try_acquire_under_lock()`, which sheds a buffer pool's idle memory only: a program's own callback there could stop both for good.
   A reclaimable request sheds nothing, since `BufferPool::give()` makes one under the lock the pool's callback takes; nor does foreground, whose reserve idle buffers already keep out of. No alias of `gave_up` is kept.
+- **2026-12-29, a clause of 4.7 is shown needed by a case, not by a longer sweep.** Where a sweep does not find a changed rule, the schedule is worked
+  out by hand and replayed: broken with the change, refused at a named step without it. A sweep that gives up is no evidence either way. A
+  clause whose case cannot be made in the model stays in the rule, and the report says why.
 - **2026-12-29, a request's arrival time is given to its handler in 0.16.0 (the coordinating session's).** Taken when the first fragment's header is read, from the injected clock, carried on the `Frame`; built
   after the ledger piece. Red first: the wait in the queue, the ledger's pause, a message in fragments. The API text says that the stamp narrows an overrun and does not close it: a write that must not run
   over needs its own check, a generation or a ballot. Reason: a handler counting from its own start does not see the time its request waited here.
