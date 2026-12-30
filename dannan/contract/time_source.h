@@ -59,7 +59,8 @@ class DANNAN_API TimeSource {
   /// @param moved called after each move, on the thread that moved the time. It must be quick,
   ///   never throw, and take no lock the mover may hold.
   /// @return an id for unwatch(), or 0: this source does not say (the real clock does not), and
-  ///   its waiters poll by wake_within().
+  ///   its waiters poll by wake_within(), on a real timer. A source whose time moves only when told
+  ///   overrides this or wake_at(): left at 0, every wait on it sleeps in real time.
   virtual uint64_t watch(std::function<void()> moved) const {
     (void)moved;
     return 0;
