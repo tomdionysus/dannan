@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 13:15Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 13:18Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -85,7 +85,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   the repair, now on by default, sends traffic that step-driven tests counting exact messages or pages do not expect (2314:
   "the slot was looked through while its accept was on its way"). To find, before any change: whether each wants repair off in
   its fixture or the repair is wrong there, and why CallDeadline hangs. Not landed. The coordinating session's limits
-  (2026-12-30 13:15Z): a fixture may turn the repair off only where the line is purely an exact traffic count, and then the
+  (2026-12-30): a fixture may turn the repair off only where the line is purely an exact traffic count, and then the
   property behind it gets a case with repair on; a safety line (AcceptLives 2314, PrefixGuardedChange 580-582) must pass with
   repair on as shipped, and is a fault in the repair until shown otherwise. The hang first, and a per-test bound for the suite
   so a hang fails in minutes naming the test. Report per test (count or property, and cause) before any mend. CallDeadline's
@@ -108,7 +108,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   122-124. (1) is being made (`feature/simstreams-teardown`, `build/wt-teardown`: test 6e870374, mend e6e68021; green and red queued on mars, `build/teardown-proof.log`). (2), the coordinating session's ruling of 2026-12-30, in 0.16.0: (i) the synchronous `stop_accepting()` returns evidence, closed or not closed with why and what to do, its bound real (an adapter's); (ii) a new `stop_accepting(executor, done)`, the bound a TimeWait on the injected time, for a host that runs its io context in turns or steps time; the header says (i) from such a host spends the bound and answers not closed. Red first for both. Callers: http::Server::stop (server.cpp 1247), the operator listener (node.cpp 1586), `~StreamListener`; the users' callers (Ilmarinen, Mimir, AthenaSIP, Lugh, Lir, Kvasir, Louhi, Aonbharr, Anghammarad, ...) listed in the CHANGELOG with the form each should take.
 - **Move a claim's "until" before chaining a job on it** (the jupiter claim lapsed at 09:41Z under the JSON depth job).
 - **develop** is level with GitHub at 101683c7 and later; main is 80c2d952 (0.15.0). **Hosted run 52741974615 on 106bacc7 is
-  RED** (log `build/hosted-52741974615.log`; told the coordinating session 13:15Z), from faults already on develop, as only
+  RED** (log `build/hosted-52741974615.log`; told the coordinating session at once), from faults already on develop, as only
   cluster_step_test.cpp changed since the green 51f1c175: (1) release (x86-64) aborted, exit 134, "malloc_consolidate():
   unaligned fastbin chunk detected", in Node.ServesTheRosterSpaceOnDiskAndAdvertisesIt after "the roster keeper ended before
   the call did" (the test before: Node.AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt); (2)
@@ -120,11 +120,11 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 0. **The two hosted reds above, fixes first:** (1) the heap corruption first (read the roster keeper's stop path, then a
    deterministic red), then (2) the Journal stall (its wait onto injected time; why the second stall goes unseen). Fix 6
    waits behind them. Develop is red from 106bacc7 until both are mended: the a83ecb30 pin stays held and no downstream
-   pin moves (the coordinating session, 13:20Z). Its method for (1): the pair alone, in order, under ASan with
+   pin moves (the coordinating session, 2026-12-30). Its method for (1): the pair alone, in order, under ASan with
    detect_stack_use_after_return and in release with MALLOC_CHECK_=3 and MALLOC_PERTURB_; else a stepped red ending the
    keeper mid-call; and why hosted ASan missed it (a sanitizer-gate gap is a finding). For both: blame, and whether either
    test was written or changed in the Opus 5.6 window.
-   **(1), the reading (13:30Z, to prove):** `placement::RosterDriver` posts its own work straight to the io executor
+   **(1), the reading (to prove):** `placement::RosterDriver` posts its own work straight to the io executor
    (roster_driver.cpp 44 `later()`, 59 the completion's post of `finished()`), outside the node's ScheduleGate (node.cpp
    131-159), which only `after()` goes through. Its ports capture the node's `this` (node.cpp 1082-1091: `_roster_keeper->`,
    `after()`). A handler that has locked the driver's Shared on the io thread keeps running while `~Node` frees the driver,
@@ -134,14 +134,15 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    the node being freed. The red planned: a log sink that holds the io thread on the driver's first "not done" line while the
    test thread destroys the node, then lets it go (ASan: use after free, every run). The mend planned: the driver's posts go
    through the node's gate (and the ServedGate's ports are read for the same fault).
-   **The order of the mend (the coordinating session, 13:40Z, accepted):** fix 3's gap (a) first, its own red first: on the
+   **The order of the mend (the coordinating session, 2026-12-30, accepted):** fix 3's gap (a) first, its own red first: on the
    hosted path `Node::after()`'s TimeWait runs `task()` bare (node.cpp 2327-2330), not through `gate_of(open).run(task)` as
    the schedule path does (2318), so `close()` cannot wait for an after() task already running. Then the root cause, under
    the IoC lifecycle rule: Node builds the driver and the keeper and `stop()` ends neither; `stop()` stops the driver, then
    the keeper, before the gate closes, and the destructor frees nothing still running. The red fails on both counts; the two
    reds are kept apart. Before the mend, a sweep: every component Node owns that posts to an executor or captures `this`,
    each with its state (gated, stopped by stop(), or neither). A gap recorded: no test forces a destroy race in Node.
-   Branch `feature/roster-driver-gate`, `build/wt-rdgate`, from d311af5e.
+   Branch `feature/roster-driver-gate`, `build/wt-rdgate`, from d311af5e. Red (a) written: ca705243, Node.AStopWaitsForATaskOnTheNodesOwnTimeAlreadyRunning (node_test.cpp, after
+   the schedule path's twin), not yet run. The sweep is with a reader; its list goes to the coordinating session before code.
 1. Fix 6: the steps above, land, counts to the coordinating session. The SimStreams fixture mend (1): its green and red, clang,
    land. Then the listener's stop evidence (2), red first for (i) and (ii), with the CHANGELOG's caller list.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.

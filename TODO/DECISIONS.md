@@ -42,6 +42,18 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **2026-12-30, the coordinating session: develop is red from 106bacc7 until both hosted reds are mended; the a83ecb30
+  pin stays held and no downstream pin moves until develop is green.** A flaky test is a finding, never a rerun. The mend
+  of the heap corruption goes in this order, each with its own red: fix 3's gap (a) first, where the hosted path of
+  `Node::after()` runs its task outside the steps' gate, mended so both paths run through `gate_of(open).run`, not a second
+  gate kept by hand. Then the lifecycle, under the IoC rule that whoever builds a thing stops it: `Node::stop()` stops the
+  roster driver, then the keeper, before the gate closes, and the destructor frees nothing still running. Before code, a
+  sweep of every component Node owns that posts or captures `this`, each marked gated, stopped, or neither. Reason: the
+  ungated post is how the fault shows; the missing stop is its cause, and gating alone is sound only once (a) is mended.
+- **2026-12-30, the coordinating session, on fix 6: a fixture may turn the repair off only where a failing line is
+  purely an exact count of traffic, and then the property behind it gets a case with the repair on; a safety line must
+  pass with the repair on, as shipped.** A hang is a failure, never a slow pass: the suite gets a per-test bound. Reason:
+  turning the repair off to make a test pass is the masking risk.
 - **2026-12-30 12:20Z, the coordinating session, on the listener's stop: evidence, in 0.16.0.** `stop_accepting()` from a
   thread outside a running io context returned past its `stop_wait` with the acceptor open and said nothing, against its
   header (found by SimStreams' 15 s). Ruling: (i) the synchronous form returns evidence, closed or not closed with why and
