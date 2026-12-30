@@ -129,7 +129,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - The coordinating session's points (DECISIONS, 15:09Z) are written:
   - `RosterDriver.WhatArrivesAfterAStopFindsItClosed`, green;
   - `RosterDriver.AStopFromInsideItsOwnStepIsSaidAsAFault`, red at placement_roster_driver_test.cpp 304-305 (284ecb28);
-  - the error line, cfb4a1de.
+  - the error line, 7ce9ec1f.
 - Running on mars (claim "rdcases", 1 core, to 16:32Z): the green of both cases (`build/rdgate-cases-green.log`), then
   the late-arrival case under the break of gated()'s `_open` check (`build/rdgate-cases-break.log`).
 - The ASan build is in `/root/dannan-hunt-asan` (claim "teardown", 2 cores, to 17:00Z). It was synced before 284ecb28,
@@ -140,11 +140,11 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   branch, with row 1's reach (c87f4864). Row 1:
   - the red is 0ac894c5 (`Node.AStoppedNodesAgreementReachesTheNodeNoMore`), to run on mars once "rdcases" ends, with
     its failing lines sent to the coordinating session;
-  - the mend is drafted, unbuilt, as 54376787 in the detached worktree `build/wt-row1`: `Agreement::stop()`, the
-    `ending` flag, the in-port chain, the log parameter, and Node's step 4;
-  - still to write: the agreement cases (a second stop says nothing; the in-port stop's line, with its red by the
-    line's break), the stop-order table beside `Node::stop()` with its member-without-a-row test and red, and the
-    CHANGELOG entry.
+  - the mend is drafted, unbuilt, as 8a7bf90b in the detached worktree `build/wt-row1`: `Agreement::stop()`, the
+    `ending` flag, the in-port chain, the log parameter, Node's step 4, the CHANGELOG entry (an API addition), and
+    `dannan/test/agree_stop_test.cpp` with the two cases (a second stop says nothing; the in-port stop's line once);
+  - still to do: build and run those cases, the in-port case's red by the line's break, and the stop-order table
+    beside `Node::stop()` with its member-without-a-row test and red.
 - Hosted run 52768148169 on 9f3e8163 was green, 16 of 16; the coordinating session holds develop red until the branch
   lands. Run 52778824961 (ebf6921e) is being followed, with 617d5ad8 queued behind it.
 
