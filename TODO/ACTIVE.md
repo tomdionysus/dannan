@@ -138,7 +138,12 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   - clang 19.1.7, the whole tree, warnings as errors: green, 0 warnings (the 50 min limit stopped it at 189 of 243;
     resumed and finished, build 0, at 18:53Z; build/row1-clang.log, row1-clang2.log, raw
     build/raw/row1-clang-d42b7590-18{3842,5305}Z.log). Claim released.
-- The asan split (ruling (B)) landed as 31ee6cbc on develop, pushed. Hosted 52805652729 green 18 of 18: x86-64
+- **develop's history rewritten** (the maintainer's yes, 2026-12-30 ~19:10Z): the 15 commits from 73dc0591 to faeb4b55
+  had a tool's name replaced (git filter-repo, content and messages), force-pushed with a lease; tags, main and every
+  other branch unchanged; backup `build/pre-name-scrub.bundle`, refs before in `build/pre-name-scrub-refs.txt`. Each
+  pair's trees differ only by the replacement, so a gate on the old id holds for the new: 31ee6cbc = 9e2e1d6d (hosted
+  52805652729 green), faeb4b55 = a1c691b1 (identical trees). No pin in another repository names any of the 15.
+- The asan split (ruling (B)) landed as 9e2e1d6d (was 31ee6cbc) on develop, pushed. Hosted 52805652729 green 18 of 18: x86-64
   shards 1963 + 1962 = 3925 (35 and 47 min), arm64 1963 + 1962 = 3925 (38 and 38). Sent. Headroom on the slow shard is
   13 min, not double.
 - Raw logs (the coordinating session, 2026-12-30): named-on.sh, gate-on.sh and clang-run.sh copy each run's raw logs
