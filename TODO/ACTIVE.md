@@ -119,32 +119,31 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   stalled" of two within a real 5 s) and 1425 (2 of 3). Sanitizer jobs and arm64 green. 52749162199 (36d34deb) green, release 3924 of 3924 on both arches (told the coordinating
   session; one green run is no mend, develop stays red). The runs for later pushes are still to follow.
 
-**In progress now (`build/wt-rdgate`, `feature/roster-driver-gate`, not pushed):**
-- (a) is mended (01f9a4b1).
-- The lifecycle red (7b40a5fb, `Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay`) was RED on mars at
-  node_test.cpp 4700 and 4701. It is green with the mend 600d1e6d: `RosterDriver::stop()` runs every post under its own
-  gate, closes it and waits for a step in flight; `RosterKeeper::stop()`; Node stops the driver and then the keeper
-  before the schedule closes. On mars, 28 of 28 neighbours pass. The pair plus two pass under MALLOC_CHECK_=3
-  MALLOC_PERTURB_ (4 of 4).
-- The coordinating session's points (DECISIONS, 15:09Z) are written:
-  - `RosterDriver.WhatArrivesAfterAStopFindsItClosed`, green;
-  - `RosterDriver.AStopFromInsideItsOwnStepIsSaidAsAFault`, red at placement_roster_driver_test.cpp 304-305 (284ecb28);
-  - the error line, 7ce9ec1f.
-- Running on mars (claim "rdcases", 1 core, to 16:32Z): the green of both cases (`build/rdgate-cases-green.log`), then
-  the late-arrival case under the break of gated()'s `_open` check (`build/rdgate-cases-break.log`).
-- The ASan build is in `/root/dannan-hunt-asan` (claim "teardown", 2 cores, to 17:00Z). It was synced before 284ecb28,
-  so it must be synced again before the pair runs with detect_stack_use_after_return.
-- After that, in order: red (a)'s reshape into a presence check; mend (2) (arm from the measured quiet); clang; the whole
-  suite at the branch gate; squash; record, with the blame.
-- Node's stop order is accepted with five amendments (DECISIONS, 15:10Z) and tracked as `TODO/node-stop-order.md` on the
-  branch, with row 1's reach (c87f4864). Row 1:
-  - the red is 0ac894c5 (`Node.AStoppedNodesAgreementReachesTheNodeNoMore`), to run on mars once "rdcases" ends, with
-    its failing lines sent to the coordinating session;
-  - the mend is drafted, unbuilt, as 8a7bf90b in the detached worktree `build/wt-row1`: `Agreement::stop()`, the
-    `ending` flag, the in-port chain, the log parameter, Node's step 4, the CHANGELOG entry (an API addition), and
-    `dannan/test/agree_stop_test.cpp` with the two cases (a second stop says nothing; the in-port stop's line once);
-  - still to do: build and run those cases, the in-port case's red by the line's break, and the stop-order table
-    beside `Node::stop()` with its member-without-a-row test and red.
+**In progress now (`build/wt-rdgate`, `feature/roster-driver-gate`, not pushed; head e67289ef):**
+- Done on the branch, each proven red then green on mars: (a)'s mend (01f9a4b1); the lifecycle mend (600d1e6d, red at
+  node_test.cpp 4700/4701, 28 of 28 neighbours); the two RosterDriver cases (284ecb28) and the in-step error line
+  (7ce9ec1f), green 8 of 8. The break of gated()'s `_open` check is red at placement_roster_driver_test.cpp 269-271,
+  279 and 282 (accepted).
+- IoC finding, found by reading: 7ce9ec1f's thread_local broke `IocCheck.NothingOutsideTheRootAndTheAdapters`.
+  e67289ef gives it a named allowance, proven red without it (ioc_check_test.cpp 269) and green with it, 3 of 3
+  (accepted, DECISIONS 15:43Z). A branch is green only on the whole suite.
+- Row 1 (Node's stop order, `TODO/node-stop-order.md` on the branch): the red 0ac894c5 is RED at node_test.cpp 4731
+  (accepted). The mend is 6170c503 in the detached worktree `build/wt-row1`, on e67289ef:
+  - `Agreement::stop()` with the log port, Node's step 4, the CHANGELOG entry, and the InPort allowance;
+  - `agree_stop_test.cpp`;
+  - the 123-row table `dannan/node_stop_order.h` with `NodeStopOrder.*` and its kept red.
+  Its first build failed on gcc's -Wshadow (InPort's parameter), now fixed. The rebuild is running on mars (claim
+  "rdcases", 1 core, to 17:41Z): the red, the lifecycle case, AgreementStop.*, NodeStopOrder.*, IocCheck.* and
+  RosterDriver.*, into `build/row1-green.log`.
+- Next, in order:
+  1. Send the coordinating session those lines.
+  2. Run the real member-added check: a member line added to the tree's node.h on mars, then NodeStopOrder.*. Send
+     its failing line.
+  3. The in-port line's break.
+  4. Bring row 1 onto the branch.
+  5. The ASan pair (`/root/dannan-hunt-asan`, claim "teardown", to 17:00Z): re-sync before running it.
+  6. Red (a)'s reshape; mend (2); clang; the whole suite on the branch; squash; record with the blame.
+  7. Then rows 2, 4, 5, 6, 7, 8, 9 and the two do-not-wait rows.
 - Hosted run 52768148169 on 9f3e8163 was green, 16 of 16; the coordinating session holds develop red until the branch
   lands. Run 52778824961 (ebf6921e) is being followed, with 617d5ad8 queued behind it.
 
