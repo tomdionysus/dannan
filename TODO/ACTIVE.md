@@ -106,6 +106,11 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
   gates every run: 2705 sees the path absent (the hosted nullopt), 2706-2714 a call waiting through it. 0b9be8e1 changed
   tests only, so that test is the deterministic showing. A Cluster-level red would need two new tests-only NodeConfig seams
   (hold admission, force the crossing open); not written unless the coordinating session asks.
+- **Small task 5b,** written on `feature/order-key-test` (`build/wt-orderkey`, b8ae42e5, not pushed):
+  `ClusterStepOrders.LeavingOutALeftPhasesAsksReachesWhatTheFullKeyReaches` (cluster_step_test.cpp) compares the states, phases
+  and records reached under the full key and the reduced one, for 1 to 3 members and three proposers over a pair, the
+  three-part argument in its comment. Waiting for 2 cores (`claim-board wait --name orderkey`). Proof: green, then red with the
+  break `s/if \(!_full_key && asked\.first != phase\) continue;/if (!_full_key) continue;/`, which drops the present phase's asks.
 - **Hosted run** for 182c4ec8 (52629301390): still rate-limited at 23:21Z; a single read is set for about 00:17Z.
 - **The CLAUDE.md draft** is in `build/claude-md-draft.md` for the maintainer.
 - **develop** is level with GitHub (worktree `build/wt-develop`); the last code head is e93cfbde (fix 3). main is 80c2d952
@@ -115,7 +120,7 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
 **Next, in order** (the order to 0.16.0 is the next section):
 1. Fix 4: the batched proof, clang check, land.
 2. Fix 6: build, the red with the call broken and the green, the whole suite, clang, land with the undo.
-3. Small task 5b, then the rest of the order to 0.16.0.
+3. Small task 5b: build, green, the red with the break, land; then the rest of the order to 0.16.0.
 
 **Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):
 - **Rule 15, still to learn:** which store Mimir serves (findings in `build/rules15-check.md`).
