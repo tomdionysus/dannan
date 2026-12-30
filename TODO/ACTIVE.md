@@ -100,7 +100,7 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
   with the repair job in it, so it is not the undo's red; read it as an early look only. Fix 6's proof runs on corvus-mars
   (claim granted 00:00Z, to 02:00Z; log `build/fix6-proof.log`): build, the wire test and both merge-class sim tests green,
   then the two sim tests with agreement.cpp 2992's `start_replica_repair` call broken, which must be red.
-- **Small task 5a and B3, closed by reading (00:10Z), sent to the coordinating session, which may ask for more:** the hosted
+- **Small task 5a and B3, closed by reading (00:03Z), sent to the coordinating session, which may ask for more:** the hosted
   red ran on 381a4c6a, before 0b9be8e1. Two relayed CONTROL paths opened at once leave the higher id with none until it admits
   the other's. `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` (net_client_test.cpp 2666) holds that gap by
   gates every run: 2705 sees the path absent (the hosted nullopt), 2706-2714 a call waiting through it. 0b9be8e1 changed
