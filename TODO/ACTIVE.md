@@ -134,6 +134,14 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    the node being freed. The red planned: a log sink that holds the io thread on the driver's first "not done" line while the
    test thread destroys the node, then lets it go (ASan: use after free, every run). The mend planned: the driver's posts go
    through the node's gate (and the ServedGate's ports are read for the same fault).
+   **The order of the mend (the coordinating session, 13:40Z, accepted):** fix 3's gap (a) first, its own red first: on the
+   hosted path `Node::after()`'s TimeWait runs `task()` bare (node.cpp 2327-2330), not through `gate_of(open).run(task)` as
+   the schedule path does (2318), so `close()` cannot wait for an after() task already running. Then the root cause, under
+   the IoC lifecycle rule: Node builds the driver and the keeper and `stop()` ends neither; `stop()` stops the driver, then
+   the keeper, before the gate closes, and the destructor frees nothing still running. The red fails on both counts; the two
+   reds are kept apart. Before the mend, a sweep: every component Node owns that posts to an executor or captures `this`,
+   each with its state (gated, stopped by stop(), or neither). A gap recorded: no test forces a destroy race in Node.
+   Branch `feature/roster-driver-gate`, `build/wt-rdgate`, from d311af5e.
 1. Fix 6: the steps above, land, counts to the coordinating session. The SimStreams fixture mend (1): its green and red, clang,
    land. Then the listener's stop evidence (2), red first for (i) and (ii), with the CHANGELOG's caller list.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
