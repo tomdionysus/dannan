@@ -169,7 +169,11 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    one helper, and the list of every `wake_within` paired with a real timer emptied or each shown an adapter by design.
 1c. No polling in tests (DECISIONS.md, 2026-12-30): 452 `eventually()` calls in 258 tests (the list, with each test's
    ms, in `build/eventually-times.txt`), each moved to the sim clock or to waiting on its event, a red where a check
-   could fail. Node's 85 tests (98.0 s) are most of it.
+   could fail. Node's 85 tests (98.0 s) are most of it. Journal's red (2) moves with it. Every "X did not happen" check
+   becomes a check for presence (the coordinating session, 2026-12-30): the test waits, bounded, on an event that shows the
+   other side is inside its wait (a sink line or a gate hook), so with the fault it fails at its bound by construction and
+   mended it comes at once; red (a)'s `stopped.wait_for(200ms)` takes that shape first (stop inside `close()`, waiting on
+   the running task, then the latch let go and the order checked).
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
 3. The model's runs (i), (ii), (iii), one Pi job each, after the audit fixes land.
 4. Then the rest of the order to 0.16.0: rulings (a) to (d), the rules gate, the pool, the re-gate, the release gate, the full
