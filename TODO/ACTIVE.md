@@ -124,6 +124,16 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    detect_stack_use_after_return and in release with MALLOC_CHECK_=3 and MALLOC_PERTURB_; else a stepped red ending the
    keeper mid-call; and why hosted ASan missed it (a sanitizer-gate gap is a finding). For both: blame, and whether either
    test was written or changed in the Opus 5.6 window.
+   **(1), the reading (13:30Z, to prove):** `placement::RosterDriver` posts its own work straight to the io executor
+   (roster_driver.cpp 44 `later()`, 59 the completion's post of `finished()`), outside the node's ScheduleGate (node.cpp
+   131-159), which only `after()` goes through. Its ports capture the node's `this` (node.cpp 1082-1091: `_roster_keeper->`,
+   `after()`). A handler that has locked the driver's Shared on the io thread keeps running while `~Node` frees the driver,
+   gate, keeper and registers on another thread (node.h 835-841); `Node::stop()` (node.cpp 1618-1675) ends neither driver nor
+   keeper. The hosted log shows that window entered: "join not done ...: the roster keeper ended before the call did" can only
+   be said after `~RosterKeeper` (roster_keeper.cpp 262), and `finished()` then calls `_ports.schedule`, `this->after()`, on
+   the node being freed. The red planned: a log sink that holds the io thread on the driver's first "not done" line while the
+   test thread destroys the node, then lets it go (ASan: use after free, every run). The mend planned: the driver's posts go
+   through the node's gate (and the ServedGate's ports are read for the same fault).
 1. Fix 6: the steps above, land, counts to the coordinating session. The SimStreams fixture mend (1): its green and red, clang,
    land. Then the listener's stop evidence (2), red first for (i) and (ii), with the CHANGELOG's caller list.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
