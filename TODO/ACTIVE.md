@@ -89,8 +89,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the JSON depth o
   suite, in progress.
 - **The coordinating session's sim-clock finding (2026-12-30), read at the 0.14.2 pin:** already fixed since 0.15.0 (Lir's,
   COMPLETED "0.15.0 step 4"): `Time` and `NodeClock` are `WorldClock`s, which override `wake_at`. The default's 0 stays polled,
-  as the real clock's is (accepted). Owed in 0.16.0: a doc line on the default saying that a source whose time moves only when
-  told must override `wake_at`.
+  as the real clock's is (accepted). The doc line on the default is in (time_source.h 61-63).
 - **A lead (2026-12-30), measure before changing:** in hosted run 52732655255 every SimStreams test takes 15.0 s, even
   ANodeWithNothingListeningRefuses, which suggests a real 15 s wait under the seeded world. Probe on mars's built tree after
   the JSON break; then report to the coordinating session.
