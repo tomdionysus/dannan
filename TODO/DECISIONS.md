@@ -42,6 +42,18 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **2026-12-30, 14:58Z to 15:09Z: basemind dropped; the roster driver's stop accepted, with three points.** (1) The
+  maintainer's order through the coordinating session: basemind is removed from this Mac in all projects. The no-grep hook
+  is gone and grep, sed and Read are allowed on code again. The tracked basemind files (basemind.toml, the .gitignore
+  lines, the CLAUDE.md mentions) are left alone until his word on them comes. (2) The coordinating session accepted the
+  shape of 600d1e6d: the driver's stop waits for a step in flight, and Node stops the driver and then the keeper before
+  the schedule closes. Its points, before the branch gate: (i) a stop from inside the driver's own step is a fault said
+  aloud, not a silent close. It is logged at error level and still closes. There is no assert, because Dannan's
+  runtime checks log (WaitGuard) and NDEBUG removes an assert in every build type run (cfb4a1de, its red 284ecb28).
+  (ii) A completion or retry arriving after the stop sees the gate closed under the shared lock, and has a case. (iii)
+  Real-time setup goes on item 1c's list. (3) The written Node stop order (`build/stop-order-design.md`) went to the
+  coordinating session at 15:09Z. No NEITHER row's code starts before its answer.
+
 - **2026-12-30, read before 14:40Z, the coordinating session: the listen layer's waits on the injected time, and no
   polling in tests; both in 0.16.0.** (1) `detail::when_time_reaches` (certificates.cpp 418-426) arms a real steady_timer
   for `wake_within(remaining)` and never calls the TimeSource's `wake_at`, so a stepped host waits every listen deadline

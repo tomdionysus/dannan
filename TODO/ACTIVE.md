@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 14:41Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 15:09Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -96,8 +96,8 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   accept in flight or slip a change past the guard; DecidingHalf 2243 perhaps a count); a per-test bound for the suite
   (gtest has none: a watchdog in named-remote.sh or the test main); then report, then mend.
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
-- **Claims:** saturn is down. mars (claim "teardown", to 15:17Z), warm tree `/root/dannan-dannan-wt-jsondepth` (the
-  rdgate tree synced into it), runs the lifecycle red.
+- **Claims:** saturn is down. On mars: "teardown" (2 cores, to 17:00Z, the ASan build) and "rdcases" (1 core, to 16:32Z,
+  the release cases in the warm tree `/root/dannan-dannan-wt-jsondepth`).
 - **SimStreams teardown landed** as 9f3e8163 (COMPLETED.md has its times and reds); the whole suite is the hosted run on it,
   still to follow. The coordinating session's two follow-ups (2026-12-30): (1) say where ANodeCutOff's 512 ms goes, and if
   it is a real-clock wait in the test it moves to injected time as an item; (2) list every test that calls `stop()` or
@@ -119,17 +119,26 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   stalled" of two within a real 5 s) and 1425 (2 of 3). Sanitizer jobs and arm64 green. 52749162199 (36d34deb) green, release 3924 of 3924 on both arches (told the coordinating
   session; one green run is no mend, develop stays red). The runs for later pushes are still to follow.
 
-**In progress now (`build/wt-rdgate`, `feature/roster-driver-gate`, not pushed):** (a) mended (01f9a4b1, green). The
-lifecycle red is written (7b40a5fb, `Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay`, node_test.cpp after red (a)):
-a sink holds the io thread in the restarted node's first " not done, tried again" line, another thread deletes the node,
-and the test waits on a condition variable (no polling) for either the node gone (the fault) or the line "roster: stopping,
-waiting for the step under way" (the mend). Its run on mars is under way (`build/rdgate-life-red.log`), to be seen red.
-The mend is written but not committed: `RosterDriver::stop()` (posted runs, completions and retries under the driver's own
-gate, a shared_mutex with a thread_local for nested runs; stop closes, try_lock, says it waits, waits; the destructor
-calls it), `RosterKeeper::stop()` (alive off), both called from `Node::stop()` after the keep-list stops and before the
-schedule closes. Then: the red green, the pair under ASan and MALLOC_CHECK_, red (a)'s reshape into a presence check,
-mend (2) (arm from the measured quiet), clang, the whole suite at the branch gate, squash, record. Hosted run
-52768148169 on 9f3e8163 is being followed.
+**In progress now (`build/wt-rdgate`, `feature/roster-driver-gate`, not pushed):**
+- (a) is mended (01f9a4b1).
+- The lifecycle red (7b40a5fb, `Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay`) was RED on mars at
+  node_test.cpp 4700 and 4701. It is green with the mend 600d1e6d: `RosterDriver::stop()` runs every post under its own
+  gate, closes it and waits for a step in flight; `RosterKeeper::stop()`; Node stops the driver and then the keeper
+  before the schedule closes. On mars, 28 of 28 neighbours pass. The pair plus two pass under MALLOC_CHECK_=3
+  MALLOC_PERTURB_ (4 of 4).
+- The coordinating session's points (DECISIONS, 15:09Z) are written:
+  - `RosterDriver.WhatArrivesAfterAStopFindsItClosed`, green;
+  - `RosterDriver.AStopFromInsideItsOwnStepIsSaidAsAFault`, red at placement_roster_driver_test.cpp 304-305 (284ecb28);
+  - the error line, cfb4a1de.
+- Running on mars (claim "rdcases", 1 core, to 16:32Z): the green of both cases (`build/rdgate-cases-green.log`), then
+  the late-arrival case under the break of gated()'s `_open` check (`build/rdgate-cases-break.log`).
+- The ASan build is in `/root/dannan-hunt-asan` (claim "teardown", 2 cores, to 17:00Z). It was synced before 284ecb28,
+  so it must be synced again before the pair runs with detect_stack_use_after_return.
+- After that, in order: red (a)'s reshape into a presence check; mend (2) (arm from the measured quiet); clang; the whole
+  suite at the branch gate; squash; record, with the blame.
+- The written Node stop order (`build/stop-order-design.md`) waits on the coordinating session's answer before any
+  NEITHER row's code.
+- Hosted run 52768148169 on 9f3e8163 is still being followed; the develop pushes dcf05a3a and b4b56869 queue behind it.
 
 **Next, in order** (the order to 0.16.0 is the next section):
 
