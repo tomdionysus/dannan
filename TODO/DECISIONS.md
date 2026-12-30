@@ -42,6 +42,18 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **2026-12-30, 15:10Z: Node's stop order accepted, with five amendments (the coordinating session's).** The order is
+  `TODO/node-stop-order.md` on `feature/roster-driver-gate` (38434258), updated with each row. (1) It is tracked, and the
+  rows checked as safe carry their reason. (2) The order is one table in code beside `Node::stop()`, with a test that
+  fails when an owned member of Node has no row, and that test has its own red. It lands with row 1. Reason: each
+  milestone needs an automated, stated rules check (the maintainer's). (3) A drain closes and waits for a running step,
+  never for an outstanding call, because the calls are cancelled only at step 6; row 1's red finishes on injected time
+  with no call deadline passing. (4) Every driver stop in step 3 that can wait says a stop from inside its own step at
+  error level, closes and does not wait, each with a red, row by row. (5) Every wait in the order is bounded on injected
+  time and leaves evidence when its bound passes, and an adapter's real bound is named in the table. The order of work
+  stands: rows 1, 2, 4 to 9, then the two that do not wait. All of it blocks the 0.16.0 tag. Point (ii) of the roster
+  driver's stop is accepted once its break fails at the named lines.
+
 - **2026-12-30, 14:58Z to 15:09Z: basemind dropped; the roster driver's stop accepted, with three points.** (1) The
   maintainer's order through the coordinating session: basemind is removed from this Mac in all projects. The no-grep hook
   is gone and grep, sed and Read are allowed on code again. The tracked basemind files (basemind.toml, the .gitignore

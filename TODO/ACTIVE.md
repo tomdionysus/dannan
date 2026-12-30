@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 15:09Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 15:10Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -136,8 +136,9 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   so it must be synced again before the pair runs with detect_stack_use_after_return.
 - After that, in order: red (a)'s reshape into a presence check; mend (2) (arm from the measured quiet); clang; the whole
   suite at the branch gate; squash; record, with the blame.
-- The written Node stop order (`build/stop-order-design.md`) waits on the coordinating session's answer before any
-  NEITHER row's code.
+- Node's stop order is accepted with five amendments (DECISIONS, 15:10Z) and tracked as `TODO/node-stop-order.md` on the
+  branch (38434258). Row 1 (the Agreement) is next: it has no stop of its own yet, only `~Agreement`. With it land the
+  order as a table beside `Node::stop()` and the test, with its red, that fails when an owned member has no row.
 - Hosted run 52768148169 on 9f3e8163 is still being followed; the develop pushes dcf05a3a and b4b56869 queue behind it.
 
 **Next, in order** (the order to 0.16.0 is the next section):
