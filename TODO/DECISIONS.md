@@ -42,6 +42,11 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **code-query tool is the current priority** (Tom, 2026-12-30, relayed by the coordinating session): "code-query tool IS the current
+  priority" and "the other sessions are its source of bugs, performance data, and improvements. Iterate." Each code
+  query that goes wrong, slow, too large or unanswered is reported to the code-query tool session at the moment it happens, with
+  tool, arguments, project path, answer and what was wanted; a hang or a pile-up goes to the coordinating session too.
+  code-query tool gets room on a build machine when it asks.
 - **code-query tool for every code query** (Tom, to all agents, 2026-12-30 16:39Z, relayed by the coordinating session): "Use code-query tool
   for all code queries, not grep etc". Where a thing is defined, what calls it, what a file holds and any search of
   source go through code-query tool map, find, show, brief, refs or grep. Logs, run output and non-code files keep plain tools.
