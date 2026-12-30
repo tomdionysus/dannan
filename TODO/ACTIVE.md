@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 15:19Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 18:35Z (the current state is "In progress now" below).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -119,63 +119,47 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   stalled" of two within a real 5 s) and 1425 (2 of 3). Sanitizer jobs and arm64 green. 52749162199 (36d34deb) green, release 3924 of 3924 on both arches (told the coordinating
   session; one green run is no mend, develop stays red). The runs for later pushes are still to follow.
 
-**In progress now (`build/wt-rdgate`, `feature/roster-driver-gate`, not pushed; head 53d5c04e; state at 16:43Z):**
-- Done on the branch, each proven red then green on mars:
-  - (a)'s mend (01f9a4b1);
-  - the lifecycle mend (600d1e6d, red at node_test.cpp 4700/4701, 28 of 28 neighbours);
-  - the two RosterDriver cases (284ecb28) and the in-step error line (7ce9ec1f), green 8 of 8. The break of gated()'s
-    `_open` check is red at placement_roster_driver_test.cpp 269-271, 279 and 282 (accepted);
-  - the IoC allowance for 7ce9ec1f's thread_local (e67289ef), red without it at ioc_check_test.cpp 269, green 3 of 3
-    (accepted, DECISIONS 15:43Z). A branch is green only on the whole suite.
-- Committed on the branch, NOT YET BUILT:
-  - 65d5fb86, red (a)'s reshape into a presence check. ScheduleGate::close(waiting) logs "stopping: waiting for a step
-    on the node's time already under way" (info) when a step is under way, before it waits for it. The test's task holds
-    until that line comes (a LineSignal sink). The break is node.cpp's after() task running `task()` in place of
-    `held.run(task)`: the stop never waits, and the task's wait ends at its 10 s bound.
-  - 53d5c04e, mend (2), net/client.cpp's Watchdog. check() reads the time before the quiet, and arm(quiet, measured)
-    counts the next wait from then, not from a fresh now(). Its red is febe834e,
-    `Journal.TimeMovedWhileAStallIsSaidIsNotAddedToTheNextPeriod`. The session's idle_for and the watchdog both read
-    liveness_time() (client.cpp 1336).
-- Row 1 (Node's stop order, `TODO/node-stop-order.md` on the branch): the red 0ac894c5 is RED at node_test.cpp 4731
-  (accepted). The mend is 6170c503, in the detached worktree `build/wt-row1` on e67289ef:
-  - `Agreement::stop()` with the log port, Node's step 4, the CHANGELOG entry, and the InPort allowance;
-  - `agree_stop_test.cpp`;
-  - the 123-row table `dannan/node_stop_order.h` with `NodeStopOrder.*` and its kept red.
-  Its rebuild is running on mars (task bxte9rmgi; claim "rdcases", 1 core, to 17:41Z). It runs the red, the lifecycle
-  case, AgreementStop.*, NodeStopOrder.*, IocCheck.* and RosterDriver.*, into `build/row1-green.log`.
-- mars ASan tree `/root/dannan-hunt-asan` (task b6yf68qof, claim "teardown", 2 cores, to 18:09Z): building, at 190 of 285.
-- State at 17:36Z (after the restart):
-  - Row 1's draft (build/wt-row1, 874600d1 on e67289ef) is green on its named run on mars: 18 of 18, accepted as
-    evidence only. Node.AStoppedNodesAgreementReachesTheNodeNoMore is 0ac894c5's red, unchanged (node_test.cpp
-    4709-4732, assertion 4731). Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay takes 10055 ms on a real
-    clock: on item 1c's list.
-  - Break 1 (a node.h member with no row): NodeStopOrder 0 of 3, node_stop_order_test.cpp 66, 80, 89. Break 2 (the
-    in-port error line silenced): AStopFromInsideAPortClosesAndIsSaidAsAFault red at agree_stop_test.cpp 89, 90, 94,
-    its neighbour green. Both sent to the coordinating session.
-  - Hosted 52779069983 (617d5ad8) green, 16 of 16; asan 37 and 34 min, tsan 36. The split stays owed: one pass proves
-    nothing about the bound (the coordinating session).
-  - mars claim "teardown" (2 cores, to 18:52Z) holds the warm tree /root/dannan-dannan-wt-jsondepth. The ASan build in
-    /root/dannan-hunt-asan was ended by the restart, at about 190 of 285; rerun from there.
-  - `build/named-on.sh` is not executable: run it as `bash ../named-on.sh`.
+**In progress now (state at 18:35Z):**
+- `feature/roster-driver-gate` (`build/wt-rdgate`, not pushed), head 27060824. Each step proven red then green on mars:
+  (a)'s mend 01f9a4b1; the lifecycle mend 600d1e6d; the RosterDriver cases 284ecb28 and the in-step error line
+  7ce9ec1f; the IoC allowance e67289ef; red (a)'s reshape 65d5fb86 (ScheduleGate::close(waiting) and its info line
+  "stopping: waiting for a step on the node's time already under way"); mend (2) 53d5c04e (Watchdog arm(quiet,
+  measured), red febe834e); the CHANGELOG 27060824.
+- Row 1 (Node's stop order, `TODO/node-stop-order.md`): `build/wt-row1`, detached, d42b7590 = the WIP commit
+  "stop the agreement in Node's stop" rebased onto 27060824 with no conflict. It holds Agreement::stop() with its
+  in-port branch, Node's call after the roster keeper, the 123-row table `dannan/node_stop_order.h`, NodeStopOrder.*,
+  agree_stop_test.cpp, the IoC allowance, the CHANGELOG and the plan note. Its red 0ac894c5 (node_test.cpp 4731) stands.
+  On d42b7590, on mars, each accepted by the coordinating session:
+  - named set 23 of 23; red (a)'s break (node.cpp 2346 `task()`) red at node_test.cpp 4645-4646 in 10009 ms; red
+    (2)'s break (client.cpp 123 `time->now() + remaining`) red at net_client_test.cpp 1464 in 5084 ms; both green again
+    (build/row1-rebased.log). The breaks' raw logs were overwritten; their summaries stand as the record (no rerun:
+    cores go to code-query tool first);
+  - the whole release suite: 3935 of 3935, docs 0 (build/row1-suite.log; raw build/raw/row1-suite-d42b7590-tests.log).
+  - Now: the clang whole-tree compile, warnings as errors (task bp37zt4vr, build/row1-clang.log; mars claim "clang",
+    2 cores, to 19:10Z), at 136 of 243 at 18:20Z with no warnings.
+- The asan split (ruling (B)) landed as 31ee6cbc on develop, pushed. Hosted 52805652729 green 18 of 18: x86-64
+  shards 1963 + 1962 = 3925 (35 and 47 min), arm64 1963 + 1962 = 3925 (38 and 38). Sent. Headroom on the slow shard is
+  13 min, not double.
+- Raw logs (the coordinating session, 2026-12-30): named-on.sh, gate-on.sh and clang-run.sh copy each run's raw logs
+  to `build/raw/`, named by worktree, head, UTC time and, for a named run, its break (LABEL or the broken file).
 - Next, in order:
-  1. Done: row 1 rebased onto 27060824 with no conflict, head d42b7590. On mars (build/row1-rebased.log): 23 named
-     green; red (a)'s break red at node_test.cpp 4645-4646 (10009 ms); red (2)'s break red at net_client_test.cpp 1464
-     (5084 ms, through eventually(): on 1c's list); both green again. Sent.
-  2. Now: the whole release suite on d42b7590 on mars (build/row1-suite.log, HEAD printed); only that gates row 1.
-  3. Check the shard count line against the real binary on mars, then the CI-only commit on develop, push, follow the
-     run, and send the two shards' sum against the whole suite.
-  4. The ASan pair: re-sync first.
-  5. clang; the whole suite on the branch (the row is green only then); squash; record with the blame.
-  6. Then rows 2, 4, 5, 6, 7, 8, 9 and the two do-not-wait rows.
-- The asan split (ruling (B); design accepted) is uncommitted in `build/wt-develop`: ci.yml, tools/ci.sh and
-  docs/building.md. Each arch's asan job runs as shards 1/2 and 2/2 (`DANNAN_SHARD`), each with timeout-minutes 60,
-  and prints "asan shard i/n: <ran> of the suite's <all> tests", counted from GoogleTest's JSON.
+  1. clang green, then release the claim.
+  2. The ASan pair: re-sync /root/dannan-hunt-asan to the branch and rerun its build; then the pair, the lifecycle
+     test and RosterDriver with detect_stack_use_after_return.
+  3. Bring row 1 onto the branch, squash the branch onto develop as one commit, push, follow the run; COMPLETED with
+     the gate counts and the blame.
+  4. Rows 2, 4, 5, 6, 7, 8, 9 and the two do-not-wait rows.
+- Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
+  waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
   with a byte-for-byte replay check; the three Node cases' 11 s is `recovery_wait` on the clock the test handed in, a
   test fault (item 1c).
 - Ilmarinen's TSan 64-lock finding is in the pool, for the review, behind the stop order.
-- code-query tool is the current priority (DECISIONS). Code queries in a worktree use the code-query tool CLI there; reports go to the
-  code-query tool session as things happen. Since 0.1.4 export-macro classes are indexed; scope a name in refs (Founding::stop).
+- code-query tool is the current priority (DECISIONS). The MCP tools answer only from the main checkout (detached 76bc79e9;
+  build/ is ignored), so in a worktree the code-query tool CLI is run there. 0.1.5 groups refs by definition; `refs callees
+  Node::stop` gives the stop order. Open in code-query tool: calls on a returned reference (`gate_of(x).close()`, its next minor),
+  refs includes of a missing path, and the status line counting CLI calls (0.1.6); a root argument after that. The
+  maintainer asked at 18:1xZ why MCP is not used; asked whether to move work into the main checkout (open).
 
 **Next, in order** (the order to 0.16.0 is the next section):
 

@@ -42,6 +42,14 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **Raw output kept beside every summary** (the coordinating session, 2026-12-30 18:0xZ): a summary of a run is not
+  evidence on its own; the raw gtest output (per-test lines and final counts) is kept on the Pi or copied back, so a
+  claim can be checked against it. Each break's log is named by its break, so no run overwrites another. The build/
+  run scripts copy raw logs to `build/raw/`. The two row 1 breaks on d42b7590, whose raw logs were overwritten, are
+  not rerun: their reported assertions stand, and the cores go to code-query tool first.
+- **The asan split's count** (the coordinating session, 2026-12-30): each hosted asan shard says how many of the whole
+  suite's tests it ran; the shards of an arch must sum to the whole. First run 52805652729: 1963 + 1962 = 3925 on both.
+
 - **code-query tool is the current priority** (Tom, 2026-12-30, relayed by the coordinating session): "code-query tool IS the current
   priority" and "the other sessions are its source of bugs, performance data, and improvements. Iterate." Each code
   query that goes wrong, slow, too large or unanswered is reported to the code-query tool session at the moment it happens, with
