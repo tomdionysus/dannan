@@ -144,47 +144,37 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   Its rebuild is running on mars (task bxte9rmgi; claim "rdcases", 1 core, to 17:41Z). It runs the red, the lifecycle
   case, AgreementStop.*, NodeStopOrder.*, IocCheck.* and RosterDriver.*, into `build/row1-green.log`.
 - mars ASan tree `/root/dannan-hunt-asan` (task b6yf68qof, claim "teardown", 2 cores, to 18:09Z): building, at 190 of 285.
-- Restart (Tom, 16:5xZ, relayed: "Tell sessions to restart", for the current code-query tool). The mars jobs run under ssh -tt,
-  so a restart ends them. Ninja keeps the objects already built, so a rerun of either picks up where it stopped. After
-  the restart:
-  - row 1's build failed on gcc's -Werror=dangling-else (node_stop_order_test.cpp 76, an if around an EXPECT), now
-    braced; the draft is 874600d1. Rerun row 1's job (TREE=dannan-wt-jsondepth J=1 named-on.sh from `build/wt-row1`,
-    same filter, into `build/row1-green.log`), on a new "rdcases" claim;
-  - rerun the ASan build in `/root/dannan-hunt-asan` (-j2, claim "teardown");
-  - follow 52779069983 again;
-  - check the status line shows "N files indexed" and that /code-query tool works, and tell the coordinating session if not.
-    Before the restart (17:0xZ) the code-query tool 0.1.2 CLI answered find, show, refs, map and grep correctly on
-    `build/wt-rdgate`; its MCP tools were not in this session. Two faults went to the coordinating session: brief
-    does not resolve `gate_of(_scheduled).close(...)` (node.cpp 1657) as a caller of ScheduleGate::close, and find
-    on a name that exists nowhere gives 145 unrelated matches rather than "not found".
+- State at 17:5xZ (after the restart):
+  - Row 1's draft (build/wt-row1, 874600d1 on e67289ef) is green on its named run on mars: 18 of 18, accepted as
+    evidence only. Node.AStoppedNodesAgreementReachesTheNodeNoMore is 0ac894c5's red, unchanged (node_test.cpp
+    4709-4732, assertion 4731). Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay takes 10055 ms on a real
+    clock: on item 1c's list.
+  - Break 1 (a node.h member with no row): NodeStopOrder 0 of 3, node_stop_order_test.cpp 66, 80, 89. Break 2 (the
+    in-port error line silenced): AStopFromInsideAPortClosesAndIsSaidAsAFault red at agree_stop_test.cpp 89, 90, 94,
+    its neighbour green. Both sent to the coordinating session.
+  - Hosted 52779069983 (617d5ad8) green, 16 of 16; asan 37 and 34 min, tsan 36. The split stays owed: one pass proves
+    nothing about the bound (the coordinating session).
+  - mars claim "teardown" (2 cores, to 18:52Z) holds the warm tree /root/dannan-dannan-wt-jsondepth. The ASan build in
+    /root/dannan-hunt-asan was ended by the restart, at about 190 of 285; rerun from there.
+  - `build/named-on.sh` is not executable: run it as `bash ../named-on.sh`.
 - Next, in order:
-  1. Send the coordinating session row 1's lines.
-  2. Check the shard count line against the real binary on mars (below), then the CI-only commit on develop.
-  3. Run the real member-added check: a member line added to the tree's node.h on mars, then NodeStopOrder.*. Send its
-     failing line.
-  4. The in-port line's break.
-  5. Rebase `build/wt-row1` onto 53d5c04e, and bring row 1 onto the branch.
-  6. Build. Then red (a)'s break and red (2)'s break, each red and then green.
-  7. The ASan pair: re-sync first.
-  8. clang; the whole suite on the branch; squash; record with the blame.
-  9. Then rows 2, 4, 5, 6, 7, 8, 9 and the two do-not-wait rows.
-- Hosted CI:
-  - 52768148169 (9f3e8163) was green, 16 of 16. The coordinating session holds develop red until the branch lands.
-  - 52778824961 (ebf6921e) had 16 of 17 jobs green. asan (x86-64) was cut at its 60-minute limit with no failure; the
-    cause is time.
-  - 52779069983 (617d5ad8) is being followed (task bi5o158v3).
-- The asan split (ruling (B), DECISIONS 16:20Z; design accepted). It is uncommitted in `build/wt-develop`: ci.yml,
-  tools/ci.sh and docs/building.md.
-  - Each arch's asan job runs as shards 1/2 and 2/2 (`DANNAN_SHARD`), each keeping timeout-minutes 60.
-  - Each prints "asan shard i/n: <ran> of the suite's <all> tests", counted from GoogleTest's JSON.
-  - It lands as a CI-only commit, after the count line is checked on mars. Its first run's two counts must add up to
-    the whole suite's; send the coordinating session that sum.
-- The slowest-case list was sent and accepted. Rulings (the coordinating session, 16:2xZ):
-  - Sim cases keep every seed under ASan. A cheaper step only with a byte-for-byte replay check on a few seeds.
-  - The three Node cases' 11 s is `recovery_wait` on the clock the test handed in: a test fault (see item 1c).
+  1. Rebase `build/wt-row1` onto the branch head 27060824 (53d5c04e plus its CHANGELOG); node.cpp may conflict around
+     Node::stop. Then `code-query tool index` there.
+  2. Build. Then red (a)'s break and red (2)'s break, each red and then green.
+  3. Check the shard count line against the real binary on mars, then the CI-only commit on develop, push, follow the
+     run, and send the two shards' sum against the whole suite.
+  4. The ASan pair: re-sync first.
+  5. clang; the whole suite on the branch (the row is green only then); squash; record with the blame.
+  6. Then rows 2, 4, 5, 6, 7, 8, 9 and the two do-not-wait rows.
+- The asan split (ruling (B); design accepted) is uncommitted in `build/wt-develop`: ci.yml, tools/ci.sh and
+  docs/building.md. Each arch's asan job runs as shards 1/2 and 2/2 (`DANNAN_SHARD`), each with timeout-minutes 60,
+  and prints "asan shard i/n: <ran> of the suite's <all> tests", counted from GoogleTest's JSON.
+- Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
+  with a byte-for-byte replay check; the three Node cases' 11 s is `recovery_wait` on the clock the test handed in, a
+  test fault (item 1c).
 - Ilmarinen's TSan 64-lock finding is in the pool, for the review, behind the stop order.
-- Tom, 16:39Z, to all agents: "Use code-query tool for all code queries, not grep etc". This session has no code-query tool tools until its
-  next restart or compaction, and says so each time it falls back.
+- code-query tool is the current priority (DECISIONS). Code queries in a worktree use the code-query tool CLI there; reports go to the
+  code-query tool session as things happen. In 0.1.3, `class DANNAN_API X` classes and their members are not indexed yet.
 
 **Next, in order** (the order to 0.16.0 is the next section):
 
