@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 08:11Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 08:16Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on."). A
 question to him held this session's turn from about 00:10Z to 08:07Z, and the claims it held lapsed meanwhile. His rulings and
 the coordinating session's are in DECISIONS.md, the JSON depth one newest.
@@ -81,7 +81,11 @@ the coordinating session's are in DECISIONS.md, the JSON depth one newest.
   had 3915 passed and 2 failed, both in cluster_chain_driver_test.cpp, from B8's first mend. A fence of nought is a legitimate
   "no lease" state, and that fixture founds with it. 03fb9aba refuses a change only where the settings held and either no
   longer hold, or had a fence and take it to nought; the test sets a fence first. Owed: the suite again; the red with the
-  break `s/ \|\| \(fenced && settings\.fence\.count\(\) == 0\)//` on dannan/cluster/chain_driver.cpp; clang; land. The other
+  break `s/ \|\| \(fenced && settings\.fence\.count\(\) == 0\)//` on dannan/cluster/chain_driver.cpp; clang; land. The
+  coordinating session (08:13Z) asked for three breaks, each red on its own: (a) drop the fence-to-nought clause (red in
+  ASettingThatWouldTakeTheFenceAwayIsRefused); (b) drop the no-longer-hold clause, which is also the first-fence refusal, since
+  nought holds (DECISIONS.md 345) (red in ASettingThatWouldLetALeaseOutlastTheGuard, 456 and 471); (c) drop `held &&`, which
+  needs a new case first: mending a list that does not hold, a setting at a time (345), written before the batch. The other
   commits stand: the `Answer::hold()` contract (6c335a69), B5 (e7d6f49f), B4 (d00938c3), B6 (61e555a0).
 - **Fix 6** (`feature/convergence-repair`, `build/wt-fix6`, not pushed): mars's build failed -Wshadow at agreement.cpp 4809, and
   622438cc renames. Owed: build; the wire test and both merge-class sim tests green; red with
@@ -89,18 +93,21 @@ the coordinating session's are in DECISIONS.md, the JSON depth one newest.
   the whole suite (every space repairs by default, so sim seeds may shift); clang; land with the undo d15a028f.
 - **Small task 5b** (`feature/order-key-test`, `build/wt-orderkey`, b8ae42e5, not pushed):
   `ClusterStepOrders.LeavingOutALeftPhasesAsksReachesWhatTheFullKeyReaches`. Owed: green, then red with
-  `s/if \(!_full_key && asked\.first != phase\) continue;/if (!_full_key) continue;/`; land.
+  `s/if \(!_full_key && asked\.first != phase\) continue;/if (!_full_key) continue;/`; land. Running on jupiter (2 cores,
+  log `build/orderkey-proof.log`).
 - **Closed:** 5a and B3, accepted by the coordinating session on the reading (net_client_test.cpp 2666 is the showing).
   Ilmarinen's 0.16.0 items are all on develop: fold_case, ParseOptions, named memory owners, Schedule's Cancel, Shares,
   PasswordSignOn and tokens. It needs no `SimNetwork::hold`.
 - **develop** is level with GitHub at the commit after 447fd051; the last code head is e93cfbde (fix 3). main is 80c2d952
   (0.15.0). The main checkout is detached at 76bc79e9 for the index.
-- **Claims held:** none.
+- **Claims held:** jupiter, 2 cores, for 5b. The board keeps one wait per session: fix 4's and fix 6's waits were ended
+  when 5b's was queued, so they queue again one at a time.
 
 **Next, in order** (the order to 0.16.0 is the next section):
 1. Fix 4, fix 6 and 5b: one claim each as cores come, the proofs above, clang, land, and counts to the coordinating session.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
-3. JSON depth: `ParseOptions::max_depth`, default 32, documented, red first; tell Ilmarinen the commit.
+3. JSON depth: `ParseOptions::max_depth`, default 32, documented, red first; tell Ilmarinen the commit (it waits for it, and
+   will pass a higher depth itself at the 0.16.0 pin).
 4. The model's runs (i), (ii), (iii), one Pi job each, after the audit fixes land.
 5. Then the rest of the order to 0.16.0: rulings (a) to (d), the rules gate, the pool, the re-gate, the release gate, the full
    code review (findings first).
