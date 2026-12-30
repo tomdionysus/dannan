@@ -76,10 +76,15 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **Fix 4 landed** as 18e3d19e and **5b** as 14f7c50a (COMPLETED.md has their gates). Hosted run 52732655255 on 51f1c175
   (fix 3 and fix 4 together) was green in every job, release 3921 of 3921 on both arches; the coordinating session takes it as
   the whole-suite run of develop's head.
-- **Fix 6** (`feature/convergence-repair`, `build/wt-fix6`, not pushed; 622438cc mends the -Wshadow): running on saturn,
-  claim fix6 to 12:20Z, log `build/fix6-proof.log`: the wire test and both merge-class sim tests, then the red with
-  `s/if \(repair\.count\(\) > 0\) start_replica_repair/if (false) start_replica_repair/` on Simulation.ReplicasLeftApart...,
-  then the whole suite (sim seeds may shift). Then clang (whole tree if a header changed), rebase, land with the undo d15a028f.
+- **Fix 6** (`feature/convergence-repair`, `build/wt-fix6`, not pushed; 622438cc mends the -Wshadow), on saturn
+  (`build/fix6-proof.log`, the remote `/root/dannan-wt-fix6-named-tests.log`): the red is seen (with repair never started,
+  Simulation.ReplicasLeftApartConvergeWithNoLaterCommand fails at sim_agreement_test.cpp 1222). The suite is RED and HUNG:
+  553 passed, then five failed: AcceptLives (three), DecidingHalf.TheSecondOfTwoLongAwayIsBroughtAllItMissed
+  (agree_registers_test.cpp 2243, "8 answers crossed with nothing owed") and PrefixGuardedChange.AChangeBetweenTwoPagesOfTheReadFailsTheGuard
+  (agree_prefix_guard_test.cpp 580-582); then CallDeadline.NothingOfAChangeIsSentAfterItsDone hung until the 2 h bound. Reading:
+  the repair, now on by default, sends traffic that step-driven tests counting exact messages or pages do not expect (2314:
+  "the slot was looked through while its accept was on its way"). To find, before any change: whether each wants repair off in
+  its fixture or the repair is wrong there, and why CallDeadline hangs. Not landed.
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
 - **Claims:** saturn (fix6, to 13:20Z) for fix 6's suite, in progress; mars released.
 - **The coordinating session's sim-clock finding (2026-12-30), read at the 0.14.2 pin:** already fixed since 0.15.0 (Lir's,
