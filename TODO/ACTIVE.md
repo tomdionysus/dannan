@@ -83,7 +83,7 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
   - B4, ruled "mend, say why": a guard after each node in `tools/dannan_node.cpp`, `tools/dannan_bench.cpp` and
     `run_node_program` stops it and ends the io on every way out. No red test is possible.
   - B4 mended, d00938c3. B6, ruled at the second asking: the limit documented in administrators.h and docs/upgrading.md.
-  - B9 verified, B12 and B13 no mend (reasons in NOTES.md); B3 goes with small task 5a; B7, B10, B11 to the full code review.
+  - B9 verified, B12 and B13 no mend (reasons in NOTES.md); B3 closed with small task 5a (Resume here); B7, B10, B11 to the full code review.
   - Then one batched build on a Pi: the B8 proof, the new tests, the suites, clang.
 - **Fix 6** on `feature/convergence-repair` (`build/wt-fix6`, not pushed): d15a028f undid 77fcc7ba (one quiet command from
   node 0 again), and b5d46b75 judges the merge class after repair's passes. Design found: existing anti-entropy (0.13.0) repairs notices, not replicas;
@@ -100,14 +100,12 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
   with the repair job in it, so it is not the undo's red; read it as an early look only. Fix 6's proof runs on corvus-mars
   (claim granted 00:00Z, to 02:00Z; log `build/fix6-proof.log`): build, the wire test and both merge-class sim tests green,
   then the two sim tests with agreement.cpp 2992's `start_replica_repair` call broken, which must be red.
-- **Small task 5a, reading begun:** the hosted red ran on 381a4c6a, before 0b9be8e1 (04:11Z), which since waits for the
-  CONTROL path in four relay tests (reach_paths_test.cpp 940) and added
-  `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` (net_client_test.cpp 2666): it holds the gap open with an
-  `established` gate on `ClientOptions` and shows a call waits through it. Its own proof was 4 of 30 runs red, a rerun count.
-  Found: `NodeConfig` has no seam to that hook (node.cpp 1155 sets `established` itself; the tests-only seams are `dial_hook`
-  and `call_fault`, node.h 259-262), so the Cluster fixture (858) cannot hold a node's admission as it stands. Owed: decide
-  whether the client-level test already is the deterministic red for the hosted failure, or whether a tests-only NodeConfig seam
-  is warranted; report before writing either.
+- **Small task 5a and B3, closed by reading (00:10Z), sent to the coordinating session, which may ask for more:** the hosted
+  red ran on 381a4c6a, before 0b9be8e1. Two relayed CONTROL paths opened at once leave the higher id with none until it admits
+  the other's. `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` (net_client_test.cpp 2666) holds that gap by
+  gates every run: 2705 sees the path absent (the hosted nullopt), 2706-2714 a call waiting through it. 0b9be8e1 changed
+  tests only, so that test is the deterministic showing. A Cluster-level red would need two new tests-only NodeConfig seams
+  (hold admission, force the crossing open); not written unless the coordinating session asks.
 - **Hosted run** for 182c4ec8 (52629301390): still rate-limited at 23:21Z; a single read is set for about 00:17Z.
 - **The CLAUDE.md draft** is in `build/claude-md-draft.md` for the maintainer.
 - **develop** is level with GitHub (worktree `build/wt-develop`); the last code head is e93cfbde (fix 3). main is 80c2d952
@@ -117,7 +115,7 @@ rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECI
 **Next, in order** (the order to 0.16.0 is the next section):
 1. Fix 4: the batched proof, clang check, land.
 2. Fix 6: build, the red with the call broken and the green, the whole suite, clang, land with the undo.
-3. Small task 5a's deterministic red (above), then 5b and the rest of the order to 0.16.0.
+3. Small task 5b, then the rest of the order to 0.16.0.
 
 **Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):
 - **Rule 15, still to learn:** which store Mimir serves (findings in `build/rules15-check.md`).
@@ -153,8 +151,7 @@ The maintainer's order, relayed 2026-12-29 19:14Z; the list is the coordinating 
 3. **Fix 6:** undo 77fcc7ba (the maintainer: "Undo, show the fault"), so the one-command convergence check fails openly, marked as
    waiting for the repair job; then anti-entropy into 0.16.0, test first. This is rule 7's gap; 0.16.0 is not tagged while it is open.
 4. **The small tasks.**
-   - 5a: hosted run 52431628439, `LevelZero.ARelayedPairMovesUpToAPunch` at reach_paths_test.cpp:1500, NOT EXPLAINED. Hold the
-     pair with no CONTROL path, show what the node does, and show the test red without the mend (0b9be8e1).
+   - 5a: closed by reading, 2026-12-30 (Resume here).
    - 5b: a test that the full and the reduced order-search key reach the same set for 1 to 3 members, red with a key that drops
      a current-phase ask. After fix 3.
    - **The model of 4.7** (fix 1; `feature/several-keys-model` 30c73625, worktree `build/wt-model`). Every mutation of the new
