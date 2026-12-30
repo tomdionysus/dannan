@@ -411,8 +411,7 @@ archive at the lines given. Items marked "to confirm" were proposed and never ru
 
 - **Branches with work not on develop:** `feature/audit-mends` (`build/wt-mends`; fix 4); `feature/several-keys-model` (`build/wt-model`; the model, and
   `build/wt-model-old`, removed once the lists are sent); `feature/acceptor-judges` (`build/wt-judges`; nothing written);
-  `feature/spa-dotted-path` (`build/wt-spa`; four red commits). The main checkout is detached at develop so the basemind index
-  covers current code (worktrees under `build/` are not indexed: read them by path).
+  `feature/spa-dotted-path` (`build/wt-spa`; four red commits).
 - **Worktrees and branches, 2026-12-29:** 59 landed worktrees and 76 landed local branches removed (the maintainer's ruling);
   nothing deleted on GitHub. Kept: `build/wt-crypto`, `build/wt-http`, `build/wt-land` (landed, but holding ignored scratch);
   the scratch, red-run and detached trees with uncommitted changes (`build/rationalise/branches.md` lists them; none read).
