@@ -73,22 +73,21 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the JSON depth one newest.
 
-- **Fix 4 landed** as 18e3d19e (COMPLETED.md has its gates). Owed: push develop, follow the hosted run (the first to test
-  fix 3 and fix 4 together), and its counts to the coordinating session, which has the proofs already.
+- **Fix 4 landed** as 18e3d19e and **5b** as 14f7c50a (COMPLETED.md has their gates). Hosted run 52732655255 on 51f1c175
+  (fix 3 and fix 4 together) was green in every job, release 3921 of 3921 on both arches; the coordinating session takes it as
+  the whole-suite run of develop's head.
 - **Fix 6** (`feature/convergence-repair`, `build/wt-fix6`, not pushed; 622438cc mends the -Wshadow): running on saturn,
   claim fix6 to 12:20Z, log `build/fix6-proof.log`: the wire test and both merge-class sim tests, then the red with
   `s/if \(repair\.count\(\) > 0\) start_replica_repair/if (false) start_replica_repair/` on Simulation.ReplicasLeftApart...,
   then the whole suite (sim seeds may shift). Then clang (whole tree if a header changed), rebase, land with the undo d15a028f.
-- **5b** (`feature/order-key-test`, `build/wt-orderkey`, bf35cf70 mends a `?:` type): proven, ClusterStepOrders 3 of 3, and red
-  under the break at cluster_step_test.cpp 414 and 419 (`build/orderkey-proof.log`). Owed: clang, land.
 - **JSON depth** (`feature/json-max-depth`, `build/wt-jsondepth`; test 5bc28af3 then code 6d119ddd): `ParseOptions::max_depth`,
   32 by default, refused with "nesting deeper than N"; CHANGELOG says so. Proven: Json 9 of 9; with the bound not passed,
-  only Json.AParseThatAsksForMoreDepthGetsExactlyThat red at 131 (`build/jsondepth-proof.log`). Owed: clang, land, the commit
-  to Ilmarinen.
-- **Clang for 5b and JSON depth** runs on mars (claim fix4 to 12:50Z, log `build/two-clang.log`); release mars after it.
-- **Hosted:** run 52708990373 (447fd051) passed; develop's docs red is cleared, and the coordinating session was told.
+  only Json.AParseThatAsksForMoreDepthGetsExactlyThat red at 131 (`build/jsondepth-proof.log`); clang build 0. Owed (the
+  coordinating session): the default shown, with the default moved to 64 red in NestingPast32IsRefusedByDefault, running on
+  mars (`build/jsondefault-proof.log`); then land, and the commit to Ilmarinen.
+- **Claims:** mars (fix4, to 12:50Z) for the JSON break; saturn (fix6, to 12:20Z) for fix 6's suite, in progress.
 - **A lapse:** the jupiter claim ran out at 09:41Z with the JSON depth job still on it. Move "until" before a chained job.
-- **develop** is ahead of GitHub by the fix 4 landing; main is 80c2d952 (0.15.0).
+- **develop** is level with GitHub after the 5b landing; main is 80c2d952 (0.15.0).
 
 **Next, in order** (the order to 0.16.0 is the next section):
 1. Fix 6, 5b and JSON depth: the steps above, land, counts to the coordinating session.

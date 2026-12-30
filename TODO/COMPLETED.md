@@ -4,6 +4,14 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Small task 5b: the order search's reduced key shown sound (2026-12-30, 14f7c50a)
+
+- `ClusterStepOrders.LeavingOutALeftPhasesAsksReachesWhatTheFullKeyReaches`: EveryOrder with the full key and the reduced
+  one reach the same states, phases and records (1 to 3 members, two proposers; a pair, three proposers).
+- Gates: ClusterStepOrders 3 of 3 on corvus-jupiter; red with the present phase's asks dropped too, at cluster_step_test.cpp
+  414 and 419 (`build/orderkey-proof.log`); clang 19 with the warning gate, build 0. The first build failed on a `?:` of
+  `Bytes` and `nullopt` (bf35cf70 mended it).
+
 ## Audit fix 4: B4, B5, B6 and B8 mended, and the held answer's contract (2026-12-30, 18e3d19e)
 
 - B8: `ChangeCame::breaks_the_fence` (chain_driver.cpp) also refuses a setting that takes a held fence to nought. A fence
@@ -17,8 +25,8 @@ left green. `ACTIVE.md` is the plan and this is the record.
   fence-to-nought made false, 489 and 491; (b) no-longer-hold dropped, 456, 457 and 471; (c) `held` made true, 505 to 507
   (`build/fix4-proof.log`, `build/fix4-breaks2.log`). A first form of (a) and (c) failed to compile (an unused
   variable) and proved nothing. Whole suite 3917 of 3917 on corvus-mars (release, warnings as errors, on the branch
-  before fix 3; the two touch no file in common, and the hosted run checks them together); clang 19 whole tree, 369
-  objects, build 0.
+  before fix 3; the two touch no file in common); clang 19 whole tree, 369 objects, build 0. Hosted run 52732655255 on
+  51f1c175, fix 3 and fix 4 together: every job green, release 3921 of 3921 on x86-64 and on arm64.
 
 ## Audit fix 3: a wait's cancel mended at its cause, and a node's clock waits ended at stop (2026-12-29, e93cfbde)
 
