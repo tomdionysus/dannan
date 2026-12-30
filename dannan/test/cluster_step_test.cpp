@@ -276,7 +276,8 @@ TEST(ClusterStepAttempt, AMemberWithAnotherChainIsNamedAndNeverStopsTheRest) {
 // answered: whatever is chosen, by either or both, is one record.
 class EveryOrder {
  public:
-  EveryOrder(size_t members, bool third) : _chain(founded_chain()) {
+  // `full_key` keeps every ask in a world's key, a left phase's included: the search before 281f2153.
+  EveryOrder(size_t members, bool third, bool full_key = false) : _chain(founded_chain()), _full_key(full_key) {
     for (size_t n = 0; n < members; ++n) _voters.push_back(step_node(static_cast<uint8_t>(n + 1)));
     World world;
     world.states.resize(members);
@@ -289,6 +290,8 @@ class EveryOrder {
   size_t worlds() const { return _seen.size(); }
   size_t chosen_by_two() const { return _by_two; }
   bool one_record() const { return _one; }
+  // Every (members' states, attempts' phases, records) reached, the asks left out, records by their bytes.
+  const std::set<std::string>& reached() const { return _reached; }
 
  private:
   struct World {
@@ -325,7 +328,7 @@ class EveryOrder {
       out.u8(static_cast<uint8_t>(phase));
       out.u8(which(world.attempts[n].record()));
       for (const auto& [asked, came] : world.asked[n]) {
-        if (asked.first != phase) continue;
+        if (!_full_key && asked.first != phase) continue;
         out.u8(static_cast<uint8_t>(asked.second));
         out.u16(static_cast<uint16_t>(came));
       }
@@ -335,8 +338,29 @@ class EveryOrder {
     return {bytes.begin(), bytes.end()};
   }
 
+  static void put(net::Writer& out, const std::optional<Bytes>& record) {
+    out.u8(record ? 1 : 0);
+    if (record) out.bytes(*record);
+  }
+
+  std::string reached_as(const World& world) const {
+    net::Writer out;
+    for (const StepState& state : world.states) {
+      out.u8(state.promised ? static_cast<uint8_t>(state.promised->counter) : 0);
+      out.u8(state.accepted ? static_cast<uint8_t>(state.accepted->ballot.counter) : 0);
+      put(out, state.accepted ? std::optional<Bytes>(state.accepted->record) : std::nullopt);
+    }
+    for (const StepAttempt& each : world.attempts) {
+      out.u8(static_cast<uint8_t>(each.phase()));
+      put(out, each.record());
+    }
+    const Bytes& bytes = out.data();
+    return {bytes.begin(), bytes.end()};
+  }
+
   void explore(const World& world) {
     if (!_one || !_seen.insert(key(world)).second) return;
+    _reached.insert(reached_as(world));
     std::vector<Bytes> chosen;
     for (const StepAttempt& each : world.attempts)
       if (each.phase() == Phase::chosen) chosen.push_back(*each.record());
@@ -362,7 +386,9 @@ class EveryOrder {
   Chain _chain;
   std::vector<NodeId> _voters;
   std::vector<Bytes> _records;
+  bool _full_key;
   std::set<std::string> _seen;
+  std::set<std::string> _reached;
   size_t _by_two = 0;
   bool _one = true;
 };
@@ -373,6 +399,24 @@ TEST(ClusterStepOrders, TwoProposersNeverHaveTwoRecordsChosen) {
     EXPECT_TRUE(every.one_record()) << members << " members";
     EXPECT_GT(every.chosen_by_two(), 0u) << "both finishing is among the orders, " << members << " members";
   }
+}
+
+// The search's key leaves out the asks of a phase an attempt has left, and that loses no world: (1)
+// `StepAttempt::take()` reads only an answer to its present phase; (2) an attempt's phase only moves
+// forward, so a left phase's asks are never read again; (3) explore() asks only in the present phase. So
+// worlds differing only in those asks have the same futures, and the full and the reduced key reach the
+// same states, phases and records. A key that dropped a present-phase ask would merge worlds that differ.
+TEST(ClusterStepOrders, LeavingOutALeftPhasesAsksReachesWhatTheFullKeyReaches) {
+  for (const size_t members : {1u, 2u, 3u}) {
+    const EveryOrder reduced(members, false);
+    const EveryOrder full(members, false, true);
+    EXPECT_TRUE(reduced.one_record() && full.one_record()) << members << " members";
+    EXPECT_EQ(reduced.reached(), full.reached()) << members << " members";
+    EXPECT_LE(reduced.worlds(), full.worlds()) << members << " members";
+  }
+  const EveryOrder reduced(2, true);
+  const EveryOrder full(2, true, true);
+  EXPECT_EQ(reduced.reached(), full.reached()) << "three proposers over a pair";
 }
 
 TEST(ClusterStepOrders, ThreeProposersOverAPairNeverHaveTwoRecordsChosen) {
