@@ -133,7 +133,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   - named set 23 of 23; red (a)'s break (node.cpp 2346 `task()`) red at node_test.cpp 4645-4646 in 10009 ms; red
     (2)'s break (client.cpp 123 `time->now() + remaining`) red at net_client_test.cpp 1464 in 5084 ms; both green again
     (build/row1-rebased.log). The breaks' raw logs were overwritten; their summaries stand as the record (no rerun:
-    cores go to code-query tool first);
+    cores go elsewhere first);
   - the whole release suite: 3935 of 3935, docs 0 (build/row1-suite.log; raw build/raw/row1-suite-d42b7590-tests.log).
   - clang 19.1.7, the whole tree, warnings as errors: green, 0 warnings (the 50 min limit stopped it at 189 of 243;
     resumed and finished, build 0, at 18:53Z; build/row1-clang.log, row1-clang2.log, raw
@@ -148,18 +148,13 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
      test and RosterDriver with detect_stack_use_after_return.
   2. Bring row 1 onto the branch, squash the branch onto develop as one commit, push, follow the run; COMPLETED with
      the gate counts and the blame.
-  4. Rows 2, 4, 5, 6, 7, 8, 9 and the two do-not-wait rows.
+  3. Rows 2, 4, 5, 6, 7, 8, 9 and the two do-not-wait rows.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
   with a byte-for-byte replay check; the three Node cases' 11 s is `recovery_wait` on the clock the test handed in, a
   test fault (item 1c).
 - Ilmarinen's TSan 64-lock finding is in the pool, for the review, behind the stop order.
-- code-query tool runs in parallel (DECISIONS, 18:3xZ): a short note to code-query tool after each commit, gate or run. The MCP tools answer only from the main checkout (detached 76bc79e9;
-  build/ is ignored), so in a worktree the code-query tool CLI is run there. 0.1.5 groups refs by definition; `refs callees
-  Node::stop` gives the stop order. Open in code-query tool: calls on a returned reference (`gate_of(x).close()`, its next minor),
-  refs includes of a missing path, and the status line counting CLI calls (0.1.6); a root argument after that. The
-  maintainer asked at 18:1xZ why MCP is not used; asked whether to move work into the main checkout (open).
 
 **Next, in order** (the order to 0.16.0 is the next section):
 

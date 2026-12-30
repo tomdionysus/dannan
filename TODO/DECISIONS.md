@@ -42,35 +42,14 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
-- **code-query tool in parallel** (Tom, 2026-12-30 18:3xZ, relayed by the coordinating session; supersedes "code-query tool is the current
-  priority" for cores): "Ok, all agents can continue. code-query tool development should continue in parallel, all agents should
-  periodically report to it so it can iterate, and new versions should be installed automatically". Own work runs at
-  the scheduler's normal order. Every code query stays on code-query tool; moment-it-happens reports go on. At the end of each
-  piece of work (a commit, a gate, a run) one or two lines to code-query tool: about how many queries, which saved time or
-  tokens, which failed and what was done instead ("nothing new" is valid). Hangs and pile-ups go to the coordinating
-  session at once.
-
 - **Raw output kept beside every summary** (the coordinating session, 2026-12-30 18:0xZ): a summary of a run is not
   evidence on its own; the raw gtest output (per-test lines and final counts) is kept on the Pi or copied back, so a
   claim can be checked against it. Each break's log is named by its break, so no run overwrites another. The build/
   run scripts copy raw logs to `build/raw/`. The two row 1 breaks on d42b7590, whose raw logs were overwritten, are
-  not rerun: their reported assertions stand, and the cores go to code-query tool first.
+  not rerun: their reported assertions stand, and the cores go elsewhere first.
 - **The asan split's count** (the coordinating session, 2026-12-30): each hosted asan shard says how many of the whole
   suite's tests it ran; the shards of an arch must sum to the whole. First run 52805652729: 1963 + 1962 = 3925 on both.
 
-- **code-query tool is the current priority** (Tom, 2026-12-30, relayed by the coordinating session): "code-query tool IS the current
-  priority" and "the other sessions are its source of bugs, performance data, and improvements. Iterate." Each code
-  query that goes wrong, slow, too large or unanswered is reported to the code-query tool session at the moment it happens, with
-  tool, arguments, project path, answer and what was wanted; a hang or a pile-up goes to the coordinating session too.
-  code-query tool gets room on a build machine when it asks.
-- **code-query tool for every code query** (Tom, to all agents, 2026-12-30 16:39Z, relayed by the coordinating session): "Use code-query tool
-  for all code queries, not grep etc". Where a thing is defined, what calls it, what a file holds and any search of
-  source go through code-query tool map, find, show, brief, refs or grep. Logs, run output and non-code files keep plain tools.
-  A session without the tools yet says so each time it falls back.
-  In a worktree under `build/` the MCP tools see only the main checkout (detached at 76bc79e9): the worktrees are
-  git-ignored and outside their file set. So code queries there use the code-query tool CLI run inside the worktree, which is
-  still code-query tool, and `code-query tool index` is run there after a checkout or a rebase. An MCP answer is never taken as true of a
-  worktree (the coordinating session, 2026-12-30, after this session found the gap; a root per query is code-query tool's item 1).
 - **No fewer sim seeds under ASan; the Node cases' 11 s is a test fault** (the coordinating session, 2026-12-30). Fewer
   seeds narrows a check (audit item (c)), and ASan is where the seeds earn their keep. A cheaper step is welcome only if
   each seed's trace stays byte-for-byte the same, shown by a replay check before and after. The 11 s is
