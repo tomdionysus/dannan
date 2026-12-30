@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 14:28Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 14:41Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -96,8 +96,8 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   accept in flight or slip a change past the guard; DecidingHalf 2243 perhaps a count); a per-test bound for the suite
   (gtest has none: a watchdog in named-remote.sh or the test main); then report, then mend.
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
-- **Claims:** saturn is down. mars (claim "teardown", to 15:17Z), warm tree `/root/dannan-dannan-wt-jsondepth`, runs red
-  (a) and red (2) with their twins (`build/rdgate-reds.log`; the rdgate tree synced into the same remote dir).
+- **Claims:** saturn is down. mars (claim "teardown", to 15:17Z), warm tree `/root/dannan-dannan-wt-jsondepth` (the
+  rdgate tree synced into it), runs the lifecycle red.
 - **SimStreams teardown landed** as 9f3e8163 (COMPLETED.md has its times and reds); the whole suite is the hosted run on it,
   still to follow. The coordinating session's two follow-ups (2026-12-30): (1) say where ANodeCutOff's 512 ms goes, and if
   it is a real-clock wait in the test it moves to injected time as an item; (2) list every test that calls `stop()` or
@@ -119,16 +119,17 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   stalled" of two within a real 5 s) and 1425 (2 of 3). Sanitizer jobs and arm64 green. 52749162199 (36d34deb) green, release 3924 of 3924 on both arches (told the coordinating
   session; one green run is no mend, develop stays red). The runs for later pushes are still to follow.
 
-**In progress now (`build/wt-rdgate`, `feature/roster-driver-gate`, not pushed):** (a) mended (01f9a4b1, green). Next the
-lifecycle red, designed but not written: in `Node, AKeptIdThatLostItsRosterDirectory...`'s setup (the restarted node's
-driver says "not done" at once), a sink holds the io thread inside the driver's first " not done, tried again" line;
-another thread destroys the node; the test waits, bounded, for either the node destroyed (the fault: fails at once, and
-the release then runs `_ports.schedule` on a freed node, ASan) or the driver's stop saying it waits for the step under way
-(mended: the latch is let go, then destroyed is expected). The mend planned: `RosterDriver::stop()` (its posted entry
-points run under a gate of its own; stop closes it, logs that it waits when a step runs, and waits), a
-`RosterKeeper::stop()` (alive off, as its destructor does), both called from `Node::stop()` before `gate_of(_scheduled)
-.close()`, driver then keeper. Then the pair under ASan and MALLOC_CHECK_, mend (2) (arm from the measured quiet), clang,
-the whole suite at the branch gate, squash, record. Hosted run 52768148169 on 9f3e8163 is being followed.
+**In progress now (`build/wt-rdgate`, `feature/roster-driver-gate`, not pushed):** (a) mended (01f9a4b1, green). The
+lifecycle red is written (7b40a5fb, `Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay`, node_test.cpp after red (a)):
+a sink holds the io thread in the restarted node's first " not done, tried again" line, another thread deletes the node,
+and the test waits on a condition variable (no polling) for either the node gone (the fault) or the line "roster: stopping,
+waiting for the step under way" (the mend). Its run on mars is under way (`build/rdgate-life-red.log`), to be seen red.
+The mend is written but not committed: `RosterDriver::stop()` (posted runs, completions and retries under the driver's own
+gate, a shared_mutex with a thread_local for nested runs; stop closes, try_lock, says it waits, waits; the destructor
+calls it), `RosterKeeper::stop()` (alive off), both called from `Node::stop()` after the keep-list stops and before the
+schedule closes. Then: the red green, the pair under ASan and MALLOC_CHECK_, red (a)'s reshape into a presence check,
+mend (2) (arm from the measured quiet), clang, the whole suite at the branch gate, squash, record. Hosted run
+52768148169 on 9f3e8163 is being followed.
 
 **Next, in order** (the order to 0.16.0 is the next section):
 
