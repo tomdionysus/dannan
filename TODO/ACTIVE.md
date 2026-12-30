@@ -174,7 +174,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   test fault (item 1c).
 - Ilmarinen's TSan 64-lock finding is in the pool, for the review, behind the stop order.
 - code-query tool is the current priority (DECISIONS). Code queries in a worktree use the code-query tool CLI there; reports go to the
-  code-query tool session as things happen. In 0.1.3, `class DANNAN_API X` classes and their members are not indexed yet.
+  code-query tool session as things happen. Since 0.1.4 export-macro classes are indexed; scope a name in refs (Founding::stop).
 
 **Next, in order** (the order to 0.16.0 is the next section):
 
