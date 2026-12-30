@@ -69,58 +69,41 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 00:02Z.** The plan is rationalised and on develop. Development has resumed on the maintainer's order
-("continue development autonomously please. Ask me interactively if there is something you need my direction on."); his
-rulings (four recorded 22:38Z, B4 and B6 at 23:04Z, fix 6 at 23:21Z) are in DECISIONS.md.
+**State, 2026-12-30 08:11Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+finished, continue development autonomously please. Ask me interactively if there is something you need my direction on."). A
+question to him held this session's turn from about 00:10Z to 08:07Z, and the claims it held lapsed meanwhile. His rulings and
+the coordinating session's are in DECISIONS.md, the JSON depth one newest.
 
-- **Landed:** fix 3, e93cfbde on develop (23:54Z), counts in COMPLETED.md; results sent to the coordinating session.
-- **Fix 4** on `feature/audit-mends` (`build/wt-mends`, not pushed), readings in `build/rationalise/NOTES.md`; all read:
-  - B8 mended, c6ea2b98: `breaks_the_fence` (dannan/cluster/chain_driver.cpp 273) refuses a setting that takes the fence time to
-    nought; test `ClusterChainDriver.ASettingThatWouldTakeTheFenceAwayIsRefused`. Proof owed: red with the mend undone, green.
-  - `Answer::hold()` contract, 6c335a69: scheduler.h says shed callbacks run on the caller's thread; test
-    `Scheduler.AHoldRunsOtherHoldersShedCallbacksOnTheHandlersThread` (shows what the code does; it cannot be red first).
-  - B5: the CHANGELOG line for agreement's rounds in any class on the control lane, e7d6f49f.
-  - B4, ruled "mend, say why": a guard after each node in `tools/dannan_node.cpp`, `tools/dannan_bench.cpp` and
-    `run_node_program` stops it and ends the io on every way out. No red test is possible.
-  - B4 mended, d00938c3. B6, ruled at the second asking: the limit documented in administrators.h and docs/upgrading.md.
-  - B9 verified, B12 and B13 no mend (reasons in NOTES.md); B3 closed with small task 5a (Resume here); B7, B10, B11 to the full code review.
-  - Then one batched build on a Pi: the B8 proof, the new tests, the suites, clang.
-- **Fix 6** on `feature/convergence-repair` (`build/wt-fix6`, not pushed): d15a028f undid 77fcc7ba (one quiet command from
-  node 0 again), and b5d46b75 judges the merge class after repair's passes. Design found: existing anti-entropy (0.13.0) repairs notices, not replicas;
-  repair reads use the default `Reduce{}`, which would drop a merge write; 77fcc7ba's evidence is that a merging identity command
-  from the node holding the divergence converges every seed. Ruled: replica repair on by default (DECISIONS.md).
-  Written, not yet built, on the branch: e8870c25 (the job, `Agreement::Replicas` in agreement.cpp beside `Repair`;
-  `ServeOptions::merge` and `repair`, 60 s by default; names pages carry summaries when asked, flag 4; wire tests; the
-  CHANGELOG, upgrading and rules entries, gap 7 marked closed) and b5d46b75 (the merge class always served with `uniting`
-  and repair at 2 s, judged after 30 s; the new case `Simulation.ReplicasLeftApartConvergeWithNoLaterCommand` sends no quiet
-  command). Next: build on a Pi; proof is red with `start_replica_repair`'s call broken (named-on.sh's sed break), green
-  without; then the whole suite, since every space now repairs by default (sim seeds may shift); clang; land.
-- **Running:** fix 4's batch on corvus-saturn (claim `fix4-suite`, `build/fix4-batch.sh`, log `build/fix4-batch.log`): the
-  whole suite, B8 red with the mend undone, then the merge-class test from `build/wt-fix6`. That last step now runs the branch
-  with the repair job in it, so it is not the undo's red; read it as an early look only. Fix 6's proof runs on corvus-mars
-  (claim granted 00:00Z, to 02:00Z; log `build/fix6-proof.log`): build, the wire test and both merge-class sim tests green,
-  then the two sim tests with agreement.cpp 2992's `start_replica_repair` call broken, which must be red.
-- **Small task 5a and B3, closed by reading (00:03Z), sent to the coordinating session, which may ask for more:** the hosted
-  red ran on 381a4c6a, before 0b9be8e1. Two relayed CONTROL paths opened at once leave the higher id with none until it admits
-  the other's. `LevelZeroWaits.ACallBetweenTwoRelayedPathsWaitsForTheOneBothKeep` (net_client_test.cpp 2666) holds that gap by
-  gates every run: 2705 sees the path absent (the hosted nullopt), 2706-2714 a call waiting through it. 0b9be8e1 changed
-  tests only, so that test is the deterministic showing. A Cluster-level red would need two new tests-only NodeConfig seams
-  (hold admission, force the crossing open); not written unless the coordinating session asks.
-- **Small task 5b,** written on `feature/order-key-test` (`build/wt-orderkey`, b8ae42e5, not pushed):
-  `ClusterStepOrders.LeavingOutALeftPhasesAsksReachesWhatTheFullKeyReaches` (cluster_step_test.cpp) compares the states, phases
-  and records reached under the full key and the reduced one, for 1 to 3 members and three proposers over a pair, the
-  three-part argument in its comment. Waiting for 2 cores (`claim-board wait --name orderkey`). Proof: green, then red with the
-  break `s/if \(!_full_key && asked\.first != phase\) continue;/if (!_full_key) continue;/`, which drops the present phase's asks.
-- **Hosted run** for 182c4ec8 (52629301390): still rate-limited at 23:21Z; a single read is set for about 00:17Z.
-- **The CLAUDE.md draft** is in `build/claude-md-draft.md` for the maintainer.
-- **develop** is level with GitHub (worktree `build/wt-develop`); the last code head is e93cfbde (fix 3). main is 80c2d952
-  (0.15.0). Wire version 5 is on develop. The main checkout is detached at 76bc79e9 for the index.
-- **Claims held:** 2 cores on corvus-saturn (fix 4's batch, to 01:14Z), 2 on corvus-mars (fix 6's proof, to 02:00Z).
+- **Hosted red, mended:** runs 52629301390 (182c4ec8) and 52640849998 (e93cfbde) failed in docs (x86-64) only, because
+  docs/guide/index.md 6 linked `../rules.md`, outside Doxygen's input. 447fd051 names the file in text. Run 52708990373 is
+  followed to its end; the coordinating session wants word when it is green.
+- **Fix 4** (`feature/audit-mends`, `build/wt-mends`, not pushed; readings in `build/rationalise/NOTES.md`): saturn's batch
+  had 3915 passed and 2 failed, both in cluster_chain_driver_test.cpp, from B8's first mend. A fence of nought is a legitimate
+  "no lease" state, and that fixture founds with it. 03fb9aba refuses a change only where the settings held and either no
+  longer hold, or had a fence and take it to nought; the test sets a fence first. Owed: the suite again; the red with the
+  break `s/ \|\| \(fenced && settings\.fence\.count\(\) == 0\)//` on dannan/cluster/chain_driver.cpp; clang; land. The other
+  commits stand: the `Answer::hold()` contract (6c335a69), B5 (e7d6f49f), B4 (d00938c3), B6 (61e555a0).
+- **Fix 6** (`feature/convergence-repair`, `build/wt-fix6`, not pushed): mars's build failed -Wshadow at agreement.cpp 4809, and
+  622438cc renames. Owed: build; the wire test and both merge-class sim tests green; red with
+  `s/if \(repair\.count\(\) > 0\) start_replica_repair/if (false) start_replica_repair/` (matches agreement.cpp 2992 once);
+  the whole suite (every space repairs by default, so sim seeds may shift); clang; land with the undo d15a028f.
+- **Small task 5b** (`feature/order-key-test`, `build/wt-orderkey`, b8ae42e5, not pushed):
+  `ClusterStepOrders.LeavingOutALeftPhasesAsksReachesWhatTheFullKeyReaches`. Owed: green, then red with
+  `s/if \(!_full_key && asked\.first != phase\) continue;/if (!_full_key) continue;/`; land.
+- **Closed:** 5a and B3, accepted by the coordinating session on the reading (net_client_test.cpp 2666 is the showing).
+  Ilmarinen's 0.16.0 items are all on develop: fold_case, ParseOptions, named memory owners, Schedule's Cancel, Shares,
+  PasswordSignOn and tokens. It needs no `SimNetwork::hold`.
+- **develop** is level with GitHub at the commit after 447fd051; the last code head is e93cfbde (fix 3). main is 80c2d952
+  (0.15.0). The main checkout is detached at 76bc79e9 for the index.
+- **Claims held:** none.
 
 **Next, in order** (the order to 0.16.0 is the next section):
-1. Fix 4: the batched proof, clang check, land.
-2. Fix 6: build, the red with the call broken and the green, the whole suite, clang, land with the undo.
-3. Small task 5b: build, green, the red with the break, land; then the rest of the order to 0.16.0.
+1. Fix 4, fix 6 and 5b: one claim each as cores come, the proofs above, clang, land, and counts to the coordinating session.
+2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
+3. JSON depth: `ParseOptions::max_depth`, default 32, documented, red first; tell Ilmarinen the commit.
+4. The model's runs (i), (ii), (iii), one Pi job each, after the audit fixes land.
+5. Then the rest of the order to 0.16.0: rulings (a) to (d), the rules gate, the pool, the re-gate, the release gate, the full
+   code review (findings first).
 
 **Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):
 - **Rule 15, still to learn:** which store Mimir serves (findings in `build/rules15-check.md`).
@@ -157,8 +140,7 @@ The maintainer's order, relayed 2026-12-29 19:14Z; the list is the coordinating 
    waiting for the repair job; then anti-entropy into 0.16.0, test first. This is rule 7's gap; 0.16.0 is not tagged while it is open.
 4. **The small tasks.**
    - 5a: closed by reading, 2026-12-30 (Resume here).
-   - 5b: a test that the full and the reduced order-search key reach the same set for 1 to 3 members, red with a key that drops
-     a current-phase ask. After fix 3.
+   - 5b: written, proof owed (Resume here).
    - **The model of 4.7** (fix 1; `feature/several-keys-model` 30c73625, worktree `build/wt-model`). Every mutation of the new
      checker has now run. Lane c (17 to 31, 33 to 36; `build/model-lane-c.log`): all found broken but part 26
      (read_key_none_is_removed, "is the rule, not run") and part 30 (seen_outlives_incarnation, NOT FOUND, 4275968 states, 0 given

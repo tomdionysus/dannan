@@ -42,6 +42,16 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **2026-12-30 (answered by 08:07Z), the maintainer, on JSON depth: "Option, keep 32".** Ilmarinen found that `json::parse`
+  (dannan/json/json.cpp 26) takes Boost.JSON's default parse_options, so every parse refuses nesting past 32, undocumented. 0.16.0
+  adds a depth option (max_depth) to `json::ParseOptions`, its default 32, documented, red first. Chosen over a higher default or
+  no cap: Boost frees nested values by recursion (array.ipp 150-170 in Boost 1.92.0), so depth is a stack bound, and today's
+  callers keep what they have; a caller such as `ilm --jq` raises it.
+- **2026-12-30 (received 08:07Z), the coordinating session, on its review of fix 3 and the order:** fix 3 accepted (3919 of 3919, breaks
+  red, TSan 0). Its two open points are faults, each red first, before the 0.16.0 re-gate: (a) stop() waits for an after() task
+  already running; (b) a case for a stop between book_wait and keep_wait. The model's runs (i), (ii) and (iii), one Pi job each in
+  that order, after the audit fixes land; 4.7 stays unproved until parts 10, 16 and 30 are closed by runs. 5a and B3 accepted on
+  the reading, no node-level seams. Ilmarinen needs no `SimNetwork::hold` (the fixture steps and cuts the node; ruled 12-21).
 - **2026-12-29 23:21Z, the maintainer, on fix 6 (rule 7): replica repair, on by default.** Each node compares each slot it serves
   with a peer replica (names, versions and a value digest); a difference seen two rounds running is repaired by an identity
   command for those names from that node, merged with the space's merge function, so the merged state is written to every
