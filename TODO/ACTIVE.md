@@ -144,7 +144,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   Its rebuild is running on mars (task bxte9rmgi; claim "rdcases", 1 core, to 17:41Z). It runs the red, the lifecycle
   case, AgreementStop.*, NodeStopOrder.*, IocCheck.* and RosterDriver.*, into `build/row1-green.log`.
 - mars ASan tree `/root/dannan-hunt-asan` (task b6yf68qof, claim "teardown", 2 cores, to 18:09Z): building, at 190 of 285.
-- State at 17:5xZ (after the restart):
+- State at 17:36Z (after the restart):
   - Row 1's draft (build/wt-row1, 874600d1 on e67289ef) is green on its named run on mars: 18 of 18, accepted as
     evidence only. Node.AStoppedNodesAgreementReachesTheNodeNoMore is 0ac894c5's red, unchanged (node_test.cpp
     4709-4732, assertion 4731). Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay takes 10055 ms on a real
@@ -158,9 +158,10 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
     /root/dannan-hunt-asan was ended by the restart, at about 190 of 285; rerun from there.
   - `build/named-on.sh` is not executable: run it as `bash ../named-on.sh`.
 - Next, in order:
-  1. Rebase `build/wt-row1` onto the branch head 27060824 (53d5c04e plus its CHANGELOG); node.cpp may conflict around
-     Node::stop. Then `code-query tool index` there.
-  2. Build. Then red (a)'s break and red (2)'s break, each red and then green.
+  1. Done: row 1 rebased onto 27060824 with no conflict, head d42b7590. On mars (build/row1-rebased.log): 23 named
+     green; red (a)'s break red at node_test.cpp 4645-4646 (10009 ms); red (2)'s break red at net_client_test.cpp 1464
+     (5084 ms, through eventually(): on 1c's list); both green again. Sent.
+  2. Now: the whole release suite on d42b7590 on mars (build/row1-suite.log, HEAD printed); only that gates row 1.
   3. Check the shard count line against the real binary on mars, then the CI-only commit on develop, push, follow the
      run, and send the two shards' sum against the whole suite.
   4. The ASan pair: re-sync first.
