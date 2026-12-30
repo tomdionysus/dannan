@@ -80,11 +80,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the JSON depth o
   claim fix6 to 12:20Z, log `build/fix6-proof.log`: the wire test and both merge-class sim tests, then the red with
   `s/if \(repair\.count\(\) > 0\) start_replica_repair/if (false) start_replica_repair/` on Simulation.ReplicasLeftApart...,
   then the whole suite (sim seeds may shift). Then clang (whole tree if a header changed), rebase, land with the undo d15a028f.
-- **JSON depth** (`feature/json-max-depth`, `build/wt-jsondepth`; test 5bc28af3 then code 6d119ddd): `ParseOptions::max_depth`,
-  32 by default, refused with "nesting deeper than N"; CHANGELOG says so. Proven: Json 9 of 9; with the bound not passed,
-  only Json.AParseThatAsksForMoreDepthGetsExactlyThat red at 131 (`build/jsondepth-proof.log`); clang build 0. Owed (the
-  coordinating session): the default shown, with the default moved to 64 red in NestingPast32IsRefusedByDefault, running on
-  mars (`build/jsondefault-proof.log`); then land, and the commit to Ilmarinen.
+- **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
 - **Claims:** mars (fix4, to 13:50Z) for the JSON break, then the SimStreams probe; saturn (fix6, to 13:20Z) for fix 6's
   suite, in progress.
 - **The coordinating session's sim-clock finding (2026-12-30), read at the 0.14.2 pin:** already fixed since 0.15.0 (Lir's,

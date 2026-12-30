@@ -4,6 +4,14 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## JSON depth: `ParseOptions::max_depth` (2026-12-30, a96152e6)
+
+- Ilmarinen's ask, ruled "Option, keep 32" by the maintainer: `json::ParseOptions::max_depth`, 32 by default; a refusal's why
+  says "nesting deeper than N".
+- Gates on corvus-jupiter and corvus-mars: Json 9 of 9; the bound not passed to Boost, red only at json_test.cpp 131
+  (`build/jsondepth-proof.log`); the default moved to 64, red only at 121 and 122 (`build/jsondefault-proof.log`); clang 19
+  with the warning gate, build 0.
+
 ## Small task 5b: the order search's reduced key shown sound (2026-12-30, 14f7c50a)
 
 - `ClusterStepOrders.LeavingOutALeftPhasesAsksReachesWhatTheFullKeyReaches`: EveryOrder with the full key and the reduced
