@@ -144,6 +144,14 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   Its rebuild is running on mars (task bxte9rmgi; claim "rdcases", 1 core, to 17:41Z). It runs the red, the lifecycle
   case, AgreementStop.*, NodeStopOrder.*, IocCheck.* and RosterDriver.*, into `build/row1-green.log`.
 - mars ASan tree `/root/dannan-hunt-asan` (task b6yf68qof, claim "teardown", 2 cores, to 18:09Z): building, at 190 of 285.
+- Restart (Tom, 16:5xZ, relayed: "Tell sessions to restart", for the current code-query tool). The mars jobs run under ssh -tt,
+  so a restart ends them. Ninja keeps the objects already built, so a rerun of either picks up where it stopped. After
+  the restart:
+  - read `build/row1-green.log`; if it ends before the test lines, rerun row 1's job (TREE=dannan-wt-jsondepth J=1
+    named-on.sh from `build/wt-row1`, same filter);
+  - rerun the ASan build in `/root/dannan-hunt-asan` (-j2, claim "teardown");
+  - follow 52779069983 again;
+  - check the status line shows "N files indexed" and that /code-query tool works, and tell the coordinating session if not.
 - Next, in order:
   1. Send the coordinating session row 1's lines.
   2. Check the shard count line against the real binary on mars (below), then the CI-only commit on develop.
