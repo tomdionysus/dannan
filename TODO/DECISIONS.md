@@ -42,6 +42,17 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **code-query tool for every code query** (Tom, to all agents, 2026-12-30 16:39Z, relayed by the coordinating session): "Use code-query tool
+  for all code queries, not grep etc". Where a thing is defined, what calls it, what a file holds and any search of
+  source go through code-query tool map, find, show, brief, refs or grep. Logs, run output and non-code files keep plain tools.
+  A session without the tools yet says so each time it falls back.
+- **No fewer sim seeds under ASan; the Node cases' 11 s is a test fault** (the coordinating session, 2026-12-30). Fewer
+  seeds narrows a check (audit item (c)), and ASan is where the seeds earn their keep. A cheaper step is welcome only if
+  each seed's trace stays byte-for-byte the same, shown by a replay check before and after. The 11 s is
+  agree::recovery_wait on the TimeSource the test handed the node (node.cpp 776, agreement.cpp 2842), not a clock Node
+  named, so it is not an IoC fault. Every node_test case that builds RootPorts without `with.time` is to be listed, and
+  each one moved to stepped time or recorded with its reason.
+
 - **The asan job is split, not given more time** (the coordinating session, 2026-12-30 16:20Z). asan (x86-64) took
   53 of its 60 minutes, and on 52778824961 a slow runner cut it with no fault. Raising the limit is on the audit's list
   of things that hide faults: 90 minutes would hide a hang for half an hour longer. Instead each asan job runs as two
