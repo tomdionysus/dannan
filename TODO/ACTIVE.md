@@ -135,18 +135,18 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
     (build/row1-rebased.log). The breaks' raw logs were overwritten; their summaries stand as the record (no rerun:
     cores go to code-query tool first);
   - the whole release suite: 3935 of 3935, docs 0 (build/row1-suite.log; raw build/raw/row1-suite-d42b7590-tests.log).
-  - Now: the clang whole-tree compile, warnings as errors (task bp37zt4vr, build/row1-clang.log; mars claim "clang",
-    2 cores, to 19:10Z), at 136 of 243 at 18:20Z with no warnings.
+  - clang 19.1.7, the whole tree, warnings as errors: green, 0 warnings (the 50 min limit stopped it at 189 of 243;
+    resumed and finished, build 0, at 18:53Z; build/row1-clang.log, row1-clang2.log, raw
+    build/raw/row1-clang-d42b7590-18{3842,5305}Z.log). Claim released.
 - The asan split (ruling (B)) landed as 31ee6cbc on develop, pushed. Hosted 52805652729 green 18 of 18: x86-64
   shards 1963 + 1962 = 3925 (35 and 47 min), arm64 1963 + 1962 = 3925 (38 and 38). Sent. Headroom on the slow shard is
   13 min, not double.
 - Raw logs (the coordinating session, 2026-12-30): named-on.sh, gate-on.sh and clang-run.sh copy each run's raw logs
   to `build/raw/`, named by worktree, head, UTC time and, for a named run, its break (LABEL or the broken file).
 - Next, in order:
-  1. clang green, then release the claim.
-  2. The ASan pair: re-sync /root/dannan-hunt-asan to the branch and rerun its build; then the pair, the lifecycle
+  1. The ASan pair: re-sync /root/dannan-hunt-asan to the branch and rerun its build; then the pair, the lifecycle
      test and RosterDriver with detect_stack_use_after_return.
-  3. Bring row 1 onto the branch, squash the branch onto develop as one commit, push, follow the run; COMPLETED with
+  2. Bring row 1 onto the branch, squash the branch onto develop as one commit, push, follow the run; COMPLETED with
      the gate counts and the blame.
   4. Rows 2, 4, 5, 6, 7, 8, 9 and the two do-not-wait rows.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
