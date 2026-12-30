@@ -357,6 +357,13 @@ These were placed after 0.16.0 on 2026-12-15; the maintainer ruled on 2026-12-29
 waits for them (DECISIONS.md). They come after the order's items 1 to 6 and before its re-gate. Each keeps its detail in the
 archive at the lines given. Items marked "to confirm" were proposed and never ruled.
 
+- **TSan's 64-lock limit in the sim world** (from Ilmarinen, 2026-12-30, sent to Dagda too; not ahead of the stop order). Under
+  `tools/ci.sh tsan`, Ilmarinen's `ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned` (repo_serve_test.cpp 250, branch
+  `feature/skip-evidence` 8ae35c0, pins Dannan 0.14.2 and Dagda 0.8.6) stops on "CHECK failed: sanitizer_deadlock_detector.h:67
+  n_all_locks_ < 64". One thread holds 64 or more mutexes at once. The test runs five nodes on one sim thread, four commits of
+  1024 operations, then a load of 4097 packs and a fetch. Ilmarinen holds three at most, by reading. So the holder is Dagda's
+  batch path or Dannan's sim. For the review: read whether the sim, or any Dannan path a batch reaches, nests a lock per node,
+  route, slot or name. Ilmarinen's skip stays until the holder is named.
 - **Fix 3's two open points** (2026-12-29): on the `Node::after()` path a task already running at stop() is not waited
   for; no test covers a stop between `book_wait` and `keep_wait` (dannan/node.cpp).
 - **Owed from the old plan, found on 2026-12-29 (archive 293-1027):**
