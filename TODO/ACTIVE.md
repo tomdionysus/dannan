@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 13:18Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 13:19Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -96,8 +96,8 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   accept in flight or slip a change past the guard; DecidingHalf 2243 perhaps a count); a per-test bound for the suite
   (gtest has none: a watchdog in named-remote.sh or the test main); then report, then mend.
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
-- **Claims:** saturn released (fix 6's suite ended); mars (teardown, to 13:57Z) runs the SimStreams fixture's green and red
-  (`build/teardown-proof.log`, then release).
+- **Claims:** saturn released (fix 6's suite ended; the board shows it down since 13:09Z); mars (teardown, moved to 14:48Z)
+  runs the SimStreams fixture's green and red, still a cold build at 13:18Z (`build/teardown-proof.log`, then release).
 - **The coordinating session's sim-clock finding (2026-12-30), read at the 0.14.2 pin:** already fixed since 0.15.0 (Lir's,
   COMPLETED "0.15.0 step 4"): `Time` and `NodeClock` are `WorldClock`s, which override `wake_at`. The default's 0 stays polled,
   as the real clock's is (accepted). The doc line on the default is in (time_source.h 61-63).
@@ -113,7 +113,8 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   unaligned fastbin chunk detected", in Node.ServesTheRosterSpaceOnDiskAndAdvertisesIt after "the roster keeper ended before
   the call did" (the test before: Node.AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt); (2)
   Journal.AStallIsNoticedAgainEachPeriodAndACancelSaysSo, release and clang x86-64, net_client_test.cpp 1419 (one "RPC
-  stalled" of two within a real 5 s) and 1425 (2 of 3). Sanitizer jobs and arm64 green. 52749162199 (36d34deb) in progress.
+  stalled" of two within a real 5 s) and 1425 (2 of 3). Sanitizer jobs and arm64 green. 52749162199 (36d34deb) green, release 3924 of 3924 on both arches (told the coordinating
+  session; one green run is no mend, develop stays red). The runs for later pushes are still to follow.
 
 **Next, in order** (the order to 0.16.0 is the next section):
 
@@ -142,7 +143,12 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    reds are kept apart. Before the mend, a sweep: every component Node owns that posts to an executor or captures `this`,
    each with its state (gated, stopped by stop(), or neither). A gap recorded: no test forces a destroy race in Node.
    Branch `feature/roster-driver-gate`, `build/wt-rdgate`, from d311af5e. Red (a) written: ca705243, Node.AStopWaitsForATaskOnTheNodesOwnTimeAlreadyRunning (node_test.cpp, after
-   the schedule path's twin), not yet run. The sweep is with a reader; its list goes to the coordinating session before code.
+   the schedule path's twin), not yet run; it holds the task on a latch and stops only once the task is inside (the
+   coordinating session asked for exactly that, so it fails by construction). Red (2) written on the same branch: febe834e,
+   Journal.TimeMovedWhileAStallIsSaidIsNotAddedToTheNextPeriod: a sink moves the hour from inside the first notice's own
+   line, which takes the gap the hosted run hit every time. The reading, to prove by that red: `check()` gives `arm(quiet)`
+   its measured quiet, but `arm()` books its wait at `time->now() + remaining` (client.cpp 119), so time moved between the
+   measure and the booking is added to the period and the second notice is an hour late. Not yet run. The sweep is with a reader; its list goes to the coordinating session before code.
 1. Fix 6: the steps above, land, counts to the coordinating session. The SimStreams fixture mend (1): its green and red, clang,
    land. Then the listener's stop evidence (2), red first for (i) and (ii), with the CHANGELOG's caller list.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
