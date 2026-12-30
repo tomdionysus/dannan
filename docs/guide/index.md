@@ -3,7 +3,7 @@
 Dannan is the core layer of the Tir stack, which is soft-cluster distributed computing: it forms a
 cluster out of any mix of home hardware and rented cloud, behind any NAT, and keeps it formed while
 nodes come and go, for a while or for good, as normal operation. It keeps only what a node needs to
-be one. [The rules](../rules.md) it is gated on say what that means. A hosted system (Dagda, the store; Lugh, Mimir,
+be one. The rules it is gated on (`docs/rules.md` in the repository) say what that means. A hosted system (Dagda, the store; Lugh, Mimir,
 Kvasir, Louhi, Lir, Macha) runs on a node through its Context.
 
 This reference documents every public declaration of the headers held to the documentation gate:
