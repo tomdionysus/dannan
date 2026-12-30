@@ -89,7 +89,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the JSON depth o
   world's io context is neither run nor stopped, so each `stop_accepting()` waits its `stop_wait` (5 s) of real time for a
   close nothing runs (listener.cpp 320-328), and returns with the acceptor open. Reported to the coordinating session as
   two findings: (1) the fixture, a mend red first; (2) the library returns silently past the bound, against listener.h
-  122-124 (proposed: a WARN on expiry and the header made exact; evidence would be an API change). Waits on its answer.
+  122-124. (1) is being made (`feature/simstreams-teardown`, `build/wt-teardown`: test 6e870374, mend e6e68021; green and red queued on mars, `build/teardown-proof.log`). (2), the coordinating session's ruling of 2026-12-30, in 0.16.0: (i) the synchronous `stop_accepting()` returns evidence, closed or not closed with why and what to do, its bound real (an adapter's); (ii) a new `stop_accepting(executor, done)`, the bound a TimeWait on the injected time, for a host that runs its io context in turns or steps time; the header says (i) from such a host spends the bound and answers not closed. Red first for both. Callers: http::Server::stop (server.cpp 1247), the operator listener (node.cpp 1586), `~StreamListener`; the users' callers (Ilmarinen, Mimir, AthenaSIP, Lugh, Lir, Kvasir, Louhi, Aonbharr, Anghammarad, ...) listed in the CHANGELOG with the form each should take.
 - **A lapse:** the jupiter claim ran out at 09:41Z with the JSON depth job still on it. Move "until" before a chained job.
 - **develop** is level with GitHub after the 5b landing; main is 80c2d952 (0.15.0).
 
