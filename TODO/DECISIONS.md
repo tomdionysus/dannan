@@ -42,6 +42,12 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **2026-12-30 14:15Z, the coordinating session, on stops from a test thread over a stepped world: listed now, mended with
+  the async form.** Every test that calls a listener's `stop()` or `stop_accepting()` from its own thread while the world is
+  stepped spends the bound and leaves the acceptor open, as SimStreams did; they are listed (SimStreams, node and cluster
+  tests) and mended with `stop_accepting(executor, done)` when it lands in 0.16.0. A real-clock wait found in a test (the
+  question put on ANodeCutOff's 512 ms) is the same breach as Journal's and moves to injected time as an item. Reason: the
+  teardown mend found a second instance in a test body only by measuring.
 - **2026-12-30, the coordinating session: Node's stop order is one design, written before any NEITHER row's code.** The
   sweep (sent before code) found nine components Node builds or wires that run code reaching the node and that `stop()` ends
   none of: the Agreement, ServedGate, the roster driver, the bare call completions on `_io`, the fanout, the found and join

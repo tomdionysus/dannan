@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 14:12Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 14:19Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -96,21 +96,19 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   accept in flight or slip a change past the guard; DecidingHalf 2243 perhaps a count); a per-test bound for the suite
   (gtest has none: a watchdog in named-remote.sh or the test main); then report, then mend.
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
-- **Claims:** saturn released (fix 6's suite ended; the board shows it down since 13:09Z); mars (teardown, to 14:48Z),
-  warm tree `/root/dannan-dannan-wt-jsondepth`, holds the SimStreams proof; red (a) and (2) go on it next (sync the rdgate
-  tree into the same remote dir, so only changed files build).
-- **SimStreams teardown landed** (COMPLETED.md has its times and reds); the whole suite is the hosted run on it.
+- **Claims:** saturn is down. mars (claim "teardown", to 15:17Z), warm tree `/root/dannan-dannan-wt-jsondepth`, runs red
+  (a) and red (2) with their twins (`build/rdgate-reds.log`; the rdgate tree synced into the same remote dir).
+- **SimStreams teardown landed** as 9f3e8163 (COMPLETED.md has its times and reds); the whole suite is the hosted run on it,
+  still to follow. The coordinating session's two follow-ups (2026-12-30): (1) say where ANodeCutOff's 512 ms goes, and if
+  it is a real-clock wait in the test it moves to injected time as an item; (2) list every test that calls `stop()` or
+  `stop_accepting()` from a test thread over a stepped world (SimStreams, node and cluster tests); they are mended with the
+  async form (ii) when it lands in 0.16.0.
 - **Stop-order design, the unchecked rows read** (`build/stop-order-checks.md`): `_leaving`, `_declaring` wait on their lock
   but read `ports.member->view()` before it; `http::Server::stop` and the 1658 clear do not wait; the listener's stop is the
   SimStreams one; `_shares` is safe.
 - **The coordinating session's sim-clock finding (2026-12-30), read at the 0.14.2 pin:** already fixed since 0.15.0 (Lir's,
   COMPLETED "0.15.0 step 4"): `Time` and `NodeClock` are `WorldClock`s, which override `wake_at`. The default's 0 stays polled,
   as the real clock's is (accepted). The doc line on the default is in (time_source.h 61-63).
-- **SimStreams' 15 s, measured (2026-12-30, mars, gdb):** `~Cluster` stops three listeners on the test thread while the
-  world's io context is neither run nor stopped, so each `stop_accepting()` waits its `stop_wait` (5 s) of real time for a
-  close nothing runs (listener.cpp 320-328), and returns with the acceptor open. Reported to the coordinating session as
-  two findings: (1) the fixture, a mend red first; (2) the library returns silently past the bound, against listener.h
-  122-124. (1) is being made (`feature/simstreams-teardown`, `build/wt-teardown`: test 6e870374, mend e6e68021; green and red queued on mars, `build/teardown-proof.log`). (2), the coordinating session's ruling of 2026-12-30, in 0.16.0: (i) the synchronous `stop_accepting()` returns evidence, closed or not closed with why and what to do, its bound real (an adapter's); (ii) a new `stop_accepting(executor, done)`, the bound a TimeWait on the injected time, for a host that runs its io context in turns or steps time; the header says (i) from such a host spends the bound and answers not closed. Red first for both. Callers: http::Server::stop (server.cpp 1247), the operator listener (node.cpp 1586), `~StreamListener`; the users' callers (Ilmarinen, Mimir, AthenaSIP, Lugh, Lir, Kvasir, Louhi, Aonbharr, Anghammarad, ...) listed in the CHANGELOG with the form each should take.
 - **Move a claim's "until" before chaining a job on it** (the jupiter claim lapsed at 09:41Z under the JSON depth job).
 - **develop** is level with GitHub at 101683c7 and later; main is 80c2d952 (0.15.0). **Hosted run 52741974615 on 106bacc7 is
   RED** (log `build/hosted-52741974615.log`; told the coordinating session at once), from faults already on develop, as only
@@ -158,7 +156,12 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    NEITHER row's code: every owned component in reverse dependency order, each stop's wait, the gate's close, the Agreement's
    drain, each row owned or handed; the unchecked rows (`_leaving`, `_declaring`, operator server and listener stops, the
    1658 clear, `_shares`) checked first. Then each NEITHER row, the Agreement first, an item with its red. Blocks the tag.
-1. Fix 6: the steps above, land, counts to the coordinating session. Then the listener's stop evidence (2), red first for (i) and (ii), with the CHANGELOG's caller list.
+1. Fix 6: the steps above, land, counts to the coordinating session. Then the listener's stop evidence (the coordinating
+   session's ruling of 2026-12-30, in DECISIONS.md), red first for each: (i) the synchronous `stop_accepting()` returns
+   evidence, closed or not closed with why, its bound real; (ii) a new `stop_accepting(executor, done)`, its bound a TimeWait
+   on the injected time; the header says (i) from a stepped host spends the bound. Callers: http::Server::stop (server.cpp
+   1247), the operator listener (node.cpp 1586), `~StreamListener`, the tests of the SimStreams follow-up (2), and the users
+   listed in the CHANGELOG with the form each should take.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
 3. The model's runs (i), (ii), (iii), one Pi job each, after the audit fixes land.
 4. Then the rest of the order to 0.16.0: rulings (a) to (d), the rules gate, the pool, the re-gate, the release gate, the full
