@@ -65,6 +65,12 @@ nm -D --undefined-only build/dannan/libdannan.so.0.15.0 | grep -c __asan_    # o
 `tools/ci.sh asan` and `tools/ci.sh tsan` build through `DANNAN_SANITIZE` and make
 this check before they run the suite.
 
+Hosted CI runs `tools/ci.sh asan` as two jobs for each arch: `DANNAN_SHARD=1/2` and
+`DANNAN_SHARD=2/2`. Each runs its part of the suite by GoogleTest's own sharding, under the
+same 60-minute limit, and ends with a line of the form `asan shard 1/2: <ran> of the suite's <all>
+tests`. The two parts' counts add up to the whole suite's. Without `DANNAN_SHARD` the step runs
+the whole suite.
+
 ## A value used after it was moved: `tools/ci.sh tidy`
 
 Runs clang-tidy's `bugprone-use-after-move` over every source, and no other check. The order of a

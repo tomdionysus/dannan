@@ -34,7 +34,7 @@ jobs:
   linux:
     permissions:
       contents: read
-    name: ${{ matrix.step }} (${{ matrix.arch }})
+    name: ${{ matrix.step }} (${{ matrix.arch }}${{ matrix.shard && format(', shard {0}', matrix.shard) || '' }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -47,8 +47,12 @@ jobs:
           - { step: clang, arch: x86-64, runner: ubuntu-24.04 }
           # A value used after it was moved, on every source (2026-12-27).
           - { step: tidy, arch: x86-64, runner: ubuntu-24.04 }
-          - { step: asan, arch: x86-64, runner: ubuntu-24.04 }
-          - { step: asan, arch: arm64, runner: ubuntu-24.04-arm }
+          # In two shards of the suite, each under the same 60 minutes (the coordinating session, 2026-12-30): whole, it
+          # took 52 of them, and a slow runner cut it with no fault. The bound on a hang stays; the headroom doubles.
+          - { step: asan, arch: x86-64, runner: ubuntu-24.04, shard: 1/2 }
+          - { step: asan, arch: x86-64, runner: ubuntu-24.04, shard: 2/2 }
+          - { step: asan, arch: arm64, runner: ubuntu-24.04-arm, shard: 1/2 }
+          - { step: asan, arch: arm64, runner: ubuntu-24.04-arm, shard: 2/2 }
           - { step: tsan, arch: x86-64, runner: ubuntu-24.04 }
           - { step: package, arch: x86-64, runner: ubuntu-24.04 }
           - { step: package, arch: arm64, runner: ubuntu-24.04-arm }
@@ -77,6 +81,8 @@ jobs:
         run: tools/ci.sh boost
 
       - name: ${{ matrix.step }}
+        env:
+          DANNAN_SHARD: ${{ matrix.shard }}
         run: tools/ci.sh ${{ matrix.step }}
 
   # A patch keeps the ABI (the maintainer, 2026-11-13): the library against its minor's last

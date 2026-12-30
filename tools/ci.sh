@@ -14,7 +14,8 @@
 #   tools/ci.sh clang      the same with clang++ (and -Wthread-safety)
 #   tools/ci.sh tidy       clang-tidy's bugprone-use-after-move over every source, and no other check:
 #                          any hit fails it
-#   tools/ci.sh asan       AddressSanitizer and UndefinedBehaviorSanitizer
+#   tools/ci.sh asan       AddressSanitizer and UndefinedBehaviorSanitizer; with DANNAN_SHARD=i/n, the i-th of n
+#                          parts of the suite
 #   tools/ci.sh tsan       ThreadSanitizer, with dannan/test/tsan-suppressions.txt
 #   tools/ci.sh package    install, then build and run a consumer (test/package), and check that
 #                          a consumer's earlier Boost::headers on another Boost is refused
@@ -156,7 +157,19 @@ case "$step" in
     # Through DANNAN_SANITIZE, the switch a consumer fetching Dannan uses, so the gate proves it.
     configure asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DDANNAN_WARNINGS_AS_ERRORS=OFF -DDANNAN_SANITIZE=address
     instrumented "$out/asan" __asan_
-    ASAN_OPTIONS=detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1 "$out/asan/dannan_tests"
+    if [ -n "${DANNAN_SHARD:-}" ]; then
+      # DANNAN_SHARD=i/n runs the i-th of n parts, by GoogleTest's own sharding, and says how many of the whole
+      # suite's tests it ran, failing or not, so the parts can be seen to add up to it.
+      whole=$("$out/asan/dannan_tests" --gtest_list_tests | grep -c '^  ')
+      status=0
+      ASAN_OPTIONS=detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1 GTEST_SHARD_INDEX=$((${DANNAN_SHARD%/*} - 1)) \
+        GTEST_TOTAL_SHARDS=${DANNAN_SHARD#*/} "$out/asan/dannan_tests" --gtest_output="json:$out/asan-shard.json" || status=$?
+      ran=$(sed -n 's/^  "tests": \([0-9]*\),$/\1/p' "$out/asan-shard.json" 2>/dev/null | head -n 1)
+      echo "asan shard $DANNAN_SHARD: ${ran:-none} of the suite's $whole tests"
+      exit "$status"
+    else
+      ASAN_OPTIONS=detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1 "$out/asan/dannan_tests"
+    fi
     ;;
   tsan)
     configure tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DDANNAN_WARNINGS_AS_ERRORS=OFF -DDANNAN_SANITIZE=thread
