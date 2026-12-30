@@ -153,6 +153,10 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   - rerun the ASan build in `/root/dannan-hunt-asan` (-j2, claim "teardown");
   - follow 52779069983 again;
   - check the status line shows "N files indexed" and that /code-query tool works, and tell the coordinating session if not.
+    Before the restart (17:0xZ) the code-query tool 0.1.2 CLI answered find, show, refs, map and grep correctly on
+    `build/wt-rdgate`; its MCP tools were not in this session. Two faults went to the coordinating session: brief
+    does not resolve `gate_of(_scheduled).close(...)` (node.cpp 1657) as a caller of ScheduleGate::close, and find
+    on a name that exists nowhere gives 145 unrelated matches rather than "not found".
 - Next, in order:
   1. Send the coordinating session row 1's lines.
   2. Check the shard count line against the real binary on mars (below), then the CI-only commit on develop.
