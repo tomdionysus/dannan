@@ -42,7 +42,7 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
-- **2026-12-30 14:15Z, the coordinating session, on stops from a test thread over a stepped world: listed now, mended with
+- **2026-12-30, received before 14:19Z, the coordinating session, on stops from a test thread over a stepped world: listed now, mended with
   the async form.** Every test that calls a listener's `stop()` or `stop_accepting()` from its own thread while the world is
   stepped spends the bound and leaves the acceptor open, as SimStreams did; they are listed (SimStreams, node and cluster
   tests) and mended with `stop_accepting(executor, done)` when it lands in 0.16.0. A real-clock wait found in a test (the
