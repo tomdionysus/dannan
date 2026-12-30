@@ -15,6 +15,8 @@
   owed to the set: it is brought to the others in the background until more than half hold it, and
   `Agreement::owed_slots()` counts the slots still owed. That work begins with a page of names, so `agree_names` and
   its reply travel in any class, on the control lane.
+- Changed: agreement's messages may travel in any frame class on the control lane, no longer control frames only. A read or a
+  catch-up is sent under the work class it is asked with (`sched::WorkClass`, control by default); a settle stays control.
 - Added: the cluster's list, as a chain of records each decided by the members before it (`dannan/cluster/`), kept
   under `cluster/` in the state path, with the founding named beside it in `list-held`, so that a node which lost its
   list alone is told from one of an earlier version and its log gives the one remedy that applies. An operator founds it once on one node, the others join by themselves, and a

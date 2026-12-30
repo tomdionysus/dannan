@@ -70,7 +70,10 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   cluster's administrators"). To take it up, give an `admin::UserStore` over a space kept for it alone, and hand the
   sign-on and the token verifier an `admin::ClusterAdministrators` in place of the configured users and tokens. Two things
   then differ for an operator: nobody signs in until the store has been read once after a start, and a name removed
-  through the routes no longer signs in by any node's configuration. A service that builds none is unchanged.
+  through the routes no longer signs in by any node's configuration. A service that builds none is unchanged. One
+  limit across versions: an administrator whose record a node cannot read, one a later version wrote, holds no name on
+  that node, so the node's own `admin.users` or `admin.tokens` entry of the same name or token still signs in there. While
+  nodes of two versions run side by side, do not give a configured entry the name of an administrator of the cluster.
 - `net::ClientOptions` gains `resolve`, the name resolver a dial asks, and the alias `Resolved` for its completion;
   unset, a dial asks Asio's resolver as before, so nothing need change. A dial, or an adoption, that
   `net::Client::stop()` ends now says "client stopped" and not the error of what the stop closed, and `stop()` and

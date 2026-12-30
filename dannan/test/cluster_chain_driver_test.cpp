@@ -471,6 +471,26 @@ TEST_F(ClusterChainDriver, ASettingThatWouldLetALeaseOutlastTheGuardIsRefusedAnd
   EXPECT_EQ((*shorter)->how, How::breaks_the_fence);
 }
 
+// A fence time of nought "holds" only because there is no lease: once a cluster has a fence, a setting
+// that takes it to nought is refused (audit B8). Before it has one, nought stands, as here at founding.
+TEST_F(ClusterChainDriver, ASettingThatWouldTakeTheFenceAwayIsRefused) {
+  found(1);
+  start();
+  for (const auto& each : {SettingChange{SettingName::dead_after, 1000}, SettingChange{SettingName::guard, 300}, SettingChange{SettingName::fence, 100}}) {
+    const auto came = change(0, each);
+    world.run(heartbeat * 3);
+    ASSERT_TRUE(came->has_value());
+    ASSERT_EQ((*came)->how, How::chosen);
+  }
+  ASSERT_EQ(view(0).list.settings.fence, milliseconds(100));
+  const auto none = change(0, SettingChange{SettingName::fence, 0});
+  world.run(heartbeat * 3);
+  ASSERT_TRUE(none->has_value());
+  EXPECT_EQ((*none)->how, How::breaks_the_fence);
+  EXPECT_FALSE((*none)->may_yet_be);
+  EXPECT_GT(view(0).list.settings.fence.count(), 0);
+}
+
 // Else a list founded with such figures could never be mended a setting at a time.
 TEST_F(ClusterChainDriver, AListWhoseFenceDoesNotHoldMayBeMendedASettingAtATime) {
   fence = heartbeat;

@@ -439,13 +439,24 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
     signals.cancel(ignored);
     work.reset();
     io.stop();
-    for (auto& thread : threads) thread.join();
+    for (auto& thread : threads)
+      if (thread.joinable()) thread.join();
   };
 
   int code = 0;
   try {
     const Ports ports{steady, wall, environment, files, *log, suite, boot};
     Node node(io, ports, config);
+    // Runs before the node is destroyed, on every way out, a start that throws included: the node stops while its io
+    // runs, then the io ends, as Node's contract asks. After the undo below, so what prepare built goes first.
+    struct Ending {
+      Node& node;
+      decltype(end_threads)& end;
+      ~Ending() {
+        node.stop();
+        end();
+      }
+    } ending{node, end_threads};
     // Declared after the node, so it runs before the node is destroyed: what prepare built on the node's Context
     // is the host's to drop while that Context exists, and until `host` is called no on_stop step can say so.
     struct Undo {

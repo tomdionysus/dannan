@@ -273,9 +273,11 @@ struct ChainDriver::Core : std::enable_shared_from_this<ChainDriver::Core> {
   bool breaks_the_fence(const ListChange& change) const DANNAN_REQUIRES(_gate) {
     const auto* setting = std::get_if<SettingChange>(&change);
     if (setting == nullptr) return false;
+    // A fence time of nought holds only in that there is no lease: taking a fence away breaks it too.
     Settings settings = _view->list.settings;
     const bool held = settings.fence_holds();
-    return put_setting(settings, *setting) && held && !settings.fence_holds();
+    const bool fenced = settings.fence.count() > 0;
+    return put_setting(settings, *setting) && held && (!settings.fence_holds() || (fenced && settings.fence.count() == 0));
   }
 
   // Begins the next attempt, where one is wanted and may begin. Called whenever either may have changed.

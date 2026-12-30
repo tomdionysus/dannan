@@ -18,6 +18,8 @@
 ///
 /// Every value is a JSON object with `v`, its version. A reader passes over a field it does not know, so a field
 /// that takes a right away comes with a new `v`, which an older reader refuses: the record then grants nothing there.
+/// Nor does it hold its name there: its key is random and its name cannot be read, so a node's own setting of that name
+/// or token still grants on that node (the maintainer, 2026-12-29, audit B6: a limit documented, not mended).
 
 #include <cstdint>
 #include <optional>

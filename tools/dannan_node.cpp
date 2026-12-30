@@ -54,6 +54,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -315,12 +316,28 @@ int main(int argc, char** argv) {
                                  [] { std::terminate(); }};
   for (int i = 0; i < options.io_threads; ++i) threads.emplace_back([&] { supervise::run_io(io, escape); });
 
+  // Ended before the node goes out of scope: a stopped node is destroyed only after its io has stopped (Node's contract).
+  const std::function<void()> end_threads = [&] {
+    work.reset();
+    io.stop();
+    for (auto& thread : threads)
+      if (thread.joinable()) thread.join();
+  };
   int status = 0;
   try {
     auto config = options.node;
     config.version = "dannan-node";
     const Ports ports{steady, wall, environment, files, log, suite, boot};
     Node node(io, ports, config);
+    // Runs before the node is destroyed, on every way out: the node stops while its io runs, then the io ends.
+    const struct Ending {
+      Node& node;
+      const std::function<void()>& end;
+      ~Ending() {
+        node.stop();
+        end();
+      }
+    } ending{node, end_threads};
     const auto answer = [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
       return net::Handled::processed({net::message::ok, request.payload, {}});
     };
@@ -353,14 +370,11 @@ int main(int argc, char** argv) {
       echoes.request_stop();
       echoes.join();
     }
-    node.stop();
   } catch (const std::exception& error) {
     std::cerr << "dannan-node: " << error.what() << "\n";
     status = 1;
   }
-  work.reset();
-  io.stop();
-  for (auto& thread : threads) thread.join();
+  end_threads();
   say("{\"event\":\"stopped\"}");
   return status;
 }

@@ -433,6 +433,38 @@ TEST(Scheduler, AFullLedgerAsksNoOtherHolderToGiveBack) {
   EXPECT_EQ(asked.load(), 0);
 }
 
+// The other side: what a handler holds for its answer of a loader request may first ask other holders to give back, and
+// their shed callbacks run there, on the handler's thread (Answer::hold).
+TEST(Scheduler, AHoldRunsOtherHoldersShedCallbacksOnTheHandlersThread) {
+  sched::RetainedMemoryLedger memory(1 << 20, 64 << 10, 256 << 10, 64 << 10, 64 << 10, &ledger_clock);
+  std::mutex seen;
+  std::thread::id shed_on;
+  std::thread::id handled_on;
+  std::atomic<int> asked{0};
+  const auto cache = memory.try_acquire(sched::WorkClass::speculative, sched::MemoryOwner::hosted, 800 << 10, true, [&] {
+    std::lock_guard lock(seen);
+    shed_on = std::this_thread::get_id();
+    ++asked;
+  });
+  ASSERT_TRUE(cache);
+  RequestScheduler scheduler(
+      routes(), ServerLimits{},
+      [&](const membership::NodeRecord&, FrameType, const Message&, Answer& answer) {
+        {
+          std::lock_guard lock(seen);
+          handled_on = std::this_thread::get_id();
+        }
+        if (!answer.hold(300 << 10)) return Handled::deferred();
+        return Handled::processed({message::ok, {}, {}});
+      },
+      &ledger_clock, std::make_shared<status::NullSink>(), &memory);
+  auto answer = ask(scheduler, peer(1), 1, put_object, FrameType::loader, Bytes{1});
+  ASSERT_TRUE(answered_within(answer, 2s));
+  std::lock_guard lock(seen);
+  EXPECT_GE(asked.load(), 1);
+  EXPECT_EQ(shed_on, handled_on);
+}
+
 // A deferred request's bytes stay charged until it is answered, not until its
 // handler returns.
 TEST(Scheduler, ADeferredRequestIsChargedUntilAnswered) {

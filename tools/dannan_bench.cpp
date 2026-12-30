@@ -45,6 +45,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <map>
@@ -472,11 +473,22 @@ int main(int argc, char** argv) {
   asio::io_context io;
   auto work = asio::make_work_guard(io);
   std::vector<std::thread> threads;
-  const auto finish = [&](int code) {
+  const std::function<int(int)> finish = [&](int code) {
     work.reset();
     io.stop();
-    for (auto& thread : threads) thread.join();
+    for (auto& thread : threads)
+      if (thread.joinable()) thread.join();
     return code;
+  };
+  // Runs before the nodes it names are destroyed, on every way out: they stop while the io runs, then the io ends, as a
+  // node's contract asks (a stopped node is destroyed only after its io has stopped).
+  struct Ending {
+    std::vector<Node*> nodes;
+    const std::function<int(int)>& end;
+    ~Ending() {
+      for (auto* node : nodes) node->stop();
+      end(0);
+    }
   };
   const auto root = std::filesystem::current_path() / (".dannan-bench-" + std::to_string(::getpid()));
   // The root: the cluster key v2 under Dannan's suite (SHA-384, HKDF-SHA384).
@@ -515,6 +527,7 @@ int main(int argc, char** argv) {
       config.heartbeat = 500ms;
       config.telemetry_interval = 1000ms;
       Node node(io, ports, config);
+      const Ending ending{{&node}, finish};
       registered(node);
       node.start();
       std::printf("{\"event\":\"listening\",\"port\":%u,\"io_threads\":%u}\n", static_cast<unsigned>(node.port()), io_threads);
@@ -535,6 +548,7 @@ int main(int argc, char** argv) {
       config.node_name = "bench";
       config.bootstrap.push_back({bootstrap.substr(0, colon), static_cast<uint16_t>(std::stoi(bootstrap.substr(colon + 1)))});
       Node node(io, ports, config);
+      const Ending ending{{&node}, finish};
       registered(node);
       node.start();
       std::optional<membership::NodeRecord> peer;
@@ -552,11 +566,13 @@ int main(int argc, char** argv) {
       std::ofstream(root / "cluster.key") << "bench";
       const auto key = load_key(root / "cluster.key");
       Node a(io, ports, base(root / "a", key, frame));
+      const Ending a_ending{{&a}, finish};
       registered(a);
       a.start();
       auto b_config = base(root / "b", key, frame);
       b_config.bootstrap.push_back({"127.0.0.1", a.port()});
       Node b(io, ports, b_config);
+      const Ending b_ending{{&b, &a}, finish};
       registered(b);
       b.start();
       const auto a_id = a.context().identity().id();

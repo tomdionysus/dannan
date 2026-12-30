@@ -198,7 +198,10 @@ class DANNAN_API Answer {
   /// Holds `bytes` for the answer while it waits (0.12.0; Macha: a deferring handler knows its
   /// reply's size when it parks), charged to the node's retained-memory ledger under the request's
   /// work class as MemoryOwner::deferred_reply, and released when the answer is given or dropped.
-  /// Holds add up. An answer with no ledger behind it (Answer::to()) holds without a charge.
+  /// Holds add up. An answer with no ledger behind it (Answer::to()) holds without a charge. Never waits. For a
+  /// loader or speculative request, what other holders may shed is first (RetainedMemoryLedger::try_acquire()): their
+  /// shed callbacks run here, on the caller's thread, so call it under no lock that such a callback takes. Not thread-safe
+  /// with another call on the same answer.
   /// @return true when held; false when the ledger refused, and then the answer has been given: a
   ///   503 "transport_busy" to try later.
   bool hold(size_t bytes);
