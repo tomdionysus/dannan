@@ -185,7 +185,10 @@ mend (2) (arm from the measured quiet), clang, the whole suite at the branch gat
    becomes a check for presence (the coordinating session, 2026-12-30): the test waits, bounded, on an event that shows the
    other side is inside its wait (a sink line or a gate hook), so with the fault it fails at its bound by construction and
    mended it comes at once; red (a)'s `stopped.wait_for(200ms)` takes that shape first (stop inside `close()`, waiting on
-   the running task, then the latch let go and the order checked).
+   the running task, then the latch let go and the order checked). Real time spent in setup counts too, and is on the
+   list though not mended now (the coordinating session, 2026-12-30): `Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay`
+   (10028 ms) and its AKeptId neighbours (`...IsHeldBackAndNotCounted` 11023 ms, `...RecoversFromItsPeer` 11719 ms)
+   found a node, wait on its roster in real time, then restart it.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
 3. The model's runs (i), (ii), (iii), one Pi job each, after the audit fixes land.
 4. Then the rest of the order to 0.16.0: rulings (a) to (d), the rules gate, the pool, the re-gate, the release gate, the full
