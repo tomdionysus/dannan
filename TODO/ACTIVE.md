@@ -84,7 +84,13 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   (agree_prefix_guard_test.cpp 580-582); then CallDeadline.NothingOfAChangeIsSentAfterItsDone hung until the 2 h bound. Reading:
   the repair, now on by default, sends traffic that step-driven tests counting exact messages or pages do not expect (2314:
   "the slot was looked through while its accept was on its way"). To find, before any change: whether each wants repair off in
-  its fixture or the repair is wrong there, and why CallDeadline hangs. Not landed.
+  its fixture or the repair is wrong there, and why CallDeadline hangs. Not landed. The coordinating session's limits
+  (2026-12-30 13:15Z): a fixture may turn the repair off only where the line is purely an exact traffic count, and then the
+  property behind it gets a case with repair on; a safety line (AcceptLives 2314, PrefixGuardedChange 580-582) must pass with
+  repair on as shipped, and is a fault in the repair until shown otherwise. The hang first, and a per-test bound for the suite
+  so a hang fails in minutes naming the test. Report per test (count or property, and cause) before any mend. CallDeadline's
+  loop drains `while (!proposing.waiting.empty()) proposing.wake();` (agree_registers_test.cpp 4244): a repair that always
+  re-arms would never let it end (to prove).
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
 - **Claims:** saturn (fix6, to 13:20Z) for fix 6's suite, in progress; mars released.
 - **The coordinating session's sim-clock finding (2026-12-30), read at the 0.14.2 pin:** already fixed since 0.15.0 (Lir's,
