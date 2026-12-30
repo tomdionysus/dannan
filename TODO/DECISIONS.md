@@ -42,6 +42,15 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **2026-12-30, 15:43Z: a per-thread step marker is a named IoC allowance; a branch is green only on the whole suite.**
+  (1) The roster driver's in-step marker (7ce9ec1f) broke `IocCheck.NothingOutsideTheRootAndTheAdapters`, which no
+  filtered run included. It was found by reading and proven red without its allowance (ioc_check_test.cpp 269, naming
+  roster_driver.cpp 48 and 139). The coordinating session accepted the named allowance (e67289ef) on the
+  `ScheduleGate::current` precedent: a marker that this thread is inside a step, never a dependency or shared state.
+  Agreement's `InPort::top` has its own allowance, with its own reason. (2) Filtered runs are evidence for one step,
+  never the gate: a branch is green only on the whole suite. (3) Accepted: the break of gated()'s `_open` check (red at
+  placement_roster_driver_test.cpp 269-271, 279 and 282); row 1's red 0ac894c5 (red at node_test.cpp 4731, the control at
+  4729 passing); the 123-row stop-order table with its kept red, and the real member-added check to run once on mars.
 - **2026-12-30, 15:12Z to 15:19Z: row 1 read as the promise; basemind's traces removed.** (1) The coordinating session
   accepted the reading of row 1. The Agreement's ports are no use-after-free today: what they reach under `lifetime`
   is declared before `_agreement`. `unknown` and `wrap` are safe because only the serve entry points call them and
