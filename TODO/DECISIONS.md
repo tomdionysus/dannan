@@ -42,6 +42,14 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **code-query tool in parallel** (Tom, 2026-12-30 18:3xZ, relayed by the coordinating session; supersedes "code-query tool is the current
+  priority" for cores): "Ok, all agents can continue. code-query tool development should continue in parallel, all agents should
+  periodically report to it so it can iterate, and new versions should be installed automatically". Own work runs at
+  the scheduler's normal order. Every code query stays on code-query tool; moment-it-happens reports go on. At the end of each
+  piece of work (a commit, a gate, a run) one or two lines to code-query tool: about how many queries, which saved time or
+  tokens, which failed and what was done instead ("nothing new" is valid). Hangs and pile-ups go to the coordinating
+  session at once.
+
 - **Raw output kept beside every summary** (the coordinating session, 2026-12-30 18:0xZ): a summary of a run is not
   evidence on its own; the raw gtest output (per-test lines and final counts) is kept on the Pi or copied back, so a
   claim can be checked against it. Each break's log is named by its break, so no run overwrites another. The build/

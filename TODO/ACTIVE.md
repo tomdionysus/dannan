@@ -155,7 +155,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   with a byte-for-byte replay check; the three Node cases' 11 s is `recovery_wait` on the clock the test handed in, a
   test fault (item 1c).
 - Ilmarinen's TSan 64-lock finding is in the pool, for the review, behind the stop order.
-- code-query tool is the current priority (DECISIONS). The MCP tools answer only from the main checkout (detached 76bc79e9;
+- code-query tool runs in parallel (DECISIONS, 18:3xZ): a short note to code-query tool after each commit, gate or run. The MCP tools answer only from the main checkout (detached 76bc79e9;
   build/ is ignored), so in a worktree the code-query tool CLI is run there. 0.1.5 groups refs by definition; `refs callees
   Node::stop` gives the stop order. Open in code-query tool: calls on a returned reference (`gate_of(x).close()`, its next minor),
   refs includes of a missing path, and the status line counting CLI calls (0.1.6); a root argument after that. The
