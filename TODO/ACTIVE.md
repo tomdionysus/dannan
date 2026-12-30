@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 14:19Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 14:45Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -118,6 +118,17 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   Journal.AStallIsNoticedAgainEachPeriodAndACancelSaysSo, release and clang x86-64, net_client_test.cpp 1419 (one "RPC
   stalled" of two within a real 5 s) and 1425 (2 of 3). Sanitizer jobs and arm64 green. 52749162199 (36d34deb) green, release 3924 of 3924 on both arches (told the coordinating
   session; one green run is no mend, develop stays red). The runs for later pushes are still to follow.
+
+**In progress now (`build/wt-rdgate`, `feature/roster-driver-gate`, not pushed):** (a) mended (01f9a4b1, green). Next the
+lifecycle red, designed but not written: in `Node, AKeptIdThatLostItsRosterDirectory...`'s setup (the restarted node's
+driver says "not done" at once), a sink holds the io thread inside the driver's first " not done, tried again" line;
+another thread destroys the node; the test waits, bounded, for either the node destroyed (the fault: fails at once, and
+the release then runs `_ports.schedule` on a freed node, ASan) or the driver's stop saying it waits for the step under way
+(mended: the latch is let go, then destroyed is expected). The mend planned: `RosterDriver::stop()` (its posted entry
+points run under a gate of its own; stop closes it, logs that it waits when a step runs, and waits), a
+`RosterKeeper::stop()` (alive off, as its destructor does), both called from `Node::stop()` before `gate_of(_scheduled)
+.close()`, driver then keeper. Then the pair under ASan and MALLOC_CHECK_, mend (2) (arm from the measured quiet), clang,
+the whole suite at the branch gate, squash, record. Hosted run 52768148169 on 9f3e8163 is being followed.
 
 **Next, in order** (the order to 0.16.0 is the next section):
 
