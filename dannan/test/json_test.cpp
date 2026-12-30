@@ -111,5 +111,32 @@ TEST(Json, ARefusingParseKeepsEverythingElse) {
   EXPECT_FALSE(why.empty());
 }
 
+std::string nested(size_t depth) { return std::string(depth, '[') + std::string(depth, ']'); }
+
+// Nesting is bounded at 32 by default, Boost.JSON's own figure, because a value's depth is the
+// stack its destruction takes (the maintainer, 2026-12-30: an option, keep 32).
+TEST(Json, NestingPast32IsRefusedByDefaultAndSaysSo) {
+  std::string why;
+  EXPECT_TRUE(parse(std::string_view(nested(32)), ParseOptions{}, &why).has_value()) << why;
+  EXPECT_FALSE(parse(std::string_view(nested(33)), ParseOptions{}, &why).has_value());
+  EXPECT_NE(why.find("deeper than 32"), std::string::npos) << why;
+  EXPECT_FALSE(parse(std::string_view(nested(33))).has_value());
+}
+
+// A reader that needs more depth asks for it, and the bound it names is the one kept.
+TEST(Json, AParseThatAsksForMoreDepthGetsExactlyThat) {
+  const ParseOptions deep{.max_depth = 200};
+  std::string why;
+  const auto parsed = parse(std::string_view(nested(200)), deep, &why);
+  ASSERT_TRUE(parsed.has_value()) << why;
+  EXPECT_EQ(parsed->kind(), kind::array);
+  EXPECT_FALSE(parse(std::string_view(nested(201)), deep, &why).has_value());
+  EXPECT_NE(why.find("deeper than 200"), std::string::npos) << why;
+  const ParseOptions both{.refuse_wide_integers = true, .max_depth = 40};
+  EXPECT_TRUE(parse(std::string_view("[" + nested(39) + "]"), both, &why).has_value()) << why;
+  EXPECT_FALSE(parse(std::string_view("[[18446744073709551616]]"), both, &why).has_value());
+  EXPECT_NE(why.find("outside 64 bits"), std::string::npos) << why;
+}
+
 }  // namespace
 }  // namespace dannan::json

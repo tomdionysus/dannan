@@ -77,8 +77,15 @@ std::optional<size_t> first_wide_integer(std::string_view text) {
 }  // namespace
 
 std::optional<value> parse(std::string_view text, const ParseOptions& options, std::string* why) {
-  auto out = parse(text, why);
-  if (!out || !options.refuse_wide_integers) return out;
+  boost::json::parse_options boost_options;
+  boost_options.max_depth = options.max_depth;
+  boost::system::error_code error;
+  std::optional<value> out = boost::json::parse(text, error, {}, boost_options);
+  if (error) {
+    if (why) *why = error == boost::json::error::too_deep ? "nesting deeper than " + std::to_string(options.max_depth) : error.message();
+    return std::nullopt;
+  }
+  if (!options.refuse_wide_integers) return out;
   if (const auto at = first_wide_integer(text)) {
     if (why) *why = "an integer outside 64 bits at byte " + std::to_string(*at);
     return std::nullopt;
