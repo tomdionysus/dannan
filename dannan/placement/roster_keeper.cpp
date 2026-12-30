@@ -259,7 +259,9 @@ RosterKeeper::RosterKeeper(agree::Agreement& agreement, const agree::Registers& 
   _shared = std::make_shared<Shared>(agreement, registers, std::move(space), self, std::move(own), std::move(members), options);
 }
 
-RosterKeeper::~RosterKeeper() { _shared->alive.store(false); }
+RosterKeeper::~RosterKeeper() { stop(); }
+
+void RosterKeeper::stop() { _shared->alive.store(false); }
 
 void RosterKeeper::read(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(RosterOutcome)> done) {
   _shared->read_roster(deadline, executor, std::move(done),

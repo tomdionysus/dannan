@@ -98,12 +98,16 @@ struct Watchdog : std::enable_shared_from_this<Watchdog> {
   // first arm reads the quiet itself: the call was made before the watchdog, and its request may
   // already be at the peer, so time may have moved since; due is counted from the call's own last
   // progress, never from the arm (0.12.1: a stepped clock moved in that gap put the notice an
-  // interval late).
-  void arm(std::optional<std::chrono::milliseconds> already = std::nullopt) {
+  // interval late). A re-arm is given the quiet check() measured and when it measured it, and counts
+  // from then: time moved while a notice is said is not added to the next period (hosted CI on
+  // 106bacc7). The time is read before the quiet, so the wait can only come early, and a check
+  // that comes early arms again.
+  void arm(std::optional<std::chrono::milliseconds> already = std::nullopt, contract::TimePoint measured = {}) {
     auto quiet = std::chrono::milliseconds(0);
     if (already) {
       quiet = *already;
     } else {
+      measured = time->now();
       const auto since = idle();
       if (!since) return;
       quiet = std::chrono::duration_cast<std::chrono::milliseconds>(*since);
@@ -116,7 +120,7 @@ struct Watchdog : std::enable_shared_from_this<Watchdog> {
     contract::Lock lock(mutex);
     if (stopped || finished->load()) return;
     // The wait holds the watchdog until it fires or is cancelled, as a timer's handler would.
-    wait = contract::TimeWait::start(executor, *time, time->now() + remaining, [self = shared_from_this()] { self->check(); });
+    wait = contract::TimeWait::start(executor, *time, measured + remaining, [self = shared_from_this()] { self->check(); });
   }
 
   // The call has finished: no check is waited for again.
@@ -132,6 +136,7 @@ struct Watchdog : std::enable_shared_from_this<Watchdog> {
 
   void check() {
     if (finished->load()) return;
+    const auto measured = time->now();
     const auto since = idle();
     if (!since) return;
     const auto quiet = std::chrono::duration_cast<std::chrono::milliseconds>(*since);
@@ -143,7 +148,7 @@ struct Watchdog : std::enable_shared_from_this<Watchdog> {
                   (deadline.count() > 0 ? "; deadline_ms=" + std::to_string(deadline.count()) : "; request remains active while peer health is monitored"));
         next_notice = quiet + notice;
       }
-      return arm(quiet);
+      return arm(quiet, measured);
     }
     // The caller is told what the journal says.
     stall->why = "RPC made no progress for " + std::to_string(quiet.count()) + " ms " + described + " age_ms=" + age() + "; cancelled for retry";

@@ -1,0 +1,90 @@
+# Node's stop order: the one order every NEITHER mend follows
+
+Accepted by the coordinating session as the order, 2026-12-30, with five amendments (below, "How each row is done").
+Written at cfb4a1de on `feature/roster-driver-gate`; updated with each row as it lands.
+
+The rule it serves (the IoC lifecycle rule): whoever builds a thing stops it, in reverse dependency order, and a
+component never stops what it was handed. Node's promise from it: when `stop()` returns, no code that reaches the node
+is running, and none starts after. `~Node` is `stop()` then `_buffers->detach()`, then the members are destroyed in
+reverse declaration order, which is safe only on that promise.
+
+Handed, never stopped by Node: the io context and its threads, the ports (clock, steady time, files, log sink,
+random), the cluster key. Everything below is owned: Node builds it, so Node stops it.
+
+Each step is a stop that closes, so nothing new begins, and waits, so nothing begun is still running. "Closes" and
+"waits" below are what each must do. Where it does not yet, the row is marked and is an item with its red.
+
+1. **Say it is leaving**, while everything runs: `say_leaving()` (partition step 5). Waits a bounded leave notice.
+2. **Close the doors from outside.** `_stopping`; the operator desk's acts (`_operator_acts`); the operator server
+   (http::Server::stop); the operator listener (stop_accepting, which waits for the acceptor's close).
+   - The server's stop does NOT wait for a handler running in an exchange, and that handler captures the node. To
+     mend: the stop is given a `done` and Node waits on it, bounded.
+   - The desk's posted acts are NEITHER (row 7): to run through a gate the desk closes.
+3. **Stop the drivers, the parts that start work of their own**, each closing and then waiting for a step in hand. In
+   order, the callers before what they call:
+   - the founding (`_founding`; its timers are NEITHER, row 8);
+   - the keep-list five (`_declaring`, `_leaving`, `_silence`, `_joiner`, `_chain_driver`). `_declaring`'s and
+     `_leaving`'s posts read `ports.member->view()` before their lock, and `_declaring`'s completion books
+     `ports.schedule` with no `_stopped` check: both to check `_stopped` first;
+   - `_found_act` and `_join_act` (row 6, NEITHER);
+   - the roster driver, then the roster keeper (row 3: done on this branch, 600d1e6d and cfb4a1de);
+   - ServedGate (row 2, NEITHER: `later()` posts with a weak self and reaches `_roster_keeper`). It goes before the
+     keeper; in the code the keeper's stop moves after it when row 2 lands;
+   - the fanout (row 5, NEITHER: posts and its own TimeWait on `_io`).
+4. **Stop the Agreement and drain it** (row 1, NEITHER, the first item). It has no stop: its header (agreement.h
+   706-711) leaves the drain to its owner. Its ports reach `_members`, `_net`, `_founding` and `_gate`, and
+   `agreement_call` reads `_members.active()` before it checks `_stopping`. After its callers (step 3), before what it
+   reaches (steps 6 and 9). The roster store's first-keep hook (row 9, NEITHER: a FileStore on `_io`) is closed here
+   with it.
+   - What row 1 mends (accepted 2026-12-30) is the promise, not a use-after-free. Under `lifetime`, which `~Agreement`
+     already waits on, the Agreement enters Node's call port (node.cpp 906) and advert ports (941, 955). Those reach
+     `_members` (node.h 743) and the net members, all declared before `_agreement` (node.h 805), so they outlive that
+     wait. But until `~Agreement` every step still enters them after `stop()` has returned. The red is
+     `Node.AStoppedNodesAgreementReachesTheNodeNoMore`: `hint()` still names the node after its stop.
+   - Checked and safe, with the reason: `unknown` (node.cpp 962, reaching `_founding`) and `wrap` (968, reaching
+     `_gate`) are freed before `~Agreement`. They are called only from the serve entry points, defer_unknown
+     (agreement.cpp 816, from serve_request) and `Agreement::serve` (2971). `Server::stop` waits those out at step 6
+     (server.cpp 339-341), and hosted callers stop before the node. defer_unknown's second serve passes again=true and
+     never calls `unknown` again. **If step 6 moves, check this reason again.**
+5. **Close the schedule to new work**: `_scheduled` false, `end_waits()` (no wait `after()` began reads the clock again),
+   `request_stop()` for the maintenance loops.
+6. **The transport**: `stop_serving`, then `cancel_outbound_calls`, so a loop or task waiting on a call is released.
+   The bare call completions `place_call` posts on `_io` (row 4) are mended in `place_call`, through the gate, if every
+   completion passes through it; otherwise each is a row.
+7. **The workers and the paths**: `_workers.stop()` (queued work told it stopped, running work waited for),
+   `_paths->stop()` (joins its workers).
+8. **Close the schedule's gate**: `gate_of(_scheduled).close()` waits for a step under way, now that whatever it
+   might wait on has been released (steps 6 and 7). After (a)'s mend (01f9a4b1) this covers `after()`'s hosted tasks.
+9. **Join the maintenance loops.**
+10. **Leave the state on disk**: `flush_counters()`; `_members.defer_observed_writes({})`, which does NOT wait (a wake
+    already copied runs after the clear: to clear under the observer's lock, or wait for the wake in hand);
+    `_members.flush()`; the connectivity refreshes answered empty; readiness off; then the connectivity mapping and
+    the observation recorder, last.
+
+Checked and safe as they are, each with its reason:
+
+- `_shares`' callback: synchronous, called from Demand::set on the caller's thread one at a time; `~Shares` waits for a
+  change in hand (sched/shares.h 105); it reaches only `_gates` and `_memory`, declared before `_shares` and so outliving it.
+- `_join_desk`'s stamp: probably covered by the ChainDriver's stop, served through it. Not confirmed: checked with row 6.
+
+## How each row is done
+
+The order of work: row 1 (the Agreement), then 2, 4, 5, 6, 7, 8, 9, and the two do-not-wait rows of steps 2 and 10.
+Everything here blocks the 0.16.0 tag. Each row gets its red, its mend, its neighbours and then the branch gate.
+
+- **The red's shape** is the lifecycle red's: the component held inside a step by a sink or a port, the node destroyed
+  on another thread, and the test waiting, bounded, on one of two events: the node gone (the fault) or the component's
+  stop saying it waits (the mend). Waiting on such a line is a presence event (accepted).
+- **The order is a table in code, checked by a test** (amendment 2; the maintainer's rule that each milestone has an
+  automated, stated rules check). The table is `dannan/node_stop_order.h`, named from the comment on `Node::stop()`: one row per data member of Node, in declaration order, with its step (or handed, or nothing to stop, with why) and what it still owes from the rows here. `NodeStopOrder.*` checks it against node.h's text.
+  A test fails when an owned member has no row, and has its own red: a member added without a row, seen to fail. It is
+  done when row 1 lands, not at the end.
+- **A drain closes and waits for a running step, never for an outstanding call** (amendment 3). Step 4 runs before
+  step 6 cancels the calls, so a drain that waited on a call would wait out its deadline. Row 1 says so, and its red
+  finishes, on injected time, with no call deadline passing.
+- **One in-step rule for every driver** (amendment 4). Each stop in step 3 that can wait (the founding, the keep-list
+  five, the found and join acts, ServedGate, the fanout) behaves as the roster driver's when called from inside its own
+  step: it says so at error level, closes and does not wait. Each has a red, done with its row rather than as a sweep.
+- **Every wait is bounded on injected time and leaves evidence when its bound passes** (amendment 5): say_leaving, the
+  server's `done`, the listener, the drains and the gate. Where an adapter keeps a real bound, as stop_accepting does,
+  the table says so. Never a silent pass.

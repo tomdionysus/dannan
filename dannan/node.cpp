@@ -151,11 +151,16 @@ struct ScheduleGate {
     step();
   }
   // No step starts after this, and one under way has ended when it returns. A stop from inside
-  // one of this node's steps cannot wait for itself, so there it only closes.
-  void close() {
+  // one of this node's steps cannot wait for itself, so there it only closes. `waiting` is called
+  // when a step is under way, before the wait for it: a stop that blocks says why.
+  template <typename Waiting>
+  void close(Waiting&& waiting) {
     open.store(false);
     if (current == this) return;
-    std::unique_lock lock(running);
+    std::unique_lock lock(running, std::try_to_lock);
+    if (lock.owns_lock()) return;
+    waiting();
+    lock.lock();
   }
   static thread_local const ScheduleGate* current;
 
@@ -966,7 +971,8 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       },
       &_memory, &_suite.hash,
       // Every store a space is served from goes through the served-spaces gate, built below; the roster's before it.
-      [this](const std::string& space, std::shared_ptr<agree::AcceptorStore> store) { return _gate ? _gate->wrap(space, std::move(store)) : store; });
+      [this](const std::string& space, std::shared_ptr<agree::AcceptorStore> store) { return _gate ? _gate->wrap(space, std::move(store)) : store; },
+      status::ScopedLogger(_log, "agree"));
   agree::Founding::Ports founding;
   founding.executor = _io.get_executor();
   founding.self = _identity.id;
@@ -1615,6 +1621,8 @@ void Node::request_stop() {
   _wake.notify_all();
 }
 
+// The order below is TODO/node-stop-order.md's, with each member's step in dannan/node_stop_order.h: a member added to
+// Node gets its row there, or node_stop_order_test fails.
 void Node::stop() {
   if (!_started || _stop_called.exchange(true)) return;
   // First, while everything still runs: the vote given up and said (partition step 5).
@@ -1633,6 +1641,13 @@ void Node::stop() {
     _joiner->stop();
     _chain_driver->stop();
   }
+  // The roster driver this node built ends, a step under way waited for, then the keeper it calls: neither runs on what
+  // the node frees after (hosted CI on 106bacc7 freed both under a step).
+  if (_roster_driver) _roster_driver->stop();
+  if (_roster_keeper) _roster_keeper->stop();
+  // The agreement next, its callers stopped (the stop order's step 4): from here it reaches the node through no port,
+  // a port call under way waited for. It waits for no call on the network: those end at the transport's cancel below.
+  _agreement->stop();
   // No scheduled step starts from here, and no wait after() began reads the clock again.
   _scheduled->store(false);
   gate_of(_scheduled).end_waits();
@@ -1645,7 +1660,7 @@ void Node::stop() {
   if (_paths) _paths->stop();
   // A scheduled step already under way has ended before anything it uses goes: waited for once
   // what it might wait on has been released.
-  gate_of(_scheduled).close();
+  gate_of(_scheduled).close([this] { status::ScopedLogger(_log, "node").info("stopping: waiting for a step on the node's time already under way"); });
   std::vector<std::jthread> loops;
   {
     contract::Lock lock(_loops_mutex);
@@ -2325,8 +2340,10 @@ contract::Cancel Node::after(std::chrono::milliseconds delay, std::function<void
   const auto id = gate.book_wait();
   if (!id) return [] {};
   const auto wait = contract::TimeWait::start(_io.get_executor(), *_steady, _steady->now() + delay, [open = _scheduled, id, task = std::move(task)] {
-    gate_of(open).forget_wait(id);
-    task();
+    auto& held = gate_of(open);
+    held.forget_wait(id);
+    // Through the gate, as the schedule's tasks are: a stop waits for one already running, and none begins after it.
+    held.run(task);
   });
   if (!gate.keep_wait(id, wait)) {
     wait->cancel();

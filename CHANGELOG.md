@@ -50,6 +50,10 @@
   given no wall clock and its acceptor reads no hybrid stamp, so a node out of bounds, or not issuing stamps, still
   promises and accepts and its peers' changes commit on it; its own transactions are refused at their beginning.
   Tested by RegistersTxn.AnAcceptorThatIssuesNoStampStillVotes.
+- Fixed: a call's stall notice could come a period late, or not at all, when the clock moved while the previous notice
+  was being written: the watchdog counted the next period from when it re-armed, not from when it measured the quiet.
+- Added: a node's stop says, at info under `node`, "stopping: waiting for a step on the node's time already under way"
+  when it finds one running and waits for it to end.
 - Fixed: `contract::TimeWait::cancel()` and `expire()` could return while the wait's poll was still reading its time
   source on another thread, so a node's clock destroyed after the node, with the io running on, could be read once
   more (ASan, a node test). They now wait out a look in progress, and the wait reads its source no more once either
@@ -59,6 +63,12 @@
   names only the node, as the words said before. Tested by TimeWait.ACancelReturnsOnlyAfterALookAtTheSourceHasEnded,
   TimeWait.AnExpireReturnsOnlyAfterALookAtTheSourceHasEnded and Node.AStoppedNodeReadsItsClockNoMore. See
   docs/upgrading.md.
+- Added: `Agreement::stop()`, and an optional `status::ScopedLogger` as the constructor's last parameter, defaulted.
+  After a stop, no port of the owner is entered again: every space is closed and its queued requests refused, and no
+  answer, advert or call reaches the owner. A port call under way is waited for, a call on the network is not, and a
+  second stop does nothing. A stop called from inside one of the ports closes without waiting, and the logger says so
+  at error level. The destructor stops it as before. A Node stops its agreement in its own `stop()`, after the parts
+  that call it, so the agreement no longer reaches a stopped node.
 - Stated (no behaviour change, the coordinating session for Kvasir): `~Agreement` posts each call's ending to the
   caller's executor, run after the destructor returns, so its owner stops or drains that executor, or keeps what
   the completions capture alive, before destroying it. Not checked: Dannan cannot see a caller's captures, and

@@ -119,7 +119,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   stalled" of two within a real 5 s) and 1425 (2 of 3). Sanitizer jobs and arm64 green. 52749162199 (36d34deb) green, release 3924 of 3924 on both arches (told the coordinating
   session; one green run is no mend, develop stays red). The runs for later pushes are still to follow.
 
-**In progress now (state at 19:25Z):**
+**In progress now (state at 20:05Z):**
 - `feature/roster-driver-gate` (`build/wt-rdgate`, not pushed), head 27060824. Each step proven red then green on mars:
   (a)'s mend 01f9a4b1; the lifecycle mend 600d1e6d; the RosterDriver cases 284ecb28 and the in-step error line
   7ce9ec1f; the IoC allowance e67289ef; red (a)'s reshape 65d5fb86 (ScheduleGate::close(waiting) and its info line
@@ -148,22 +148,26 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   13 min, not double.
 - Raw logs (the coordinating session, 2026-12-30): named-on.sh, gate-on.sh and clang-run.sh copy each run's raw logs
   to `build/raw/`, named by worktree, head, UTC time and, for a named run, its break (LABEL or the broken file).
-- The landing: `land/row1` (`build/wt-land-row1`, local), 96e618f8 = d42b7590 squashed onto develop dff72c76 with no
+- The landing: `land/row1` (`build/wt-land-row1`, local), 1827b7ab, rebased onto develop d98302b2 (differs from the
+  gated 96e618f8 only in this file); 96e618f8 = d42b7590 squashed onto develop dff72c76 with no
   conflict (develop had added 9f3e8163's sim_streams_test change, CI and docs since d311af5e). On 96e618f8, mars,
   release: build 0, the whole suite 3936 of 3936, 0 failed, docs 0 (build/land-row1-suite.log; raw
   build/raw/wt-land-row1-96e618f8-1921*Z-gate-*.log).
 - The pair in release under MALLOC_CHECK_=3 MALLOC_PERTURB_=165 on d42b7590 (mars): the pair in order, the lifecycle
   test and RosterDriver, 11 of 11 (raw build/raw/row1-malloc-d42b7590-185546Z.log).
 - Running: the ASan build of d42b7590 on saturn (task in this session, `build/row1-asan.log`, script
-  `build/asan-pair.sh`; claim "asan" to 20:54Z), 105 of 395 at 19:21Z; then the pair, the lifecycle test and
-  RosterDriver*, each its own process, with detect_stack_use_after_return. Hosted 52820398185 on a1c691b1 running.
+  `build/asan-pair.sh`; claim "asan" to 22:00Z), 202 of 395 at 20:02Z; then the pair, the lifecycle test and
+  RosterDriver*, each its own process, with detect_stack_use_after_return.
+- Hosted 52820398185 on a1c691b1: green 18 of 18; release 3925 on both arches, asan 1963 + 1962 on each, tsan 3925
+  (raw `build/raw/hosted-52820398185-*.log`). dff72c76 and d98302b2 change only TODO/ and started no run; the
+  coordinating session verified the counts and that the gate stands for develop's head.
 - Blame for the COMPLETED entry: the driver's posts outside the gate, c5c479ee (2026-12-25 00:21Z, before the Opus 5.6
   window); the hosted TimeWait running its task bare, e93cfbde (2026-12-29 23:54Z, after it); `arm()` booking at
   now() + remaining, b18d1f00 (2026-11-23). The tests: AStall... from f78c7206 (2026-11-05), net_client_test.cpp last
   touched 761c66b4 (2026-12-29 05:09Z, inside the window: read which lines before the review); ServesTheRosterSpace...
   c5c479ee and AStoreCompletion... 668627e2 (2026-11-20), node_test.cpp last touched e93cfbde.
 - Next, in order:
-  1. ASan green, then push develop to 96e618f8 (fast-forward), follow its run, write COMPLETED with the counts and the
+  1. ASan green, then push develop to 1827b7ab (fast-forward), follow its run, write COMPLETED with the counts and the
      blame, move the item out of here, delete `land/row1`, `wt-row1`, `wt-rdgate`.
   2. Send the coordinating session the counts and a short note to the code-query tool's session.
   3. Rows 2, 4, 5, 6, 7, 8, 9 and the two do-not-wait rows.

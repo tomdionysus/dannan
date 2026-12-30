@@ -8,9 +8,12 @@
 #include "dannan/placement/roster_driver.h"
 
 #include <array>
+#include <atomic>
 #include <boost/asio/post.hpp>
 #include <exception>
+#include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -37,12 +40,49 @@ struct RosterDriver::Shared : std::enable_shared_from_this<Shared> {
   // not at every try.
   std::optional<std::string> _said DANNAN_GUARDED_BY(_mutex);
 
+  // Every posted step, completion and retry runs under `_running`, shared, while `_open` holds: stop() closes it and
+  // takes `_running` whole, so it returns once none is under way. One run from inside another, on the same thread, runs
+  // as part of it.
+  std::atomic<bool> _open{true};
+  std::shared_mutex _running;
+  static thread_local const Shared* current;
+
+  template <typename Step>
+  void gated(Step&& step) {
+    if (current == this) {
+      if (_open.load()) step();
+      return;
+    }
+    std::shared_lock lock(_running);
+    if (!_open.load()) return;
+    const auto* outer = current;
+    current = this;
+    struct Restore {
+      const Shared* outer;
+      ~Restore() { current = outer; }
+    } restore{outer};
+    step();
+  }
+
+  void stop() {
+    _open.store(false);
+    if (current == this) {
+      // The step under way is this caller's own, and goes on after the stop returns: a fault in the owner.
+      if (_ports.log) _ports.log->error("roster: stopped from inside its own step, which goes on after the stop: its owner must stop it from outside");
+      return;
+    }
+    std::unique_lock lock(_running, std::try_to_lock);
+    if (lock.owns_lock()) return;
+    if (_ports.log) _ports.log->info("roster: stopping, waiting for the step under way");
+    lock.lock();
+  }
+
   const RosterDriverPorts::Call& call(int step) const { return step == 0 ? _ports.found : step == 1 ? _ports.join : _ports.place; }
 
-  // Runs the step under way on the executor while the driver lives.
+  // Runs the step under way on the executor while the driver lives and is not stopped.
   void later() {
     boost::asio::post(_ports.executor, [weak = weak_from_this()] {
-      if (const auto self = weak.lock()) self->run();
+      if (const auto self = weak.lock()) self->gated([&self] { self->run(); });
     });
   }
 
@@ -57,7 +97,7 @@ struct RosterDriver::Shared : std::enable_shared_from_this<Shared> {
         const auto self = weak.lock();
         if (!self) return;
         boost::asio::post(self->_ports.executor, [weak = self->weak_from_this(), step, outcome = std::move(outcome)] {
-          if (const auto driver = weak.lock()) driver->finished(step, outcome);
+          if (const auto driver = weak.lock()) driver->gated([&] { driver->finished(step, outcome); });
         });
       });
     } catch (const std::exception& error) {
@@ -91,10 +131,12 @@ struct RosterDriver::Shared : std::enable_shared_from_this<Shared> {
     }
     if (tell && _ports.log) _ports.log->info(std::string("roster: ") + k_steps[step] + " not done, tried again until it is: " + outcome.why);
     _ports.schedule(_ports.retry, [weak = weak_from_this()] {
-      if (const auto self = weak.lock()) self->later();
+      if (const auto self = weak.lock()) self->gated([&self] { self->later(); });
     });
   }
 };
+
+thread_local const RosterDriver::Shared* RosterDriver::Shared::current = nullptr;
 
 RosterDriver::RosterDriver(RosterDriverPorts ports) {
   if (!ports.executor || !ports.found || !ports.join || !ports.place || !ports.schedule)
@@ -103,7 +145,9 @@ RosterDriver::RosterDriver(RosterDriverPorts ports) {
   _shared = std::make_shared<Shared>(std::move(ports));
 }
 
-RosterDriver::~RosterDriver() = default;
+RosterDriver::~RosterDriver() { stop(); }
+
+void RosterDriver::stop() { _shared->stop(); }
 
 void RosterDriver::start() {
   {

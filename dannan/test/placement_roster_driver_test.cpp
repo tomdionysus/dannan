@@ -45,8 +45,12 @@ RosterOutcome not_done(std::string why) {
 // Every line a component says, as written.
 struct Lines final : status::LogSink {
   std::vector<std::string> lines;
+  size_t errors = 0;
   bool enabled(status::LogLevel) const noexcept override { return true; }
-  void write(status::LogLevel, std::string_view, std::string_view message) override { lines.emplace_back(message); }
+  void write(status::LogLevel level, std::string_view, std::string_view message) override {
+    lines.emplace_back(message);
+    if (level == status::LogLevel::error) ++errors;
+  }
   // How many of them hold `part`.
   size_t holding(const std::string& part) const {
     return static_cast<size_t>(std::count_if(lines.begin(), lines.end(), [&](const std::string& line) { return line.find(part) != std::string::npos; }));
@@ -242,6 +246,65 @@ TEST(RosterDriver, ADriverGoneCallsNothingMore) {
   }
   again.wait_out(2s);
   EXPECT_EQ(again.calls.size(), 1u);
+}
+
+// A stopped driver touches nothing of its own after the stop: an answer queued behind it, a retry wait it left, and a
+// start all find it closed and end there (the coordinating session's point 2, 2026-12-30). The check is made under the
+// driver's gate, so none of them can be half run when the stop returns. Break: gated() runs its step without looking
+// whether the driver is still open.
+TEST(RosterDriver, WhatArrivesAfterAStopFindsItClosed) {
+  Fakes fakes;
+  RosterDriver driver(fakes.ports());
+  driver.start();
+  fakes.settle();
+  fakes.answer("found", not_done("not yet"));
+  fakes.wait_out(2s);
+  ASSERT_EQ(fakes.calls.size(), 2u);
+  const auto said = fakes.said->lines.size();
+  // The answer to the second try, and a wait like the first, both after the stop.
+  auto answer = std::move(fakes.calls.back().second);
+  driver.stop();
+  answer(done());
+  fakes.settle();
+  EXPECT_EQ(fakes.steps(), (std::vector<std::string>{"found", "found"})) << "an answer after the stop moved the driver on";
+  EXPECT_EQ(driver.standing().step, "found");
+  EXPECT_EQ(fakes.said->lines.size(), said) << "an answer after the stop was said";
+  Fakes again;
+  RosterDriver waiting(again.ports());
+  waiting.start();
+  again.settle();
+  again.answer("found", not_done("not yet"));
+  waiting.stop();
+  again.wait_out(2s);
+  EXPECT_EQ(again.calls.size(), 1u) << "a retry wait left before the stop tried the step again";
+  waiting.start();
+  again.settle();
+  EXPECT_EQ(again.calls.size(), 1u);
+  // A second stop, and the destructor's, wait for nothing and say nothing.
+  waiting.stop();
+  EXPECT_EQ(again.said->holding("stopping"), 0u);
+}
+
+// A stop from inside one of the driver's own steps cannot wait for that step, so the step goes on after it: whatever
+// the stop's caller frees next is used by it. Its owner (the node) never stops it so; one that did is a fault, said
+// as an error rather than passed over (the coordinating session's point 1, 2026-12-30). The driver still closes.
+// Break: the in-step stop returns without a word.
+TEST(RosterDriver, AStopFromInsideItsOwnStepIsSaidAsAFault) {
+  Fakes fakes;
+  auto ports = fakes.ports();
+  RosterDriver* self = nullptr;
+  ports.found = [&](std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(RosterOutcome)> finish) {
+    self->stop();
+    fakes.call("found")(deadline, std::move(executor), std::move(finish));
+  };
+  RosterDriver driver(std::move(ports));
+  self = &driver;
+  driver.start();
+  fakes.settle();
+  EXPECT_EQ(fakes.said->holding("roster: stopped from inside its own step"), 1u);
+  EXPECT_EQ(fakes.said->errors, 1u);
+  fakes.answer("found", done());
+  EXPECT_EQ(fakes.steps(), (std::vector<std::string>{"found"})) << "the driver stopped in its step went on";
 }
 
 // Every port is needed, and the deadline and retry must be positive.

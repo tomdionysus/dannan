@@ -181,7 +181,9 @@ std::vector<Rule> rules() {
        std::regex(R"(\bthread_local\b|\bstatic\s+(?:inline\s+)?(?!const\b|constexpr\b|inline\b)[\w:]+(?:<[^;()]*>)?[\s*&]+\w+\s*(?:;|=|\{|\[))"),
        {"static std::atomic<bool> warned{false};", "static int counter = 0;", "static std::map<int, int> seen;", "thread_local int depth = 0;"},
        {"static constexpr size_t limit = 4;", "static const std::regex name(\"a\");", "static Response text(std::string body);", "static_assert(true);"},
-       {{"node.cpp", "ScheduleGate::current, the gate this thread is in, compared by node"},
+       {{"agree/agreement.cpp", "Core::InPort::top, the agreements whose owner's ports this thread is in, so a stop from inside one does not wait for itself"},
+        {"node.cpp", "ScheduleGate::current, the gate this thread is in, compared by node"},
+        {"placement/roster_driver.cpp", "Shared::current, the roster driver whose step this thread is in, so a stop from inside it does not wait for itself"},
         {"sched/worker_pool.cpp", "stepping_pool, the scheduled pool whose turn this thread is in, so stop() does not wait for itself"}}},
   };
 }

@@ -91,6 +91,9 @@ class DANNAN_API RosterKeeper {
                Options options = {});
   /// Calls under way end at their next step, told so.
   ~RosterKeeper();
+  /// The same as the destructor, for its owner's stop: calls under way end at their next step, told so, and a call made
+  /// after is told so at once. Waits for nothing. Thread-safe.
+  void stop();
   RosterKeeper(const RosterKeeper&) = delete;
   RosterKeeper& operator=(const RosterKeeper&) = delete;
 

@@ -1427,6 +1427,50 @@ TEST(Journal, AStallIsNoticedAgainEachPeriodAndACancelSaysSo) {
   EXPECT_EQ(log->count(status::LogLevel::debug, "cancelled for retry"), 1u);
 }
 
+// A notice's next period is counted from the quiet it measured, not from when it books the wait: time that moves
+// while the notice is said is not added to the period. Hosted CI on 106bacc7 lost the second notice when the stepper's
+// next hour came in that gap; here the sink moves the hour inside the first notice's own line, so the gap is always
+// taken. Break: the re-arm read the time afresh (client.cpp, Watchdog::arm from check()).
+TEST(Journal, TimeMovedWhileAStallIsSaidIsNotAddedToTheNextPeriod) {
+  struct AdvancingSink final : status::LogSink {
+    test::SteppedTime& time;
+    test::RecordingSink records;
+    std::atomic<bool> moved{false};
+    explicit AdvancingSink(test::SteppedTime& stepped) : time(stepped) {}
+    bool enabled(status::LogLevel) const noexcept override { return true; }
+    void write(status::LogLevel level, std::string_view scope, std::string_view message) override {
+      records.write(level, scope, message);
+      if (message.find("RPC stalled") != std::string_view::npos && !moved.exchange(true)) time.advance(1h);
+    }
+  };
+  Io io;
+  test::SteppedTime time;
+  auto sink = std::make_shared<AdvancingSink>(time);
+  ClientOptions tuning;
+  tuning.log = sink;
+  tuning.time = &time;
+  tuning.heartbeat = 24h;
+  tuning.dead_after = 72h;
+  tuning.control_stall_notice = 1h;
+  tuning.control_no_progress = 3h;
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  const Writes writes(a, FrameType::control, true);
+  std::thread stepper([&] {
+    b.gate.wait_for_entries(1);
+    writes.recorded();
+    time.advance(1h);
+    // The second hour is moved by the first notice itself: its notice is due with nothing more moved.
+    EXPECT_TRUE(eventually([&] { return sink->records.count(status::LogLevel::debug, "RPC stalled") == 2; }))
+        << "the time moved while the first notice was said was added to the next period";
+    time.advance(1h);
+  });
+  const auto stalled = call(a, b.self, slow);
+  stepper.join();
+  EXPECT_FALSE(stalled.reply);
+  EXPECT_EQ(sink->records.count(status::LogLevel::debug, "RPC made no progress for 10800000 ms"), 1u);
+}
+
 // With no deadline a stall is only noticed: the call stays and may finish.
 TEST(Journal, AStallWithNoDeadlineLeavesTheCallToFinish) {
   Io io;

@@ -36,6 +36,7 @@
 #include "dannan/net/progress.h"
 #include "dannan/sched/retained_memory.h"
 #include "dannan/sched/work.h"
+#include "dannan/status/log.h"
 
 /// Leaderless per-key agreement (TODO/2026-11-15-agreement-design.md, and docs/guide/founding.md):
 /// a hosted system serves its space's acceptors with a store of its own, and changes registers from
@@ -697,13 +698,22 @@ class DANNAN_API Agreement {
   /// @param hash makes the revisions of prefix guards; every node of a cluster has the same algorithm. Outlives the
   ///   agreement. Without it this node serves no prefix guard.
   /// @param wrap each served store goes through it (Wrap); without it a store is served as given.
+  /// @param log says a stop called from inside one of the owner's own ports (stop()); without it nothing is said.
   /// @throws std::invalid_argument for a table of no slots or more than max_slots, or a tuning with
   ///   a first round or page wait of zero or less, more than 30 doublings, a negative jitter or
   ///   notice wait, or a window or batch of 0.
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
             const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {}, Unknown unknown = {},
-            sched::RetainedMemoryLedger* memory = nullptr, const crypto::Hash* hash = nullptr, Wrap wrap = {});
-  /// Ends every call in flight. Each call's ending is posted to the executor its caller passed (the executor rule),
+            sched::RetainedMemoryLedger* memory = nullptr, const crypto::Hash* hash = nullptr, Wrap wrap = {}, std::optional<status::ScopedLogger> log = {});
+  /// Ends the agreement before its owner frees what the ports reach (0.16.0, Node's stop order, step 4). From here no
+  /// port is called again: every space is closed, its queued requests refused, and no answer, advert or call reaches
+  /// the owner. A port call already running is waited for. A call outstanding on the network is not: its ending is
+  /// brought forward and posted, as at the destructor. A second stop does nothing.
+  /// Called from inside one of the ports, it closes the same way without waiting, since that port's own call holds
+  /// what the wait would take. It says so at error level, as a fault: its owner must stop it from outside.
+  /// Thread safety: any thread. Waits: for a port call under way, which is the owner's code.
+  void stop();
+  /// Stops it, as stop() does, which ends every call in flight. Each call's ending is posted to the executor its caller passed (the executor rule),
   /// and so runs after this destructor has returned (0.16.0, the contract stated for Kvasir). Before destroying an
   /// Agreement, its owner stops or drains those executors, or keeps alive whatever the calls' completions capture:
   /// a completion that runs after what it reaches is gone reads freed memory. Dannan cannot see what a caller's

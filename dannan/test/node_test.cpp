@@ -4605,5 +4605,146 @@ TEST(Node, AStopWaitsForAScheduledStepAlreadyRunning) {
   EXPECT_TRUE(ended.load()) << "stop returned before the step it waited for had ended";
 }
 
+// Says once when a line containing `text` is written, for a test to wait on rather than poll.
+class LineSignal final : public status::LogSink {
+ public:
+  explicit LineSignal(std::string text) : _text(std::move(text)), _seen(_said.get_future().share()) {}
+  bool enabled(status::LogLevel) const noexcept override { return true; }
+  void write(status::LogLevel, std::string_view, std::string_view message) override {
+    if (message.find(_text) != std::string_view::npos && !_once.exchange(true)) _said.set_value();
+  }
+  bool seen_within(std::chrono::milliseconds bound) const { return _seen.wait_for(bound) == std::future_status::ready; }
+
+ private:
+  const std::string _text;
+  std::atomic<bool> _once{false};
+  std::promise<void> _said;
+  std::shared_future<void> _seen;
+};
+
+// The same with no schedule given, on the node's own time (audit fix 3's open point (a), 2026-12-29): a task after()
+// began runs in the steps' gate as one from a schedule does, so the stop waits for it. Hosted CI on 106bacc7 saw a
+// roster retry run while its node was being freed. The task holds itself until the stop says it is waiting for it:
+// run outside the gate (the break), the stop never waits, never says so, and the task's wait ends at its bound.
+TEST(Node, AStopWaitsForATaskOnTheNodesOwnTimeAlreadyRunning) {
+  LineSignal waiting("waiting for a step on the node's time already under way");
+  std::promise<void> running;
+  std::atomic<bool> said{false};
+  std::atomic<bool> ended{false};
+  Io io;
+  test::TempDir dir;
+  Node b(io.context, io.root.ports({.log = &waiting}), config(dir.path() / "b", cluster_key(dir.path())));
+  b.start();
+  b.context().time().after(1ms, [&running, &waiting, &said, &ended] {
+    running.set_value();
+    said = waiting.seen_within(10s);
+    ended = true;
+  });
+  ASSERT_EQ(running.get_future().wait_for(10s), std::future_status::ready);
+  b.stop();
+  EXPECT_TRUE(said.load()) << "the stop did not wait for a task after() began that was still running";
+  EXPECT_TRUE(ended.load()) << "stop returned before the task it waited for had ended";
+}
+
+// A node's stop ends the roster driver it built, waiting for a step under way, before anything the step uses is freed
+// (the IoC lifecycle rule; hosted CI on 106bacc7 aborted on a freed heap after "the roster keeper ended before the call
+// did"). The sink holds an io thread inside the driver's first "not done" line, where the step goes on to book its retry
+// on the node; the node is destroyed on another thread meanwhile. Both outcomes are events: the node destroyed while the
+// step is held is the fault, at once; the driver's stop saying it waits for the step is the mend. Break: Node::stop()
+// leaves the driver running.
+TEST(Node, ADestroyedNodeWaitsForItsRosterDriversStepUnderWay) {
+  // What the test waits for, whichever comes first: the stop saying it waits, or the node gone.
+  struct Seen {
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool waits = false;
+    bool gone = false;
+    void tell(bool Seen::* what) {
+      {
+        std::lock_guard lock(mutex);
+        this->*what = true;
+      }
+      changed.notify_all();
+    }
+  };
+  struct HoldingSink final : status::LogSink {
+    Seen& seen;
+    std::promise<void> entered;
+    std::shared_future<void> released;
+    std::atomic<bool> held{false};
+    explicit HoldingSink(Seen& told) : seen(told) {}
+    bool enabled(status::LogLevel) const noexcept override { return true; }
+    void write(status::LogLevel, std::string_view, std::string_view message) override {
+      if (message.find("roster: stopping, waiting for the step under way") != std::string_view::npos) seen.tell(&Seen::waits);
+      if (message.find(" not done, tried again") == std::string_view::npos || held.exchange(true)) return;
+      entered.set_value();
+      // Bounded, so a fault that never lets go cannot hang the suite.
+      (void)released.wait_for(30s);
+    }
+  };
+  Io io;
+  test::TempDir dir;
+  Seen seen;
+  auto sink = std::make_shared<HoldingSink>(seen);
+  std::promise<void> release;
+  sink->released = release.get_future().share();
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  {
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    ASSERT_TRUE(eventually([&] { return node.context().diagnostics().roster_step == "done"; }, 30s)) << node.context().diagnostics().roster_why;
+    node.stop();
+  }
+  // Recovering its lost roster store, the node's driver is not done at its first try.
+  std::filesystem::remove_all(dir.path() / "n" / "agreement" / "roster");
+  auto again = std::make_unique<Node>(io.context, io.root.ports({.log = sink.get()}), cfg);
+  again->start();
+  ASSERT_EQ(sink->entered.get_future().wait_for(30s), std::future_status::ready) << "the driver said no step not done";
+  std::thread destroyer([&seen, node = again.release()] {
+    delete node;
+    seen.tell(&Seen::gone);
+  });
+  bool waits = false, gone = false;
+  {
+    std::unique_lock lock(seen.mutex);
+    seen.changed.wait_for(lock, 30s, [&] { return seen.waits || seen.gone; });
+    waits = seen.waits;
+    gone = seen.gone;
+  }
+  EXPECT_FALSE(gone) << "the node was destroyed while its roster driver's step was still running";
+  EXPECT_TRUE(waits) << "the node's stop did not wait for its roster driver's step";
+  release.set_value();
+  destroyer.join();
+}
+
+// Node's stop order, row 1 (TODO/node-stop-order.md, step 4): when stop() returns, nothing of the node's agreement
+// reaches the node again. A read of the slot adverts goes through the node's advert port, so before the stop it names
+// the node and after it names nobody. Synchronous, on no clock. Break: the agreement not stopped in Node::stop().
+TEST(Node, AStoppedNodesAgreementReachesTheNodeNoMore) {
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
+  const auto self = cfg.agreement_genesis.front();
+  const auto slot = agree::slot_of(agree::Name{'r'}, cfg.agreement_slots);
+  Node node(io.context, io.root.ports(), cfg);
+  node.start();
+  const auto founded =
+      told_within([&](auto done) { node.context().agreement().found(placement::roster_space, 10s, io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(founded.committed) << founded.why;
+  const auto written = told_within([&](auto done) {
+    node.context().agreement().change(
+        placement::roster_space, slot, {agree::Name{'r'}}, {self}, 0,
+        [](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{agree::Bytes{'v', '1'}}, {}}; }, {}, 10s, io.context.get_executor(),
+        std::move(done));
+  });
+  ASSERT_TRUE(written.committed) << written.why;
+  auto& agreement = node.context().agreement();
+  ASSERT_EQ(agreement.hint(placement::roster_space, slot), std::vector<identity::NodeId>{self}) << "the control: a running node's advert is read";
+  node.stop();
+  EXPECT_TRUE(agreement.hint(placement::roster_space, slot).empty()) << "the agreement read the node's adverts after its stop returned";
+}
+
 }  // namespace
 }  // namespace dannan

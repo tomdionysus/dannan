@@ -64,13 +64,18 @@ class DANNAN_API RosterDriver {
 
   /// @throws std::invalid_argument when a port is empty or the deadline or retry is not positive.
   explicit RosterDriver(RosterDriverPorts ports);
-  /// A step under way ends at its next turn, calling nothing more.
+  /// Stops it, as stop() does.
   ~RosterDriver();
   RosterDriver(const RosterDriver&) = delete;
   RosterDriver& operator=(const RosterDriver&) = delete;
 
   /// Begins with the founding; a second start does nothing.
   void start();
+  /// No step, completion or retry of this driver runs after it returns, and one under way has ended: it waits for it,
+  /// saying so through the log. Its owner calls it before freeing what the ports reach. Called from inside one of its
+  /// own steps it closes and says so as an error: that step cannot be waited for, and goes on after. A second stop
+  /// waits as the first. Waits: for the step under way, if any. Thread-safe.
+  void stop();
   /// Where it stands now, for status.
   Standing standing() const;
 

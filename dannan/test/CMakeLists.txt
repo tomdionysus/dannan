@@ -24,6 +24,7 @@ add_executable(dannan_tests
   agree_prefix_test.cpp
   agree_registers_names_test.cpp
   agree_registers_test.cpp
+  agree_stop_test.cpp
   agree_stepwise_test.cpp
   agree_transaction_proof_test.cpp
   agree_transaction_sweep_test.cpp
@@ -132,6 +133,7 @@ add_executable(dannan_tests
   encoding_test.cpp
   names_test.cpp
   net_assembler_test.cpp
+  node_stop_order_test.cpp
   node_test.cpp
   net_channel_test.cpp
   net_client_test.cpp

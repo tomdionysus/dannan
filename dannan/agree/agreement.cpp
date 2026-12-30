@@ -505,6 +505,28 @@ Notice decode_notice(std::span<const uint8_t> payload, size_t ceiling) {
 }  // namespace
 
 struct Agreement::Core : std::enable_shared_from_this<Core> {
+  // Set by stop() (0.16.0): no port is entered once it is, whether the stop has waited yet or, called from inside a
+  // port, cannot. Each entry into the owner's code reads it under the lock the stop's wait takes.
+  std::atomic<bool> ending{false};
+  // The stop's close and wait, done once.
+  std::atomic<bool> stopped_once{false};
+  std::optional<status::ScopedLogger> log;
+  // The owner's code this thread is running for a core, under one of the locks the stop takes: a stop called from
+  // there would wait on its own caller. A chain, so a port that enters another core's agreement is still seen.
+  struct InPort {
+    explicit InPort(const Core* of) : core(of), was(top) { top = this; }
+    ~InPort() { top = was; }
+    InPort(const InPort&) = delete;
+    InPort& operator=(const InPort&) = delete;
+    const Core* core;
+    const InPort* was;
+    static thread_local const InPort* top;
+  };
+  bool in_port() const {
+    for (auto at = InPort::top; at; at = at->was)
+      if (at->core == this) return true;
+    return false;
+  }
   asio::any_io_executor executor;
   identity::NodeId self;
   identity::NodeId epoch;
@@ -667,7 +689,9 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       const auto core = weak.lock();
       if (!core) return;
       contract::ReadLock lock(core->answering);
-      if (core->may_answer) answer(std::move(message));
+      if (!core->may_answer || core->ending) return;
+      const InPort in(core.get());
+      answer(std::move(message));
     };
   }
 
@@ -792,7 +816,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (!publish) return;
     const bool serving = record.served && record.served->contains(self);
     contract::Lock lock(publishing);
-    if (!may_publish) return;
+    if (!may_publish || ending) return;
+    const InPort in(this);
     auto& bitmap = bitmaps[space];
     bitmap.resize((table.slots + 7) / 8);
     const auto bit = static_cast<uint8_t>(1u << (slot % 8));
@@ -806,7 +831,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   void withdraw(const std::string& space) {
     if (!publish) return;
     contract::Lock lock(publishing);
-    if (!may_publish) return;
+    if (!may_publish || ending) return;
+    const InPort in(this);
     bitmaps.erase(space);
     publish(Agreement::slot_advert(space), std::nullopt);
   }
@@ -1020,7 +1046,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     }
     if (forward.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(forward.slot) + " is past this cluster's table");
     contract::ReadLock lock(forwarding);
-    if (!forwarded) return net::error_reply(503, "stopping", "this node no longer serves the space");
+    if (!forwarded || ending) return net::error_reply(503, "stopping", "this node no longer serves the space");
+    const InPort in(this);
     forwarded(std::move(forward.space), std::move(forward.set), forward.slot, std::move(forward.op), forward.deadline, std::move(progress),
               [answer = std::move(answer)](const Outcome& out) { answer(net::Message{net::message::agree_forward_reply, encode_forward_answer(out), {}}); });
     return std::nullopt;
@@ -1045,7 +1072,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     }
     if (asked.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(asked.slot) + " is past this cluster's table");
     contract::ReadLock lock(forwarding);
-    if (!listed) return net::error_reply(503, "stopping", "this node no longer serves the space");
+    if (!listed || ending) return net::error_reply(503, "stopping", "this node no longer serves the space");
+    const InPort in(this);
     listed(std::move(asked.space), std::move(asked.set), asked.slot, std::move(asked.after), asked.limit, asked.deadline, std::move(progress),
            [answer = std::move(answer)](NamesPage page) {
              // Bounded by bytes as a replica's page is, so a page of long names stays one message.
@@ -1390,11 +1418,12 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   contract::Cancel send(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, Reply done,
                         std::chrono::milliseconds silence = {}, net::Progress moving = {}, sched::WorkClass as = sched::WorkClass::control) {
     contract::ReadLock lock(lifetime);
-    if (closed) {
+    if (closed || ending) {
       done(std::nullopt, "the node is stopping");
     } else if (to == self) {
       serve_local(type, std::move(payload), std::move(done), std::move(moving));
     } else {
+      const InPort in(this);
       return call(to, type, std::move(payload), deadline, silence, std::move(moving), as, std::move(done));
     }
     return [] {};
@@ -1620,20 +1649,24 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   // Every node's advert `key`, by node. None without adverts, and none once the owner has gone.
   std::optional<std::vector<std::pair<identity::NodeId, net::Bytes>>> published(const std::string& key) const {
     contract::ReadLock lock(lifetime);
-    if (closed || !adverts) return std::nullopt;
+    if (closed || ending || !adverts) return std::nullopt;
+    const InPort in(this);
     return adverts(key);
   }
 
   // Whether `node` advertises `capability`: nobody does once the owner has gone.
   bool capable(const identity::NodeId& node, const std::string& capability) const {
     contract::ReadLock lock(lifetime);
-    return !closed && advertises(node, capability);
+    if (closed || ending) return false;
+    const InPort in(this);
+    return advertises(node, capability);
   }
 
   // Whether this node asks for `space`'s notices, in its advert.
   void advertise_notices(const std::string& space, bool on) {
     contract::Lock lock(publishing);
-    if (!may_publish || !publish) return;
+    if (!may_publish || !publish || ending) return;
+    const InPort in(this);
     publish(Agreement::notice_advert(space), on ? std::optional<net::Bytes>(net::Bytes{notice_advert_fields}) : std::nullopt);
   }
 
@@ -1641,7 +1674,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   // and tag each fetched piece with its version's summary; and, where `stamps`, its store keeps the stamp floor.
   void advertise_serving(const std::string& space, bool on, bool stamps, bool prefixes) {
     contract::Lock lock(publishing);
-    if (!may_publish || !publish) return;
+    if (!may_publish || !publish || ending) return;
+    const InPort in(this);
     const auto value = on ? std::optional<net::Bytes>(net::Bytes{1}) : std::nullopt;
     publish(Agreement::guards_advert(space), value);
     publish(Agreement::summaries_advert(space), value);
@@ -1674,6 +1708,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     return std::all_of(nodes.begin(), nodes.end(), [&](const identity::NodeId& node) { return publishing_nodes.contains(node); });
   }
 };
+
+thread_local const Agreement::Core::InPort* Agreement::Core::InPort::top = nullptr;
 
 namespace {
 
@@ -2808,7 +2844,7 @@ Unanswered refused_by(const net::Refusal& refusal) {
 
 Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
                      const contract::TimeSource* time, Schedule schedule, Publish publish, Adverts adverts, Tuning tuning, Unknown unknown,
-                     sched::RetainedMemoryLedger* memory, const crypto::Hash* hash, Wrap wrap)
+                     sched::RetainedMemoryLedger* memory, const crypto::Hash* hash, Wrap wrap, std::optional<status::ScopedLogger> log)
     : _core(std::make_shared<Core>()) {
   if (table.slots == 0 || table.slots > max_slots) throw std::invalid_argument("a slot table holds 1 to 8192 slots");
   if (tuning.first_round.count() <= 0) throw std::invalid_argument("an agreement's first round must be positive");
@@ -2838,6 +2874,7 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
   _core->memory = memory;
   _core->hash = hash;
   _core->wrap = std::move(wrap);
+  _core->log = std::move(log);
   // The default: a wait on the time source, which a stepped source in a test moves without a real wait.
   _core->schedule_port =
       schedule ? std::move(schedule) : Schedule([executor = _core->executor, time](std::chrono::milliseconds after, std::function<void()> task) {
@@ -2861,7 +2898,18 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
   };
 }
 
-Agreement::~Agreement() {
+Agreement::~Agreement() { stop(); }
+
+void Agreement::stop() {
+  // Inside a port, the wait would be for this very call: closed, and said, and the owner's stop from outside waits.
+  if (_core->in_port()) {
+    _core->ending = true;
+    if (_core->log)
+      _core->log->error("agreement: stopped from inside one of its owner's ports, which goes on after the stop: its owner must stop it from outside");
+    return;
+  }
+  if (_core->stopped_once.exchange(true)) return;
+  _core->ending = true;
   // No forwarded operation is made through this once it has gone; one being started finishes first.
   {
     contract::WriteLock lock(_core->forwarding);
@@ -6306,7 +6354,7 @@ std::shared_ptr<Agreement::Core> Agreement::open_core(const std::weak_ptr<Core>&
   auto core = held.lock();
   if (!core) return nullptr;
   contract::ReadLock lock(core->lifetime);
-  return core->closed ? nullptr : core;
+  return core->closed || core->ending ? nullptr : core;
 }
 
 struct Agreement::Transaction::State {
