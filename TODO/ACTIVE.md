@@ -213,6 +213,13 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    list though not mended now (the coordinating session, 2026-12-30): `Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay`
    (10028 ms) and its AKeptId neighbours (`...IsHeldBackAndNotCounted` 11023 ms, `...RecoversFromItsPeer` 11719 ms)
    found a node, wait on its roster in real time, then restart it.
+   The AKeptId cases' 11 s is `agree::recovery_wait` (agree/agreement.h 430) on the TimeSource the node was handed
+   (node.cpp 776, agreement.cpp 2842): a test fault, not an IoC fault. The test's `Io` builds `test::RootPorts` without
+   `with.time`, so the node gets the real SteadyTimeSource (accepted, the coordinating session, 2026-12-30). Before the
+   mend, prove on one case that a TimeWait on a stepped source fires on a step alone. Two parts: the case finishes in well
+   under a second of wall time, and it is red when the step is left out, not finishing before its bound. With the item,
+   list every node_test case that builds RootPorts without `with.time`. Each is then moved to stepped time, or recorded
+   with its reason for real time.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
 3. The model's runs (i), (ii), (iii), one Pi job each, after the audit fixes land.
 4. Then the rest of the order to 0.16.0: rulings (a) to (d), the rules gate, the pool, the re-gate, the release gate, the full
