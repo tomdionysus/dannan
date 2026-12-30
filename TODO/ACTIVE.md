@@ -69,9 +69,9 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 10:38Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 12:28Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
-His rulings and the coordinating session's are in DECISIONS.md, the JSON depth one newest.
+His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
 - **Fix 4 landed** as 18e3d19e and **5b** as 14f7c50a (COMPLETED.md has their gates). Hosted run 52732655255 on 51f1c175
   (fix 3 and fix 4 together) was green in every job, release 3921 of 3921 on both arches; the coordinating session takes it as
@@ -90,11 +90,13 @@ His rulings and the coordinating session's are in DECISIONS.md, the JSON depth o
   close nothing runs (listener.cpp 320-328), and returns with the acceptor open. Reported to the coordinating session as
   two findings: (1) the fixture, a mend red first; (2) the library returns silently past the bound, against listener.h
   122-124. (1) is being made (`feature/simstreams-teardown`, `build/wt-teardown`: test 6e870374, mend e6e68021; green and red queued on mars, `build/teardown-proof.log`). (2), the coordinating session's ruling of 2026-12-30, in 0.16.0: (i) the synchronous `stop_accepting()` returns evidence, closed or not closed with why and what to do, its bound real (an adapter's); (ii) a new `stop_accepting(executor, done)`, the bound a TimeWait on the injected time, for a host that runs its io context in turns or steps time; the header says (i) from such a host spends the bound and answers not closed. Red first for both. Callers: http::Server::stop (server.cpp 1247), the operator listener (node.cpp 1586), `~StreamListener`; the users' callers (Ilmarinen, Mimir, AthenaSIP, Lugh, Lir, Kvasir, Louhi, Aonbharr, Anghammarad, ...) listed in the CHANGELOG with the form each should take.
-- **A lapse:** the jupiter claim ran out at 09:41Z with the JSON depth job still on it. Move "until" before a chained job.
-- **develop** is level with GitHub after the 5b landing; main is 80c2d952 (0.15.0).
+- **Move a claim's "until" before chaining a job on it** (the jupiter claim lapsed at 09:41Z under the JSON depth job).
+- **develop** is level with GitHub at b0f8e42e and later; main is 80c2d952 (0.15.0). Hosted runs 52741974615 and
+  52749162199 (to 36d34deb) are being followed; report red at once.
 
 **Next, in order** (the order to 0.16.0 is the next section):
-1. Fix 6, 5b and JSON depth: the steps above, land, counts to the coordinating session.
+1. Fix 6: the steps above, land, counts to the coordinating session. The SimStreams fixture mend (1): its green and red, clang,
+   land. Then the listener's stop evidence (2), red first for (i) and (ii), with the CHANGELOG's caller list.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
 3. The model's runs (i), (ii), (iii), one Pi job each, after the audit fixes land.
 4. Then the rest of the order to 0.16.0: rulings (a) to (d), the rules gate, the pool, the re-gate, the release gate, the full

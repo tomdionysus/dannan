@@ -42,6 +42,17 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **2026-12-30 12:20Z, the coordinating session, on the listener's stop: evidence, in 0.16.0.** `stop_accepting()` from a
+  thread outside a running io context returned past its `stop_wait` with the acceptor open and said nothing, against its
+  header (found by SimStreams' 15 s). Ruling: (i) the synchronous form returns evidence, closed or not closed with why and
+  what to do; its bound stays a real wait, which an adapter may take, since a blocking wait on stepped time from the time's
+  own mover never ends (this session's objection, accepted); (ii) a new `stop_accepting(executor, done)` whose bound is a
+  TimeWait on the injected time, for a host that runs its io context in turns or steps time; the header says (i) from such a
+  host spends the bound and answers not closed. The CHANGELOG lists each user's callers and the form each should take. Why: a
+  WARN alone would mask the fault; "every call returns evidence", and 0.16.0 is the minor an API change belongs in.
+- **2026-12-30 12:00Z, the coordinating session, on `TimeSource::watch()`'s default of 0: kept, polled.** Refusing it would
+  refuse the real clock, whose waiters correctly poll with an exact `wake_within`. The default's comment now says a source
+  whose time moves only when told must override `wake_at()` or its waits sleep in real time (1b4e9033).
 - **2026-12-30 (answered by 08:07Z), the maintainer, on JSON depth: "Option, keep 32".** Ilmarinen found that `json::parse`
   (dannan/json/json.cpp 26) takes Boost.JSON's default parse_options, so every parse refuses nesting past 32, undocumented. 0.16.0
   adds a depth option (max_depth) to `json::ParseOptions`, its default 32, documented, red first. Chosen over a higher default or
