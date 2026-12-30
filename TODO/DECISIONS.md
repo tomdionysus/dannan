@@ -42,6 +42,18 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **2026-12-30, read before 14:40Z, the coordinating session: the listen layer's waits on the injected time, and no
+  polling in tests; both in 0.16.0.** (1) `detail::when_time_reaches` (certificates.cpp 418-426) arms a real steady_timer
+  for `wake_within(remaining)` and never calls the TimeSource's `wake_at`, so a stepped host waits every listen deadline
+  in real time (SimStreams.ANodeCutOff's 512 ms). The mend is one helper on `wake_at`, the TimeWait fault of 0.15.0 again,
+  not a fix at each call; red first, ANodeCutOff under a real-time bound, what keeps the world stepping included. With the
+  red, every remaining place in Dannan that pairs `wake_within` with a real timer is listed; the item is done when the list
+  is empty or each entry is an adapter on the real clock by design. After the listener's stop evidence. (2) `eventually()`
+  over real time is a polling wait in a test, against the rule of stepped time: every user moves to the sim clock or to
+  waiting on the event itself, one red each where a check could fail; a test that must exercise the real Io (an adapter's
+  own) stays real but waits on the event with a bound, not by polling. The count came first (452 calls in 258 tests, ten
+  local copies, 135.0 s of the clang x86-64 job of hosted run 52741974615). Reason: the stated rule is injected time and
+  no polling, and these were found by measuring the suite's times.
 - **2026-12-30, received before 14:19Z, the coordinating session, on stops from a test thread over a stepped world: listed now, mended with
   the async form.** Every test that calls a listener's `stop()` or `stop_accepting()` from its own thread while the world is
   stepped spends the bound and leaves the acceptor open, as SimStreams did; they are listed (SimStreams, node and cluster

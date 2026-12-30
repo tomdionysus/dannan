@@ -147,11 +147,14 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    each with its state (gated, stopped by stop(), or neither). A gap recorded: no test forces a destroy race in Node.
    Branch `feature/roster-driver-gate`, `build/wt-rdgate`, from d311af5e. Red (a) written: ca705243, Node.AStopWaitsForATaskOnTheNodesOwnTimeAlreadyRunning (node_test.cpp, after
    the schedule path's twin), not yet run; it holds the task on a latch and stops only once the task is inside (the
-   coordinating session asked for exactly that, so it fails by construction). Red (2) written on the same branch: febe834e,
+   coordinating session asked for exactly that, so it fails by construction). Run on mars (`build/rdgate-reds.log`): RED
+   at node_test.cpp 4628 and 4631; mended by 01f9a4b1 (the hosted TimeWait runs its task through `gate_of(open).run`),
+   then green in 207 ms with the 19 stop, after and stall tests beside it (`build/rdgate-a-green.log`). Red (2) written on the same branch: febe834e,
    Journal.TimeMovedWhileAStallIsSaidIsNotAddedToTheNextPeriod: a sink moves the hour from inside the first notice's own
    line, which takes the gap the hosted run hit every time. The reading, to prove by that red: `check()` gives `arm(quiet)`
    its measured quiet, but `arm()` books its wait at `time->now() + remaining` (client.cpp 119), so time moved between the
-   measure and the booking is added to the period and the second notice is an hour late. Not yet run. The sweep is with a reader; its list goes to the coordinating session before code.
+   measure and the booking is added to the period and the second notice is an hour late. Run: RED at net_client_test.cpp
+   1464 (the second notice never came), in 5068 ms, its wait an `eventually()` (item 1c). The sweep is with a reader; its list goes to the coordinating session before code.
    **Then Node's stop order, one design** (the coordinating session, 2026-12-30, in DECISIONS.md), to it before the next
    NEITHER row's code: every owned component in reverse dependency order, each stop's wait, the gate's close, the Agreement's
    drain, each row owned or handed; the unchecked rows (`_leaving`, `_declaring`, operator server and listener stops, the
@@ -162,6 +165,11 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    on the injected time; the header says (i) from a stepped host spends the bound. Callers: http::Server::stop (server.cpp
    1247), the operator listener (node.cpp 1586), `~StreamListener`, the tests of the SimStreams follow-up (2), and the users
    listed in the CHANGELOG with the form each should take.
+1b. The listen layer's waits on `wake_at` (DECISIONS.md, 2026-12-30): red first (ANodeCutOff under a real-time bound),
+   one helper, and the list of every `wake_within` paired with a real timer emptied or each shown an adapter by design.
+1c. No polling in tests (DECISIONS.md, 2026-12-30): 452 `eventually()` calls in 258 tests (the list, with each test's
+   ms, in `build/eventually-times.txt`), each moved to the sim clock or to waiting on its event, a red where a check
+   could fail. Node's 85 tests (98.0 s) are most of it.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
 3. The model's runs (i), (ii), (iii), one Pi job each, after the audit fixes land.
 4. Then the rest of the order to 0.16.0: rulings (a) to (d), the rules gate, the pool, the re-gate, the release gate, the full
