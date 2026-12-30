@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 12:28Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 13:15Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -96,7 +96,8 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   accept in flight or slip a change past the guard; DecidingHalf 2243 perhaps a count); a per-test bound for the suite
   (gtest has none: a watchdog in named-remote.sh or the test main); then report, then mend.
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
-- **Claims:** saturn (fix6, to 13:20Z) for fix 6's suite, in progress; mars released.
+- **Claims:** saturn released (fix 6's suite ended); mars (teardown, to 13:57Z) runs the SimStreams fixture's green and red
+  (`build/teardown-proof.log`, then release).
 - **The coordinating session's sim-clock finding (2026-12-30), read at the 0.14.2 pin:** already fixed since 0.15.0 (Lir's,
   COMPLETED "0.15.0 step 4"): `Time` and `NodeClock` are `WorldClock`s, which override `wake_at`. The default's 0 stays polled,
   as the real clock's is (accepted). The doc line on the default is in (time_source.h 61-63).
@@ -106,10 +107,19 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   two findings: (1) the fixture, a mend red first; (2) the library returns silently past the bound, against listener.h
   122-124. (1) is being made (`feature/simstreams-teardown`, `build/wt-teardown`: test 6e870374, mend e6e68021; green and red queued on mars, `build/teardown-proof.log`). (2), the coordinating session's ruling of 2026-12-30, in 0.16.0: (i) the synchronous `stop_accepting()` returns evidence, closed or not closed with why and what to do, its bound real (an adapter's); (ii) a new `stop_accepting(executor, done)`, the bound a TimeWait on the injected time, for a host that runs its io context in turns or steps time; the header says (i) from such a host spends the bound and answers not closed. Red first for both. Callers: http::Server::stop (server.cpp 1247), the operator listener (node.cpp 1586), `~StreamListener`; the users' callers (Ilmarinen, Mimir, AthenaSIP, Lugh, Lir, Kvasir, Louhi, Aonbharr, Anghammarad, ...) listed in the CHANGELOG with the form each should take.
 - **Move a claim's "until" before chaining a job on it** (the jupiter claim lapsed at 09:41Z under the JSON depth job).
-- **develop** is level with GitHub at b0f8e42e and later; main is 80c2d952 (0.15.0). Hosted runs 52741974615 and
-  52749162199 (to 36d34deb) are being followed; report red at once.
+- **develop** is level with GitHub at 101683c7 and later; main is 80c2d952 (0.15.0). **Hosted run 52741974615 on 106bacc7 is
+  RED** (log `build/hosted-52741974615.log`; told the coordinating session 13:15Z), from faults already on develop, as only
+  cluster_step_test.cpp changed since the green 51f1c175: (1) release (x86-64) aborted, exit 134, "malloc_consolidate():
+  unaligned fastbin chunk detected", in Node.ServesTheRosterSpaceOnDiskAndAdvertisesIt after "the roster keeper ended before
+  the call did" (the test before: Node.AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt); (2)
+  Journal.AStallIsNoticedAgainEachPeriodAndACancelSaysSo, release and clang x86-64, net_client_test.cpp 1419 (one "RPC
+  stalled" of two within a real 5 s) and 1425 (2 of 3). Sanitizer jobs and arm64 green. 52749162199 (36d34deb) in progress.
 
 **Next, in order** (the order to 0.16.0 is the next section):
+
+0. **The two hosted reds above, fixes first:** (1) the heap corruption first (read the roster keeper's stop path, then a
+   deterministic red), then (2) the Journal stall (its wait onto injected time; why the second stall goes unseen). Fix 6
+   waits behind them.
 1. Fix 6: the steps above, land, counts to the coordinating session. The SimStreams fixture mend (1): its green and red, clang,
    land. Then the listener's stop evidence (2), red first for (i) and (ii), with the CHANGELOG's caller list.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
