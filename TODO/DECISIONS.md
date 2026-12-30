@@ -46,6 +46,10 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
   for all code queries, not grep etc". Where a thing is defined, what calls it, what a file holds and any search of
   source go through code-query tool map, find, show, brief, refs or grep. Logs, run output and non-code files keep plain tools.
   A session without the tools yet says so each time it falls back.
+  In a worktree under `build/` the MCP tools see only the main checkout (detached at 76bc79e9): the worktrees are
+  git-ignored and outside their file set. So code queries there use the code-query tool CLI run inside the worktree, which is
+  still code-query tool, and `code-query tool index` is run there after a checkout or a rebase. An MCP answer is never taken as true of a
+  worktree (the coordinating session, 2026-12-30, after this session found the gap; a root per query is code-query tool's item 1).
 - **No fewer sim seeds under ASan; the Node cases' 11 s is a test fault** (the coordinating session, 2026-12-30). Fewer
   seeds narrows a check (audit item (c)), and ASan is where the seeds earn their keep. A cheaper step is welcome only if
   each seed's trace stays byte-for-byte the same, shown by a replay check before and after. The 11 s is
