@@ -42,6 +42,20 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **2026-12-30, the coordinating session: Node's stop order is one design, written before any NEITHER row's code.** The
+  sweep (sent before code) found nine components Node builds or wires that run code reaching the node and that `stop()` ends
+  none of: the Agreement, ServedGate, the roster driver, the bare call completions on `_io`, the fanout, the found and join
+  acts, the operator desk's posted acts, the founding's timers and the roster store's first-keep hook. Nine rows with one
+  root take one answer, so nine mends cannot each pick their own order. This branch (`feature/roster-driver-gate`) does
+  (a), then the driver and the keeper, as ruled. Then, before the next row's code, Node's stop order is written as one
+  design: every owned component in reverse dependency order, what each one's stop waits for, where the gate closes, and the
+  Agreement's drain (its header, agreement.h 706-711, leaves the drain to its owner). Each row is marked owned (Node stops
+  it) or handed (Node never stops it). After that, each NEITHER row is an item of its own, with its red, mended against the
+  one order. The rows still unchecked are checked line by line before the design is final: `_leaving`, `_declaring`, the
+  operator server's and listener's stops, the clear at node.cpp 1658 and the `_shares` callback. Row 4, the bare
+  completions, is the same fault as (a), a task run past the gate. Checked: (a)'s mend changes only `after()`, while those
+  completions are posted to `on` by `place_call` (node.cpp 2270-2272, 2279), so it does not cover row 4, and row 4 stays an
+  item. All of it blocks the 0.16.0 tag. Reason: memory safety, with the Agreement first.
 - **2026-12-30, the coordinating session: develop is red from 106bacc7 until both hosted reds are mended; the a83ecb30
   pin stays held and no downstream pin moves until develop is green.** A flaky test is a finding, never a rerun. The mend
   of the heap corruption goes in this order, each with its own red: fix 3's gap (a) first, where the hosted path of

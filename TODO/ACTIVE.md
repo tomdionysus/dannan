@@ -149,6 +149,10 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    line, which takes the gap the hosted run hit every time. The reading, to prove by that red: `check()` gives `arm(quiet)`
    its measured quiet, but `arm()` books its wait at `time->now() + remaining` (client.cpp 119), so time moved between the
    measure and the booking is added to the period and the second notice is an hour late. Not yet run. The sweep is with a reader; its list goes to the coordinating session before code.
+   **Then Node's stop order, one design** (the coordinating session, 2026-12-30, in DECISIONS.md), to it before the next
+   NEITHER row's code: every owned component in reverse dependency order, each stop's wait, the gate's close, the Agreement's
+   drain, each row owned or handed; the unchecked rows (`_leaving`, `_declaring`, operator server and listener stops, the
+   1658 clear, `_shares`) checked first. Then each NEITHER row, the Agreement first, an item with its red. Blocks the tag.
 1. Fix 6: the steps above, land, counts to the coordinating session. The SimStreams fixture mend (1): its green and red, clang,
    land. Then the listener's stop evidence (2), red first for (i) and (ii), with the CHANGELOG's caller list.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
