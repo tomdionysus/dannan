@@ -81,14 +81,15 @@ His rulings and the coordinating session's are in DECISIONS.md, the JSON depth o
   `s/if \(repair\.count\(\) > 0\) start_replica_repair/if (false) start_replica_repair/` on Simulation.ReplicasLeftApart...,
   then the whole suite (sim seeds may shift). Then clang (whole tree if a header changed), rebase, land with the undo d15a028f.
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
-- **Claims:** mars (fix4, to 13:50Z) for the JSON break, then the SimStreams probe; saturn (fix6, to 13:20Z) for fix 6's
-  suite, in progress.
+- **Claims:** saturn (fix6, to 13:20Z) for fix 6's suite, in progress; mars released.
 - **The coordinating session's sim-clock finding (2026-12-30), read at the 0.14.2 pin:** already fixed since 0.15.0 (Lir's,
   COMPLETED "0.15.0 step 4"): `Time` and `NodeClock` are `WorldClock`s, which override `wake_at`. The default's 0 stays polled,
   as the real clock's is (accepted). The doc line on the default is in (time_source.h 61-63).
-- **A lead (2026-12-30), measure before changing:** in hosted run 52732655255 every SimStreams test takes 15.0 s, even
-  ANodeWithNothingListeningRefuses, which suggests a real 15 s wait under the seeded world. Probe on mars's built tree after
-  the JSON break; then report to the coordinating session.
+- **SimStreams' 15 s, measured (2026-12-30, mars, gdb):** `~Cluster` stops three listeners on the test thread while the
+  world's io context is neither run nor stopped, so each `stop_accepting()` waits its `stop_wait` (5 s) of real time for a
+  close nothing runs (listener.cpp 320-328), and returns with the acceptor open. Reported to the coordinating session as
+  two findings: (1) the fixture, a mend red first; (2) the library returns silently past the bound, against listener.h
+  122-124 (proposed: a WARN on expiry and the header made exact; evidence would be an API change). Waits on its answer.
 - **A lapse:** the jupiter claim ran out at 09:41Z with the JSON depth job still on it. Move "until" before a chained job.
 - **develop** is level with GitHub after the 5b landing; main is 80c2d952 (0.15.0).
 
