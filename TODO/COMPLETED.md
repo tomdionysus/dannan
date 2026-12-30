@@ -4,6 +4,22 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Audit fix 4: B4, B5, B6 and B8 mended, and the held answer's contract (2026-12-30, 18e3d19e)
+
+- B8: `ChangeCame::breaks_the_fence` (chain_driver.cpp) also refuses a setting that takes a held fence to nought. A fence
+  of nought still holds (DECISIONS.md 345), so a first fence that cannot hold is refused by the no-longer-hold clause, and
+  a list that does not hold may be mended. B4: dannan-node, dannan-bench and run_node_program stop the node and end its
+  io on every way out (no red possible; the maintainer's ruling). B5 in CHANGELOG; B6 in administrators.h; the held
+  answer's shed callbacks' thread in scheduler.h, with a test.
+- Tests: ClusterChainDriver.ASettingThatWouldTakeTheFenceAwayIsRefused, and one in net_scheduler_test.cpp.
+- Gates: the first batch failed 2 of 3915 from the first B8 mend, which counted a fence of nought as not holding;
+  03fb9aba corrected it. Three breaks, each red only in its own test (30 of 31 ClusterChainDriver passing): (a)
+  fence-to-nought made false, 489 and 491; (b) no-longer-hold dropped, 456, 457 and 471; (c) `held` made true, 505 to 507
+  (`build/fix4-proof.log`, `build/fix4-breaks2.log`). A first form of (a) and (c) failed to compile (an unused
+  variable) and proved nothing. Whole suite 3917 of 3917 on corvus-mars (release, warnings as errors, on the branch
+  before fix 3; the two touch no file in common, and the hosted run checks them together); clang 19 whole tree, 369
+  objects, build 0.
+
 ## Audit fix 3: a wait's cancel mended at its cause, and a node's clock waits ended at stop (2026-12-29, e93cfbde)
 
 - `TimeWait::poll()` read its source unlocked while `cancel()` or `expire()` returned (the ASan finding dc549b32 had only
