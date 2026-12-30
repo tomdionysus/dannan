@@ -147,8 +147,9 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - Restart (Tom, 16:5xZ, relayed: "Tell sessions to restart", for the current code-query tool). The mars jobs run under ssh -tt,
   so a restart ends them. Ninja keeps the objects already built, so a rerun of either picks up where it stopped. After
   the restart:
-  - read `build/row1-green.log`; if it ends before the test lines, rerun row 1's job (TREE=dannan-wt-jsondepth J=1
-    named-on.sh from `build/wt-row1`, same filter);
+  - row 1's build failed on gcc's -Werror=dangling-else (node_stop_order_test.cpp 76, an if around an EXPECT), now
+    braced; the draft is 874600d1. Rerun row 1's job (TREE=dannan-wt-jsondepth J=1 named-on.sh from `build/wt-row1`,
+    same filter, into `build/row1-green.log`), on a new "rdcases" claim;
   - rerun the ASan build in `/root/dannan-hunt-asan` (-j2, claim "teardown");
   - follow 52779069983 again;
   - check the status line shows "N files indexed" and that /code-query tool works, and tell the coordinating session if not.
