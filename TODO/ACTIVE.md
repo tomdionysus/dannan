@@ -145,7 +145,15 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   6. Red (a)'s reshape; mend (2); clang; the whole suite on the branch; squash; record with the blame.
   7. Then rows 2, 4, 5, 6, 7, 8, 9 and the two do-not-wait rows.
 - Hosted run 52768148169 on 9f3e8163 was green, 16 of 16; the coordinating session holds develop red until the branch
-  lands. Run 52778824961 (ebf6921e) is being followed, with 617d5ad8 queued behind it.
+  lands. Run 52778824961 (ebf6921e) had 16 of 17 jobs green. Its asan (x86-64) job was cancelled at the 60-minute job
+  limit, 45 s into `SimNodes.TwoRostersNamingDifferentSetsNeverBothCommit`, with no failure. The cause is time: the
+  job took 53 of its 60 minutes on 52768148169, and this runner was slower. Run 52779069983 (617d5ad8) is being followed.
+- The asan split (ruling (B), DECISIONS 16:20Z), uncommitted in `build/wt-develop`: each arch's asan job runs as two
+  GoogleTest shards (`DANNAN_SHARD=i/n` in `tools/ci.sh asan`), each under the same 60 minutes, and each says how many
+  of the suite's tests it ran. It lands on develop as a CI-only commit. Its first run must show the two shards' counts
+  adding up to the whole suite's. With it goes the list the coordinating session asked for: the 15 slowest asan cases
+  from 52768148169 and from 52778824961, each with its seconds, marked where they wait on a real clock (the 10-11 s
+  AKeptId setups included). That list goes into the 0.16.0 eventually() item, which is the real mend.
 
 **Next, in order** (the order to 0.16.0 is the next section):
 

@@ -42,6 +42,14 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **The asan job is split, not given more time** (the coordinating session, 2026-12-30 16:20Z). asan (x86-64) took
+  53 of its 60 minutes, and on 52778824961 a slow runner cut it with no fault. Raising the limit is on the audit's list
+  of things that hide faults: 90 minutes would hide a hang for half an hour longer. Instead each asan job runs as two
+  GoogleTest shards (GTEST_TOTAL_SHARDS=2, GTEST_SHARD_INDEX), each keeping timeout-minutes: 60. The bound on a hang
+  stays where it is, and the headroom doubles. The two shards must report counts that add up to the whole suite's.
+  The real mend is the suite's own time: a test on stepped time should not take 85 s. That belongs to 0.16.0's
+  eventually() item.
+
 - **2026-12-30, 15:43Z: a per-thread step marker is a named IoC allowance; a branch is green only on the whole suite.**
   (1) The roster driver's in-step marker (7ce9ec1f) broke `IocCheck.NothingOutsideTheRootAndTheAdapters`, which no
   filtered run included. It was found by reading and proven red without its allowance (ioc_check_test.cpp 269, naming
