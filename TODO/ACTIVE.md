@@ -90,7 +90,11 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   repair on as shipped, and is a fault in the repair until shown otherwise. The hang first, and a per-test bound for the suite
   so a hang fails in minutes naming the test. Report per test (count or property, and cause) before any mend. CallDeadline's
   loop drains `while (!proposing.waiting.empty()) proposing.wake();` (agree_registers_test.cpp 4244): a repair that always
-  re-arms would never let it end (to prove).
+  re-arms would never let it end. Read in the code: `Replicas::schedule()` (wt-fix6 agreement.cpp 4675-4679) arms the next
+  tick after every visit while the space is served, so such a loop never ends. Owed next, in order: the per-test reading
+  (AcceptLives 2314 and PrefixGuardedChange 580-582 as properties: does the repair's page read, or its merge write, race an
+  accept in flight or slip a change past the guard; DecidingHalf 2243 perhaps a count); a per-test bound for the suite
+  (gtest has none: a watchdog in named-remote.sh or the test main); then report, then mend.
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
 - **Claims:** saturn (fix6, to 13:20Z) for fix 6's suite, in progress; mars released.
 - **The coordinating session's sim-clock finding (2026-12-30), read at the 0.14.2 pin:** already fixed since 0.15.0 (Lir's,
