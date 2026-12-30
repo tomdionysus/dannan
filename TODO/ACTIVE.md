@@ -119,7 +119,11 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 
 0. **The two hosted reds above, fixes first:** (1) the heap corruption first (read the roster keeper's stop path, then a
    deterministic red), then (2) the Journal stall (its wait onto injected time; why the second stall goes unseen). Fix 6
-   waits behind them.
+   waits behind them. Develop is red from 106bacc7 until both are mended: the a83ecb30 pin stays held and no downstream
+   pin moves (the coordinating session, 13:20Z). Its method for (1): the pair alone, in order, under ASan with
+   detect_stack_use_after_return and in release with MALLOC_CHECK_=3 and MALLOC_PERTURB_; else a stepped red ending the
+   keeper mid-call; and why hosted ASan missed it (a sanitizer-gate gap is a finding). For both: blame, and whether either
+   test was written or changed in the Opus 5.6 window.
 1. Fix 6: the steps above, land, counts to the coordinating session. The SimStreams fixture mend (1): its green and red, clang,
    land. Then the listener's stop evidence (2), red first for (i) and (ii), with the CHANGELOG's caller list.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
