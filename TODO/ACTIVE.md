@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 13:19Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 14:12Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -96,8 +96,23 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   accept in flight or slip a change past the guard; DecidingHalf 2243 perhaps a count); a per-test bound for the suite
   (gtest has none: a watchdog in named-remote.sh or the test main); then report, then mend.
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
-- **Claims:** saturn released (fix 6's suite ended; the board shows it down since 13:09Z); mars (teardown, moved to 14:48Z)
-  runs the SimStreams fixture's green and red, still a cold build at 13:18Z (`build/teardown-proof.log`, then release).
+- **Claims:** saturn released (fix 6's suite ended; the board shows it down since 13:09Z); mars (teardown, to 14:48Z),
+  warm tree `/root/dannan-dannan-wt-jsondepth`, holds the SimStreams proof; red (a) and (2) go on it next (sync the rdgate
+  tree into the same remote dir, so only changed files build).
+- **SimStreams teardown (`build/wt-teardown`), state:** my first red (6e870374) was not red: the test stopped the listeners
+  before the world ran, and a listener whose accept loop never began closes inline (listener.cpp 297-300). Mended and told:
+  9d329c23 asserts the precondition by the acceptor itself (a real TCP connect, `counters().accepted` rises; the fixture's
+  dial injects memory streams and never reaches the acceptor). Green: all six SimStreams pass; red with e6e68021 reverted
+  fails at the 1 s bound (15.0 s) and at connection_refused on all three ports, past the precondition. clang 19.1.7 clean.
+  Times, mars, release (`build/teardown-times.log`), after / before: StoppingTheListeners 47 / 15035 ms, AClientDials 24 /
+  15013, AStoppedNodeRefuses 5024 / 15014, ANodeCutOff 517 / 15513, AStall 79 / 15052, ANodeWithNothingListening 23 / 15013.
+  The 5024 ms left: the test body itself stopped listener 2 from the test thread (sim_streams_test.cpp 161). d947e5a1 adds
+  `stop_listener(i)` and a 1 s real-time bound around it; its red (the direct call put back by a sed on the remote copy) and
+  green are next, then the squash onto develop and COMPLETED with the times. The coordinating session asked for the times per
+  test; the whole suite comes from the hosted run on the squash.
+- **Stop-order design, the unchecked rows read** (`build/stop-order-checks.md`): `_leaving`, `_declaring` wait on their lock
+  but read `ports.member->view()` before it; `http::Server::stop` and the 1658 clear do not wait; the listener's stop is the
+  SimStreams one; `_shares` is safe.
 - **The coordinating session's sim-clock finding (2026-12-30), read at the 0.14.2 pin:** already fixed since 0.15.0 (Lir's,
   COMPLETED "0.15.0 step 4"): `Time` and `NodeClock` are `WorldClock`s, which override `wake_at`. The default's 0 stays polled,
   as the real clock's is (accepted). The doc line on the default is in (time_source.h 61-63).
