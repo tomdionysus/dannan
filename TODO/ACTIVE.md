@@ -99,17 +99,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **Claims:** saturn released (fix 6's suite ended; the board shows it down since 13:09Z); mars (teardown, to 14:48Z),
   warm tree `/root/dannan-dannan-wt-jsondepth`, holds the SimStreams proof; red (a) and (2) go on it next (sync the rdgate
   tree into the same remote dir, so only changed files build).
-- **SimStreams teardown (`build/wt-teardown`), state:** my first red (6e870374) was not red: the test stopped the listeners
-  before the world ran, and a listener whose accept loop never began closes inline (listener.cpp 297-300). Mended and told:
-  9d329c23 asserts the precondition by the acceptor itself (a real TCP connect, `counters().accepted` rises; the fixture's
-  dial injects memory streams and never reaches the acceptor). Green: all six SimStreams pass; red with e6e68021 reverted
-  fails at the 1 s bound (15.0 s) and at connection_refused on all three ports, past the precondition. clang 19.1.7 clean.
-  Times, mars, release (`build/teardown-times.log`), after / before: StoppingTheListeners 47 / 15035 ms, AClientDials 24 /
-  15013, AStoppedNodeRefuses 5024 / 15014, ANodeCutOff 517 / 15513, AStall 79 / 15052, ANodeWithNothingListening 23 / 15013.
-  The 5024 ms left: the test body itself stopped listener 2 from the test thread (sim_streams_test.cpp 161). d947e5a1 adds
-  `stop_listener(i)` and a 1 s real-time bound around it; its red (the direct call put back by a sed on the remote copy) and
-  green are next, then the squash onto develop and COMPLETED with the times. The coordinating session asked for the times per
-  test; the whole suite comes from the hosted run on the squash.
+- **SimStreams teardown landed** (COMPLETED.md has its times and reds); the whole suite is the hosted run on it.
 - **Stop-order design, the unchecked rows read** (`build/stop-order-checks.md`): `_leaving`, `_declaring` wait on their lock
   but read `ports.member->view()` before it; `http::Server::stop` and the 1658 clear do not wait; the listener's stop is the
   SimStreams one; `_shares` is safe.
@@ -168,8 +158,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    NEITHER row's code: every owned component in reverse dependency order, each stop's wait, the gate's close, the Agreement's
    drain, each row owned or handed; the unchecked rows (`_leaving`, `_declaring`, operator server and listener stops, the
    1658 clear, `_shares`) checked first. Then each NEITHER row, the Agreement first, an item with its red. Blocks the tag.
-1. Fix 6: the steps above, land, counts to the coordinating session. The SimStreams fixture mend (1): its green and red, clang,
-   land. Then the listener's stop evidence (2), red first for (i) and (ii), with the CHANGELOG's caller list.
+1. Fix 6: the steps above, land, counts to the coordinating session. Then the listener's stop evidence (2), red first for (i) and (ii), with the CHANGELOG's caller list.
 2. Fix 3's two faults, each red first: stop() waits for an after() task already running; a stop between book_wait and keep_wait.
 3. The model's runs (i), (ii), (iii), one Pi job each, after the audit fixes land.
 4. Then the rest of the order to 0.16.0: rulings (a) to (d), the rules gate, the pool, the re-gate, the release gate, the full

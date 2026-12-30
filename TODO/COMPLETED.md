@@ -4,6 +4,28 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## SimStreams' teardown: the listeners stopped where their closes can run (2026-12-30)
+
+Finding (1) of the SimStreams timing (the coordinating session, 2026-12-30). `~Cluster` stopped three listeners from the
+test's thread between steps, while the world's io context was neither run nor stopped, so each `stop_accepting()` waited
+its `stop_wait` (5 s) of real time for a close nothing ran (listener.cpp 320-328), and returned with the acceptor open.
+The fixture now stops each listener in a handler the world runs (`stop_listener(i)`, sim_streams_test.cpp), and one test
+body that stopped listener 2 directly goes through it. Finding (2), the library's silent return past its bound, is the
+listener's stop evidence in 0.16.0 and is not this item.
+
+- Test SimStreams.StoppingTheListenersClosesThemAndTakesNoRealTime: a 1 s real-time bound on the stop, and every port
+  refused after it. Its precondition is asserted: each listener's acceptor takes a real TCP connection
+  (`counters().accepted` rises), since a listener whose accept loop never began closes inline (listener.cpp 297-300)
+  and would pass whatever the teardown did. The first version (6e870374) lacked it and passed with the old stop: a
+  finding on this session's own red, told to the coordinating session.
+- Red, the mend reverted: fails in 15035 ms at the bound (15.0 s against 1 s) and at connection_refused on all three
+  ports, past the precondition. The test body's direct stop put back (sed on the remote copy): AStoppedNodeRefuses
+  fails at its 1 s bound, 5.0 s.
+- Times, mars, release -Werror, before / after: StoppingTheListeners 15035 / 34 ms; AClientDialsAnotherNodesListener
+  15013 / 12; AStoppedNodeRefusesAndItsStreamsAreSevered 15014 / 11; ANodeCutOffTimesOutOnTheWorldsClock 15513 / 512;
+  AStallHoldsBytesUntilResumed 15052 / 46; ANodeWithNothingListeningRefuses 15013 / 11. SimStreams 6 of 6.
+- clang 19.1.7 with the warning gate, clean. The whole suite is the hosted run on the squash.
+
 ## JSON depth: `ParseOptions::max_depth` (2026-12-30, a96152e6)
 
 - Ilmarinen's ask, ruled "Option, keep 32" by the maintainer: `json::ParseOptions::max_depth`, 32 by default; a refusal's why

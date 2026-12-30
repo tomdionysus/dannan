@@ -13,8 +13,10 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/read.hpp>
 #include <boost/asio/write.hpp>
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -64,8 +66,24 @@ struct Cluster {
     config.dial = directory.dial(0);
     connector = std::make_unique<listen::StreamConnector>(world.io.get_executor(), config, &time);
   }
-  ~Cluster() {
-    for (auto& listener : listeners) listener->stop();
+  ~Cluster() { stop_listeners(); }
+
+  // Each is stopped in a handler the world runs, as a host running its io context in turns must: from
+  // this thread between steps, a stop waits its stop_wait in real time for a close nothing runs. The
+  // closes it queues on the acceptors' strands are run before this returns.
+  void stop_listeners() {
+    for (size_t i = 0; i < listeners.size(); ++i) stop_listener(i);
+  }
+  // One of them, the same way: a test stops a node's listener through this, never from its own thread.
+  void stop_listener(size_t i) {
+    bool stopped = false;
+    asio::post(world.io, [this, i, &stopped] {
+      listeners[i]->stop();
+      stopped = true;
+    });
+    world.run_until([&] { return stopped; }, 1'000'000);
+    world.io.restart();
+    world.io.poll();
   }
 
   static std::string host(size_t i) { return "10.0.0." + std::to_string(i + 1); }
@@ -95,6 +113,41 @@ struct Cluster {
   }
 };
 
+// The cluster's own teardown: each listener's acceptor is closed once stop_listeners() returns, and
+// stopping spends no real time. Stopped from the test's thread between steps, each stop waited its
+// stop_wait for a close the world would not run, and returned with its acceptor open (2026-12-30).
+TEST(SimStreams, StoppingTheListenersClosesThemAndTakesNoRealTime) {
+  Cluster c;
+  std::vector<uint16_t> ports;
+  for (const auto& listener : c.listeners) ports.push_back(listener->port());
+  // The precondition, asserted: every accept loop is running, as each listener's acceptor has taken a
+  // real connection. A listener whose loop never began is closed at once by its stop (listener.cpp
+  // 297-300), and would pass here whatever the teardown did. The fixture's dial injects memory streams
+  // and never reaches the acceptor, so it shows nothing of this.
+  asio::io_context client;
+  std::vector<asio::ip::tcp::socket> held;
+  for (size_t i = 0; i < c.listeners.size(); ++i) {
+    const auto before = c.listeners[i]->counters().accepted;
+    held.emplace_back(client);
+    boost::system::error_code error;
+    held.back().connect({asio::ip::make_address("127.0.0.1"), ports[i]}, error);
+    ASSERT_FALSE(error) << "listener " << i << ": " << error.message();
+    c.world.run_until([&] { return c.listeners[i]->counters().accepted > before; }, 1'000'000);
+    ASSERT_GT(c.listeners[i]->counters().accepted, before) << "listener " << i << "'s accept loop never took the connection";
+  }
+  // Real time, measured only: what the stop must not spend.
+  const auto began = std::chrono::steady_clock::now();
+  c.stop_listeners();
+  EXPECT_LT(std::chrono::steady_clock::now() - began, 1s);
+  for (const auto port : ports) {
+    asio::io_context io;
+    asio::ip::tcp::socket socket(io);
+    boost::system::error_code error;
+    socket.connect({asio::ip::make_address("127.0.0.1"), port}, error);
+    EXPECT_EQ(error, asio::error::connection_refused) << "port " << port << " still accepts";
+  }
+}
+
 TEST(SimStreams, AClientDialsAnotherNodesListenerByAddress) {
   Cluster c;
   const auto dialled = c.dial(1);
@@ -108,7 +161,10 @@ TEST(SimStreams, AStoppedNodeRefusesAndItsStreamsAreSevered) {
   const auto open = c.dial(2);
   ASSERT_TRUE(open.stream) << open.why;
   EXPECT_EQ(c.ask(open.stream, "before"), "before");
-  c.listeners[2]->stop();
+  // Stopped from the test's thread between steps, this stop waited its stop_wait (5 s) in real time.
+  const auto began = std::chrono::steady_clock::now();
+  c.stop_listener(2);
+  EXPECT_LT(std::chrono::steady_clock::now() - began, 1s) << "the listener's stop spent real time waiting for a close nothing ran";
   c.nodes.stop(2);
   EXPECT_EQ(c.ask(open.stream, "after"), "") << "a stream of a stopped node still answered";
   const auto refused = c.dial(2);
