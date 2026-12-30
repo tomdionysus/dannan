@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 15:10Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-30 15:19Z.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -137,9 +137,16 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - After that, in order: red (a)'s reshape into a presence check; mend (2) (arm from the measured quiet); clang; the whole
   suite at the branch gate; squash; record, with the blame.
 - Node's stop order is accepted with five amendments (DECISIONS, 15:10Z) and tracked as `TODO/node-stop-order.md` on the
-  branch (38434258). Row 1 (the Agreement) is next: it has no stop of its own yet, only `~Agreement`. With it land the
-  order as a table beside `Node::stop()` and the test, with its red, that fails when an owned member has no row.
-- Hosted run 52768148169 on 9f3e8163 is still being followed; the develop pushes dcf05a3a and b4b56869 queue behind it.
+  branch, with row 1's reach (c87f4864). Row 1:
+  - the red is 0ac894c5 (`Node.AStoppedNodesAgreementReachesTheNodeNoMore`), to run on mars once "rdcases" ends, with
+    its failing lines sent to the coordinating session;
+  - the mend is drafted, unbuilt, as 54376787 in the detached worktree `build/wt-row1`: `Agreement::stop()`, the
+    `ending` flag, the in-port chain, the log parameter, and Node's step 4;
+  - still to write: the agreement cases (a second stop says nothing; the in-port stop's line, with its red by the
+    line's break), the stop-order table beside `Node::stop()` with its member-without-a-row test and red, and the
+    CHANGELOG entry.
+- Hosted run 52768148169 on 9f3e8163 was green, 16 of 16; the coordinating session holds develop red until the branch
+  lands. Run 52778824961 (ebf6921e) is being followed, with 617d5ad8 queued behind it.
 
 **Next, in order** (the order to 0.16.0 is the next section):
 

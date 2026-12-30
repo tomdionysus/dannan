@@ -42,6 +42,18 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **2026-12-30, 15:12Z to 15:19Z: row 1 read as the promise; basemind's traces removed.** (1) The coordinating session
+  accepted the reading of row 1. The Agreement's ports are no use-after-free today: what they reach under `lifetime`
+  is declared before `_agreement`. `unknown` and `wrap` are safe because only the serve entry points call them and
+  Server::stop waits those out at step 6, so if step 6 moves that reason is checked again. What breaks is Node's
+  promise: after stop() returns, the agreement still enters Node's ports. The red is the synchronous `hint()` after
+  stop (0ac894c5). (2) An optional `status::ScopedLogger` comes last and defaulted in Agreement's constructor, for the
+  in-port stop's error line. It is accepted as an API addition within 0.16.0 and named in the CHANGELOG. (3) The row 1
+  cases: a second stop waits for nothing and says nothing; a stop from inside a port says so at error level, closes
+  and does not wait, with a red. (4) The maintainer's word, through the coordinating session: each session removes
+  the tracked basemind traces. Here that is ebf6921e (basemind.toml, the .gitignore line, ACTIVE's index direction)
+  and 617d5ad8 (.dockerignore). The archive's recipe stays as history.
+
 - **2026-12-30, 15:10Z: Node's stop order accepted, with five amendments (the coordinating session's).** The order is
   `TODO/node-stop-order.md` on `feature/roster-driver-gate` (38434258), updated with each row. (1) It is tracked, and the
   rows checked as safe carry their reason. (2) The order is one table in code beside `Node::stop()`, with a test that
