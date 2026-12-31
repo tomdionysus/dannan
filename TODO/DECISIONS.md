@@ -42,6 +42,13 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2026-12-31, the coordinating session: **Dannan's three fixed late adverts (dannan.leaving, dannan.health,
+  dannan.roster.recovering) have room reserved in every record; a hosted system gets max_adverts less those not yet
+  held.** A node that can always say it is leaving, draining or unhealthy is worth three hosted slots. Before this, a
+  hosted system that filled the cap made the node's stop throw out of ~Node and its drain throw from the telemetry step.
+  Adverts that grow with what is served are refused to the caller that opens them, or logged and counted where no
+  caller waits. 0.16.0's notes say so.
+
 - 2026-12-31, the coordinating session: **clang-tidy joins the local landing gate; row 8 closes on a green hosted run
   at the tidy mend; row 9's port reading is accepted; the four unheld loads are row 10.** Row 8's landing (cef7472d)
   passed clang locally and went red at hosted tidy (bugprone-use-after-move, founding.cpp 852). The mend restructures

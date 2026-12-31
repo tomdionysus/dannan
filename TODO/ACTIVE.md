@@ -166,7 +166,24 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   - Owed (`build/row9-runs.sh`, queued for neptune or mars): tidy on founding.cpp and agreement.cpp, reds 1 and 2 once
     at c2c20a3e, red 3 once at 5758dfce, the whole suite at 2dc36d68, clang. Then both land in one push (the coordinating session): the tidy squash, then row 9's, with the final develop tree
     equal to 2dc36d68 outside TODO/; the hosted run on it closes rows 8 and 9 together.
-- **Row 10**, after row 9: the four unheld loads (node-stop-order.md, "How each row is done").
+- **Row 9b, the advert cap** (after row 9, ahead of row 10; found by Dagda on 0.16.0; `feature/advert-cap`,
+  `build/wt-advert`, nothing written yet). A node whose record is at `max_adverts` (default 64, node_record.h:49; Dagda
+  saw 24, its own test limit at dagda sim_store_test.cpp:2178) throws `std::invalid_argument` from Membership::set_advert
+  (membership.cpp:211) when Dannan adds one of its own keys late. Faults: say_leaving node.cpp:1726 -> push_advert 2132
+  (out of stop() and ~Node: the process dies); health_step 2701 (dannan.leaving on a drain) and 2758 (dannan.health),
+  out of the telemetry step; and the agreement's Publish (node.cpp:942), reached by Core::note (agreement.cpp:828) inside
+  a store continuation. Not faults: 873, 1048 and 1050 (the constructor), 998 (replaces 873's key), NodesNoun::advertise
+  269 and the fanout's subscribe (fanout.cpp:111/125/140 -> readvertise 173/175), which throw to their own caller.
+  Ruled mend (the coordinating session, 2026-12-31): (a) Membership reserves room for dannan.leaving, dannan.health and
+  dannan.roster.recovering, so a hosted system gets 61 of the default 64 (in 0.16.0's notes); (b) the slot advert at
+  note is caught, logged at warn and counted. Agreement::serve (agreement.cpp:3005), the one opener a caller waits on,
+  gives the refusal to its caller as its throw, and adds nothing if refused (today it emplaces the space at 3032 before
+  its adverts at 3034-3035 throw). (c) say_leaving catches, logs at error and counts. Reds: a stop at the cap still says
+  leaving; a drain at the cap is heard; serve at the cap refuses whole; the reservation's arithmetic at the edge (keys
+  already held count once, exactly the limit fits, plus one refused, minus one fits). Tell Dagda when it lands: its
+  test (d)'s workaround comes out, and its cap case (sim_store_test.cpp:2193) fills to `cap`, which the reservation
+  never reaches.
+- **Row 10**, after row 9b: the four unheld loads (node-stop-order.md, "How each row is done").
   - Then the two do-not-wait rows.
 - **Scripts:** named-remote.sh now deletes the tests log before each build. A failed build had let an old log be
   fetched as the new run's.
