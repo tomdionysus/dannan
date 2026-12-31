@@ -4,6 +4,20 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 2026-12-31: stop order row 6, the found and join acts (98dbe766)
+
+FoundAct and JoinAct each hold a `std::shared_ptr<contract::StepGate>` shared with their Runs (a Run outlives the
+act), and every step runs through `Run::step`: the posted begin, the driver's and the joiner's answers, the join act's
+look again. A step the gate refuses answers the caller (unavailable, or not known once the founding or the join was
+handed over) and reaches no port. Node::stop stops both after the keep-list five; `_join_desk`'s row closed by reading
+(its stamp runs only in the driver's change step, join.cpp 129-131). Gates, all on jupiter: red e6a69660 at
+cluster_found_act_test.cpp:381 (5 port entries) and cluster_join_test.cpp:954 (2), 17 neighbours passing (raw
+wt-row6red-e6a69660-160652Z-named-red-tests.log); green e6fe639f 19 of 19 (162226Z-named-green); breaks, each act's
+stop returning idle, red at :382-385 (162248Z-named-break-found) and :955-957 (162312Z-named-break-join); whole
+release suite 3948 of 3948, build 0, docs 0 (wt-row6-e6fe639f-163912Z-gate-tests.log); clang with the warning gate on
+the five changed sources, 5 objects, 0 warnings, 0 errors (row6-clang-e6fe639f-e6fe639f-164313Z.log). Row 5's hosted
+52993448785 on d2891098: 18 of 18, release 3946 on both arches.
+
 ## 2026-12-31: stop order row 5, the fanout's steps (d2891098)
 
 `Fanout::stop(waiting)` closes a `contract::StepGate` over ask_replay's post and the replay completion, the only

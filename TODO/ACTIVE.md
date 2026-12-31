@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-31 16:50Z: rows 1, 2, 4 and 5 of the stop order are on develop; row 6 is on its branch, its red seen (the current state is "In progress now" below; the older items before it are carried detail).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-31 17:00Z: rows 1, 2, 4, 5 and 6 of the stop order are on develop; row 7 is next (the current state is "In progress now" below; the older items before it are carried detail).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -111,7 +111,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **develop** is d2891098 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 16:50Z):**
+**In progress now (state at 2026-12-31 17:00Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -132,21 +132,16 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   run; its worktrees and branch are deleted. Next: rows 4-9 and the two do-not-wait rows of node-stop-order.md, rows 5,
   6 and 8 through StepGate where they have steps.
 - **Row 4 landed** as 2b25b14e (COMPLETED.md); hosted 52984332172 green, 18 of 18, 3945 in each release run.
-- **Row 5 landed** as d2891098 (COMPLETED.md has its gates). Hosted 52993448785 on it is running (expect 3946);
-  then its counts to the coordinating session, and `build/wt-row5` with `feature/fanout-stop` deleted. A stop from
-  inside a step keeps StepGate's `inside` (ruling, DECISIONS.md).
-- **Row 6** (the found and join acts; branch `feature/acts-stop`, `build/wt-row6`, not pushed; findings and mend sent
-  to the coordinating session). Red e6a69660 (`build/wt-row6red`): ClusterFoundAct and ClusterJoin
-  .AStepQueuedReachesNoPortOnceItsOwnerIsDone fail at cluster_found_act_test.cpp:381 (5 port entries) and
-  cluster_join_test.cpp:954 (2), 17 neighbours pass (raw wt-row6red-e6a69660-160652Z-named-red-tests.log). Mend
-  e6fe639f: each act holds a `std::shared_ptr<contract::StepGate>` shared with its Runs (a Run outlives the act), every
-  step runs through `Run::step`, a refused step answers the caller (unavailable, or not known once handed over), and
-  Node::stop stops both after the keep-list five. `_join_desk`'s row closed by reading (its stamp runs only in the
-  driver's change step, join.cpp 129-131). Running on jupiter (claim row6, TREE=wt-row4): the green, then two breaks
-  (each act's stop returning idle). Then the whole suite (expect 3948), clang on the six files, land, hosted run.
-- **Next after row 6:** rows 7, 8 and 9 and the two do-not-wait rows. Each landing message carries the whole suite's
-  count (the coordinating session, 2026-12-31).
-- **Claims:** jupiter `row6`, 2 cores, until 17:21Z.
+- **Row 5 closed**: hosted 52993448785 on d2891098 green, 18 of 18, 3946 in each release run (verified by the
+  coordinating session). Its worktree and local branch are deleted.
+- **Row 6 landed** as 98dbe766, code identical to e6fe639f (COMPLETED.md has its gates). The hosted run on it is owed
+  (expect 3948), then its counts to the coordinating session, who checks the row's raw logs after today; then
+  `build/wt-row6`, `build/wt-row6red` and the local `feature/acts-stop` are deleted.
+- **Next: row 7**, the operator desk's posted acts through a gate the desk closes (node-stop-order.md, step 2), red
+  first; then 8, 9 and the two do-not-wait rows. Each landing message carries the whole suite's count.
+- **Remote deletions need Tom's yes** (the coordinating session, 2026-12-31): no feature branch is deleted on origin
+  without it; the remote branches to list for him are gathered at the release.
+- **Claims:** none held.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
@@ -161,7 +156,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 **Next, in order** (the order to 0.16.0 is the next section):
 
 0. **Node's stop order, the remaining rows** (`TODO/node-stop-order.md`; row 1 landed as b1b7ccb8, COMPLETED.md):
-   rows 6 (on its branch), 7, 8 and 9 (2, 4 and 5 landed), then the two do-not-wait rows of steps 2 and 10, each an item with its red, in the
+   rows 7, 8 and 9 (2, 4, 5 and 6 landed), then the two do-not-wait rows of steps 2 and 10, each an item with its red, in the
    design's order. Blocks the tag. The two hosted reds of 106bacc7 (the heap corruption and the Journal stall) are mended
    by row 1; a gap recorded with it: no test yet forces a destroy race in Node beyond the roster driver's.
 0a. **A route's own 405** (the coordinating session, 2026-12-31, for Ilmarinen's admin API; after the stop-order rows):
