@@ -42,6 +42,12 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **An act whose posted work outlives it holds its step gate by shared_ptr** (the coordinating session, 2026-12-31,
+  row 6): a stated variance from "a plain member held by value". The reason is the Run's lifetime: a Run outlives
+  the act that began it, so a gate held by value would leave the Run a dangling reference. The act makes the gate
+  itself, only its own Runs share it, nothing else may take it, and it stays no interface, factory or static. The act's
+  destructor stops it if stop() was not called (row 6b). Before a landing, the ruling's conditions are checked against
+  the diff.
 - **A stop from inside its own step returns `inside`, it does not throw** (the coordinating session, 2026-12-31,
   row 5): StepGate's contract from row 2 kept; `inside` is a value the caller is handed, and a throw would leave its
   owner half-stopped. A row that adds a path from inside a step to a stop owes a red for it.
