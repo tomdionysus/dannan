@@ -28,8 +28,8 @@ Each step is a stop that closes, so nothing new begins, and waits, so nothing be
      `ports.schedule` with no `_stopped` check: both to check `_stopped` first;
    - `_found_act` and `_join_act` (row 6, NEITHER);
    - the roster driver, then the roster keeper (row 3: done on this branch, 600d1e6d and cfb4a1de);
-   - ServedGate (row 2, NEITHER: `later()` posts with a weak self and reaches `_roster_keeper`). It goes before the
-     keeper; in the code the keeper's stop moves after it when row 2 lands;
+   - ServedGate (row 2, done: 2ee83376): its steps run through a `contract::StepGate` and its `stop()` comes after the
+     roster driver's and before the keeper's;
    - the fanout (row 5, NEITHER: posts and its own TimeWait on `_io`).
 4. **Stop the Agreement and drain it** (row 1, NEITHER, the first item). It has no stop: its header (agreement.h
    706-711) leaves the drain to its owner. Its ports reach `_members`, `_net`, `_founding` and `_gate`, and
