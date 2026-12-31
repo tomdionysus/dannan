@@ -112,7 +112,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **develop** is b1b7ccb8 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 01:20Z):**
+**In progress now (state at 2026-12-31 02:47Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -135,9 +135,19 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   order: the red in the lifecycle red's shape (the gate held inside a step by a port, the node destroyed on another
   thread); the mend as the roster driver's (`gated()`, `stop()` that closes and waits, the in-step error line);
   Node::stop calls it before the keeper (node-stop-order.md step 3); the table's row; then the branch gate. The
-  coordinating session ruled (DECISIONS, 2026-12-31) the driver's gate becomes `contract::StepGate` first: commit A
-  the move (written in `build/wt-row2`, not yet built), commit B its own tests; row 2's red is written and set aside
-  as `build/row2-red.patch` until then. Row 2's gate waits for the base ASan answer.
+  coordinating session ruled (DECISIONS, 2026-12-31) the driver's gate becomes `contract::StepGate` first, on this
+  branch:
+  - Commit A d2bcb3fa, the move: clang + warning gate 0 (raw `stepgate-clang-d2bcb3fa-014204Z`); whole release suite
+    3936 of 3936, build 0, docs 0 (raw `wt-row2-d2bcb3fa-024434Z-gate-*`); accepted in shape by the coordinating
+    session. Running: ASan `RosterDriver*` and the lifecycle case on mars (`build/stepgate-asan.log`, tree
+    `build/wt-row1` checked out at d2bcb3fa, claim "clang").
+  - Commit B d71f1941, the gate's 7 tests: each red against its own break (`build/stepgate-reds.sh`; raw
+    `build/raw/wt-row2-d71f1941-*-named-red-*`): no lock in run(), open not looked at, open skipped, a second stop
+    throwing, the inside check removed (30 s bound then abort), the nested open check removed, any gate counted as
+    inside; then 7 of 7 green. To report to the coordinating session.
+  - Next: restore `build/row2-red.patch` (row 2's red, with the shared destroy-race helpers), declare the sink before
+    `Io` in it and in row 1's red (the fixture fault the forced base run found), see it red, mend ServedGate through
+    the StepGate, Node::stop calls it before the keeper, the table's row, clang, the whole-suite gate.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
