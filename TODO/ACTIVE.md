@@ -162,9 +162,10 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    design's order. Blocks the tag. The two hosted reds of 106bacc7 (the heap corruption and the Journal stall) are mended
    by row 1; a gap recorded with it: no test yet forces a destroy race in Node beyond the roster driver's.
 0a. **A route's own 405** (the coordinating session, 2026-12-31, for Ilmarinen's admin API; after the stop-order rows):
-   a route pattern, or an add_last handler (server.h 229-233), may answer its own method mismatch, keeping the 405
-   status and Allow; the core keeps its own answer otherwise. Designed here, red first; the coordinating session is
-   told when it is in.
+   Router::fallback (server.h 234-236) already answers every unmatched request; ruled the first form: a fallback may
+   decline, and the core then gives its own 404, or 405 with Allow. Reds: declined outside its prefix gives the
+   core's 405 with Allow, inside it answers itself, a declined unmatched path gives the core's 404. The docs say how
+   decline relates to add_last. The coordinating session is told when it is in.
 1. Fix 6: the steps above, land, counts to the coordinating session. Then the listener's stop evidence (the coordinating
    session's ruling of 2026-12-30, in DECISIONS.md), red first for each: (i) the synchronous `stop_accepting()` returns
    evidence, closed or not closed with why, its bound real; (ii) a new `stop_accepting(executor, done)`, its bound a TimeWait
