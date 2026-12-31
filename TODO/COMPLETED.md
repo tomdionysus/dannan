@@ -4,6 +4,31 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Node's stop order, row 2: the served-spaces gate ends in Node's stop, through a shared step gate (2026-12-31, 2ee83376)
+
+`placement::ServedGate` posted its steps with a weak self, and a step in hand kept its Shared alive and called its ports
+(the roster keeper, the Agreement, the node's `after()`), while `~ServedGate` only shut the flags and no stop existed: a
+step under way could run on a node being freed. The coordinating session ruled (DECISIONS, 2026-12-31) the roster
+driver's gate becomes `contract::StepGate` first, on this branch, in three commits:
+
+- A, d2bcb3fa, the move (`contract/step_gate.h`, `.cpp`; the ioc check's exemption moves with `t_current`): clang +
+  warning gate 0 (raw `build/raw/stepgate-clang-d2bcb3fa-014204Z`); whole release suite 3936 of 3936, build 0, docs 0
+  (raw `wt-row2-d2bcb3fa-024434Z-gate-*`); ASan+UBSan `RosterDriver*` 8 of 8 and row 1's case 1 of 1, no sanitizer line
+  (raw `stepgate-asan-d2bcb3fa-024503Z-*`).
+- B, d71f1941, the gate's 7 tests, each red against its own break (`build/stepgate-reds.sh`, raw
+  `wt-row2-d71f1941-*-named-red-*`), then 7 of 7 green.
+- C, e5b95497, the mend: ServedGate's steps run through a StepGate, `stop()` (its destructor calls it), Node::stop
+  calls it after the roster driver and before the keeper, the table's `_gate` row owes nothing. Red on today's tree at
+  node_test.cpp 4698-4699 then a segfault (raw `wt-row2-d71f1941-025049Z-named-red-row2-today-*`); green filtered 36 of
+  36; clang + warning gate 3 objects, 0 warnings (raw `row2-clang-e5b95497-032859Z`); whole release suite 3944 of 3944,
+  build 0, docs 0 (raw `wt-row2-e5b95497-033539Z-gate-*`); ASan+UBSan `RosterDriver*` 8, `ServedGate*` 24, `StepGate*`
+  7 and both destroy-race cases, each in its own process, all green, no sanitizer line (raw
+  `row2-asan-e5b95497-034718Z-*`).
+- On the way: the fixture fault the forced base run found (the held sink declared after `Io`, so a red run freed the
+  sink under an io thread) is mended in both destroy-race tests.
+
+Landed as one squash commit, its code identical to e5b95497. Hosted run 52899718681 to follow.
+
 ## Node's stop order, row 1: the roster driver, keeper and agreement end in Node's stop (2026-12-31, b1b7ccb8)
 
 The two hosted reds of 106bacc7 (run 52741974615). (1) The heap corruption in Node.ServesTheRosterSpaceOnDiskAndAdvertisesIt:

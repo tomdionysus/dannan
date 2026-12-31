@@ -112,7 +112,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **develop** is b1b7ccb8 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 03:45Z):**
+**In progress now (state at 2026-12-31 04:05Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -128,34 +128,10 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
     on a red run the test frees the sink while an io thread is still in it, and ASan stops there first (raw
     `build/raw/base-forced-d311af5e-022716Z-*`). Harmless on a green run; it hides the fault on a red one. Mend on
     row 2's branch, test only: the sink declared before `Io`.
-- **Row 2 (ServedGate)** started: `feature/served-gate-stop`, `build/wt-row2`, from develop 6511ae2b. The reading:
-  `ServedGate::Shared::later()` (served_gate.cpp 89-93) and `retry()` (95-99) post with a weak self, and a step in hand
-  keeps the Shared alive and calls its ports (`acknowledged`/`acknowledge` reach `_roster_keeper`, `recover` the
-  Agreement, `schedule` the node's `after()`); `~ServedGate` (304-307) only shuts the flags. No stop exists. To do, in
-  order: the red in the lifecycle red's shape (the gate held inside a step by a port, the node destroyed on another
-  thread); the mend as the roster driver's (`gated()`, `stop()` that closes and waits, the in-step error line);
-  Node::stop calls it before the keeper (node-stop-order.md step 3); the table's row; then the branch gate. The
-  coordinating session ruled (DECISIONS, 2026-12-31) the driver's gate becomes `contract::StepGate` first, on this
-  branch:
-  - Commit A d2bcb3fa, the move: clang + warning gate 0 (raw `stepgate-clang-d2bcb3fa-014204Z`); whole release suite
-    3936 of 3936, build 0, docs 0 (raw `wt-row2-d2bcb3fa-024434Z-gate-*`); accepted in shape by the coordinating
-    session. Running: ASan `RosterDriver*` and the lifecycle case on mars (`build/stepgate-asan.log`, tree
-    `build/wt-row1` checked out at d2bcb3fa, claim "clang").
-  - Commit B d71f1941, the gate's 7 tests: each red against its own break (`build/stepgate-reds.sh`; raw
-    `build/raw/wt-row2-d71f1941-*-named-red-*`): no lock in run(), open not looked at, open skipped, a second stop
-    throwing, the inside check removed (30 s bound then abort), the nested open check removed, any gate counted as
-    inside; then 7 of 7 green. To report to the coordinating session.
-  - Row 2's red, on d71f1941 with the sink before `Io` in both destroy-race tests (mars, raw
-    `build/raw/wt-row2-d71f1941-025049Z-named-red-row2-today-*`): row 1's case OK (10040 ms); the served gate's case
-    red at node_test.cpp 4698 ("destroyed while its served-spaces gate's step was still running") and 4699 ("stop did
-    not wait"), then a segfault. Deterministic: the held sink.
-  - The mend, commit C e5b95497: every ServedGate step, completion and retry runs through a `contract::StepGate`;
-    `ServedGate::stop()` logs "served: stopping, waiting for the step under way" and, from inside, the error line; the
-    destructor stops it; Node::stop calls it after the roster driver and before the keeper; the table's `_gate` row
-    owes nothing now. Filtered green 36 of 36 (raw `wt-row2-d71f1941-030535Z-named-green-row2-*`); clang + warning
-    gate 3 objects, 0 warnings (raw `row2-clang-e5b95497-032859Z`); whole release suite 3944 of 3944 (3936, the
-    gate's 7, row 2's 1), build 0, docs 0 (raw `wt-row2-e5b95497-033539Z-gate-*`). Next: commit A's ASan run ends,
-    then the same filters under ASan on e5b95497 (incremental in that tree), then the squash onto develop.
+- **Row 2 landed** on develop as 2ee83376 (StepGate moved out, its 7 tests, the ServedGate mend); COMPLETED.md has
+  its gates. Hosted run 52899718681 running. Next: rows 4-9 and the two do-not-wait rows of node-stop-order.md, rows 5,
+  6 and 8 through StepGate where they have steps; worktrees `build/wt-row1`, `build/wt-row2` and the branch
+  `feature/served-gate-stop` to delete once the hosted run is green.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
