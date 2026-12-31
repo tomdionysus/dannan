@@ -42,6 +42,16 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **One shared step gate for the stop-order rows** (the coordinating session, 2026-12-31): RosterDriver's step gate
+  becomes `contract::StepGate`, used by ServedGate and rows 5, 6 and 8, because five copies of one lock protocol would
+  drift apart. Conditions: a plain member held by value (no interface, factory, static or shared instance); each
+  component's stop() calls the gate's stop(), and its destructor stops it if stop() was not called; the gate names no
+  thread or clock. Commit A moves the code only, RosterDriver's tests byte-unchanged (8 RosterDriver* plus the
+  lifecycle case under ASan, the whole release suite at 3936); commit B adds the gate's own tests from what it promises
+  (a step in hand ends before stop() returns, none starts after, a second stop is harmless, the in-step error), each
+  watched red against a broken gate, decided by events. Then ServedGate's red on today's tree, then its mend through
+  the gate. Row 2's gate waits for the base ASan run to explain the miss.
+
 - **Raw output kept beside every summary** (the coordinating session, 2026-12-30 18:0xZ): a summary of a run is not
   evidence on its own; the raw gtest output (per-test lines and final counts) is kept on the Pi or copied back, so a
   claim can be checked against it. Each break's log is named by its break, so no run overwrites another. The build/
