@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-31 23:30Z: rows 1, 2, 4, 5, 6, 6b, 7 and 8 of the stop order are on develop; 9 is next (the current state is "In progress now" below; the older items before it are carried detail).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-31 23:55Z: rows 1, 2, 4, 5, 6, 6b, 7 and 8 of the stop order are on develop, row 8's hosted tidy is red and being mended, row 9 is written and awaiting its runs (the current state is "In progress now" below; the older items before it are carried detail).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -111,7 +111,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **develop** is d2891098 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 23:30Z):**
+**In progress now (state at 2026-12-31 23:55Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -137,32 +137,29 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **Rows 6 and 6b landed** (98dbe766, 6276c3ad); hosted 53002602068 (3948) and 53006951841 (3950), 18 of 18 each.
 - **Row 7 landed** as 69f553c9 (identical to 93a98e01); its hosted run is followed to its end.
 - **Row 8 landed** as cef7472d (tree = the tested c2a16367; COMPLETED.md has its gates), verified by the coordinating
-  session. Hosted run 53051802415 is being followed; row 8 closes when its counts are sent.
-  Its local worktrees and branch are deleted.
-- **Row 9, read (2026-12-31 23:30Z), nothing written yet.** The roster store's `before_first_keep` (node.cpp 1017) reaches
-  Node's `_config` and `_files`; FileStore's own writes reach `_files` too. Agreement::stop (agreement.cpp 2903-2945)
-  closes the spaces, but Space::close (312-322) does not wait for a store call in flight, and the store is not a port.
-  Two installs check `closed` and then call the store across an asynchronous load: `catch_up_on` checks at 3976-3983,
-  loads at 3985 and keeps at 4011; `Recovery::moved` checks at 4330, loads at 4331 and keeps at 4336. Both hold the
-  Space strongly (`served`), so a keep, and the roster's first-keep hook, runs after stop() returns. Core::serve's keep
-  (986) holds the space weakly and is refused once stop drops it (910-914); serve_request is bounded by Server::stop.
-  - The red to write: sim, `Cluster` of 3; node 2 crashed and restarted wiped (not ready), so the catch-up's install
-    load is its only load. Add `slow_load` to the sim Store (test/fixtures/sim/agreement.h 46-72, as `slow_keep` at
-    77-85); hold that load, call `agreement(2).stop()`, release it, and expect no keep and the outcome not committed,
-    "the node is stopping". Model: Simulation.ANodeCaughtUpAfterLosingItsStateRefusesAStaleAcceptForAForgottenName
-    (sim_agreement_test.cpp 2895-2920). A second case for Recovery::moved if it can be reached the same way.
-  - The mend to propose: each install re-checks `closed` under `lifetime` read, held across its `store->keep` call
-    (the keep's completion is posted), so stop's write lock waits for a keep in hand and a later one is refused.
-  - The coordinating session accepted the finding and the red (2026-12-31), with three points to answer by file:line
-    when the reds are in: (1) Recovery::moved gets its own red, or say what the sim lacks to reach it; (2) does the
-    AcceptorStore port promise a keep has written before it returns? The sim's `slow_keep` finishes later, so if not,
-    a lock across the call does not cover the write and the stop must wait for the keep itself; (3) why `lifetime`
-    and not the `contract::StepGate` of rows 5 to 7; use the gate if it fits, else say why in node-stop-order.md, and
-    state the lock order (before_first_keep reads Node's `_config` and `_files` under the hold).
-  - Branch `feature/roster-stop`, worktree `build/wt-row9`, local. The reds are committed and not yet run: 1f195975
-    (`slow_load` in the sim Store; Simulation.ACatchUpStoppedInsideItsInstallKeepsNothingAfterTheStop) and 21e77163
-    (Recovery.ARecoveryStoppedInsideAMovedSlotsRecordKeepsNothingAfterTheStop). Next: answer points 2 and 3, write the
-    mend, then one Pi script: the reds once on 21e77163, the whole suite at the mend, clang.
+  session. Its local worktrees and branch are deleted. **Hosted run 53051802415 on it is RED at tidy (x86-64)**:
+  bugprone-use-after-move at founding.cpp 852 (`executor`, `done`), raw `build/raw/tidy-53051802415.log`. The moves
+  (844-845) and the post (852) are on exclusive paths, so nothing is used twice at run time, but the gate is red.
+  Reported to the coordinating session at once; the rest of the run was still going.
+  - The mend: `feature/founding-tidy`, `build/wt-tidy`, cc446fc3 (local). The act is built whole before the lock and
+    a refusal is answered through it. Owed: clang-tidy on founding.cpp (only neptune and mars have it; saturn is down
+    since 23:00Z), the whole suite, clang, then land ahead of row 9.
+- **Row 9** (`feature/roster-stop`, `build/wt-row9`, local; `build/wt-row9red` detached at 21e77163):
+  - The finding: `catch_up_on` and `Recovery::moved` checked `closed`, let go, then called the store across a load,
+    so a keep and the roster store's first-keep hook (node.cpp 1017) could begin after Agreement::stop returned.
+  - The reds are committed, not yet run. 1f195975 adds `slow_load` in the sim Store and
+    Simulation.ACatchUpStoppedInsideItsInstallKeepsNothingAfterTheStop; 21e77163 adds
+    Recovery.ARecoveryStoppedInsideAMovedSlotsRecordKeepsNothingAfterTheStop (a 5-node transfer of slot 0 off the
+    lost node).
+  - The mend is 8d1a2081. `Core::into_store` makes each store call under a shared hold of `lifetime`, refused once
+    closed or ending, with InPort set, and every continuation is posted to the caller's executor.
+    node_stop_order.h's row and node-stop-order.md step 4 say why it uses `lifetime` and not StepGate (the same parts),
+    what the port promises (agreement.h 81-82, 142) and the lock order.
+  - The coordinating session's three points are answered (message of 2026-12-31 ~23:50Z), awaiting its reply. Its
+    ruling is asked on four plain loads still outside a hold (Seeding::load, recorded, Sweeping::next, held_on); the
+    recommendation is a separate row.
+  - Owed: on one Pi, the reds once on 21e77163, the whole suite at the mend (rebased on the tidy mend), clang, tidy on
+    agreement.cpp. Then land.
   - Then the two do-not-wait rows.
 - **Scripts:** named-remote.sh now deletes the tests log before each build. A failed build had let an old log be
   fetched as the new run's.
