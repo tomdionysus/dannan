@@ -93,7 +93,9 @@ inline constexpr Row rows[] = {
     {"_peers_known", none, "", "a value"},
     {"_peers_active", none, "", "a value"},
     {"_server", 6, "", "through _net: stop_serving()"},
-    {"_client", 6, "row 4", "through _net: cancel_outbound_calls(); the completions place_call posts"},
+    {"_client", 6, "",
+     "through _net: cancel_outbound_calls(); place_call's completions reach the node only from membership and the clock probes, run before the loops' join, or "
+     "on a schedule drained by the owner (NodeConfig::schedule)"},
     {"_net", 6, "", "stop_serving(), then stop_calling()"},
     {"_paths", 7, "", "stop(): its workers joined"},
     {"_fanout", 3, "row 5", "posts and its own wait on _io"},

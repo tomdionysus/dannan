@@ -354,7 +354,9 @@ struct DANNAN_API NodeConfig {
   /// starts no loop threads: each loop's step runs from it on the io context, the next booked when
   /// one ends, and Time::after() and agreement's waits go through it too, so a world run on one
   /// thread orders all of them. Empty: the loops are threads, as always.
-  /// Returns the task's contract::Cancel (0.16.0), with the contract's guarantees.
+  /// Returns the task's contract::Cancel (0.16.0), with the contract's guarantees. The owner's duty when it is set: run
+  /// the io context's ready handlers after stop() and before destroying the node, since the node's own completions (a
+  /// membership exchange's, a clock probe's) are posted there and reach it (test::sim::SimNodes::stop does so).
   contract::Schedule schedule;
   /// Draws the ids fresh on each start (the durability epoch, telemetry's boot id), which seed
   /// agreement's backoff among others: the simulation harness draws them from its seed so a run

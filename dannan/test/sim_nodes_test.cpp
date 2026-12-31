@@ -163,6 +163,18 @@ TEST(SimNodes, FiveNodesJoinAndEveryOneKnowsEveryOther) {
   ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
 }
 
+// The owner's duty NodeConfig::schedule names (the stop order's row 4): a node's completions queued on the world's io when
+// it stops run while it still exists, so none runs on a freed node. SimNodes::stop is that owner.
+TEST(SimNodes, AStopRunsWhatIsQueuedOnTheIoWhileTheNodeStillExists) {
+  World world(1);
+  SimNodes nodes(world, 1);
+  std::optional<bool> up_when_run;
+  boost::asio::post(world.io, [&] { up_when_run = nodes.up(0); });
+  nodes.stop(0);
+  ASSERT_TRUE(up_when_run.has_value()) << "the stop left a handler queued on the io past the node's destruction";
+  EXPECT_TRUE(*up_when_run) << "a handler queued before the stop ran after the node was destroyed";
+}
+
 // The partition design (2026-12-08), step 6: with NodeConfig::silent_vote_timeout set, a member
 // unheard for longer than it, counted from when it was last heard, loses its vote in this node's
 // reading until it is seen again; it stays in the roster. Off by default: silent is silent.
