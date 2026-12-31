@@ -38,7 +38,10 @@ with them: the hosted path of `Node::after()` ran its task bare, not through the
 - Why hosted ASan missed (1): the base d311af5e under ASan+UBSan (detect_stack_use_after_return), mars 2026-12-31,
   passed the pair in order in one process 2 of 2, `Node.*` 130 of 130 and `RosterDriver*:RosterKeeper*` 20 of 20 with no
   sanitizer line (raw `build/raw/base-asan-d311af5e-011649Z-*`). The shard split is not the cause: the fault is a race
-  that an unforced run does not hit, and ASan sees only accesses that happen.
+  that an unforced run does not hit, and ASan sees only accesses that happen. Forced (row 1's red on d311af5e, the sink declared before
+  `Io`), ASan names it: heap-use-after-free, READ in `Node::after` (node.cpp 2313) through the schedule port (node.cpp
+  1091) from `RosterDriver::Shared::finished` (roster_driver.cpp 93), inside the freed Node (raw
+  `build/raw/base-forced-sinkfirst-d311af5e-023444Z-*`).
 
 ## SimStreams' teardown: the listeners stopped where their closes can run (2026-12-30)
 

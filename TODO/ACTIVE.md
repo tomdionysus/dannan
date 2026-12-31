@@ -119,8 +119,15 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   with ASan+UBSan and detect_stack_use_after_return, the pair in order in one process 2 of 2, `Node.*` 130 of 130,
   `RosterDriver*:RosterKeeper*` 20 of 20, no sanitizer line. So the shard split is not why hosted ASan missed it: the
   fault is a race, and ASan reports only an access that happens; an unforced run does not hit the window. The
-  deterministic red (the held sink) is what shows it. Not yet shown: whether ASan names the freed access when the red's
-  interleaving is forced on the base (row 1's red applied to d311af5e), offered to the coordinating session.
+  deterministic red (the held sink) is what shows it. Forced on the base (row 1's red applied to d311af5e,
+  `build/base-forced-red.patch`, the coordinating session's yes), ASan names it: heap-use-after-free, READ in
+  `Node::after` (node.cpp 2313) from the schedule port (node.cpp 1091) called by `RosterDriver::Shared::finished`
+  (roster_driver.cpp 93), in the 15376-byte Node freed by the destroyer thread (raw
+  `build/raw/base-forced-sinkfirst-d311af5e-023444Z-*`). No blind spot: forced-order reds are the gate's defence.
+  - A fixture fault found on the way, in row 1's red on develop and row 2's: the HoldingSink is declared after `Io`, so
+    on a red run the test frees the sink while an io thread is still in it, and ASan stops there first (raw
+    `build/raw/base-forced-d311af5e-022716Z-*`). Harmless on a green run; it hides the fault on a red one. Mend on
+    row 2's branch, test only: the sink declared before `Io`.
 - **Row 2 (ServedGate)** started: `feature/served-gate-stop`, `build/wt-row2`, from develop 6511ae2b. The reading:
   `ServedGate::Shared::later()` (served_gate.cpp 89-93) and `retry()` (95-99) post with a weak self, and a step in hand
   keeps the Shared alive and calls its ports (`acknowledged`/`acknowledge` reach `_roster_keeper`, `recover` the
