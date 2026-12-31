@@ -153,6 +153,13 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
     (sim_agreement_test.cpp 2895-2920). A second case for Recovery::moved if it can be reached the same way.
   - The mend to propose: each install re-checks `closed` under `lifetime` read, held across its `store->keep` call
     (the keep's completion is posted), so stop's write lock waits for a keep in hand and a later one is refused.
+  - The coordinating session accepted the finding and the red (2026-12-31), with three points to answer by file:line
+    when the reds are in: (1) Recovery::moved gets its own red, or say what the sim lacks to reach it; (2) does the
+    AcceptorStore port promise a keep has written before it returns? The sim's `slow_keep` finishes later, so if not,
+    a lock across the call does not cover the write and the stop must wait for the keep itself; (3) why `lifetime`
+    and not the `contract::StepGate` of rows 5 to 7; use the gate if it fits, else say why in node-stop-order.md, and
+    state the lock order (before_first_keep reads Node's `_config` and `_files` under the hold).
+  - Branch `feature/roster-stop`, worktree `build/wt-row9`, local: `slow_load` added to the sim Store, uncommitted.
   - Then the two do-not-wait rows.
 - **Scripts:** named-remote.sh now deletes the tests log before each build. A failed build had let an old log be
   fetched as the new run's.
