@@ -4,6 +4,40 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Node's stop order, row 1: the roster driver, keeper and agreement end in Node's stop (2026-12-31, b1b7ccb8)
+
+The two hosted reds of 106bacc7 (run 52741974615). (1) The heap corruption in Node.ServesTheRosterSpaceOnDiskAndAdvertisesIt:
+`placement::RosterDriver` posted its own work straight to the io executor, outside the node's ScheduleGate, and its ports
+captured the node's `this`, while `Node::stop()` ended neither the driver nor the keeper; a driver step still under way ran
+on a node being freed. (2) Journal.AStallIsNoticedAgainEachPeriodAndACancelSaysSo: `arm()` booked its wait at
+`time->now() + remaining`, so time moved between the measure and the booking was added to the period. Fix 3's gap (a) went
+with them: the hosted path of `Node::after()` ran its task bare, not through the gate, so `close()` could not wait for it.
+
+- The mend, one squash: the hosted TimeWait runs its task through `gate_of(open).run`; `ScheduleGate::close(waiting)` logs
+  "stopping: waiting for a step on the node's time already under way"; `Node::stop()` ends the roster driver, then the
+  keeper, then the agreement before the gate closes, in the order of `dannan/node_stop_order.h` (123 rows, checked by
+  NodeStopOrder.*); `agree::Agreement::stop()` with its in-port branch (agree_stop_test.cpp); the driver's in-step fault
+  line; Watchdog `arm(quiet, measured)`; the IoC allowance; the CHANGELOG and `TODO/node-stop-order.md`.
+- Reds, each on mars, then green: (a) Node.AStopWaitsForATaskOnTheNodesOwnTimeAlreadyRunning, red at node_test.cpp
+  4645-4646 in 10009 ms with node.cpp's `task()` put back; (2) Journal.TimeMovedWhileAStallIsSaidIsNotAddedToTheNextPeriod,
+  red at net_client_test.cpp 1464 in 5084 ms with `time->now() + remaining` put back; the lifecycle red 0ac894c5
+  (node_test.cpp 4731) stands. Named set 23 of 23.
+- On d42b7590 (the work before the squash): the whole release suite 3935 of 3935, docs 0; clang 19.1.7, the whole tree,
+  warnings as errors, 0 warnings; release under MALLOC_CHECK_=3 MALLOC_PERTURB_=165, the pair in order, the lifecycle test
+  and RosterDriver*, 11 of 11; ASan+UBSan with detect_stack_use_after_return on mars (saturn went down at 20:08Z mid-build,
+  rerun cold), each its own process: the pair in order 2 of 2, the lifecycle test 1 of 1, RosterDriver* 8 of 8, no
+  sanitizer line (raw `build/raw/row1-asan-d42b7590-210658Z-*.log`).
+- The landing tree (96e618f8, = b1b7ccb8 outside TODO/), release on mars: the whole suite 3936 of 3936, docs 0 (raw
+  `build/raw/wt-land-row1-96e618f8-1921*Z-gate-*.log`). Hosted run 52870031910 on b1b7ccb8: see below when it ends.
+- Blame: the driver's posts outside the gate, c5c479ee (2026-12-25 00:21Z, before the Opus 5.6 window); the hosted TimeWait
+  running its task bare, e93cfbde (2026-12-29 23:54Z, after it); `arm()` booking at now() + remaining, b18d1f00
+  (2026-11-23). The tests: AStall... from f78c7206 (2026-11-05), net_client_test.cpp last touched 761c66b4 (2026-12-29
+  05:09Z, inside the window; its lines to be read before the review); ServesTheRosterSpace... c5c479ee, AStoreCompletion...
+  668627e2 (2026-11-20).
+- Why hosted ASan missed (1): the pair aborts only when the freed node's memory is reused in the window; ASan's quarantine
+  turns the reuse into a report only when the step runs after the free, which the hosted order did not hit. The forced
+  red (a) now makes the window certain.
+
 ## SimStreams' teardown: the listeners stopped where their closes can run (2026-12-30)
 
 Finding (1) of the SimStreams timing (the coordinating session, 2026-12-30). `~Cluster` stopped three listeners from the

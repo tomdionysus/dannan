@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-30 19:25Z (the current state is "In progress now" below).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-31 00:25Z (the current state is "In progress now" below).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -96,8 +96,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   accept in flight or slip a change past the guard; DecidingHalf 2243 perhaps a count); a per-test bound for the suite
   (gtest has none: a watchdog in named-remote.sh or the test main); then report, then mend.
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
-- **Claims:** saturn is down. On mars: "teardown" (2 cores, to 17:00Z, the ASan build) and "rdcases" (1 core, to 16:32Z,
-  the release cases in the warm tree `/root/dannan-dannan-wt-jsondepth`).
+- **Claims:** none held.
 - **SimStreams teardown landed** as 9f3e8163 (COMPLETED.md has its times and reds); the whole suite is the hosted run on it,
   still to follow. The coordinating session's two follow-ups (2026-12-30): (1) say where ANodeCutOff's 512 ms goes, and if
   it is a real-clock wait in the test it moves to injected time as an item; (2) list every test that calls `stop()` or
@@ -110,114 +109,30 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   COMPLETED "0.15.0 step 4"): `Time` and `NodeClock` are `WorldClock`s, which override `wake_at`. The default's 0 stays polled,
   as the real clock's is (accepted). The doc line on the default is in (time_source.h 61-63).
 - **Move a claim's "until" before chaining a job on it** (the jupiter claim lapsed at 09:41Z under the JSON depth job).
-- **develop** is level with GitHub at 101683c7 and later; main is 80c2d952 (0.15.0). **Hosted run 52741974615 on 106bacc7 is
-  RED** (log `build/hosted-52741974615.log`; told the coordinating session at once), from faults already on develop, as only
-  cluster_step_test.cpp changed since the green 51f1c175: (1) release (x86-64) aborted, exit 134, "malloc_consolidate():
-  unaligned fastbin chunk detected", in Node.ServesTheRosterSpaceOnDiskAndAdvertisesIt after "the roster keeper ended before
-  the call did" (the test before: Node.AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt); (2)
-  Journal.AStallIsNoticedAgainEachPeriodAndACancelSaysSo, release and clang x86-64, net_client_test.cpp 1419 (one "RPC
-  stalled" of two within a real 5 s) and 1425 (2 of 3). Sanitizer jobs and arm64 green. 52749162199 (36d34deb) green, release 3924 of 3924 on both arches (told the coordinating
-  session; one green run is no mend, develop stays red). The runs for later pushes are still to follow.
+- **develop** is b1b7ccb8 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
+  (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 20:05Z):**
-- `feature/roster-driver-gate` (`build/wt-rdgate`, not pushed), head 27060824. Each step proven red then green on mars:
-  (a)'s mend 01f9a4b1; the lifecycle mend 600d1e6d; the RosterDriver cases 284ecb28 and the in-step error line
-  7ce9ec1f; the IoC allowance e67289ef; red (a)'s reshape 65d5fb86 (ScheduleGate::close(waiting) and its info line
-  "stopping: waiting for a step on the node's time already under way"); mend (2) 53d5c04e (Watchdog arm(quiet,
-  measured), red febe834e); the CHANGELOG 27060824.
-- Row 1 (Node's stop order, `TODO/node-stop-order.md`): `build/wt-row1`, detached, d42b7590 = the WIP commit
-  "stop the agreement in Node's stop" rebased onto 27060824 with no conflict. It holds Agreement::stop() with its
-  in-port branch, Node's call after the roster keeper, the 123-row table `dannan/node_stop_order.h`, NodeStopOrder.*,
-  agree_stop_test.cpp, the IoC allowance, the CHANGELOG and the plan note. Its red 0ac894c5 (node_test.cpp 4731) stands.
-  On d42b7590, on mars, each accepted by the coordinating session:
-  - named set 23 of 23; red (a)'s break (node.cpp 2346 `task()`) red at node_test.cpp 4645-4646 in 10009 ms; red
-    (2)'s break (client.cpp 123 `time->now() + remaining`) red at net_client_test.cpp 1464 in 5084 ms; both green again
-    (build/row1-rebased.log). The breaks' raw logs were overwritten; their summaries stand as the record (no rerun:
-    cores go elsewhere first);
-  - the whole release suite: 3935 of 3935, docs 0 (build/row1-suite.log; raw build/raw/row1-suite-d42b7590-tests.log).
-  - clang 19.1.7, the whole tree, warnings as errors: green, 0 warnings (the 50 min limit stopped it at 189 of 243;
-    resumed and finished, build 0, at 18:53Z; build/row1-clang.log, row1-clang2.log, raw
-    build/raw/row1-clang-d42b7590-18{3842,5305}Z.log). Claim released.
-- **develop's history rewritten** (the maintainer's yes, 2026-12-30 ~19:10Z): the 15 commits from 73dc0591 to faeb4b55
-  had a tool's name replaced (git filter-repo, content and messages), force-pushed with a lease; tags, main and every
-  other branch unchanged; backup `build/pre-name-scrub.bundle`, refs before in `build/pre-name-scrub-refs.txt`. Each
-  pair's trees differ only by the replacement, so a gate on the old id holds for the new: 31ee6cbc = 9e2e1d6d (hosted
-  52805652729 green), faeb4b55 = a1c691b1 (identical trees). No pin in another repository names any of the 15.
-- The asan split (ruling (B)) landed as 9e2e1d6d (was 31ee6cbc) on develop, pushed. Hosted 52805652729 green 18 of 18: x86-64
-  shards 1963 + 1962 = 3925 (35 and 47 min), arm64 1963 + 1962 = 3925 (38 and 38). Sent. Headroom on the slow shard is
-  13 min, not double.
-- Raw logs (the coordinating session, 2026-12-30): named-on.sh, gate-on.sh and clang-run.sh copy each run's raw logs
-  to `build/raw/`, named by worktree, head, UTC time and, for a named run, its break (LABEL or the broken file).
-- The landing: `land/row1` (`build/wt-land-row1`, local), 1827b7ab, rebased onto develop d98302b2 (differs from the
-  gated 96e618f8 only in this file); 96e618f8 = d42b7590 squashed onto develop dff72c76 with no
-  conflict (develop had added 9f3e8163's sim_streams_test change, CI and docs since d311af5e). On 96e618f8, mars,
-  release: build 0, the whole suite 3936 of 3936, 0 failed, docs 0 (build/land-row1-suite.log; raw
-  build/raw/wt-land-row1-96e618f8-1921*Z-gate-*.log).
-- The pair in release under MALLOC_CHECK_=3 MALLOC_PERTURB_=165 on d42b7590 (mars): the pair in order, the lifecycle
-  test and RosterDriver, 11 of 11 (raw build/raw/row1-malloc-d42b7590-185546Z.log).
-- Running: the ASan build of d42b7590 on saturn (task in this session, `build/row1-asan.log`, script
-  `build/asan-pair.sh`; claim "asan" to 22:00Z), 202 of 395 at 20:02Z; then the pair, the lifecycle test and
-  RosterDriver*, each its own process, with detect_stack_use_after_return.
-- Hosted 52820398185 on a1c691b1: green 18 of 18; release 3925 on both arches, asan 1963 + 1962 on each, tsan 3925
-  (raw `build/raw/hosted-52820398185-*.log`). dff72c76 and d98302b2 change only TODO/ and started no run; the
-  coordinating session verified the counts and that the gate stands for develop's head.
-- Blame for the COMPLETED entry: the driver's posts outside the gate, c5c479ee (2026-12-25 00:21Z, before the Opus 5.6
-  window); the hosted TimeWait running its task bare, e93cfbde (2026-12-29 23:54Z, after it); `arm()` booking at
-  now() + remaining, b18d1f00 (2026-11-23). The tests: AStall... from f78c7206 (2026-11-05), net_client_test.cpp last
-  touched 761c66b4 (2026-12-29 05:09Z, inside the window: read which lines before the review); ServesTheRosterSpace...
-  c5c479ee and AStoreCompletion... 668627e2 (2026-11-20), node_test.cpp last touched e93cfbde.
-- Next, in order:
-  1. ASan green, then push develop to 1827b7ab (fast-forward), follow its run, write COMPLETED with the counts and the
-     blame, move the item out of here, delete `land/row1`, `wt-row1`, `wt-rdgate`.
-  2. Send the coordinating session the counts and a short note to the code-query tool's session.
-  3. Rows 2, 4, 5, 6, 7, 8, 9 and the two do-not-wait rows.
+**In progress now (state at 2026-12-31 00:25Z):**
+- **Row 1 landed** on develop as b1b7ccb8 (fast-forward from d98302b2), COMPLETED.md has its gates and blame. Its hosted
+  run 52870031910 is running: the whole-suite ASan gate on the new base, to follow to its end, the counts to the
+  coordinating session. Then delete `land/row1`, `wt-land-row1`, `wt-row1` and `wt-rdgate` (local only).
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
   with a byte-for-byte replay check; the three Node cases' 11 s is `recovery_wait` on the clock the test handed in, a
   test fault (item 1c).
 - Ilmarinen's TSan 64-lock finding is in the pool, for the review, behind the stop order.
+- Before the review: read which lines of net_client_test.cpp 761c66b4 (2026-12-29 05:09Z, inside the Opus 5.6 window)
+  changed.
+- A Pi can go down in a job (saturn at 20:08Z): the claim clears, a wait is queued for any machine, nothing lands
+  until the job is rerun green (the coordinating session, 2026-12-30).
 
 **Next, in order** (the order to 0.16.0 is the next section):
 
-0. **The two hosted reds above, fixes first:** (1) the heap corruption first (read the roster keeper's stop path, then a
-   deterministic red), then (2) the Journal stall (its wait onto injected time; why the second stall goes unseen). Fix 6
-   waits behind them. Develop is red from 106bacc7 until both are mended: the a83ecb30 pin stays held and no downstream
-   pin moves (the coordinating session, 2026-12-30). Its method for (1): the pair alone, in order, under ASan with
-   detect_stack_use_after_return and in release with MALLOC_CHECK_=3 and MALLOC_PERTURB_; else a stepped red ending the
-   keeper mid-call; and why hosted ASan missed it (a sanitizer-gate gap is a finding). For both: blame, and whether either
-   test was written or changed in the Opus 5.6 window.
-   **(1), the reading (to prove):** `placement::RosterDriver` posts its own work straight to the io executor
-   (roster_driver.cpp 44 `later()`, 59 the completion's post of `finished()`), outside the node's ScheduleGate (node.cpp
-   131-159), which only `after()` goes through. Its ports capture the node's `this` (node.cpp 1082-1091: `_roster_keeper->`,
-   `after()`). A handler that has locked the driver's Shared on the io thread keeps running while `~Node` frees the driver,
-   gate, keeper and registers on another thread (node.h 835-841); `Node::stop()` (node.cpp 1618-1675) ends neither driver nor
-   keeper. The hosted log shows that window entered: "join not done ...: the roster keeper ended before the call did" can only
-   be said after `~RosterKeeper` (roster_keeper.cpp 262), and `finished()` then calls `_ports.schedule`, `this->after()`, on
-   the node being freed. The red planned: a log sink that holds the io thread on the driver's first "not done" line while the
-   test thread destroys the node, then lets it go (ASan: use after free, every run). The mend planned: the driver's posts go
-   through the node's gate (and the ServedGate's ports are read for the same fault).
-   **The order of the mend (the coordinating session, 2026-12-30, accepted):** fix 3's gap (a) first, its own red first: on the
-   hosted path `Node::after()`'s TimeWait runs `task()` bare (node.cpp 2327-2330), not through `gate_of(open).run(task)` as
-   the schedule path does (2318), so `close()` cannot wait for an after() task already running. Then the root cause, under
-   the IoC lifecycle rule: Node builds the driver and the keeper and `stop()` ends neither; `stop()` stops the driver, then
-   the keeper, before the gate closes, and the destructor frees nothing still running. The red fails on both counts; the two
-   reds are kept apart. Before the mend, a sweep: every component Node owns that posts to an executor or captures `this`,
-   each with its state (gated, stopped by stop(), or neither). A gap recorded: no test forces a destroy race in Node.
-   Branch `feature/roster-driver-gate`, `build/wt-rdgate`, from d311af5e. Red (a) written: ca705243, Node.AStopWaitsForATaskOnTheNodesOwnTimeAlreadyRunning (node_test.cpp, after
-   the schedule path's twin), not yet run; it holds the task on a latch and stops only once the task is inside (the
-   coordinating session asked for exactly that, so it fails by construction). Run on mars (`build/rdgate-reds.log`): RED
-   at node_test.cpp 4628 and 4631; mended by 01f9a4b1 (the hosted TimeWait runs its task through `gate_of(open).run`),
-   then green in 207 ms with the 19 stop, after and stall tests beside it (`build/rdgate-a-green.log`). Red (2) written on the same branch: febe834e,
-   Journal.TimeMovedWhileAStallIsSaidIsNotAddedToTheNextPeriod: a sink moves the hour from inside the first notice's own
-   line, which takes the gap the hosted run hit every time. The reading, to prove by that red: `check()` gives `arm(quiet)`
-   its measured quiet, but `arm()` books its wait at `time->now() + remaining` (client.cpp 119), so time moved between the
-   measure and the booking is added to the period and the second notice is an hour late. Run: RED at net_client_test.cpp
-   1464 (the second notice never came), in 5068 ms, its wait an `eventually()` (item 1c). The sweep is with a reader; its list goes to the coordinating session before code.
-   **Then Node's stop order, one design** (the coordinating session, 2026-12-30, in DECISIONS.md), to it before the next
-   NEITHER row's code: every owned component in reverse dependency order, each stop's wait, the gate's close, the Agreement's
-   drain, each row owned or handed; the unchecked rows (`_leaving`, `_declaring`, operator server and listener stops, the
-   1658 clear, `_shares`) checked first. Then each NEITHER row, the Agreement first, an item with its red. Blocks the tag.
+0. **Node's stop order, the remaining rows** (`TODO/node-stop-order.md`; row 1 landed as b1b7ccb8, COMPLETED.md):
+   rows 2, 4, 5, 6, 7, 8 and 9, then the two do-not-wait rows of steps 2 and 10, each an item with its red, in the
+   design's order. Blocks the tag. The two hosted reds of 106bacc7 (the heap corruption and the Journal stall) are mended
+   by row 1; a gap recorded with it: no test yet forces a destroy race in Node beyond the roster driver's.
 1. Fix 6: the steps above, land, counts to the coordinating session. Then the listener's stop evidence (the coordinating
    session's ruling of 2026-12-30, in DECISIONS.md), red first for each: (i) the synchronous `stop_accepting()` returns
    evidence, closed or not closed with why, its bound real; (ii) a new `stop_accepting(executor, done)`, its bound a TimeWait
