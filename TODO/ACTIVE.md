@@ -136,7 +136,33 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   coordinating session). Its worktree and local branch are deleted.
 - **Rows 6 and 6b landed** (98dbe766, 6276c3ad); hosted 53002602068 (3948) and 53006951841 (3950), 18 of 18 each.
 - **Row 7 landed** as 69f553c9 (identical to 93a98e01); its hosted run is followed to its end.
-- **Next after 7:** rows 8, 9 and the two do-not-wait rows.
+- **Row 8, the founding** (`feature/founding-stop`, `build/wt-row8`, local, off 25345577). Red 2a1085a9, mend
+  c2a16367; neither run yet. Next: queue for a Pi, run the reds on 2a1085a9, then the mend on c2a16367 with its breaks,
+  then the whole suite and clang, then land. Row 7's hosted run 53031682004 on 69f553c9 is still to be followed to its
+  end, with the counts sent to the coordinating session (expect 3955).
+  - Fault: `Founding::stop()` set `stopped` and posted the act's fail, but strand steps queued before it still ran. A
+    peer's promise reached `conclude()` and then `send()`, which keeps the register and sends `found_accept`. And a
+    step in hand (`adopt()` inside `ports.adopted` or `publish`) was not waited for.
+  - Mend: Core holds a `contract::StepGate`. Every strand post goes through `Core::step(body, refused)`: the act's
+    steps, the retries, the deadline, look, and both of fetch_from's steps. `stop(waiting)` closes the gate, then
+    answers the act it took. It returns `Stopped`. Node logs the wait and logs `inside` as an error.
+  - fetch_from's `then` is still told once when refused. It is the Agreement's `defer_unknown`, which its own stop
+    gates.
+  - found() now makes the act whole (core, executor, done, set, deadline) before publishing it. Before, a stop could
+    take an act whose done was not yet set.
+  - serve() runs on its caller's thread, bounded by the transport's stop (step 6).
+  - The cases:
+    - `Founding.AStepQueuedBeforeTheStopReachesNoPortAfterIt`: sim, the red.
+    - `Founding.AFetchAnsweredAfterTheStopAdoptsNothingAndIsTold`: sim, a guard that passes before the mend. It
+      breaks if a refused fetch does not tell `then`.
+    - `Node.ADestroyedNodeWaitsForItsFoundingsStepUnderWay`: the in-hand red, holding the io thread on "this node
+      holds".
+  - Breaks to run:
+    - a step run past the gate;
+    - the refused fetch not telling `then`;
+    - Node's stop without its waiting call (a void stop);
+    - the act's fields set after it is published.
+- **Next after 8:** row 9, then the two do-not-wait rows.
 - **Scripts:** named-remote.sh now deletes the tests log before each build. A failed build had let an old log be
   fetched as the new run's.
 - **Remote deletions need Tom's yes** (the coordinating session, 2026-12-31): no feature branch is deleted on origin
