@@ -85,6 +85,9 @@ Everything here blocks the 0.16.0 tag. Each row gets its red, its mend, its neig
 - **One in-step rule for every driver** (amendment 4). Each stop in step 3 that can wait (the founding, the keep-list
   five, the found and join acts, ServedGate, the fanout) behaves as the roster driver's when called from inside its own
   step: it says so at error level, closes and does not wait. Each has a red, done with its row rather than as a sweep.
+  The rule lives in one place, `contract::StepGate` (dannan/contract/step_gate.h, the coordinating session,
+  2026-12-31): each component holds one by value, runs its steps through `run()` and calls `stop()` from its own stop,
+  which reports `inside` for the component to say at error level.
 - **Every wait is bounded on injected time and leaves evidence when its bound passes** (amendment 5): say_leaving, the
   server's `done`, the listener, the drains and the gate. Where an adapter keeps a real bound, as stop_accepting does,
   the table says so. Never a silent pass.
