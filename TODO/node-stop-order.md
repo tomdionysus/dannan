@@ -26,9 +26,9 @@ Each step is a stop that closes, so nothing new begins, and waits, so nothing be
    - the keep-list five (`_declaring`, `_leaving`, `_silence`, `_joiner`, `_chain_driver`). `_declaring`'s and
      `_leaving`'s posts read `ports.member->view()` before their lock, and `_declaring`'s completion books
      `ports.schedule` with no `_stopped` check: both to check `_stopped` first;
-   - `_found_act` and `_join_act` (row 6, done on `feature/acts-stop`): each act holds a `contract::StepGate` shared with
+   - `_found_act` and `_join_act` (row 6, landed as 98dbe766; its destructor close, row 6b, as 6276c3ad): each act holds a `contract::StepGate` shared with
      every act begun (an act's Run outlives the object), and every step runs through it: the posted begin, the driver's
-     and the joiner's answers, the join act's look again. `stop()` comes after the keep-list five; a step it closes
+     and the joiner's answers, the join act's look again. `stop()` comes after the keep-list five, and the destructor closes it if stop() was not called; a step it closes
      answers the caller (unavailable, or not known once the founding or the join was handed over) and reaches no port.
      The operator desk's done, which an answer reaches, is row 7's. `_join_desk`'s stamp, checked here: it is called only
      inside the change it hands the ChainDriver (join.cpp 129-131), so it runs in the driver's step and the driver's stop
@@ -36,7 +36,7 @@ Each step is a stop that closes, so nothing new begins, and waits, so nothing be
    - the roster driver, then the roster keeper (row 3: done on this branch, 600d1e6d and cfb4a1de);
    - ServedGate (row 2, done: 2ee83376): its steps run through a `contract::StepGate` and its `stop()` comes after the
      roster driver's and before the keeper's;
-   - the fanout (row 5, done on `feature/fanout-stop`): its replay ask and replay answer, the steps that call hooks,
+   - the fanout (row 5, landed as d2891098): its replay ask and replay answer, the steps that call hooks,
      run through a `contract::StepGate`, and its `stop()` comes after the keeper's. Its other posts (deliveries to a
      subscriber's executor, a push's or a bulk publish's done) and its TimeWait reach no hook. A stop from inside one of
      its steps returns `inside` and does not wait (StepGate's contract, kept by the coordinating session's ruling of

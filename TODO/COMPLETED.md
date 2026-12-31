@@ -4,6 +4,16 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Stop order row 6b: an act's destructor closes its gate (2026-12-31, 6276c3ad)
+
+FoundAct and JoinAct each stop their shared step gate in their destructor, so an act destroyed without stop() lets no
+queued step reach a port; copies are deleted, since a copy would share and close the gate. The shared_ptr variance is
+written beside `_steps` in both headers (DECISIONS.md, row 6). Red 2a818b88: the two new cases
+(`ClusterFoundAct`/`ClusterJoin.AStepQueuedReachesNoPortOnceItsOwnerDestroysItUnstopped`) failed (found_act_test
+393-396, join_test 987-989), 18 others passing. Green 773dec29, 20 of 20. Breaks (each destructor emptied) failed only
+their own case, 19 passing. Whole release suite at 773dec29 on jupiter: 3950 of 3950, build 0, docs 0. clang with the
+warning gate: 0 warnings, 0 errors.
+
 ## 2026-12-31: stop order row 6, the found and join acts (98dbe766)
 
 FoundAct and JoinAct each hold a `std::shared_ptr<contract::StepGate>` shared with their Runs (a Run outlives the
