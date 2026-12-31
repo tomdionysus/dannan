@@ -167,7 +167,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
     at c2c20a3e, red 3 once at 5758dfce, the whole suite at 2dc36d68, clang. Then both land in one push (the coordinating session): the tidy squash, then row 9's, with the final develop tree
     equal to 2dc36d68 outside TODO/; the hosted run on it closes rows 8 and 9 together.
 - **Row 9b, the advert cap** (after row 9, ahead of row 10; found by Dagda on 0.16.0; `feature/advert-cap`,
-  `build/wt-advert`; the four reds at 2e849753, local, not yet run). A node whose record is at `max_adverts` (default 64, node_record.h:49; Dagda
+  `build/wt-advert`; the four reds at d8665a5b and the mend, local, not yet run). A slot advert refused at the cap (only a space's first can be: a held key is replaced) is placed at the next change to any of the space's slots, the bitmap keeping what is served; nothing else retries it, a hosted advert withdrawn included, and its warn line says so (the coordinating session's question, 2026-12-31). A node whose record is at `max_adverts` (default 64, node_record.h:49; Dagda
   saw 24, its own test limit at dagda sim_store_test.cpp:2178) throws `std::invalid_argument` from Membership::set_advert
   (membership.cpp:211) when Dannan adds one of its own keys late. Faults: say_leaving node.cpp:1726 -> push_advert 2132
   (out of stop() and ~Node: the process dies); health_step 2701 (dannan.leaving on a drain) and 2758 (dannan.health),
