@@ -100,7 +100,9 @@ inline constexpr Row rows[] = {
     {"_paths", 7, "", "stop(): its workers joined"},
     {"_fanout", 3, "", "stop(), after the roster keeper: its replay steps closed, one in flight waited for; from inside its step, said as a fault"},
     {"_agreement", 4, "", "stop(): closed, a port call under way waited for, no network call"},
-    {"_founding", 3, "row 8", "stop(); its timers"},
+    {"_founding", 3, "",
+     "stop(): its steps (the act's, a fetch's, a retry's, a timer's) closed, one in flight waited for, the act cut short answered; serve() is bounded "
+     "by the transport's stop"},
     {"_chain_log", none, "", "called only by the keep-list drivers, stopped at step 3"},
     {"_chain_member", none, "", "called only by the keep-list drivers, stopped at step 3"},
     {"_chain_driver", 3, "the in-step rule", "stop()"},

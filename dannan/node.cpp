@@ -1638,8 +1638,13 @@ void Node::stop() {
   }
   if (_operator_server) _operator_server->stop();
   if (_operator_listener) _operator_listener->stop();
-  // A founding act in flight ends, unfounded; nothing more is answered.
-  _founding->stop();
+  // A founding act in flight ends, unfounded; nothing more is answered, and no step of the founding reaches this node
+  // after here (the stop order's row 8).
+  {
+    status::ScopedLogger log(_log, "node");
+    if (_founding->stop([&] { log.info("founding: stopping, waiting for the step under way"); }) == contract::StepGate::Stopped::inside)
+      log.error("founding: stopped from inside its own step, which goes on after the stop");
+  }
   if (_config.keep_list) {
     _declaring->stop();
     _leaving->stop();

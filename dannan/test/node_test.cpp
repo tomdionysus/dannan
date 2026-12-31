@@ -4761,6 +4761,25 @@ TEST(Node, ADestroyedNodeWaitsForItsServedGatesStepUnderWay) {
   destroy_while_held(std::move(again), seen, *sink, release, "served-spaces gate");
 }
 
+// The same for the founding (node-stop-order.md, row 8): a node with no genesis set founds alone, and the sink holds the
+// io thread inside the founding's step that adopts the record, on its "this node holds" line, after which the step goes
+// on to answer the act. The node is destroyed on another thread meanwhile. Break: the founding's stop does not wait for
+// its step.
+TEST(Node, ADestroyedNodeWaitsForItsFoundingsStepUnderWay) {
+  // The sink outlives the io threads, as above.
+  StopSeen seen;
+  auto sink = std::make_shared<HoldingSink>(seen, "this node holds ", "founding: stopping, waiting for the step under way");
+  std::promise<void> release;
+  sink->released = release.get_future().share();
+  Io io;
+  test::TempDir dir;
+  auto node = std::make_unique<Node>(io.context, io.root.ports({.log = sink.get()}), config(dir.path() / "n", cluster_key(dir.path())));
+  node->start();
+  node->context().founding().found({}, 10s, io.context.get_executor(), [](agree::Founded) {});
+  ASSERT_EQ(sink->entered.get_future().wait_for(30s), std::future_status::ready) << "the founding adopted no record";
+  destroy_while_held(std::move(node), seen, *sink, release, "founding");
+}
+
 // Node's stop order, row 1 (TODO/node-stop-order.md, step 4): when stop() returns, nothing of the node's agreement
 // reaches the node again. A read of the slot adverts goes through the node's advert port, so before the stop it names
 // the node and after it names nobody. Synchronous, on no clock. Break: the agreement not stopped in Node::stop().

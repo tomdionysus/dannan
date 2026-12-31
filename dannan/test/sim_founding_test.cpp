@@ -572,5 +572,93 @@ TEST(SimFounding, AnUnansweringNodeBlocksTheActWhichNamesItUntilTheRosterDropsIt
   ASSERT_TRUE(world.run_until([&] { return hold(nodes, all(nodes), record); }, steps));
 }
 
+// A store that counts what it is asked to keep.
+struct CountingStore final : agree::FoundingStore {
+  agree::MemoryFoundingStore kept;
+  size_t keeps = 0;
+  agree::FoundingState load() override { return kept.load(); }
+  void keep(const agree::FoundingState& state) override {
+    ++keeps;
+    kept.keep(state);
+  }
+};
+
+// A call the test answers when it chooses.
+struct HeldCall {
+  identity::NodeId to;
+  net::MessageType type{};
+  net::Bytes payload;
+  std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done;
+};
+
+agree::Founding::Ports holding_calls(agree::Founding::Ports ports, std::vector<HeldCall>& held) {
+  ports.call = [&held](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds, std::chrono::milliseconds,
+                       net::Progress, sched::WorkClass, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
+    held.push_back({to, type, std::move(payload), std::move(done)});
+    return contract::Cancel([] {});
+  };
+  return ports;
+}
+
+// Node's stop order, row 8: once stop() has returned, a founding step queued before it reaches none of the node's ports.
+// The peer's promise is queued on the founding's strand, then the founding is stopped: the step that would have gone on
+// to keep the accept and send it must not run, and the act is answered, unfounded. Break: a step run past the gate.
+TEST(Founding, AStepQueuedBeforeTheStopReachesNoPortAfterIt) {
+  World world(1611);
+  Holders holders(world);
+  const auto self = node_id(1);
+  const auto peer = node_id(2);
+  std::vector<HeldCall> held;
+  auto ports = holding_calls(holders.ports(self, {self, peer}), held);
+  const auto store = std::make_shared<CountingStore>();
+  ports.store = store;
+  agree::Founding founding(std::move(ports));
+  agree::Founding other(holders.ports(peer, {self, peer}));
+  founding.start();
+  std::optional<Founded> told;
+  founding.found({}, 10s, world.io.get_executor(), [&](Founded out) { told = std::move(out); });
+  ASSERT_TRUE(world.run_until([&] { return held.size() == 1; }, steps));
+  ASSERT_EQ(held[0].type, net::message::found_prepare);
+  std::optional<net::Bytes> promise;
+  other.serve(self, net::Message{held[0].type, held[0].payload, {}}, [&](net::Message reply) { promise = std::move(reply.payload); });
+  ASSERT_TRUE(promise.has_value());
+  held[0].done(*promise, {});
+  const auto keeps = store->keeps;
+  founding.stop();
+  ASSERT_TRUE(world.run_until([&] { return told.has_value(); }, steps));
+  world.run_until([] { return false; }, steps);
+  EXPECT_EQ(held.size(), 1u) << "a step queued before the stop sent " << (held.size() > 1 ? "an accept" : "nothing") << " after it";
+  EXPECT_EQ(store->keeps, keeps) << "a step queued before the stop kept the founding register after it";
+  EXPECT_FALSE(told->founded);
+  EXPECT_EQ(told->why, "the node is stopping");
+  EXPECT_FALSE(founding.record().has_value());
+}
+
+// The same for a fetch asked for a request naming a table the node lacks: its answer, queued after the stop, adopts
+// nothing, and `then` is still told, once. Break: a refused step that does not tell `then`.
+TEST(Founding, AFetchAnsweredAfterTheStopAdoptsNothingAndIsTold) {
+  World world(1612);
+  Holders holders(world);
+  const auto self = node_id(1);
+  const auto holder = node_id(2);
+  Genesis record;
+  record.slots = slots;
+  record.set = {self, holder};
+  record.founder = holder;
+  record.id.bytes.fill(9);
+  holders.adverts = {{holder, agree::encode_advert(agree::advert_of(record))}};
+  std::vector<HeldCall> held;
+  agree::Founding founding(holding_calls(holders.ports(self, {self, holder}), held));
+  int then = 0;
+  founding.fetch_from(holder, [&] { ++then; });
+  ASSERT_TRUE(world.run_until([&] { return held.size() == 1; }, steps));
+  held[0].done(agree::encode_genesis(record), {});
+  founding.stop();
+  world.run_until([] { return false; }, steps);
+  EXPECT_EQ(then, 1) << "the fetch's `then` is told once";
+  EXPECT_TRUE(holders.adopted.empty()) << "a fetch answered after the stop adopted its record";
+  EXPECT_FALSE(founding.record().has_value());
+}
+
 }  // namespace
 }  // namespace dannan::test::sim

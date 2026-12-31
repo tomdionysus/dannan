@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "dannan/agree/agreement.h"
+#include "dannan/contract/step_gate.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/export.h"
@@ -237,8 +238,11 @@ class DANNAN_API Founding {
 
   /// Publishes the advert of a record kept; else adopts from any holder already advertising one.
   void start();
-  /// Ends the act in flight and every fetch, and answers nothing more.
-  void stop();
+  /// Ends the act in flight, answered unfounded, and every fetch, its `then` told; answers nothing more. No step of
+  /// this Founding (the act's, a fetch's, a retry's or a timer's) reaches a port after it returns (Node's stop order,
+  /// row 8), except one it is called from inside, which goes on after: said as `inside`. serve() runs on its caller's
+  /// thread, bounded by the caller's own stop. Waits: for a step under way, calling `waiting` first if there is one.
+  contract::StepGate::Stopped stop(const std::function<void()>& waiting = {});
 
   /// Founds the cluster: chooses a record whose set is `set`, or this node's active roster when
   /// `set` is empty, unless a record is chosen already, which this node then adopts. Founded when

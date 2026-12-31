@@ -16,6 +16,7 @@
 #include <string_view>
 
 #include "dannan/agree/wire.h"
+#include "dannan/contract/step_gate.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/durable_file.h"
 #include "dannan/net/message.h"
@@ -333,6 +334,9 @@ struct Founding::Core : std::enable_shared_from_this<Core> {
   uint64_t empty_table = 0;
   // The act's steps and adoption run here, one at a time.
   asio::strand<asio::any_io_executor> strand;
+  // Every step posted to the strand runs through it, so stop() can close them and wait for one under way (the stop
+  // order's row 8): its steps reach the node's ports.
+  contract::StepGate steps;
   mutable contract::Mutex mutex;
   FoundingState state DANNAN_GUARDED_BY(mutex);
   bool started DANNAN_GUARDED_BY(mutex) = false;
@@ -385,6 +389,19 @@ struct Founding::Core : std::enable_shared_from_this<Core> {
   }
   void debug(const std::string& text) const {
     if (ports.log) ports.log->debug(text);
+  }
+
+  // Posts `body` to the strand, run through the steps' gate; once the gate is closed, `refused` runs instead, so a caller
+  // waiting on the step is still told.
+  void step(std::function<void()> body, std::function<void()> refused = {}) {
+    asio::post(strand, [self = shared_from_this(), body = std::move(body), refused = std::move(refused)] {
+      bool ran = false;
+      self->steps.run([&] {
+        ran = true;
+        body();
+      });
+      if (!ran && refused) refused();
+    });
   }
 
   void after(std::chrono::milliseconds wait, std::function<void()> task) {
@@ -510,12 +527,12 @@ struct Founding::Core : std::enable_shared_from_this<Core> {
     if (next == holders.size()) {
       // Every holder failed: looked at again after a round, while this node holds nothing.
       fetching = false;
-      return after(ports.round, [self = shared_from_this()] { asio::post(self->strand, [self] { self->look(); }); });
+      return after(ports.round, [self = shared_from_this()] { self->step([self] { self->look(); }); });
     }
     const auto from = holders[next];
     ports.call(from, net::message::found_fetch, {}, ports.round * 4, ports.round, {}, sched::WorkClass::control,
                [self = shared_from_this(), holders = std::move(holders), next, advert, from](std::optional<net::Bytes> bytes, Unanswered why) {
-                 asio::post(self->strand, [self, holders, next, advert, from, bytes = std::move(bytes), why = std::move(why)]() mutable {
+                 self->step([self, holders, next, advert, from, bytes = std::move(bytes), why = std::move(why)]() mutable {
                    if (const auto record = self->fetched(from, bytes, why, &advert)) {
                      self->fetching = false;
                      self->adopt(*record);
@@ -609,14 +626,14 @@ struct Founding::Core::Act : std::enable_shared_from_this<Act> {
         } catch (const std::exception& error) {
           why = std::string("this node cannot keep its founding register: ") + error.what();
         }
-        asio::post(core->strand, [self = shared_from_this(), phase, node, reply = std::move(reply), why = std::move(why)]() mutable {
+        core->step([self = shared_from_this(), phase, node, reply = std::move(reply), why = std::move(why)]() mutable {
           self->heard_from(phase, node, std::move(reply), std::move(why));
         });
         continue;
       }
       core->ports.call(node, type, payload, wait, round(), {}, sched::WorkClass::control,
                        [self = shared_from_this(), phase, node, prepare](std::optional<net::Bytes> bytes, Unanswered why) {
-                         asio::post(self->core->strand, [self, phase, node, prepare, bytes = std::move(bytes), why = std::move(why)]() mutable {
+                         self->core->step([self, phase, node, prepare, bytes = std::move(bytes), why = std::move(why)]() mutable {
                            std::optional<Reply> reply;
                            std::string reason = std::move(why.why);
                            if (bytes) {
@@ -695,7 +712,7 @@ struct Founding::Core::Act : std::enable_shared_from_this<Act> {
   void retry(std::chrono::milliseconds pause) {
     const auto phase = generation;
     auto again = [self = shared_from_this(), phase] {
-      asio::post(self->core->strand, [self, phase] {
+      self->core->step([self, phase] {
         if (phase == self->generation) self->attempt();
       });
     };
@@ -779,17 +796,20 @@ void Founding::start() {
     held = _core->state.adopted;
   }
   if (held && _core->ports.publish) return _core->ports.publish(genesis_advert_key, encode_advert(advert_of(*held)));
-  asio::post(_core->strand, [core = _core] { core->look(); });
+  _core->step([core = _core] { core->look(); });
 }
 
-void Founding::stop() {
+contract::StepGate::Stopped Founding::stop(const std::function<void()>& waiting) {
   std::shared_ptr<Core::Act> act;
   {
     contract::Lock lock(_core->mutex);
     _core->stopped = true;
     act = std::move(_core->act);
   }
-  if (act) asio::post(_core->strand, [act] { act->fail("the node is stopping"); });
+  const auto how = _core->steps.stop(waiting);
+  // No step of the act runs from here (or, stopped from inside one, this is its thread): it is answered here.
+  if (act) act->fail("the node is stopping");
+  return how;
 }
 
 void Founding::found(std::vector<identity::NodeId> set, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Founded)> done) {
@@ -819,22 +839,23 @@ void Founding::found(std::vector<identity::NodeId> set, std::chrono::millisecond
       uint64_t counter = core.state.promised ? core.state.promised->counter : 0;
       if (core.state.accepted) counter = std::max(counter, core.state.accepted->first.counter);
       act->ballot = {counter + 1, core.ports.fresh ? core.ports.fresh() : FoundingId{}};
+      // Whole before it is published: a stop that takes it at once answers it.
+      act->core = _core;
+      act->executor = std::move(executor);
+      act->done = std::move(done);
+      act->set = std::move(set);
+      act->deadline = core.ports.time->now() + deadline;
       core.act = act;
       core.waiting.clear();
     }
   }
   if (!act) return asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
-  act->core = _core;
-  act->executor = std::move(executor);
-  act->done = std::move(done);
-  act->set = std::move(set);
-  act->deadline = core.ports.time->now() + deadline;
   core.after(deadline, [act] {
-    asio::post(act->core->strand, [act] {
+    act->core->step([act] {
       if (!act->finished) act->fail_deadline();
     });
   });
-  asio::post(core.strand, [act] { act->attempt(); });
+  core.step([act] { act->attempt(); });
 }
 
 std::optional<Genesis> Founding::record() const { return _core->held(); }
@@ -881,24 +902,30 @@ void Founding::serve(const identity::NodeId&, const net::Message& request, std::
 }
 
 void Founding::heard() {
-  asio::post(_core->strand, [core = _core] { core->look(); });
+  _core->step([core = _core] { core->look(); });
 }
 
 void Founding::fetch_from(const identity::NodeId& from, std::function<void()> then) {
-  asio::post(_core->strand, [core = _core, from, then = std::move(then)]() mutable {
-    if (core->held() || !core->ports.configured.empty() || core->ended()) return asio::post(core->ports.executor, std::move(then));
-    std::optional<GenesisAdvert> advert;
-    if (core->ports.adverts)
-      for (const auto& [node, value] : core->ports.adverts(genesis_advert_key))
-        if (node == from) advert = decode_advert(value);
-    core->ports.call(from, net::message::found_fetch, {}, core->ports.round * 4, core->ports.round, {}, sched::WorkClass::control,
-                     [core, from, advert, then = std::move(then)](std::optional<net::Bytes> bytes, Unanswered why) {
-                       asio::post(core->strand, [core, from, advert, then, bytes = std::move(bytes), why = std::move(why)]() mutable {
-                         if (const auto record = core->fetched(from, bytes, why, advert ? &*advert : nullptr)) core->adopt(*record);
-                         asio::post(core->ports.executor, std::move(then));
-                       });
-                     });
-  });
+  // `then` is told once, whether the step runs or the stop refuses it.
+  auto refused = [core = _core, then] { asio::post(core->ports.executor, then); };
+  _core->step(
+      [core = _core, from, then = std::move(then)]() mutable {
+        if (core->held() || !core->ports.configured.empty() || core->ended()) return asio::post(core->ports.executor, std::move(then));
+        std::optional<GenesisAdvert> advert;
+        if (core->ports.adverts)
+          for (const auto& [node, value] : core->ports.adverts(genesis_advert_key))
+            if (node == from) advert = decode_advert(value);
+        core->ports.call(from, net::message::found_fetch, {}, core->ports.round * 4, core->ports.round, {}, sched::WorkClass::control,
+                         [core, from, advert, then = std::move(then)](std::optional<net::Bytes> bytes, Unanswered why) {
+                           core->step(
+                               [core, from, advert, then, bytes = std::move(bytes), why = std::move(why)]() mutable {
+                                 if (const auto record = core->fetched(from, bytes, why, advert ? &*advert : nullptr)) core->adopt(*record);
+                                 asio::post(core->ports.executor, std::move(then));
+                               },
+                               [core, then] { asio::post(core->ports.executor, then); });
+                         });
+      },
+      std::move(refused));
 }
 
 uint64_t Founding::table() const {
