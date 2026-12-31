@@ -115,11 +115,12 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 **In progress now (state at 2026-12-31 01:20Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
-- **Running:** the pair under ASan on row 1's base d311af5e (`build/wt-row1`, detached, recreated for it), on mars, claim
-  "asan" to 03:16Z, `build/base-asan.log`, raw `build/raw/base-asan-d311af5e-*`: filters the pair in order, `Node.*`,
-  `RosterDriver*:RosterKeeper*`. It answers the owed sanitizer-gate finding, and comes before row 2's gate (the
-  coordinating session, 2026-12-31). One reading to check against it: since the asan split (9e2e1d6d) the shards are
-  round-robin, so the pair, consecutive in order, runs in two processes on hosted ASan; before the split it ran in one.
+- **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
+  with ASan+UBSan and detect_stack_use_after_return, the pair in order in one process 2 of 2, `Node.*` 130 of 130,
+  `RosterDriver*:RosterKeeper*` 20 of 20, no sanitizer line. So the shard split is not why hosted ASan missed it: the
+  fault is a race, and ASan reports only an access that happens; an unforced run does not hit the window. The
+  deterministic red (the held sink) is what shows it. Not yet shown: whether ASan names the freed access when the red's
+  interleaving is forced on the base (row 1's red applied to d311af5e), offered to the coordinating session.
 - **Row 2 (ServedGate)** started: `feature/served-gate-stop`, `build/wt-row2`, from develop 6511ae2b. The reading:
   `ServedGate::Shared::later()` (served_gate.cpp 89-93) and `retry()` (95-99) post with a weak self, and a step in hand
   keeps the Shared alive and calls its ports (`acknowledged`/`acknowledge` reach `_roster_keeper`, `recover` the
@@ -136,8 +137,6 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   with a byte-for-byte replay check; the three Node cases' 11 s is `recovery_wait` on the clock the test handed in, a
   test fault (item 1c).
 - Ilmarinen's TSan 64-lock finding is in the pool, for the review, behind the stop order.
-- Owed (a sanitizer-gate finding): why hosted ASan missed row 1's heap fault. Run the pair under ASan on the base
-  d311af5e, to see whether ASan reports it there.
 - Before the review: read which lines of net_client_test.cpp 761c66b4 (2026-12-29 05:09Z, inside the Opus 5.6 window)
   changed.
 - A Pi can go down in a job (saturn at 20:08Z): the claim clears, a wait is queued for any machine, nothing lands

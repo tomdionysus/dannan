@@ -35,9 +35,10 @@ with them: the hosted path of `Node::after()` ran its task bare, not through the
   (2026-11-23). The tests: AStall... from f78c7206 (2026-11-05), net_client_test.cpp last touched 761c66b4 (2026-12-29
   05:09Z, inside the window; its lines to be read before the review); ServesTheRosterSpace... c5c479ee, AStoreCompletion...
   668627e2 (2026-11-20).
-- Why hosted ASan missed (1) is not yet shown (the coordinating session asked for it as a sanitizer-gate finding): the
-  local ASan pair passed with the mend in, so it says nothing of the old code. Owed: the pair under ASan on the base
-  d311af5e, to see whether ASan reports it there.
+- Why hosted ASan missed (1): the base d311af5e under ASan+UBSan (detect_stack_use_after_return), mars 2026-12-31,
+  passed the pair in order in one process 2 of 2, `Node.*` 130 of 130 and `RosterDriver*:RosterKeeper*` 20 of 20 with no
+  sanitizer line (raw `build/raw/base-asan-d311af5e-011649Z-*`). The shard split is not the cause: the fault is a race
+  that an unforced run does not hit, and ASan sees only accesses that happen.
 
 ## SimStreams' teardown: the listeners stopped where their closes can run (2026-12-30)
 
