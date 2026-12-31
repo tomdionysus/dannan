@@ -75,7 +75,7 @@ class DANNAN_API ServedGate {
   /// Reads the record (ServedGatePorts::load).
   /// @throws std::invalid_argument when a port is empty or the deadline or retry is not positive.
   explicit ServedGate(ServedGatePorts ports);
-  /// Steps under way end at their next turn; a wrapped store outliving the gate votes no more.
+  /// Stops the gate (stop()); a wrapped store outliving the gate votes no more.
   ~ServedGate();
   ServedGate(const ServedGate&) = delete;
   ServedGate& operator=(const ServedGate&) = delete;
@@ -86,6 +86,10 @@ class DANNAN_API ServedGate {
   std::shared_ptr<agree::AcceptorStore> wrap(const std::string& space, std::shared_ptr<agree::AcceptorStore> store);
   /// Reads the agreed sequence and lets the spaces through, or finds a restore and recovers every space first.
   void start();
+  /// Ends the gate's steps: none starts after it, and it returns once the one under way, if any, has ended, so its
+  /// owner may then free what the ports reach (0.16.0, Node's stop order, row 2). Called from inside one of the gate's
+  /// own steps it does not wait, and says so at error level. A second stop is harmless. Waits: for the step under way.
+  void stop();
   /// Whether a store for `space` may vote while empty (FileStoreOptions::ready_if_empty): the record exists and does
   /// not name it, nor was ever restored. A restore found later still holds the store back until it has recovered.
   bool fresh(const std::string& space) const;

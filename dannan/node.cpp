@@ -1641,9 +1641,10 @@ void Node::stop() {
     _joiner->stop();
     _chain_driver->stop();
   }
-  // The roster driver this node built ends, a step under way waited for, then the keeper it calls: neither runs on what
-  // the node frees after (hosted CI on 106bacc7 freed both under a step).
+  // The roster driver this node built ends, a step under way waited for, then the served-spaces gate, then the keeper
+  // both call: none runs on what the node frees after (hosted CI on 106bacc7 freed the first and last under a step).
   if (_roster_driver) _roster_driver->stop();
+  if (_gate) _gate->stop();
   if (_roster_keeper) _roster_keeper->stop();
   // The agreement next, its callers stopped (the stop order's step 4): from here it reaches the node through no port,
   // a port call under way waited for. It waits for no call on the network: those end at the transport's cancel below.

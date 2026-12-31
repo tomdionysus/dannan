@@ -62,6 +62,7 @@ set(DANNAN_DOC_HEADERS
   contract/completion.h
   contract/hlc.h
   contract/names.h
+  contract/step_gate.h
   contract/time_source.h
   contract/time_wait.h
   identity/clock_ceiling.h

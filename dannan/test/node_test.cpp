@@ -4646,6 +4646,62 @@ TEST(Node, AStopWaitsForATaskOnTheNodesOwnTimeAlreadyRunning) {
   EXPECT_TRUE(ended.load()) << "stop returned before the task it waited for had ended";
 }
 
+// What a destroy-race test waits for, whichever comes first: the component's stop saying it waits, or the node gone.
+struct StopSeen {
+  std::mutex mutex;
+  std::condition_variable changed;
+  bool waits = false;
+  bool gone = false;
+  void tell(bool StopSeen::* what) {
+    {
+      std::lock_guard lock(mutex);
+      this->*what = true;
+    }
+    changed.notify_all();
+  }
+};
+
+// Holds the io thread that writes the first line containing `hold`, until released; tells `seen` when a line
+// containing `waits` is written.
+struct HoldingSink final : status::LogSink {
+  StopSeen& seen;
+  const std::string hold;
+  const std::string waits;
+  std::promise<void> entered;
+  std::shared_future<void> released;
+  std::atomic<bool> held{false};
+  HoldingSink(StopSeen& told, std::string holding, std::string waiting) : seen(told), hold(std::move(holding)), waits(std::move(waiting)) {}
+  bool enabled(status::LogLevel) const noexcept override { return true; }
+  void write(status::LogLevel, std::string_view, std::string_view message) override {
+    if (message.find(waits) != std::string_view::npos) seen.tell(&StopSeen::waits);
+    if (message.find(hold) == std::string_view::npos || held.exchange(true)) return;
+    entered.set_value();
+    // Bounded, so a fault that never lets go cannot hang the suite.
+    (void)released.wait_for(30s);
+  }
+};
+
+// Destroys `node` on another thread while `sink` holds an io thread inside a step, and says which came first: the stop
+// saying it waits (the mend) or the node gone (the fault). Both are events, so neither outcome waits out a bound.
+void destroy_while_held(std::unique_ptr<Node> node, StopSeen& seen, HoldingSink& sink, std::promise<void>& release, const std::string& what) {
+  std::thread destroyer([&seen, held = node.release()] {
+    delete held;
+    seen.tell(&StopSeen::gone);
+  });
+  bool waits = false, gone = false;
+  {
+    std::unique_lock lock(seen.mutex);
+    seen.changed.wait_for(lock, 30s, [&] { return seen.waits || seen.gone; });
+    waits = seen.waits;
+    gone = seen.gone;
+  }
+  EXPECT_FALSE(gone) << "the node was destroyed while its " << what << "'s step was still running";
+  EXPECT_TRUE(waits) << "the node's stop did not wait for its " << what << "'s step";
+  (void)sink;
+  release.set_value();
+  destroyer.join();
+}
+
 // A node's stop ends the roster driver it built, waiting for a step under way, before anything the step uses is freed
 // (the IoC lifecycle rule; hosted CI on 106bacc7 aborted on a freed heap after "the roster keeper ended before the call
 // did"). The sink holds an io thread inside the driver's first "not done" line, where the step goes on to book its retry
@@ -4653,41 +4709,14 @@ TEST(Node, AStopWaitsForATaskOnTheNodesOwnTimeAlreadyRunning) {
 // step is held is the fault, at once; the driver's stop saying it waits for the step is the mend. Break: Node::stop()
 // leaves the driver running.
 TEST(Node, ADestroyedNodeWaitsForItsRosterDriversStepUnderWay) {
-  // What the test waits for, whichever comes first: the stop saying it waits, or the node gone.
-  struct Seen {
-    std::mutex mutex;
-    std::condition_variable changed;
-    bool waits = false;
-    bool gone = false;
-    void tell(bool Seen::* what) {
-      {
-        std::lock_guard lock(mutex);
-        this->*what = true;
-      }
-      changed.notify_all();
-    }
-  };
-  struct HoldingSink final : status::LogSink {
-    Seen& seen;
-    std::promise<void> entered;
-    std::shared_future<void> released;
-    std::atomic<bool> held{false};
-    explicit HoldingSink(Seen& told) : seen(told) {}
-    bool enabled(status::LogLevel) const noexcept override { return true; }
-    void write(status::LogLevel, std::string_view, std::string_view message) override {
-      if (message.find("roster: stopping, waiting for the step under way") != std::string_view::npos) seen.tell(&Seen::waits);
-      if (message.find(" not done, tried again") == std::string_view::npos || held.exchange(true)) return;
-      entered.set_value();
-      // Bounded, so a fault that never lets go cannot hang the suite.
-      (void)released.wait_for(30s);
-    }
-  };
-  Io io;
-  test::TempDir dir;
-  Seen seen;
-  auto sink = std::make_shared<HoldingSink>(seen);
+  // The sink outlives the io threads, so a step it holds is out of it before it is freed: declared after Io, a red run
+  // frees it under a held thread, and ASan stops at the test rather than the fault.
+  StopSeen seen;
+  auto sink = std::make_shared<HoldingSink>(seen, " not done, tried again", "roster: stopping, waiting for the step under way");
   std::promise<void> release;
   sink->released = release.get_future().share();
+  Io io;
+  test::TempDir dir;
   auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
   cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
   {
@@ -4701,21 +4730,35 @@ TEST(Node, ADestroyedNodeWaitsForItsRosterDriversStepUnderWay) {
   auto again = std::make_unique<Node>(io.context, io.root.ports({.log = sink.get()}), cfg);
   again->start();
   ASSERT_EQ(sink->entered.get_future().wait_for(30s), std::future_status::ready) << "the driver said no step not done";
-  std::thread destroyer([&seen, node = again.release()] {
-    delete node;
-    seen.tell(&Seen::gone);
-  });
-  bool waits = false, gone = false;
+  destroy_while_held(std::move(again), seen, *sink, release, "roster driver");
+}
+
+// The same for the served-spaces gate it built (node-stop-order.md, row 2): a gate step that could not read the sequence
+// agreed for the node goes on to book its retry on the node. The sink holds the io thread inside that step's line; the
+// node is destroyed on another thread meanwhile. Break: Node::stop() leaves the gate running.
+TEST(Node, ADestroyedNodeWaitsForItsServedGatesStepUnderWay) {
+  // The sink outlives the io threads, so a step it holds is out of it before it is freed: declared after Io, a red run
+  // frees it under a held thread, and ASan stops at the test rather than the fault.
+  StopSeen seen;
+  auto sink = std::make_shared<HoldingSink>(seen, "the sequence agreed for this node could not be read", "served: stopping, waiting for the step under way");
+  std::promise<void> release;
+  sink->released = release.get_future().share();
+  Io io;
+  test::TempDir dir;
+  auto cfg = config(dir.path() / "n", cluster_key(dir.path()));
+  cfg.agreement_genesis = {Node(io.context, io.root.ports(), cfg).context().identity().id()};
   {
-    std::unique_lock lock(seen.mutex);
-    seen.changed.wait_for(lock, 30s, [&] { return seen.waits || seen.gone; });
-    waits = seen.waits;
-    gone = seen.gone;
+    Node node(io.context, io.root.ports(), cfg);
+    node.start();
+    ASSERT_TRUE(eventually([&] { return node.context().diagnostics().roster_step == "done"; }, 30s)) << node.context().diagnostics().roster_why;
+    node.stop();
   }
-  EXPECT_FALSE(gone) << "the node was destroyed while its roster driver's step was still running";
-  EXPECT_TRUE(waits) << "the node's stop did not wait for its roster driver's step";
-  release.set_value();
-  destroyer.join();
+  // With its roster store lost, the node's gate cannot read the sequence agreed for it at its first try.
+  std::filesystem::remove_all(dir.path() / "n" / "agreement" / "roster");
+  auto again = std::make_unique<Node>(io.context, io.root.ports({.log = sink.get()}), cfg);
+  again->start();
+  ASSERT_EQ(sink->entered.get_future().wait_for(30s), std::future_status::ready) << "the gate said no read failed";
+  destroy_while_held(std::move(again), seen, *sink, release, "served-spaces gate");
 }
 
 // Node's stop order, row 1 (TODO/node-stop-order.md, step 4): when stop() returns, nothing of the node's agreement

@@ -8,16 +8,15 @@
 #include "dannan/placement/roster_driver.h"
 
 #include <array>
-#include <atomic>
 #include <boost/asio/post.hpp>
 #include <exception>
 #include <mutex>
 #include <optional>
-#include <shared_mutex>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "dannan/contract/step_gate.h"
 #include "dannan/contract/thread_safety.h"
 
 namespace dannan::placement {
@@ -40,41 +39,21 @@ struct RosterDriver::Shared : std::enable_shared_from_this<Shared> {
   // not at every try.
   std::optional<std::string> _said DANNAN_GUARDED_BY(_mutex);
 
-  // Every posted step, completion and retry runs under `_running`, shared, while `_open` holds: stop() closes it and
-  // takes `_running` whole, so it returns once none is under way. One run from inside another, on the same thread, runs
-  // as part of it.
-  std::atomic<bool> _open{true};
-  std::shared_mutex _running;
-  static thread_local const Shared* current;
+  // Every posted step, completion and retry runs through the gate: stop() closes it and returns once none is under way.
+  contract::StepGate _steps;
 
   template <typename Step>
   void gated(Step&& step) {
-    if (current == this) {
-      if (_open.load()) step();
-      return;
-    }
-    std::shared_lock lock(_running);
-    if (!_open.load()) return;
-    const auto* outer = current;
-    current = this;
-    struct Restore {
-      const Shared* outer;
-      ~Restore() { current = outer; }
-    } restore{outer};
-    step();
+    _steps.run(step);
   }
 
   void stop() {
-    _open.store(false);
-    if (current == this) {
-      // The step under way is this caller's own, and goes on after the stop returns: a fault in the owner.
-      if (_ports.log) _ports.log->error("roster: stopped from inside its own step, which goes on after the stop: its owner must stop it from outside");
-      return;
-    }
-    std::unique_lock lock(_running, std::try_to_lock);
-    if (lock.owns_lock()) return;
-    if (_ports.log) _ports.log->info("roster: stopping, waiting for the step under way");
-    lock.lock();
+    const auto how = _steps.stop([this] {
+      if (_ports.log) _ports.log->info("roster: stopping, waiting for the step under way");
+    });
+    // The step under way is this caller's own, and goes on after the stop returns: a fault in the owner.
+    if (how == contract::StepGate::Stopped::inside && _ports.log)
+      _ports.log->error("roster: stopped from inside its own step, which goes on after the stop: its owner must stop it from outside");
   }
 
   const RosterDriverPorts::Call& call(int step) const { return step == 0 ? _ports.found : step == 1 ? _ports.join : _ports.place; }
@@ -135,8 +114,6 @@ struct RosterDriver::Shared : std::enable_shared_from_this<Shared> {
     });
   }
 };
-
-thread_local const RosterDriver::Shared* RosterDriver::Shared::current = nullptr;
 
 RosterDriver::RosterDriver(RosterDriverPorts ports) {
   if (!ports.executor || !ports.found || !ports.join || !ports.place || !ports.schedule)

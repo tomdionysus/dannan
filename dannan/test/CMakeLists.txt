@@ -180,6 +180,7 @@ add_executable(dannan_tests
   sched_class_waits_test.cpp
   status_readiness_test.cpp
   status_thread_cpu_test.cpp
+  contract_step_gate_test.cpp
   contract_time_source_test.cpp
   contract_time_wait_test.cpp
   examples_test.cpp

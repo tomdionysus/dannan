@@ -16,6 +16,7 @@
 #include <string>
 #include <utility>
 
+#include "dannan/contract/step_gate.h"
 #include "dannan/contract/thread_safety.h"
 
 namespace dannan::placement {
@@ -84,18 +85,26 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
   // Why the read last failed, as last said: a read that keeps failing says why once, and again when the reason
   // changes, not at every try.
   std::optional<std::string> _unread DANNAN_GUARDED_BY(_mutex);
+  // Every posted step, completion and retry runs through the gate: stop() closes it and returns once none is under way.
+  contract::StepGate _steps;
 
   // Runs `step` on the executor while the gate lives.
   void later(std::function<void(Shared&)> step) {
     boost::asio::post(_ports.executor, [weak = weak_from_this(), step = std::move(step)] {
-      if (const auto self = weak.lock()) step(*self);
+      if (const auto self = weak.lock()) self->_steps.run([&] { step(*self); });
     });
   }
   // The same, after the retry wait.
   void retry(std::function<void(Shared&)> step) {
     _ports.schedule(_ports.retry, [weak = weak_from_this(), step = std::move(step)] {
-      if (const auto self = weak.lock()) self->later(step);
+      if (const auto self = weak.lock()) self->_steps.run([&] { self->later(step); });
     });
+  }
+  void stop() {
+    const auto how = _steps.stop([this] { say("served: stopping, waiting for the step under way"); });
+    // The step under way is this caller's own, and goes on after the stop returns: a fault in the owner.
+    if (how == contract::StepGate::Stopped::inside && _ports.log)
+      _ports.log->error("served: stopped from inside its own step, which goes on after the stop: its owner must stop it from outside");
   }
   void say(const std::string& line) {
     if (_ports.log) _ports.log->info(line);
@@ -109,7 +118,7 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
     _ports.acknowledged(_ports.deadline, _ports.executor, [weak = weak_from_this()](RosterOutcome outcome) {
       const auto self = weak.lock();
       if (!self) return;
-      self->later([outcome = std::move(outcome)](Shared& gate) { gate.on_read(outcome); });
+      self->_steps.run([&] { self->later([outcome = std::move(outcome)](Shared& gate) { gate.on_read(outcome); }); });
     });
   }
 
@@ -153,7 +162,7 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
     _ports.recover(space, agree::recovery_deadline(_ports.deadline), _ports.executor, [weak = weak_from_this(), space](agree::Outcome outcome) {
       const auto self = weak.lock();
       if (!self) return;
-      self->later([space, outcome = std::move(outcome)](Shared& gate) { gate.on_recovered(space, outcome); });
+      self->_steps.run([&] { self->later([space, outcome = std::move(outcome)](Shared& gate) { gate.on_recovered(space, outcome); }); });
     });
   }
 
@@ -249,7 +258,7 @@ struct ServedGate::Shared : std::enable_shared_from_this<Shared> {
     _ports.acknowledge(sequence, _ports.deadline, _ports.executor, [weak = weak_from_this(), sequence](RosterOutcome outcome) {
       const auto self = weak.lock();
       if (!self) return;
-      self->later([sequence, outcome = std::move(outcome)](Shared& gate) { gate.on_acknowledged(sequence, outcome); });
+      self->_steps.run([&] { self->later([sequence, outcome = std::move(outcome)](Shared& gate) { gate.on_acknowledged(sequence, outcome); }); });
     });
   }
 
@@ -302,6 +311,7 @@ ServedGate::ServedGate(ServedGatePorts ports) {
 }
 
 ServedGate::~ServedGate() {
+  stop();
   contract::Lock lock(_shared->_mutex);
   for (auto& [space, entry] : _shared->_spaces) entry.flag->open.store(false);
 }
@@ -330,6 +340,8 @@ std::shared_ptr<agree::AcceptorStore> ServedGate::wrap(const std::string& space,
   if (recover) _shared->later([space](Shared& gate) { gate.recover_space(space); });
   return std::make_shared<Gated>(std::move(store), std::move(flag));
 }
+
+void ServedGate::stop() { _shared->stop(); }
 
 void ServedGate::start() {
   {

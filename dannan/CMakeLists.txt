@@ -20,6 +20,7 @@ add_library(dannan SHARED
   contract/exception.cpp
   contract/hlc.cpp
   contract/names.cpp
+  contract/step_gate.cpp
   contract/thread_safety.cpp
   contract/time_source.cpp
   contract/time_wait.cpp
