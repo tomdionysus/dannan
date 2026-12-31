@@ -12,6 +12,7 @@
 /// a cluster of one. It never runs by itself.
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,7 @@
 #include "dannan/cluster/cluster.h"
 #include "dannan/contract/completion.h"
 #include "dannan/contract/hlc.h"
+#include "dannan/contract/step_gate.h"
 #include "dannan/crypto/ports.h"
 #include "dannan/export.h"
 
@@ -58,10 +60,16 @@ class DANNAN_API FoundAct {
   /// `unavailable`, and this node is not founded by this act; or `timed_out` with `not_known`, and the
   /// node's own state says.
   void run(contract::Deadline deadline, contract::Executor executor, contract::Done<contract::Outcome<Found>> done) const;
+  /// Closes the act's steps, so no act begun reaches a port after it, and waits for a step under way, calling `waiting`
+  /// first if there is one; an act it cuts short is answered that this node is stopping. From inside one of the act's
+  /// steps it closes and does not wait, and says `inside`. Waits: for the step under way, if any.
+  contract::StepGate::Stopped stop(const std::function<void()>& waiting = {});
 
  private:
   struct Run;
   const Ports _ports;
+  // Shared with every act begun, which may outlive this object: closed, it runs none of their steps.
+  const std::shared_ptr<contract::StepGate> _steps = std::make_shared<contract::StepGate>();
 };
 
 }  // namespace dannan::cluster

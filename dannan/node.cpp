@@ -1641,6 +1641,17 @@ void Node::stop() {
     _joiner->stop();
     _chain_driver->stop();
   }
+  // The operator's found and join acts: none begun reaches this node's ports after here (the stop order's row 6).
+  {
+    status::ScopedLogger log(_log, "node");
+    const auto stop_act = [&log](const char* name, auto& act) {
+      if (!act) return;
+      if (act->stop([&] { log.info(std::string(name) + ": stopping, waiting for the step under way"); }) == contract::StepGate::Stopped::inside)
+        log.error(std::string(name) + ": stopped from inside its own step, which goes on after the stop");
+    };
+    stop_act("found act", _found_act);
+    stop_act("join act", _join_act);
+  }
   // The roster driver this node built ends, a step under way waited for, then the served-spaces gate, then the keeper
   // both call: none runs on what the node frees after (hosted CI on 106bacc7 freed the first and last under a step).
   if (_roster_driver) _roster_driver->stop();

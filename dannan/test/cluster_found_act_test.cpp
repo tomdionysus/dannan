@@ -100,11 +100,24 @@ class ClusterFoundAct : public testing::Test {
                                                    .entropy = &entropy,
                                                    .stamp = [] { return contract::HlcStamp{77}; },
                                                    .self = [] { return first_of(1); },
-                                                   .settings = [this] { return settings; },
-                                                   .joining = [this] { return joining; },
-                                                   .stores = [this] { return stores; },
+                                                   .settings =
+                                                       [this] {
+                                                         ++reached;
+                                                         return settings;
+                                                       },
+                                                   .joining =
+                                                       [this] {
+                                                         ++reached;
+                                                         return joining;
+                                                       },
+                                                   .stores =
+                                                       [this] {
+                                                         ++reached;
+                                                         return stores;
+                                                       },
                                                    .peers =
                                                        [this] {
+                                                         ++reached;
                                                          if (when_asked) when_asked();
                                                          return peers;
                                                        }});
@@ -161,6 +174,8 @@ class ClusterFoundAct : public testing::Test {
   std::vector<NodeId> asked;
   std::vector<std::function<void(std::optional<Bytes>, std::string)>> waiting;
   std::function<void()> when_asked;
+  // How often the act entered one of the owner's ports.
+  int reached = 0;
 };
 
 TEST_F(ClusterFoundAct, ANewNodeBecomesAClusterOfOne) {
@@ -355,6 +370,18 @@ TEST_F(ClusterFoundAct, AStoppedNodeFoundsNothing) {
   driver->stop();
   const Answer answer = run_whole();
   EXPECT_EQ(answer.fault, Fault::unavailable);
+  EXPECT_EQ(member->view()->version, 0u);
+}
+
+// Node's stop order, row 6: once its owner is done with it, an act begun before reaches none of the owner's ports.
+TEST_F(ClusterFoundAct, AStepQueuedReachesNoPortOnceItsOwnerIsDone) {
+  const auto came = run();
+  EXPECT_EQ(act->stop(), contract::StepGate::Stopped::idle);
+  act.reset();
+  settle();
+  EXPECT_EQ(reached, 0) << "a step queued before its owner was done reached the owner's ports after";
+  ASSERT_EQ(came->size(), 1u) << "the caller is answered";
+  EXPECT_EQ(came->front().fault, Fault::unavailable);
   EXPECT_EQ(member->view()->version, 0u);
 }
 

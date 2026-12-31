@@ -28,8 +28,21 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
   // Which of the two came first: the record handed over to be kept, or the caller answered without it.
   enum class Stage : uint8_t { asking, founding, given_up };
 
-  Run(Ports given, std::shared_ptr<std::atomic<Stage>> shared, std::shared_ptr<contract::Completion<Answer>> owed)
-      : ports(std::move(given)), stage(std::move(shared)), completion(std::move(owed)) {}
+  Run(Ports given, std::shared_ptr<contract::StepGate> gate, std::shared_ptr<std::atomic<Stage>> shared, std::shared_ptr<contract::Completion<Answer>> owed)
+      : ports(std::move(given)), steps(std::move(gate)), stage(std::move(shared)), completion(std::move(owed)) {}
+
+  // Each step runs through the act's gate; one the act's stop has closed reaches no port, and the caller is told.
+  void step(const std::function<void()>& body) {
+    bool ran = false;
+    steps->run([&] {
+      ran = true;
+      body();
+    });
+    if (ran) return;
+    if (stage->load() == Stage::founding)
+      return completion->finish(not_known_found("this node stopped while it was founding: its state says at the next start whether it is founded"));
+    completion->finish(Answer::failure(contract::Fault::unavailable, "this node is stopping: nothing was begun"));
+  }
 
   // The answer of a node that has a founding, or has asked for one; none where it has neither.
   std::optional<Answer> already() const {
@@ -55,7 +68,8 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
                                                   ", fence " + ms(settings.fence) + ", guard " + ms(settings.guard) + ", heartbeat " + ms(settings.heartbeat) +
                                                   "): the fence time must be shorter than dead_after and hold four heartbeats"));
     }
-    ports.driver->foundings(ports.peers(), ports.executor, [self = shared_from_this()](const std::map<NodeId, RecordHash>& held) { self->asked(held); });
+    ports.driver->foundings(ports.peers(), ports.executor,
+                            [self = shared_from_this()](const std::map<NodeId, RecordHash>& held) { self->step([&] { self->asked(held); }); });
   }
 
   void asked(const std::map<NodeId, RecordHash>& held) {
@@ -73,7 +87,8 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
     Bytes record = link_record({.version = 1, .previous = {}}, encode_change({.stamp = ports.stamp(), .change = std::move(change)}));
     Stage expected = Stage::asking;
     if (!stage->compare_exchange_strong(expected, Stage::founding)) return;
-    ports.driver->found(record, ports.executor, [self = shared_from_this(), record](std::optional<Learnt> came) { self->ended(came, record); });
+    ports.driver->found(record, ports.executor,
+                        [self = shared_from_this(), record](std::optional<Learnt> came) { self->step([&] { self->ended(came, record); }); });
   }
 
   void ended(std::optional<Learnt> came, const Bytes& record) {
@@ -89,6 +104,7 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
   }
 
   const Ports ports;
+  const std::shared_ptr<contract::StepGate> steps;
   const std::shared_ptr<std::atomic<Stage>> stage;
   const std::shared_ptr<contract::Completion<Answer>> completion;
   Settings settings;
@@ -105,9 +121,11 @@ void FoundAct::run(contract::Deadline deadline, contract::Executor executor, con
     }
     return not_known_found("the time given passed while this node was founding: its state says whether it is founded");
   };
-  const auto run = std::make_shared<Run>(_ports, stage,
+  const auto run = std::make_shared<Run>(_ports, _steps, stage,
                                          contract::Completion<Answer>::start(deadline, std::move(executor), std::move(done), std::move(late), _ports.schedule));
-  boost::asio::post(_ports.executor, [run] { run->begin(); });
+  boost::asio::post(_ports.executor, [run] { run->step([&] { run->begin(); }); });
 }
+
+contract::StepGate::Stopped FoundAct::stop(const std::function<void()>& waiting) { return _steps->stop(waiting); }
 
 }  // namespace dannan::cluster

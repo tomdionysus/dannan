@@ -10,6 +10,7 @@
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "dannan/cluster/cluster.h"
 #include "dannan/cluster/join.h"
 #include "dannan/contract/completion.h"
+#include "dannan/contract/step_gate.h"
 #include "dannan/export.h"
 
 namespace dannan::cluster {
@@ -49,10 +51,16 @@ class DANNAN_API JoinAct {
   /// Answers once, on `executor`. `already_founded`, with how it came: this node is a member of that
   /// founding, by this act or before it. `not_known`: it asks, and goes on asking after the answer.
   void run(std::string address, contract::Deadline deadline, contract::Executor executor, contract::Done<contract::Outcome<Found>> done) const;
+  /// Closes the act's steps, so no act begun reaches a port after it, and waits for a step under way, calling `waiting`
+  /// first if there is one; an act it cuts short is answered that this node is stopping. From inside one of the act's
+  /// steps it closes and does not wait, and says `inside`. Waits: for the step under way, if any.
+  contract::StepGate::Stopped stop(const std::function<void()>& waiting = {});
 
  private:
   struct Run;
   Ports _ports;
+  // Shared with every act begun, which may outlive this object: closed, it runs none of their steps.
+  const std::shared_ptr<contract::StepGate> _steps = std::make_shared<contract::StepGate>();
 };
 
 }  // namespace dannan::cluster

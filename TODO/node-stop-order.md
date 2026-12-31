@@ -26,7 +26,13 @@ Each step is a stop that closes, so nothing new begins, and waits, so nothing be
    - the keep-list five (`_declaring`, `_leaving`, `_silence`, `_joiner`, `_chain_driver`). `_declaring`'s and
      `_leaving`'s posts read `ports.member->view()` before their lock, and `_declaring`'s completion books
      `ports.schedule` with no `_stopped` check: both to check `_stopped` first;
-   - `_found_act` and `_join_act` (row 6, NEITHER);
+   - `_found_act` and `_join_act` (row 6, done on `feature/acts-stop`): each act holds a `contract::StepGate` shared with
+     every act begun (an act's Run outlives the object), and every step runs through it: the posted begin, the driver's
+     and the joiner's answers, the join act's look again. `stop()` comes after the keep-list five; a step it closes
+     answers the caller (unavailable, or not known once the founding or the join was handed over) and reaches no port.
+     The operator desk's done, which an answer reaches, is row 7's. `_join_desk`'s stamp, checked here: it is called only
+     inside the change it hands the ChainDriver (join.cpp 129-131), so it runs in the driver's step and the driver's stop
+     covers it.
    - the roster driver, then the roster keeper (row 3: done on this branch, 600d1e6d and cfb4a1de);
    - ServedGate (row 2, done: 2ee83376): its steps run through a `contract::StepGate` and its `stop()` comes after the
      roster driver's and before the keeper's;
@@ -71,7 +77,6 @@ Checked and safe as they are, each with its reason:
 
 - `_shares`' callback: synchronous, called from Demand::set on the caller's thread one at a time; `~Shares` waits for a
   change in hand (sched/shares.h 105); it reaches only `_gates` and `_memory`, declared before `_shares` and so outliving it.
-- `_join_desk`'s stamp: probably covered by the ChainDriver's stop, served through it. Not confirmed: checked with row 6.
 
 ## How each row is done
 

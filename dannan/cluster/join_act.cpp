@@ -25,14 +25,29 @@ struct JoinAct::Run : std::enable_shared_from_this<JoinAct::Run> {
   // Which came first: the founding handed to the joiner, or the caller answered without it.
   enum class Stage : uint8_t { asking, told, given_up };
 
-  Run(Ports given, std::string at, std::shared_ptr<std::atomic<Stage>> shared, std::shared_ptr<contract::Completion<Answer>> owed)
-      : ports(std::move(given)), address(std::move(at)), stage(std::move(shared)), completion(std::move(owed)) {}
+  Run(Ports given, std::shared_ptr<contract::StepGate> gate, std::string at, std::shared_ptr<std::atomic<Stage>> shared,
+      std::shared_ptr<contract::Completion<Answer>> owed)
+      : ports(std::move(given)), steps(std::move(gate)), address(std::move(at)), stage(std::move(shared)), completion(std::move(owed)) {}
+
+  // Each step runs through the act's gate; one the act's stop has closed reaches no port, and the caller is told.
+  void step(const std::function<void()>& body) {
+    bool ran = false;
+    steps->run([&] {
+      ran = true;
+      body();
+    });
+    if (ran) return;
+    if (stage->load() == Stage::told)
+      return completion->finish(not_known_found("this node stopped while it was asking to join: its state says at the next start whether it was taken in"));
+    completion->finish(Answer::failure(contract::Fault::unavailable, "this node is stopping: nothing was begun"));
+  }
 
   void begin() {
     const auto peer = ports.find(address);
     if (!peer) return completion->finish(Answer::failure(contract::Fault::unavailable, "no peer in reach is at " + address));
-    ports.driver->foundings({*peer}, ports.executor,
-                            [self = shared_from_this(), peer = *peer](const std::map<NodeId, RecordHash>& held) { self->asked(peer, held); });
+    ports.driver->foundings({*peer}, ports.executor, [self = shared_from_this(), peer = *peer](const std::map<NodeId, RecordHash>& held) {
+      self->step([&] { self->asked(peer, held); });
+    });
   }
 
   void asked(const NodeId& peer, const std::map<NodeId, RecordHash>& held) {
@@ -56,14 +71,18 @@ struct JoinAct::Run : std::enable_shared_from_this<JoinAct::Run> {
     if (const auto before = ports.joiner->asked(); !b_back && before && *before != founding)
       warnings.push_back("this node had asked to join founding " + identity::hex(*before) + ": if that took it in, it shows it until it is retired as silent");
     ports.joiner->join(founding, ports.executor, [self = shared_from_this(), founding](bool kept) {
-      if (kept) return self->look(founding);
-      self->completion->finish(Answer::failure(contract::Fault::failed, "this node's disk did not keep which founding to join: nothing was asked"));
+      self->step([&] {
+        if (kept) return self->look(founding);
+        self->completion->finish(Answer::failure(contract::Fault::failed, "this node's disk did not keep which founding to join: nothing was asked"));
+      });
     });
   }
 
   void look(const RecordHash& founding) {
     if (completion->answered() || judge(founding)) return;
-    ports.schedule(ports.every, [self = shared_from_this(), founding] { boost::asio::post(self->ports.executor, [self, founding] { self->look(founding); }); });
+    ports.schedule(ports.every, [self = shared_from_this(), founding] {
+      boost::asio::post(self->ports.executor, [self, founding] { self->step([&] { self->look(founding); }); });
+    });
   }
 
   // Whether the list this node holds answers by itself. One that does not show it by its disk's
@@ -84,6 +103,7 @@ struct JoinAct::Run : std::enable_shared_from_this<JoinAct::Run> {
   }
 
   const Ports ports;
+  const std::shared_ptr<contract::StepGate> steps;
   const std::string address;
   const std::shared_ptr<std::atomic<Stage>> stage;
   const std::shared_ptr<contract::Completion<Answer>> completion;
@@ -100,9 +120,11 @@ void JoinAct::run(std::string address, contract::Deadline deadline, contract::Ex
       return Answer::failure(contract::Fault::unavailable, "the time given passed before the node there told its founding: nothing was begun");
     return not_known_found("the time given passed while this node was asking to join: it goes on asking, and its log says what holds it up");
   };
-  const auto run = std::make_shared<Run>(_ports, std::move(address), stage,
+  const auto run = std::make_shared<Run>(_ports, _steps, std::move(address), stage,
                                          contract::Completion<Answer>::start(deadline, std::move(executor), std::move(done), std::move(late), _ports.schedule));
-  boost::asio::post(_ports.executor, [run] { run->begin(); });
+  boost::asio::post(_ports.executor, [run] { run->step([&] { run->begin(); }); });
 }
+
+contract::StepGate::Stopped JoinAct::stop(const std::function<void()>& waiting) { return _steps->stop(waiting); }
 
 }  // namespace dannan::cluster
