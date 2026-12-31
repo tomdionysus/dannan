@@ -30,7 +30,13 @@ Each step is a stop that closes, so nothing new begins, and waits, so nothing be
    - the roster driver, then the roster keeper (row 3: done on this branch, 600d1e6d and cfb4a1de);
    - ServedGate (row 2, done: 2ee83376): its steps run through a `contract::StepGate` and its `stop()` comes after the
      roster driver's and before the keeper's;
-   - the fanout (row 5, NEITHER: posts and its own TimeWait on `_io`).
+   - the fanout (row 5, done on `feature/fanout-stop`): its replay ask and replay answer, the steps that call hooks,
+     run through a `contract::StepGate`, and its `stop()` comes after the keeper's. Its other posts (deliveries to a
+     subscriber's executor, a push's or a bulk publish's done) and its TimeWait reach no hook. A stop from inside one of
+     its steps returns `inside` and does not wait (StepGate's contract, kept by the coordinating session's ruling of
+     2026-12-31: a value the caller is handed, and a throw would leave the owner half-stopped). Node::stop is never
+     reached from inside a fanout step: the steps only place hooks.call, and deliveries run outside the gate. A later
+     row that adds a path from inside a step to a stop owes a red for it.
 4. **Stop the Agreement and drain it** (row 1, NEITHER, the first item). It has no stop: its header (agreement.h
    706-711) leaves the drain to its owner. Its ports reach `_members`, `_net`, `_founding` and `_gate`, and
    `agreement_call` reads `_members.active()` before it checks `_stopping`. After its callers (step 3), before what it

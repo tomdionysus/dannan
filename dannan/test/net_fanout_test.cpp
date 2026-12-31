@@ -63,6 +63,8 @@ struct Pair {
   // a's bulk publishes to b held unanswered, and their completions kept.
   std::atomic<bool> stall_bulk{false};
   std::vector<Client::Done> stalled;
+  // Called as b's call hook is entered, before it does anything: where a test holds one of b's steps.
+  std::function<void()> b_calling;
 
   Fanout::Hooks hooks(NodeRecord& self, NodeRecord& other, std::shared_ptr<Fanout>& peer, bool sender, bool warm = true) {
     Fanout::Hooks out;
@@ -82,6 +84,7 @@ struct Pair {
     };
     out.call = [this, &self, &peer, sender](const NodeRecord&, MessageType type, Bytes payload, sched::FrameType, std::chrono::milliseconds,
                                             asio::any_io_executor executor, Client::Done done) {
+      if (!sender && b_calling) b_calling();
       if (sender && type == message::ping) ++pings_from_a;
       // A destination that never answers a bulk publish: held, as a stalled link would.
       if (sender && type == message::channel_bulk && stall_bulk) {
@@ -280,6 +283,60 @@ TEST(Channels, AStreamRefillsAGapFromTheSender) {
     EXPECT_EQ(inbox.messages[i - 1].payload, Bytes{i});
     EXPECT_EQ(inbox.messages[i - 1].lost, 0u);
   }
+}
+
+// The stop order's row 5: a Fanout's hooks are its owner's (a node's own lambdas), so a step under way, a stream's
+// replay ask, must not reach them once its owner is done with it. b's first replay call is held in its hook; the owner
+// lets b go; then the hook goes on, as the node's own call lambda would, reading what its owner may have freed.
+TEST(Channels, AStepUnderWayReachesNoHookOnceItsOwnerIsDone) {
+  Pair pair;
+  for (auto* f : {pair.fa.get(), pair.fb.get()}) f->open("seq", Delivery::stream, 1 << 20);
+  Inbox inbox;
+  pair.fb->subscribe("seq", "", pair.io.context.get_executor(), inbox.handler());
+  std::mutex mutex;
+  std::condition_variable changed;
+  bool held = false, released = false, owner_done = false, reached_after = false;
+  int inside = 0;
+  pair.b_calling = [&] {
+    std::unique_lock lock(mutex);
+    ++inside;
+    if (!held) {
+      held = true;
+      changed.notify_all();
+      changed.wait_for(lock, 5s, [&] { return released; });
+    }
+    if (owner_done) reached_after = true;
+    --inside;
+    changed.notify_all();
+  };
+  pair.drop_to_b = [](const ChannelMessage& m) { return m.sequence == 2; };
+  for (uint8_t i = 1; i <= 3; ++i) pair.fa->publish("seq", "t", Bytes{i});
+  {
+    std::unique_lock lock(mutex);
+    ASSERT_TRUE(changed.wait_for(lock, 5s, [&] { return held; })) << "b never asked for its gap";
+  }
+  // The owner stops b from its own thread, as a node's stop does, and is done when stop() returns.
+  bool waiting = false;
+  std::thread owner([&] {
+    pair.fb->stop([&] {
+      std::lock_guard lock(mutex);
+      waiting = true;
+      changed.notify_all();
+    });
+    std::lock_guard lock(mutex);
+    owner_done = true;
+    changed.notify_all();
+  });
+  std::unique_lock lock(mutex);
+  ASSERT_TRUE(changed.wait_for(lock, 5s, [&] { return waiting || owner_done; })) << "the stop neither waited nor returned";
+  released = true;
+  changed.notify_all();
+  ASSERT_TRUE(changed.wait_for(lock, 5s, [&] { return inside == 0 && owner_done; })) << "the held hook or the stop never ended";
+  lock.unlock();
+  owner.join();
+  pair.fb.reset();
+  lock.lock();
+  EXPECT_FALSE(reached_after) << "a step under way reached its owner's hook after the owner was done with it";
 }
 
 // A subscriber's executor that runs what it is given on the io context, as any would, but holds

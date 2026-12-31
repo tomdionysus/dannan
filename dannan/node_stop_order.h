@@ -98,7 +98,7 @@ inline constexpr Row rows[] = {
      "on a schedule drained by the owner (NodeConfig::schedule)"},
     {"_net", 6, "", "stop_serving(), then stop_calling()"},
     {"_paths", 7, "", "stop(): its workers joined"},
-    {"_fanout", 3, "row 5", "posts and its own wait on _io"},
+    {"_fanout", 3, "", "stop(), after the roster keeper: its replay steps closed, one in flight waited for; from inside its step, said as a fault"},
     {"_agreement", 4, "", "stop(): closed, a port call under way waited for, no network call"},
     {"_founding", 3, "row 8", "stop(); its timers"},
     {"_chain_log", none, "", "called only by the keep-list drivers, stopped at step 3"},

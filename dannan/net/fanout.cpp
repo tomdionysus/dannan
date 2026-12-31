@@ -366,7 +366,7 @@ std::vector<ChannelMessage> Fanout::settle_locked(const InboundKey& key, Inbound
     inbound.asking = true;
     // Asked outside the lock: the call is posted, never run inline.
     asio::post(_hooks.executor, [weak = weak_from_this(), origin, channel = key.second, incarnation = inbound.incarnation, from = inbound.expected] {
-      if (const auto self = weak.lock()) self->ask_replay(origin, channel, incarnation, from);
+      if (const auto self = weak.lock()) self->_steps.run([&] { self->ask_replay(origin, channel, incarnation, from); });
     });
   }
   return out;
@@ -416,6 +416,8 @@ Handled Fanout::on_publish(const NodeRecord& from, const Message& message) {
   return Handled::processed();
 }
 
+contract::StepGate::Stopped Fanout::stop(const std::function<void()>& waiting) { return _steps.stop(waiting); }
+
 void Fanout::ask_replay(const NodeRecord& origin, const std::string& channel, identity::NodeId incarnation, uint64_t from) {
   Writer writer;
   writer.string(channel);
@@ -425,7 +427,7 @@ void Fanout::ask_replay(const NodeRecord& origin, const std::string& channel, id
               [weak = weak_from_this(), origin, channel, incarnation](CallOutcome outcome) {
                 const auto self = weak.lock();
                 if (!self) return;
-                self->replayed(origin, channel, incarnation, std::move(outcome));
+                self->_steps.run([&] { self->replayed(origin, channel, incarnation, std::move(outcome)); });
               });
 }
 

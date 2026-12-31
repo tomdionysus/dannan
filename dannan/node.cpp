@@ -1646,6 +1646,12 @@ void Node::stop() {
   if (_roster_driver) _roster_driver->stop();
   if (_gate) _gate->stop();
   if (_roster_keeper) _roster_keeper->stop();
+  // The fanout's replay steps call hooks that reach this node: none runs after here (the stop order's row 5).
+  if (_fanout) {
+    status::ScopedLogger log(_log, "node");
+    if (_fanout->stop([&] { log.info("fanout: stopping, waiting for the step under way"); }) == contract::StepGate::Stopped::inside)
+      log.error("fanout: stopped from inside its own step, which goes on after the stop");
+  }
   // The agreement next, its callers stopped (the stop order's step 4): from here it reaches the node through no port,
   // a port call under way waited for. It waits for no call on the network: those end at the transport's cancel below.
   _agreement->stop();

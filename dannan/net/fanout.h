@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/contract/step_gate.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/export.h"
@@ -191,6 +192,12 @@ class DANNAN_API Fanout : public std::enable_shared_from_this<Fanout> {
   void publish_bulk(const std::string& channel, std::string topic, Bytes payload, std::chrono::milliseconds deadline, PeerBound bound,
                     boost::asio::any_io_executor executor, std::function<void(Published)> done);
 
+  /// Ends the fanout's own steps (the stop order's row 5): from its return no replay ask or replay answer reaches a hook,
+  /// so its owner may free what the hooks reach. Called from outside those steps, waits for one under way, calling
+  /// `waiting` first; called from inside one, returns at once with `inside`, a fault in the owner. A second stop is
+  /// harmless. Deliveries already posted to a subscriber's executor still arrive. Waits: for the step under way, if any.
+  contract::StepGate::Stopped stop(const std::function<void()>& waiting = {});
+
   /// A peer's publish: the node routes the channel message types here.
   Handled on_publish(const membership::NodeRecord& from, const Message& message);
   /// A stream receiver's request for a gap.
@@ -266,6 +273,8 @@ class DANNAN_API Fanout : public std::enable_shared_from_this<Fanout> {
   // still taken (nothing held, nothing asked for).
   std::map<InboundKey, Inbound> _inbound DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_subscription DANNAN_GUARDED_BY(_mutex) = 1;
+  // The steps that call hooks from the executor: a replay ask and its answer. Its destructor stops it if stop() was not.
+  contract::StepGate _steps;
   /// @endcond
 };
 
