@@ -19,7 +19,7 @@ Each step is a stop that closes, so nothing new begins, and waits, so nothing be
    (http::Server::stop); the operator listener (stop_accepting, which waits for the acceptor's close).
    - The server's stop does NOT wait for a handler running in an exchange, and that handler captures the node. To
      mend: the stop is given a `done` and Node waits on it, bounded.
-   - The desk's posted acts are NEITHER (row 7): to run through a gate the desk closes.
+   - The desk's posted acts are NEITHER (row 7, landed as 69f553c9): they and every answer's signature run through a gate in the desk's shared core, which Node::stop closes straight after `_operator_acts`.
 3. **Stop the drivers, the parts that start work of their own**, each closing and then waiting for a step in hand. In
    order, the callers before what they call:
    - the founding (`_founding`; its timers are NEITHER, row 8);
@@ -30,7 +30,7 @@ Each step is a stop that closes, so nothing new begins, and waits, so nothing be
      every act begun (an act's Run outlives the object), and every step runs through it: the posted begin, the driver's
      and the joiner's answers, the join act's look again. `stop()` comes after the keep-list five, and the destructor closes it if stop() was not called; a step it closes
      answers the caller (unavailable, or not known once the founding or the join was handed over) and reaches no port.
-     The operator desk's done, which an answer reaches, is row 7's. `_join_desk`'s stamp, checked here: it is called only
+     The operator desk's done, which an answer reaches, is row 7's (69f553c9). `_join_desk`'s stamp, checked here: it is called only
      inside the change it hands the ChainDriver (join.cpp 129-131), so it runs in the driver's step and the driver's stop
      covers it.
    - the roster driver, then the roster keeper (row 3: done on this branch, 600d1e6d and cfb4a1de);

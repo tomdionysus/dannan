@@ -4,6 +4,26 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Stop order row 7: the operator desk closes when the node stops (2026-12-31, 69f553c9)
+
+OperatorDesk::Core holds a `contract::StepGate`, and every act's posted step and every answer's signature run through
+it. `OperatorDesk::stop()` is called by Node::stop straight after `_operator_acts()`, and no handle's destructor closes
+the gate, since a copy is the same desk. A refused step or answer replies `unavailable`, unsigned. The caller reads an
+unsigned answer as not_known ("the node answered unsigned (a stopping node does; not verified); it said: ..."),
+quoting at most 200 bytes with "..." after, bytes outside 0x20-0x7e and the backslash as \\xNN; a wrongly signed
+answer keeps "not signed with the node's key". `Node::operator_desk()` exists for the node-level proof.
+- Reds: desk 49d95b82, AStepQueuedReachesNothingOnceItsOwnerIsDone failed at desk_test 371-374, 41 passing; caller
+  856f1166, AnUnsignedAnswerIsReadAsUnverifiedNotAsForged failed at route_test 455-459, 45 passing.
+- Green 4566acf8: 46 of 46 in the three operator suites.
+- Breaks: posted step ungated failed only the queued-step case; answer ungated failed the three signature cases; Node's
+  call deleted failed only NodeOperator.AStoppedNodesDeskSignsNothing; no unsigned reading failed only the unsigned
+  case; every answer read as unsigned failed the wrongly signed case among 17.
+- Whole suite 3953 of 3953 at 4566acf8; rebased onto 6b, 3955 of 3955 at 93a98e01 (neptune), docs 0; clang 0
+  warnings, 0 errors at both heads.
+- The first green failed to compile: a helper named `quoted` met std::quoted by argument-dependent lookup; renamed
+  bounded_escaped. The first desk red's build failed and an old tests log was fetched in its place; named-remote.sh now
+  deletes the log before each build.
+
 ## Stop order row 6b: an act's destructor closes its gate (2026-12-31, 6276c3ad)
 
 FoundAct and JoinAct each stop their shared step gate in their destructor, so an act destroyed without stop() lets no
