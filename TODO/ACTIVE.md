@@ -164,7 +164,8 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
     the last slot's keep was in hand. Red 5758dfce (Recovery.ARecoveryStoppedInsideItsLastKeepTellsTheStoreNothingAfterTheStop,
     the sim's `keeping` slot field), mend 2dc36d68 (through `into_store`). Reported with file:line.
   - Owed (`build/row9-runs.sh`, queued for neptune or mars): tidy on founding.cpp and agreement.cpp, reds 1 and 2 once
-    at c2c20a3e, red 3 once at 5758dfce, the whole suite at 2dc36d68, clang. Then the tidy mend lands, then row 9.
+    at c2c20a3e, red 3 once at 5758dfce, the whole suite at 2dc36d68, clang. Then both land in one push (the coordinating session): the tidy squash, then row 9's, with the final develop tree
+    equal to 2dc36d68 outside TODO/; the hosted run on it closes rows 8 and 9 together.
 - **Row 10**, after row 9: the four unheld loads (node-stop-order.md, "How each row is done").
   - Then the two do-not-wait rows.
 - **Scripts:** named-remote.sh now deletes the tests log before each build. A failed build had let an old log be
