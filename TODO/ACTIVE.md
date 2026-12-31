@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-31 20:20Z: rows 1, 2, 4, 5, 6, 6b and 7 of the stop order are on develop; 8 and 9 are next (the current state is "In progress now" below; the older items before it are carried detail).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-31 20:40Z: rows 1, 2, 4, 5, 6, 6b and 7 of the stop order are on develop; 8 and 9 are next (the current state is "In progress now" below; the older items before it are carried detail).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -111,7 +111,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **develop** is d2891098 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 20:20Z):**
+**In progress now (state at 2026-12-31 20:40Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -137,9 +137,10 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **Rows 6 and 6b landed** (98dbe766, 6276c3ad); hosted 53002602068 (3948) and 53006951841 (3950), 18 of 18 each.
 - **Row 7 landed** as 69f553c9 (identical to 93a98e01); its hosted run is followed to its end.
 - **Row 8, the founding** (`feature/founding-stop`, `build/wt-row8`, local, off 25345577). Red 2a1085a9, mend
-  c2a16367; neither run yet. Next: queue for a Pi, run the reds on 2a1085a9, then the mend on c2a16367 with its breaks,
-  then the whole suite and clang, then land. Row 7's hosted run 53031682004 on 69f553c9 is still to be followed to its
-  end, with the counts sent to the coordinating session (expect 3955).
+  c2a16367. Running on saturn since 20:23Z (`build/row8-runs.sh`, output `build/row8-runs.out`, claim row8 until
+  22:53Z): the red on 2a1085a9, the green, four breaks (gate, then, wait, node), the whole suite, clang. Then check the
+  conditions against the diff, land, follow hosted CI, report. Row 7's hosted run 53031682004 on 69f553c9 was green, 18 of
+  18 jobs, 3955 in each whole run; the coordinating session verified and closed row 7.
   - Fault: `Founding::stop()` set `stopped` and posted the act's fail, but strand steps queued before it still ran. A
     peer's promise reached `conclude()` and then `send()`, which keeps the register and sends `found_accept`. And a
     step in hand (`adopt()` inside `ports.adopted` or `publish`) was not waited for.
@@ -149,7 +150,9 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   - fetch_from's `then` is still told once when refused. It is the Agreement's `defer_unknown`, which its own stop
     gates.
   - found() now makes the act whole (core, executor, done, set, deadline) before publishing it. Before, a stop could
-    take an act whose done was not yet set.
+    take an act whose done was not yet set. Ruled a guard, not a red (the coordinating session, 2026-12-31): no port
+    runs between the publish and the assignments, so no seam reaches that window; its break is not run. The inline
+    answer stays covered by the red AStepQueuedBeforeTheStopReachesNoPortAfterIt (told, with its why, once).
   - serve() runs on its caller's thread, bounded by the transport's stop (step 6).
   - The cases:
     - `Founding.AStepQueuedBeforeTheStopReachesNoPortAfterIt`: sim, the red.

@@ -22,7 +22,10 @@ Each step is a stop that closes, so nothing new begins, and waits, so nothing be
    - The desk's posted acts are NEITHER (row 7, landed as 69f553c9): they and every answer's signature run through a gate in the desk's shared core, which Node::stop closes straight after `_operator_acts`.
 3. **Stop the drivers, the parts that start work of their own**, each closing and then waiting for a step in hand. In
    order, the callers before what they call:
-   - the founding (`_founding`; its timers are NEITHER, row 8);
+   - the founding (`_founding`; its timers are NEITHER, row 8, mended on `feature/founding-stop`): every strand step runs
+     through a `contract::StepGate` in its Core; `stop(waiting)` closes it, waits for a step in hand and answers the act
+     inline. So found() builds the act whole before it publishes it; no port runs between the publish and the
+     assignments, so no seam reaches that window, and the ordering is a guard (the coordinating session, 2026-12-31);
    - the keep-list five (`_declaring`, `_leaving`, `_silence`, `_joiner`, `_chain_driver`). `_declaring`'s and
      `_leaving`'s posts read `ports.member->view()` before their lock, and `_declaring`'s completion books
      `ports.schedule` with no `_stopped` check: both to check `_stopped` first;

@@ -42,6 +42,12 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **Row 8, found()'s ordering is a guard, not a red** (the coordinating session, 2026-12-31): found() builds the act whole
+  (core, executor, done, set, deadline) before it publishes it, because the mended stop() answers the act inline. No port
+  runs between the publish and those assignments, so no constructor-injected seam can hold found() in that window; before
+  the mend the hazard was an unsynchronised write against a posted fail, shown only by timing or TSan alone, both refused
+  as proof. The break that undoes the ordering is not run; the comment beside the ordering stays, and the inline answer
+  stays covered by row 8's red.
 - **Row 7, the operator desk** (the coordinating session, 2026-12-31): the desk's gate lives in its shared Core, as the
   stated variance allows (an ask's steps outlive the handle). No handle's destructor closes it, because a copy is the
   same desk and must not close the gate the others share; the owner's stop() is the close, and Node owns and stops it.
