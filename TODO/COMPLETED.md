@@ -34,9 +34,9 @@ with them: the hosted path of `Node::after()` ran its task bare, not through the
   (2026-11-23). The tests: AStall... from f78c7206 (2026-11-05), net_client_test.cpp last touched 761c66b4 (2026-12-29
   05:09Z, inside the window; its lines to be read before the review); ServesTheRosterSpace... c5c479ee, AStoreCompletion...
   668627e2 (2026-11-20).
-- Why hosted ASan missed (1): the pair aborts only when the freed node's memory is reused in the window; ASan's quarantine
-  turns the reuse into a report only when the step runs after the free, which the hosted order did not hit. The forced
-  red (a) now makes the window certain.
+- Why hosted ASan missed (1) is not yet shown (the coordinating session asked for it as a sanitizer-gate finding): the
+  local ASan pair passed with the mend in, so it says nothing of the old code. Owed: the pair under ASan on the base
+  d311af5e, to see whether ASan reports it there.
 
 ## SimStreams' teardown: the listeners stopped where their closes can run (2026-12-30)
 
