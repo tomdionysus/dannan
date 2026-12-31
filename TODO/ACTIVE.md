@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-31 17:00Z: rows 1, 2, 4, 5 and 6 of the stop order are on develop; row 7 is next (the current state is "In progress now" below; the older items before it are carried detail).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-31 17:35Z: rows 1, 2, 4, 5 and 6 of the stop order are on develop; 6b and 7 are on their branches (the current state is "In progress now" below; the older items before it are carried detail).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -111,7 +111,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **develop** is d2891098 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 17:00Z):**
+**In progress now (state at 2026-12-31 17:35Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -134,11 +134,25 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **Row 4 landed** as 2b25b14e (COMPLETED.md); hosted 52984332172 green, 18 of 18, 3945 in each release run.
 - **Row 5 closed**: hosted 52993448785 on d2891098 green, 18 of 18, 3946 in each release run (verified by the
   coordinating session). Its worktree and local branch are deleted.
-- **Row 6 landed** as 98dbe766, code identical to e6fe639f (COMPLETED.md has its gates). The hosted run on it is owed
-  (expect 3948), then its counts to the coordinating session, who checks the row's raw logs after today; then
-  `build/wt-row6`, `build/wt-row6red` and the local `feature/acts-stop` are deleted.
-- **Next: row 7**, the operator desk's posted acts through a gate the desk closes (node-stop-order.md, step 2), red
-  first; then 8, 9 and the two do-not-wait rows. Each landing message carries the whole suite's count.
+- **Row 6 landed** as 98dbe766, code identical to e6fe639f (COMPLETED.md has its gates). Hosted run 53002602068 on it
+  is owed (expect 3948); then `build/wt-row6`, `build/wt-row6red` and the local `feature/acts-stop` are deleted.
+- **Row 6b** (`feature/acts-dtor-stop`, `build/wt-row6b`, red tree `build/wt-row6bred`, local): each act's destructor
+  stops its gate if stop() was not called, and copies are deleted. Red 2a818b88 seen on jupiter (found_act_test 393-396,
+  join_test 987-989; 18 others pass); green 773dec29 20 of 20; breaks (each destructor emptied) fail only their own case.
+  Running: the whole suite (expect 3950) then clang on the four files; then land, its count in the landing message.
+- **Row 7** (`feature/desk-stop`, `build/wt-row7`, local; design accepted by the coordinating session): red 49d95b82
+  (compiles on today's tree); mend 03b14f73: OperatorDesk::Core holds a `contract::StepGate`, through which every act's
+  posted step and every answer's signature run; `OperatorDesk::stop()`, called by Node::stop straight after
+  `_operator_acts()`; a refused step answers `unavailable`, unsigned; `Node::operator_desk()` (a copy) for the node-level
+  case. Cases: AStepQueuedReachesNothingOnceItsOwnerIsDone, ATimeoutAnsweredAfterItsOwnerIsDoneEntersNoKey,
+  NodeOperator.AStoppedNodesDeskSignsNothing. Owed in this row, each with its red: the caller's unsigned reading in
+  OperatorCaller::Core::judge (operator_caller.cpp 112-113): not_known, "the node answered unsigned (a stopping node does;
+  not verified); it said: <message>", the message bounded and escaped (the caller bounds and escapes nothing today: a
+  bound and escape are to be chosen and said); a present but wrong signature keeps today's message, with its own red.
+  Then runs on any Pi with free cores (never prefer a node; cold if need be): red, green, the breaks (posted step
+  ungated, answer ungated, Node's call deleted), the whole suite, clang.
+- **Next after 7:** rows 8, 9 and the two do-not-wait rows. Owed to the coordinating session after 6b and 7: the tooling
+  answer noted in `build/tooling-notes.md`.
 - **Remote deletions need Tom's yes** (the coordinating session, 2026-12-31): no feature branch is deleted on origin
   without it; the remote branches to list for him are gathered at the release.
 - **Claims:** none held.

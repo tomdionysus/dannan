@@ -42,6 +42,13 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **Row 7, the operator desk** (the coordinating session, 2026-12-31): the desk's gate lives in its shared Core, as the
+  stated variance allows (an ask's steps outlive the handle). No handle's destructor closes it, because a copy is the
+  same desk and must not close the gate the others share; the owner's stop() is the close, and Node owns and stops it.
+  A stopped desk answers unsigned, because signing would enter the custody after the stop; the caller reads that as
+  not_known, worded so as not to vouch for what an unsigned sender says, and a present but wrong signature keeps its
+  own reading, each held by a red. `Node::operator_desk()` is accepted for 0.16.0, as found_act() is. Runs go to any
+  Pi with free cores: no node is preferred.
 - **An act whose posted work outlives it holds its step gate by shared_ptr** (the coordinating session, 2026-12-31,
   row 6): a stated variance from "a plain member held by value". The reason is the Run's lifetime: a Run outlives
   the act that began it, so a gate held by value would leave the Run a dangling reference. The act makes the gate
