@@ -129,9 +129,9 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
     `build/raw/base-forced-d311af5e-022716Z-*`). Harmless on a green run; it hides the fault on a red one. Mend on
     row 2's branch, test only: the sink declared before `Io`.
 - **Row 2 landed** on develop as 2ee83376 (StepGate moved out, its 7 tests, the ServedGate mend); COMPLETED.md has
-  its gates. Hosted run 52899718681 running. Next: rows 4-9 and the two do-not-wait rows of node-stop-order.md, rows 5,
-  6 and 8 through StepGate where they have steps; worktrees `build/wt-row1`, `build/wt-row2` and the branch
-  `feature/served-gate-stop` to delete once the hosted run is green.
+  its gates. Hosted 52899718681 green, 18 of 18, 3944 in each release
+  run; its worktrees and branch are deleted. Next: rows 4-9 and the two do-not-wait rows of node-stop-order.md, rows 5,
+  6 and 8 through StepGate where they have steps.
 - **Row 4 read** (place_call's completions; branch `feature/call-completions`, `build/wt-row4`, from aafc140f, no
   change yet). Of place_call's 9 callers only exchange (through membership_next's then()) and probe_clocks hand a done
   that captures the node. Threaded mode is safe: membership runs on a loop's private context (run_step), whose

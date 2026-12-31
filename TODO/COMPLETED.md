@@ -27,7 +27,7 @@ driver's gate becomes `contract::StepGate` first, on this branch, in three commi
 - On the way: the fixture fault the forced base run found (the held sink declared after `Io`, so a red run freed the
   sink under an io thread) is mended in both destroy-race tests.
 
-Landed as one squash commit, its code identical to e5b95497. Hosted run 52899718681 to follow.
+Landed as one squash commit, its code identical to e5b95497. Hosted run 52899718681 on 2ee83376 green in all 18 jobs, release 3944 of 3944 on both arches.
 
 ## Node's stop order, row 1: the roster driver, keeper and agreement end in Node's stop (2026-12-31, b1b7ccb8)
 
