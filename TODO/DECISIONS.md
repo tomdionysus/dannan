@@ -42,6 +42,9 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **A stop from inside its own step returns `inside`, it does not throw** (the coordinating session, 2026-12-31,
+  row 5): StepGate's contract from row 2 kept; `inside` is a value the caller is handed, and a throw would leave its
+  owner half-stopped. A row that adds a path from inside a step to a stop owes a red for it.
 - **Draining a scheduled node's io is its owner's duty** (the coordinating session, 2026-12-31, row 4): the owner
   owns the io, so running its ready handlers between Node::stop and destroying the node is the owner's lifecycle duty,
   not a fault in Node; it is written in node.h's schedule comment and held by a SimNodes test, red first.
