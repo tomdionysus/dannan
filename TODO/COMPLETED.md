@@ -28,7 +28,8 @@ with them: the hosted path of `Node::after()` ran its task bare, not through the
   rerun cold), each its own process: the pair in order 2 of 2, the lifecycle test 1 of 1, RosterDriver* 8 of 8, no
   sanitizer line (raw `build/raw/row1-asan-d42b7590-210658Z-*.log`).
 - The landing tree (96e618f8, = b1b7ccb8 outside TODO/), release on mars: the whole suite 3936 of 3936, docs 0 (raw
-  `build/raw/wt-land-row1-96e618f8-1921*Z-gate-*.log`). Hosted run 52870031910 on b1b7ccb8: see below when it ends.
+  `build/raw/wt-land-row1-96e618f8-1921*Z-gate-*.log`). Hosted run 52870031910 on b1b7ccb8: green, 18 of 18; release 3936 on both arches, asan 1968 + 1968 on each, tsan
+  3936 (raw `build/raw/hosted-52870031910-*.log`).
 - Blame: the driver's posts outside the gate, c5c479ee (2026-12-25 00:21Z, before the Opus 5.6 window); the hosted TimeWait
   running its task bare, e93cfbde (2026-12-29 23:54Z, after it); `arm()` booking at now() + remaining, b18d1f00
   (2026-11-23). The tests: AStall... from f78c7206 (2026-11-05), net_client_test.cpp last touched 761c66b4 (2026-12-29

@@ -113,9 +113,8 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
 **In progress now (state at 2026-12-31 00:25Z):**
-- **Row 1 landed** on develop as b1b7ccb8 (fast-forward from d98302b2), COMPLETED.md has its gates and blame. Its hosted
-  run 52870031910 is running: the whole-suite ASan gate on the new base, to follow to its end, the counts to the
-  coordinating session. Then delete `land/row1`, `wt-land-row1`, `wt-row1` and `wt-rdgate` (local only).
+- **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
+  3936 in each whole run. Its worktrees and local branches are deleted. Next: row 2.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
