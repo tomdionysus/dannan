@@ -4,6 +4,24 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Stop order row 8: the founding's steps close when it stops (2026-12-31, cef7472d)
+
+Founding's Core holds a `contract::StepGate`, and every strand step runs through `Core::step(body, refused)`: the act's
+steps and replies, the retries, the deadline, the looks, and both steps of `fetch_from`. `stop(waiting)` takes the act,
+closes the gate, waits for a step in hand (calling `waiting` first) and answers the act inline, "the node is stopping";
+it returns `Stopped`, and Node::stop logs the wait and logs `inside` as an error. A fetch refused by the stop still tells
+its `then` once. found() builds the act whole before publishing it, because the stop answers it inline: a guard, not a
+red (the coordinating session's ruling, DECISIONS.md). serve() runs on its caller's thread, bounded by the transport's stop.
+
+- Red 2a1085a9 on saturn (raw `build/raw/wt-row8red-*-named-named-red-tests.log`): 2 of 20 failed, as expected.
+  `Founding.AStepQueuedBeforeTheStopReachesNoPortAfterIt` (sim_founding_test.cpp 630-631: a second prepare held, the
+  register kept twice) and `Node.ADestroyedNodeWaitsForItsFoundingsStepUnderWay` (node_test.cpp 4698-4699: destroyed while
+  the step ran, the stop did not wait). The guard `Founding.AFetchAnsweredAfterTheStopAdoptsNothingAndIsTold` passed.
+- Whole suite at c2a16367 on saturn: 3958 of 3958 (3955 plus the three cases), build 0, docs 0
+  (raw `build/raw/wt-row8-*-gate-tests.log`).
+- clang 19.1.7 on the four changed sources: 0 warnings, 0 errors (raw `build/raw/row8-clang-c2a16367-*`).
+- No break runs (the maintainer, 2026-12-31).
+
 ## Stop order row 7: the operator desk closes when the node stops (2026-12-31, 69f553c9)
 
 OperatorDesk::Core holds a `contract::StepGate`, and every act's posted step and every answer's signature run through
