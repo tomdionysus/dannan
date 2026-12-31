@@ -137,8 +137,9 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **Rows 6 and 6b landed** (98dbe766, 6276c3ad); hosted 53002602068 (3948) and 53006951841 (3950), 18 of 18 each.
 - **Row 7 landed** as 69f553c9 (identical to 93a98e01); its hosted run is followed to its end.
 - **Row 8, the founding** (`feature/founding-stop`, `build/wt-row8`, local, off 25345577). Red 2a1085a9, mend
-  c2a16367. Running on saturn since 20:23Z (`build/row8-runs.sh`, output `build/row8-runs.out`, claim row8 until
-  22:53Z): the red on 2a1085a9, the green, four breaks (gate, then, wait, node), the whole suite, clang. Then check the
+  c2a16367. Running on saturn (`build/row8-runs.sh`, output `build/row8-runs.out`, claim row8 until 00:27Z), each once:
+  the whole suite at the mend, the red on 2a1085a9, clang. No breaks (the maintainer, 2026-12-31). The first red run
+  was cut off at 21:13Z by its 50-minute limit while building a fresh tree, and printed nothing. Then check the
   conditions against the diff, land, follow hosted CI, report. Row 7's hosted run 53031682004 on 69f553c9 was green, 18 of
   18 jobs, 3955 in each whole run; the coordinating session verified and closed row 7.
   - Fault: `Founding::stop()` set `stopped` and posted the act's fail, but strand steps queued before it still ran. A

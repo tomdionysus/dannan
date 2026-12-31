@@ -42,6 +42,10 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **No break runs** (the maintainer, 2026-12-31): "Do not conduct pointless mutant tests. test once and be done with it -
+  red-green-refactor." A fix is shown by its red, run once before the mend, then the whole suite once at the mend (the
+  green), then clang. Deliberate breaks run after the green are no longer planned, queued or asked for; this replaces the
+  breaks named in earlier entries and rows.
 - **Row 8, found()'s ordering is a guard, not a red** (the coordinating session, 2026-12-31): found() builds the act whole
   (core, executor, done, set, deadline) before it publishes it, because the mended stop() answers the act inline. No port
   runs between the publish and those assignments, so no constructor-injected seam can hold found() in that window; before
