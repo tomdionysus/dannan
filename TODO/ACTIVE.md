@@ -122,6 +122,8 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   with a byte-for-byte replay check; the three Node cases' 11 s is `recovery_wait` on the clock the test handed in, a
   test fault (item 1c).
 - Ilmarinen's TSan 64-lock finding is in the pool, for the review, behind the stop order.
+- Owed (a sanitizer-gate finding): why hosted ASan missed row 1's heap fault. Run the pair under ASan on the base
+  d311af5e, to see whether ASan reports it there.
 - Before the review: read which lines of net_client_test.cpp 761c66b4 (2026-12-29 05:09Z, inside the Opus 5.6 window)
   changed.
 - A Pi can go down in a job (saturn at 20:08Z): the claim clears, a wait is queued for any machine, nothing lands
