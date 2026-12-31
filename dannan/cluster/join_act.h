@@ -47,6 +47,10 @@ class DANNAN_API JoinAct {
   };
 
   explicit JoinAct(Ports ports);
+  // Closes the gate if stop() was not called: no step queued before this ends reaches a port after.
+  ~JoinAct();
+  JoinAct(const JoinAct&) = delete;
+  JoinAct& operator=(const JoinAct&) = delete;
 
   /// Answers once, on `executor`. `already_founded`, with how it came: this node is a member of that
   /// founding, by this act or before it. `not_known`: it asks, and goes on asking after the answer.
@@ -59,7 +63,9 @@ class DANNAN_API JoinAct {
  private:
   struct Run;
   Ports _ports;
-  // Shared with every act begun, which may outlive this object: closed, it runs none of their steps.
+  // Shared with every act begun, which may outlive this object: closed, it runs none of their steps. Held by
+  // shared_ptr, not by value, because a Run outlives this act and a gate held here would leave it a dangling
+  // reference; made here, shared only with this act's Runs, and stopped by this act.
   const std::shared_ptr<contract::StepGate> _steps = std::make_shared<contract::StepGate>();
 };
 

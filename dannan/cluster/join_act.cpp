@@ -112,6 +112,8 @@ struct JoinAct::Run : std::enable_shared_from_this<JoinAct::Run> {
 
 JoinAct::JoinAct(Ports ports) : _ports(std::move(ports)) {}
 
+JoinAct::~JoinAct() { _steps->stop(); }
+
 void JoinAct::run(std::string address, contract::Deadline deadline, contract::Executor executor, contract::Done<Answer> done) const {
   const auto stage = std::make_shared<std::atomic<Run::Stage>>(Run::Stage::asking);
   auto late = [stage] {

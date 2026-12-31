@@ -55,6 +55,10 @@ class DANNAN_API FoundAct {
   };
 
   explicit FoundAct(Ports ports);
+  // Closes the gate if stop() was not called: no step queued before this ends reaches a port after.
+  ~FoundAct();
+  FoundAct(const FoundAct&) = delete;
+  FoundAct& operator=(const FoundAct&) = delete;
 
   /// Operator::found_here. Where the deadline passes, the fault says whether anything was begun:
   /// `unavailable`, and this node is not founded by this act; or `timed_out` with `not_known`, and the
@@ -68,7 +72,9 @@ class DANNAN_API FoundAct {
  private:
   struct Run;
   const Ports _ports;
-  // Shared with every act begun, which may outlive this object: closed, it runs none of their steps.
+  // Shared with every act begun, which may outlive this object: closed, it runs none of their steps. Held by
+  // shared_ptr, not by value, because a Run outlives this act and a gate held here would leave it a dangling
+  // reference; made here, shared only with this act's Runs, and stopped by this act.
   const std::shared_ptr<contract::StepGate> _steps = std::make_shared<contract::StepGate>();
 };
 

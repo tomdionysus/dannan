@@ -112,6 +112,8 @@ struct FoundAct::Run : std::enable_shared_from_this<FoundAct::Run> {
 
 FoundAct::FoundAct(Ports ports) : _ports(std::move(ports)) {}
 
+FoundAct::~FoundAct() { _steps->stop(); }
+
 void FoundAct::run(contract::Deadline deadline, contract::Executor executor, contract::Done<Answer> done) const {
   const auto stage = std::make_shared<std::atomic<Run::Stage>>(Run::Stage::asking);
   auto late = [stage] {

@@ -385,5 +385,16 @@ TEST_F(ClusterFoundAct, AStepQueuedReachesNoPortOnceItsOwnerIsDone) {
   EXPECT_EQ(member->view()->version, 0u);
 }
 
+// The owner that destroys the act without stopping it: the destructor closes the gate.
+TEST_F(ClusterFoundAct, AStepQueuedReachesNoPortOnceItsOwnerDestroysItUnstopped) {
+  const auto came = run();
+  act.reset();
+  settle();
+  EXPECT_EQ(reached, 0) << "a step queued before its owner destroyed it reached the owner's ports after";
+  ASSERT_EQ(came->size(), 1u) << "the caller is answered";
+  EXPECT_EQ(came->front().fault, Fault::unavailable);
+  EXPECT_EQ(member->view()->version, 0u);
+}
+
 }  // namespace
 }  // namespace dannan::cluster

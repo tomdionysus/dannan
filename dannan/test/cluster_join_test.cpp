@@ -957,5 +957,37 @@ TEST_F(ClusterJoin, AStepQueuedReachesNoPortOnceItsOwnerIsDone) {
   EXPECT_EQ(came[0].fault, contract::Fault::unavailable);
 }
 
+// The owner that destroys the act without stopping it: the destructor closes the gate.
+TEST_F(ClusterJoin, AStepQueuedReachesNoPortOnceItsOwnerDestroysItUnstopped) {
+  found({2});
+  peers = {id_of(2)};
+  begin();
+  int reached = 0;
+  auto act = std::make_unique<JoinAct>(JoinAct::Ports{.executor = io.get_executor(),
+                                                      .schedule = schedule(),
+                                                      .member = seat(9).member.get(),
+                                                      .driver = seat(9).driver.get(),
+                                                      .joiner = joiner.get(),
+                                                      .self = id_of(9),
+                                                      .find =
+                                                          [&reached](const std::string&) {
+                                                            ++reached;
+                                                            return std::optional(id_of(2));
+                                                          },
+                                                      .stores =
+                                                          [&reached] {
+                                                            ++reached;
+                                                            return std::vector<std::string>{};
+                                                          },
+                                                      .every = heartbeat});
+  std::vector<contract::Outcome<Found>> came;
+  act->run("2", plenty, io.get_executor(), [&came](contract::Outcome<Found> answer) { came.push_back(std::move(answer)); });
+  act.reset();
+  run(plenty);
+  EXPECT_EQ(reached, 0) << "a step queued before its owner destroyed it reached the owner's ports after";
+  ASSERT_EQ(came.size(), 1u) << "the caller is answered";
+  EXPECT_EQ(came[0].fault, contract::Fault::unavailable);
+}
+
 }  // namespace
 }  // namespace dannan::cluster
