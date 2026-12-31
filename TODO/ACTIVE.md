@@ -112,7 +112,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **develop** is b1b7ccb8 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 03:05Z):**
+**In progress now (state at 2026-12-31 03:45Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -149,10 +149,13 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
     `build/raw/wt-row2-d71f1941-025049Z-named-red-row2-today-*`): row 1's case OK (10040 ms); the served gate's case
     red at node_test.cpp 4698 ("destroyed while its served-spaces gate's step was still running") and 4699 ("stop did
     not wait"), then a segfault. Deterministic: the held sink.
-  - The mend, uncommitted in `build/wt-row2`: every ServedGate step, completion and retry runs through a
-    `contract::StepGate`; `ServedGate::stop()` logs "served: stopping, waiting for the step under way" and, from
-    inside, the error line; the destructor stops it; Node::stop calls it after the roster driver and before the
-    keeper; the table's `_gate` row owes nothing now. Next: the red rerun green, clang, the whole-suite gate.
+  - The mend, commit C e5b95497: every ServedGate step, completion and retry runs through a `contract::StepGate`;
+    `ServedGate::stop()` logs "served: stopping, waiting for the step under way" and, from inside, the error line; the
+    destructor stops it; Node::stop calls it after the roster driver and before the keeper; the table's `_gate` row
+    owes nothing now. Filtered green 36 of 36 (raw `wt-row2-d71f1941-030535Z-named-green-row2-*`); clang + warning
+    gate 3 objects, 0 warnings (raw `row2-clang-e5b95497-032859Z`); whole release suite 3944 of 3944 (3936, the
+    gate's 7, row 2's 1), build 0, docs 0 (raw `wt-row2-e5b95497-033539Z-gate-*`). Next: commit A's ASan run ends,
+    then the same filters under ASan on e5b95497 (incremental in that tree), then the squash onto develop.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
