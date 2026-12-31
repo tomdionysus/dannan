@@ -114,7 +114,20 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 
 **In progress now (state at 2026-12-31 00:25Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
-  3936 in each whole run. Its worktrees and local branches are deleted. Next: row 2.
+  3936 in each whole run. Its worktrees and local branches are deleted.
+- **Running:** the pair under ASan on row 1's base d311af5e (`build/wt-row1`, detached, recreated for it), on mars, claim
+  "asan" to 03:16Z, `build/base-asan.log`, raw `build/raw/base-asan-d311af5e-*`: filters the pair in order, `Node.*`,
+  `RosterDriver*:RosterKeeper*`. It answers the owed sanitizer-gate finding, and comes before row 2's gate (the
+  coordinating session, 2026-12-31). One reading to check against it: since the asan split (9e2e1d6d) the shards are
+  round-robin, so the pair, consecutive in order, runs in two processes on hosted ASan; before the split it ran in one.
+- **Row 2 (ServedGate)** started: `feature/served-gate-stop`, `build/wt-row2`, from develop 6511ae2b. The reading:
+  `ServedGate::Shared::later()` (served_gate.cpp 89-93) and `retry()` (95-99) post with a weak self, and a step in hand
+  keeps the Shared alive and calls its ports (`acknowledged`/`acknowledge` reach `_roster_keeper`, `recover` the
+  Agreement, `schedule` the node's `after()`); `~ServedGate` (304-307) only shuts the flags. No stop exists. To do, in
+  order: the red in the lifecycle red's shape (the gate held inside a step by a port, the node destroyed on another
+  thread); the mend as the roster driver's (`gated()`, `stop()` that closes and waits, the in-step error line);
+  Node::stop calls it before the keeper (node-stop-order.md step 3); the table's row; then the branch gate. Whether
+  the driver's gate becomes one shared helper (four more rows need it) is to be put to the coordinating session first.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
