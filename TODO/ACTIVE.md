@@ -112,7 +112,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **develop** is b1b7ccb8 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 04:05Z):**
+**In progress now (state at 2026-12-31 04:30Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -132,6 +132,15 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   its gates. Hosted run 52899718681 running. Next: rows 4-9 and the two do-not-wait rows of node-stop-order.md, rows 5,
   6 and 8 through StepGate where they have steps; worktrees `build/wt-row1`, `build/wt-row2` and the branch
   `feature/served-gate-stop` to delete once the hosted run is green.
+- **Row 4 read** (place_call's completions; branch `feature/call-completions`, `build/wt-row4`, from aafc140f, no
+  change yet). Of place_call's 9 callers only exchange (through membership_next's then()) and probe_clocks hand a done
+  that captures the node. Threaded mode is safe: membership runs on a loop's private context (run_step), whose
+  completions run before step 9's join. Schedule mode: those completions go to `_io` outside the gate; the sim
+  transport's stop_calling posts nothing after the stop, and SimNodes::stop (test/fixtures/sim/nodes.h 743-751)
+  drains the io before it destroys the node, so only an owner that does not drain could hit it. Gating every
+  completion would hang the threaded join (gate shut at step 8, pass->done dropped). Recommended to the coordinating
+  session: record row 4 as safe on the owner's drain (node.h's schedule comment and the `_client` row), a gate mend
+  only if it wants Node not to rely on that. Waits on its answer.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
