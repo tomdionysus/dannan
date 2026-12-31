@@ -42,6 +42,12 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- **Draining a scheduled node's io is its owner's duty** (the coordinating session, 2026-12-31, row 4): the owner
+  owns the io, so running its ready handlers between Node::stop and destroying the node is the owner's lifecycle duty,
+  not a fault in Node; it is written in node.h's schedule comment and held by a SimNodes test, red first.
+- **Row 5's red is at the Fanout's level and compiles on today's tree** (the coordinating session, 2026-12-31): a
+  Node-level red would wait on another class's log wording; a test that fails to compile is no red, so the fault is
+  shown first in a form today's code compiles, then the mend.
 - **One shared step gate for the stop-order rows** (the coordinating session, 2026-12-31): RosterDriver's step gate
   becomes `contract::StepGate`, used by ServedGate and rows 5, 6 and 8, because five copies of one lock protocol would
   drift apart. Conditions: a plain member held by value (no interface, factory, static or shared instance); each
