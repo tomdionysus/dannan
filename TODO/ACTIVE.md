@@ -112,7 +112,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **develop** is b1b7ccb8 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 05:10Z):**
+**In progress now (state at 2026-12-31 14:20Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -132,18 +132,20 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   its gates. Hosted 52899718681 green, 18 of 18, 3944 in each release
   run; its worktrees and branch are deleted. Next: rows 4-9 and the two do-not-wait rows of node-stop-order.md, rows 5,
   6 and 8 through StepGate where they have steps.
-- **Row 4** (branch `feature/call-completions`, `build/wt-row4`, from aafc140f): ruled a record, no code mend.
-  Only exchange and probe_clocks hand place_call a done that captures the node; threaded mode is safe through the
-  join; in schedule mode draining the io before destroying the node is the owner's duty (SimNodes::stop,
-  test/fixtures/sim/nodes.h 743-751). Written, not yet run: node.h's schedule comment states the duty, the table's
-  `_client` row drops "row 4", and SimNodes.AStopRunsWhatIsQueuedOnTheIoWhileTheNodeStillExists (no test held it
-  before). Next: its red under a stop that resets without draining, green, the whole suite, land.
-- **Row 5** (the fanout, after row 4, on its own branch): every hook captures the node; ask_replay (fanout.cpp 368)
-  and replayed() (425) are steps posted with a weak self that call hooks, row 2's shape. Ruled: a Fanout-level test
-  with test hooks only (a Node-level one would wait on another class's log wording). Its red must compile on today's
-  tree: first the fault itself, the held hook entered again after the Fanout is released; then the mend (a StepGate
-  member, `stop()` called by the destructor and by Node::stop in step 3 after the keeper), with stop() not waiting as
-  the break that shows the test red.
+- **Row 4** (branch `feature/call-completions`, `build/wt-row4`, head af94bdb7): ruled a record, no code mend
+  (DECISIONS.md). node.h's schedule comment states the owner's drain; the `_client` row drops "row 4"; new
+  SimNodes.AStopRunsWhatIsQueuedOnTheIoWhileTheNodeStillExists. Red under a stop without the drain loop
+  (sim_nodes_test.cpp:174; raw wt-row4-af94bdb7-135021Z-named-red-no-drain-tests.log), green 2 of 2 (134555Z), whole
+  release suite 3945 of 3945, build 0, docs 0 (140325Z gate-*); verified by the coordinating session. Running: clang
+  with the warning gate on sim_nodes_test.cpp and node.cpp (raw row4-clang-af94bdb7-console.txt). Then squash onto
+  develop, the hosted run, the counts to the coordinating session.
+- **Row 5** (the fanout; branch `feature/fanout-stop`, `build/wt-row5`, from 690cd543): red commit fa8e1492,
+  Channels.AStepUnderWayReachesNoHookOnceItsOwnerIsDone (b's first replay call held in a test hook, the owner lets b
+  go, the hook goes on after), compiling on today's tree. The mend is written, uncommitted: `Fanout::stop(waiting)`
+  over a `contract::StepGate` member, ask_replay's post and the replay completion run through it; Node::stop calls it
+  after the keeper, logging the wait and an in-step stop as an error; the test's owner calls stop() from its own
+  thread; the `_fanout` row and node-stop-order.md updated. Next, after row 4 lands: the red on fa8e1492 (TREE=wt-row4
+  reuses jupiter's built tree), commit the mend, green, the break (Fanout::stop not stopping) red, whole suite, clang.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
