@@ -159,7 +159,10 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
     a lock across the call does not cover the write and the stop must wait for the keep itself; (3) why `lifetime`
     and not the `contract::StepGate` of rows 5 to 7; use the gate if it fits, else say why in node-stop-order.md, and
     state the lock order (before_first_keep reads Node's `_config` and `_files` under the hold).
-  - Branch `feature/roster-stop`, worktree `build/wt-row9`, local: `slow_load` added to the sim Store, uncommitted.
+  - Branch `feature/roster-stop`, worktree `build/wt-row9`, local. The reds are committed and not yet run: 1f195975
+    (`slow_load` in the sim Store; Simulation.ACatchUpStoppedInsideItsInstallKeepsNothingAfterTheStop) and 21e77163
+    (Recovery.ARecoveryStoppedInsideAMovedSlotsRecordKeepsNothingAfterTheStop). Next: answer points 2 and 3, write the
+    mend, then one Pi script: the reds once on 21e77163, the whole suite at the mend, clang.
   - Then the two do-not-wait rows.
 - **Scripts:** named-remote.sh now deletes the tests log before each build. A failed build had let an old log be
   fetched as the new run's.
