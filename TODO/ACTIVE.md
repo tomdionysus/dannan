@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-31 00:25Z (the current state is "In progress now" below).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2026-12-31 16:30Z: rows 1, 2, 4 and 5 of the stop order are on develop; row 6 is next (the current state is "In progress now" below; the older items before it are carried detail).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -96,7 +96,6 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   accept in flight or slip a change past the guard; DecidingHalf 2243 perhaps a count); a per-test bound for the suite
   (gtest has none: a watchdog in named-remote.sh or the test main); then report, then mend.
 - **JSON depth landed** as a96152e6 (COMPLETED.md has its gates); Ilmarinen told.
-- **Claims:** none held.
 - **SimStreams teardown landed** as 9f3e8163 (COMPLETED.md has its times and reds); the whole suite is the hosted run on it,
   still to follow. The coordinating session's two follow-ups (2026-12-30): (1) say where ANodeCutOff's 512 ms goes, and if
   it is a real-clock wait in the test it moves to injected time as an item; (2) list every test that calls `stop()` or
@@ -109,10 +108,10 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   COMPLETED "0.15.0 step 4"): `Time` and `NodeClock` are `WorldClock`s, which override `wake_at`. The default's 0 stays polled,
   as the real clock's is (accepted). The doc line on the default is in (time_source.h 61-63).
 - **Move a claim's "until" before chaining a job on it** (the jupiter claim lapsed at 09:41Z under the JSON depth job).
-- **develop** is b1b7ccb8 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
+- **develop** is d2891098 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 16:10Z):**
+**In progress now (state at 2026-12-31 16:30Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -133,13 +132,12 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   run; its worktrees and branch are deleted. Next: rows 4-9 and the two do-not-wait rows of node-stop-order.md, rows 5,
   6 and 8 through StepGate where they have steps.
 - **Row 4 landed** as 2b25b14e (COMPLETED.md); hosted 52984332172 green, 18 of 18, 3945 in each release run.
-- **Row 5** (the fanout; branch `feature/fanout-stop`, `build/wt-row5`): red fa8e1492 on today's tree fails at
-  net_fanout_test.cpp:323 (raw wt-row5red-fa8e1492-150245Z-named-red-today-tests.log); the mend cd3742b8
-  (`Fanout::stop` over a `contract::StepGate`, ask_replay's post and the replay completion through it, Node::stop
-  calls it after the keeper) passes 2 of 2 (151829Z); the break, stop not stopping, fails at :339 (151853Z); all three
-  verified by the coordinating session. Running: the whole release suite on cd3742b8 (TREE=wt-row4 on jupiter), then
-  clang. Asked of the coordinating session: a stop from inside a step returns `inside` and does not wait (StepGate's
-  contract, as row 2); recommended to keep it and record it as a ruling, the alternative a throw from StepGate::stop.
+- **Row 5 landed** as d2891098 (COMPLETED.md has its gates); the hosted run on it is owed, then its counts to the
+  coordinating session and `build/wt-row5` with `feature/fanout-stop` deleted. The coordinating session ruled that a
+  stop from inside a step keeps StepGate's `inside` (DECISIONS.md).
+- **Next: row 6** of node-stop-order.md, through StepGate where it has steps, red first; then 7, 8, 9 and the two
+  do-not-wait rows. Each landing message carries the whole suite's count (the coordinating session, 2026-12-31).
+- **Claims:** none held.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
@@ -154,7 +152,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 **Next, in order** (the order to 0.16.0 is the next section):
 
 0. **Node's stop order, the remaining rows** (`TODO/node-stop-order.md`; row 1 landed as b1b7ccb8, COMPLETED.md):
-   rows 2, 4, 5, 6, 7, 8 and 9, then the two do-not-wait rows of steps 2 and 10, each an item with its red, in the
+   rows 6, 7, 8 and 9 (2, 4 and 5 landed), then the two do-not-wait rows of steps 2 and 10, each an item with its red, in the
    design's order. Blocks the tag. The two hosted reds of 106bacc7 (the heap corruption and the Journal stall) are mended
    by row 1; a gap recorded with it: no test yet forces a destroy race in Node beyond the roster driver's.
 0a. **A route's own 405** (the coordinating session, 2026-12-31, for Ilmarinen's admin API; after the stop-order rows):

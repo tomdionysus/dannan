@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 2026-12-31: stop order row 5, the fanout's steps (d2891098)
+
+`Fanout::stop(waiting)` closes a `contract::StepGate` over ask_replay's post and the replay completion, the only
+fanout posts that reach its hooks, and waits for a step under way; Node::stop calls it after the roster keeper and
+logs a wait, and a stop from inside a step as an error (`inside`, kept by ruling). The new
+Channels.AStepUnderWayReachesNoHookOnceItsOwnerIsDone holds it. Gates, all on jupiter: red fa8e1492 on today's tree
+at net_fanout_test.cpp:323, 1 passed 1 failed (raw wt-row5red-fa8e1492-150245Z-named-red-today-tests.log); the mend
+cd3742b8 2 of 2 (wt-row5-cd3742b8-151829Z-named-green-mend-tests.log); the break, stop returning idle without
+stopping, red at :339 (151853Z-named-red-stop-not-stopping); whole release suite on cd3742b8 3945 of 3945, build 0,
+docs 0 (wt-row5-cd3742b8-153413Z-gate-tests.log); clang with the warning gate on fanout.cpp, node.cpp and
+net_fanout_test.cpp, 3 objects, 0 warnings, 0 errors (row5-clang-cd3742b8-cd3742b8-153913Z.log). The squash adds only
+row 4's code to what was tested; the hosted run on d2891098 covers the two together.
+
 ## 2026-12-31: stop order row 4, the owner's drain (2b25b14e)
 
 Ruled a record, no code mend (DECISIONS.md): only exchange and probe_clocks hand place_call a done that captures the
