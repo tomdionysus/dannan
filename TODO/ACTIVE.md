@@ -112,7 +112,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **develop** is b1b7ccb8 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 04:30Z):**
+**In progress now (state at 2026-12-31 04:50Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -141,6 +141,12 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   completion would hang the threaded join (gate shut at step 8, pass->done dropped). Recommended to the coordinating
   session: record row 4 as safe on the owner's drain (node.h's schedule comment and the `_client` row), a gate mend
   only if it wants Node not to rely on that. Waits on its answer.
+- **Row 5 read** (the fanout): every hook captures the node; ask_replay (fanout.cpp 368) and replayed() (425) are
+  steps posted with a weak self that call hooks, so a step in hand runs on a freed node, row 2's shape. Mend under
+  the StepGate ruling: Fanout holds one, its steps and hook-calling completions run through it, `stop()` (the
+  destructor calls it), Node::stop calls it in step 3 after the keeper. Asked the coordinating session the red's
+  shape: (ii) recommended, a Fanout-level red with test hooks (stop's "waiting" event or the hook entered after
+  stop), since Fanout logs nothing and its hooks are the node's own. Waits on its answer.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
