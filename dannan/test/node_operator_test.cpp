@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/cluster/operator_acts.h"
 #include "dannan/cluster/operator_caller.h"
 #include "dannan/cluster/operator_files.h"
 #include "dannan/contract/time_source.h"
@@ -185,6 +186,24 @@ TEST_F(NodeOperator, WhoeverReadsTheNodesKeyFoundsItOverItsLoopbackPort) {
 }
 
 // Until something reads the list, a node keeps none unless told to: no chain, no key, no desk on any port.
+// The node stops its desk (the stop order's row 7): once stopped, an ask its desk is handed, signed with the node's
+// own key, is answered unsigned and enters neither the act nor the node's key. Were the desk left open, the stopped
+// found act would answer and the desk would sign it.
+TEST_F(NodeOperator, AStoppedNodesDeskSignsNothing) {
+  start();
+  cluster::OperatorDesk desk = node->operator_desk();
+  const crypto::Suite& suite = standard.suite();
+  node->stop();
+  cluster::OperatorAsk ask{
+      .challenge = desk.greet().challenge, .system = {}, .act = cluster::acts::found_here, .request = {}, .deadline = 10s, .signature = {}};
+  ask.signature = suite.identity.sign(kept_key(), cluster::operator_ask_text(desk.greet().node, ask));
+  std::promise<cluster::OperatorReply> came;
+  desk.serve(std::move(ask), io.get_executor(), [&](cluster::OperatorReply reply) { came.set_value(std::move(reply)); });
+  const cluster::OperatorReply reply = came.get_future().get();
+  EXPECT_EQ(reply.fault, Fault::unavailable) << reply.message;
+  EXPECT_TRUE(reply.signature.empty()) << "a stopped node's desk signed an answer: " << reply.message;
+}
+
 TEST_F(NodeOperator, ANodeNotToldToKeepTheListBuildsNoneOfIt) {
   keep_list = false;
   start();

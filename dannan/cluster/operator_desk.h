@@ -30,6 +30,7 @@
 
 #include "dannan/cluster/cluster.h"
 #include "dannan/contract/completion.h"
+#include "dannan/contract/step_gate.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/crypto/ports.h"
 #include "dannan/export.h"
@@ -120,6 +121,12 @@ class DANNAN_API OperatorDesk {
   /// Cluster::operator_acts, and how the root adds Dannan's own acts (`system` empty).
   /// @throws std::invalid_argument for an act with no name or nothing to run, or Dannan's own `acts`.
   contract::Cancel add(const System& system, std::vector<OperatorAct> acts, contract::Executor executor);
+
+  /// Closes the desk: no act's step begins after it, and no answer is signed after it, so nothing reaches what the
+  /// ports point at; a step under way is waited for, `waiting` called first. A step refused answers its caller
+  /// `unavailable`, unsigned: the node's key is not entered. The owner calls it; a copy's end closes nothing, as a copy
+  /// is the same desk. Returns `inside` without waiting when called from inside one of the desk's own steps.
+  contract::StepGate::Stopped stop(const std::function<void()>& waiting = {});
 
  private:
   struct Core;

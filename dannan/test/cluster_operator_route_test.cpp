@@ -442,6 +442,37 @@ TEST_F(ClusterOperatorCaller, AnAnswerTheNodeDidNotProveNeverSaysThatNothingHapp
   EXPECT_EQ(make_new().value.result, Result::not_known);
 }
 
+// A stopped node's desk answers unsigned: read as not known, its words quoted, bounded and escaped, never vouched for.
+TEST_F(ClusterOperatorCaller, AnUnsignedAnswerIsReadAsUnverifiedNotAsForged) {
+  answers("dagda", "start", Outcome<Bytes>::success(bytes_of("done")));
+  const std::string said = "this node is stopping\n\\" + std::string(300, 'z');
+  between.replied = [&](Between::Came& came) {
+    came = Between::answer(encode_operator_reply({.fault = Fault::unavailable, .message = said, .value = {}, .signature = {}}));
+  };
+  const auto came = host_act();
+  EXPECT_EQ(came.fault, Fault::timed_out) << came.message;
+  const std::string reading = "the node answered unsigned (a stopping node does; not verified); it said: this node is stopping\\x0a\\x5c";
+  EXPECT_EQ(came.message.substr(0, reading.size()), reading) << came.message;
+  // 200 bytes quoted: the 23 before the z's, then 177 of them.
+  EXPECT_NE(came.message.find(std::string(177, 'z') + "...: the act was sent, and may have happened"), std::string::npos) << came.message;
+  EXPECT_EQ(came.message.find(std::string(178, 'z')), std::string::npos) << "quoted past its bound: " << came.message;
+  EXPECT_EQ(came.message.find("not signed with the node's key"), std::string::npos) << came.message;
+}
+
+// A signature that is there but not the node's keeps its own reading, apart from the unsigned one.
+TEST_F(ClusterOperatorCaller, AWronglySignedAnswerIsReadAsNotTheNodes) {
+  answers("dagda", "start", Outcome<Bytes>::success(bytes_of("done")));
+  const auto another = suite.identity.generate();
+  between.replied = [&](Between::Came& came) {
+    OperatorReply forged{.fault = Fault::unavailable, .message = "this node is stopping", .value = {}, .signature = {}};
+    forged.signature = suite.identity.sign(another, operator_reply_text(node_of(7), between.asked->challenge, forged));
+    came = Between::answer(encode_operator_reply(forged));
+  };
+  const auto came = host_act();
+  EXPECT_EQ(came.fault, Fault::timed_out) << came.message;
+  EXPECT_EQ(came.message, "the answer is not signed with the node's key: the act was sent, and may have happened");
+}
+
 TEST_F(ClusterOperatorCaller, ARefusalsAnswerIsReadBesideItsFault) {
   Found refused;
   refused.result = FoundResult::refused;

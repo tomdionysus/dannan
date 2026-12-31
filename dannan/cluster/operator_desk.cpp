@@ -231,6 +231,10 @@ struct OperatorDesk::Core {
   uint64_t registrations DANNAN_GUARDED_BY(mutex) = 0;
   // The challenges used, and when each was given.
   std::map<std::string, int64_t> used DANNAN_GUARDED_BY(mutex);
+  // Every act's step and every answer's signature run through it; closed, none does. Here, in the core every copy of
+  // the desk and every ask served shares, because an ask's steps outlive the handle that served it; only the owner's
+  // stop() closes it, since a copy's end must not close the gate the other copies share.
+  contract::StepGate steps;
 };
 
 OperatorDesk::OperatorDesk(Ports ports) : _core(std::make_shared<Core>(std::move(ports))) {}
@@ -240,7 +244,12 @@ OperatorGreeting OperatorDesk::greet() { return {.node = _core->ports.node, .cha
 void OperatorDesk::serve(OperatorAsk ask, contract::Executor executor, contract::Done<OperatorReply> done) {
   using Ran = contract::Outcome<Bytes>;
   const auto answer = [core = _core, challenge = ask.challenge, done = std::move(done)](OperatorReply reply) {
-    reply.signature = core->ports.sign(operator_reply_text(core->ports.node, challenge, reply));
+    bool signed_here = false;
+    core->steps.run([&] {
+      signed_here = true;
+      reply.signature = core->ports.sign(operator_reply_text(core->ports.node, challenge, reply));
+    });
+    if (!signed_here) reply = {.fault = Fault::unavailable, .message = "this node is stopping: its answer is not signed", .value = {}, .signature = {}};
     done(std::move(reply));
   };
   auto judged = _core->judge(ask);
@@ -254,14 +263,20 @@ void OperatorDesk::serve(OperatorAsk ask, contract::Executor executor, contract:
       ask.deadline, executor,
       [answer](Ran came) { answer({.fault = came.fault, .message = std::move(came.message), .value = std::move(came.value), .signature = {}}); },
       [name] { return Ran::failure(Fault::timed_out, "the act " + name + " did not answer in time, and may yet happen"); }, _core->ports.schedule);
-  boost::asio::post(held.executor, [run = std::move(held.act.run), request = std::move(ask.request), deadline = ask.deadline, completion, name]() mutable {
-    if (completion->answered()) return;
-    try {
-      run(std::move(request), deadline, [completion](Ran came) { completion->finish(std::move(came)); });
-    } catch (const std::exception& error) {
-      completion->finish(Ran::failure(Fault::failed, "the act " + name + " failed: " + error.what()));
-    }
-  });
+  boost::asio::post(held.executor,
+                    [core = _core, run = std::move(held.act.run), request = std::move(ask.request), deadline = ask.deadline, completion, name]() mutable {
+                      if (completion->answered()) return;
+                      bool begun = false;
+                      core->steps.run([&] {
+                        begun = true;
+                        try {
+                          run(std::move(request), deadline, [completion](Ran came) { completion->finish(std::move(came)); });
+                        } catch (const std::exception& error) {
+                          completion->finish(Ran::failure(Fault::failed, "the act " + name + " failed: " + error.what()));
+                        }
+                      });
+                      if (!begun) completion->finish(Ran::failure(Fault::unavailable, "this node is stopping: the act " + name + " was not begun"));
+                    });
 }
 
 contract::Cancel OperatorDesk::add(const System& system, std::vector<OperatorAct> acts, contract::Executor executor) {
@@ -285,5 +300,7 @@ contract::Cancel OperatorDesk::add(const System& system, std::vector<OperatorAct
     std::erase_if(core->acts, [registration](const auto& each) { return each.second.registration == registration; });
   };
 }
+
+contract::StepGate::Stopped OperatorDesk::stop(const std::function<void()>& waiting) { return _core->steps.stop(waiting); }
 
 }  // namespace dannan::cluster

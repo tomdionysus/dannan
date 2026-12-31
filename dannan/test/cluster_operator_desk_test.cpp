@@ -48,7 +48,11 @@ class ClusterOperatorDesk : public testing::Test {
             .verifier = &suite.verifier,
             .node = node,
             .public_key = suite.identity.public_key(secret),
-            .sign = [this, &secret](std::span<const uint8_t> message) { return suite.identity.sign(secret, message); },
+            .sign =
+                [this, &secret](std::span<const uint8_t> message) {
+                  ++signatures;
+                  return suite.identity.sign(secret, message);
+                },
             .challenge_life = milliseconds(30000)};
   }
   contract::Cancel book(milliseconds after, std::function<void()> task) {
@@ -106,6 +110,8 @@ class ClusterOperatorDesk : public testing::Test {
   NodeId node;
   std::list<std::pair<milliseconds, std::function<void()>>> booked;
   std::vector<std::string> ran;
+  // How often the desk entered its signing port.
+  int signatures = 0;
   contract::Deadline given{0};
   std::unique_ptr<OperatorDesk> desk;
 };
@@ -352,6 +358,43 @@ TEST_F(ClusterOperatorDesk, TheWireFormsReadBackAndRefuseWhatTheyAreNot) {
   fault[1] = 10;
   EXPECT_THROW((void)decode_operator_reply(fault), net::DecodeError);
   EXPECT_THROW((void)decode_listed_acts(Bytes{1, 0, 0, 0, 1}), net::DecodeError);
+}
+
+// The owner withdraws its acts and is done (Node::stop): a step already queued reaches neither the act nor the
+// node's key, and the caller is still answered.
+TEST_F(ClusterOperatorDesk, AStepQueuedReachesNothingOnceItsOwnerIsDone) {
+  auto withdraw = desk->add("dagda", {echo("start")}, io.get_executor());
+  const auto came = serve(sign(ask_of("dagda", "start", "now")));
+  withdraw();
+  EXPECT_EQ(desk->stop(), contract::StepGate::Stopped::idle);
+  desk.reset();
+  settle();
+  EXPECT_TRUE(ran.empty()) << "a step queued before its owner was done ran the act after";
+  EXPECT_EQ(signatures, 0) << "a step queued before its owner was done entered the node's key after";
+  ASSERT_EQ(came->size(), 1u) << "the caller is answered";
+  EXPECT_EQ(came->front().fault, Fault::unavailable);
+  EXPECT_TRUE(came->front().signature.empty()) << "unsigned: signing would enter the node's key";
+}
+
+// An act begun before the stop whose deadline passes after it: the timeout's answer enters no key either.
+TEST_F(ClusterOperatorDesk, ATimeoutAnsweredAfterItsOwnerIsDoneEntersNoKey) {
+  std::vector<contract::Done<Came>> held;
+  auto withdraw = desk->add(
+      "dagda",
+      {{.name = "hang", .about = "Never answers.", .run = [&held](Bytes, contract::Deadline, contract::Done<Came> done) { held.push_back(std::move(done)); }}},
+      io.get_executor());
+  const auto came = serve(sign(ask_of("dagda", "hang")));
+  settle();
+  ASSERT_EQ(held.size(), 1u) << "the act was begun before the stop";
+  withdraw();
+  EXPECT_EQ(desk->stop(), contract::StepGate::Stopped::idle);
+  desk.reset();
+  deadline_passes();
+  settle();
+  EXPECT_EQ(signatures, 0) << "a timeout answered after its owner was done entered the node's key";
+  ASSERT_EQ(came->size(), 1u) << "the caller is answered";
+  EXPECT_EQ(came->front().fault, Fault::unavailable);
+  EXPECT_TRUE(came->front().signature.empty());
 }
 
 }  // namespace

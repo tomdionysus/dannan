@@ -1630,6 +1630,12 @@ void Node::stop() {
   _stopping = true;
   // No operator's act starts from here.
   if (_operator_acts) _operator_acts();
+  // No act's step begins, and no answer is signed, after here (the stop order's row 7): both reach this node.
+  if (_operator_desk) {
+    status::ScopedLogger log(_log, "node");
+    if (_operator_desk->stop([&] { log.info("operator desk: stopping, waiting for the step under way"); }) == contract::StepGate::Stopped::inside)
+      log.error("operator desk: stopped from inside its own step, which goes on after the stop");
+  }
   if (_operator_server) _operator_server->stop();
   if (_operator_listener) _operator_listener->stop();
   // A founding act in flight ends, unfounded; nothing more is answered.

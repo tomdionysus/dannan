@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include "dannan/cluster/operator_acts.h"
@@ -52,6 +54,26 @@ contract::Done<Answer> read_as(T (*decode)(std::span<const uint8_t>), contract::
     }
     done(std::move(out));
   };
+}
+
+// What an unsigned sender said, quoted so that it cannot pass for the caller's own words: at most `quoted_most`
+// bytes, and every byte outside printable ASCII, the backslash too, written as \xNN.
+constexpr size_t quoted_most = 200;
+std::string bounded_escaped(std::string_view said) {
+  static constexpr char hex[] = "0123456789abcdef";
+  std::string out;
+  for (const char each : said.substr(0, quoted_most)) {
+    const auto byte = static_cast<unsigned char>(each);
+    if (byte >= 0x20 && byte < 0x7f && byte != '\\') {
+      out += each;
+    } else {
+      out += "\\x";
+      out += hex[byte >> 4];
+      out += hex[byte & 0xf];
+    }
+  }
+  if (said.size() > quoted_most) out += "...";
+  return out;
 }
 
 }  // namespace
@@ -109,6 +131,9 @@ struct OperatorCaller::Core : std::enable_shared_from_this<OperatorCaller::Core>
     if (came.value.status != 200) return not_known("the answer was HTTP " + std::to_string(came.value.status) + ", which the node does not sign");
     try {
       OperatorReply reply = decode_operator_reply(bytes_of(came.value.body));
+      if (reply.signature.empty())
+        // A stopping node answers so (its desk signs nothing once stopped); anything else on the loopback could too.
+        return not_known("the node answered unsigned (a stopping node does; not verified); it said: " + bounded_escaped(reply.message));
       if (!ports.verifier->verify(ports.public_key, operator_reply_text(node, challenge, reply), reply.signature))
         return not_known("the answer is not signed with the node's key");
       return {.fault = reply.fault, .message = std::move(reply.message), .value = std::move(reply.value)};

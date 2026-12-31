@@ -482,6 +482,10 @@ class DANNAN_API Node final : public Context {
   /// The act that founds a cluster with this node alone in it (the cluster design, 4.4). These three need
   /// NodeConfig::keep_list. @throws std::logic_error without it.
   const cluster::FoundAct& found_act() const { return *list_part(_found_act); }
+  /// The operator's desk, as a copy: a copy is the same desk. A keep-list part, as found_act() is. It is here so
+  /// that a caller can ask the desk directly, without going through the operator listener: the stop order's row 7
+  /// is proved this way (a stopped node's desk signs nothing).
+  cluster::OperatorDesk operator_desk() const { return *list_part(_operator_desk); }
   /// This member's own going from the list (the cluster design, 4.5). Not stop(), which changes no membership.
   const cluster::Leaving& leaving() const { return *list_part(_leaving); }
   /// The list as this node holds it, and the chain it is read from.
