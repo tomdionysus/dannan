@@ -158,8 +158,14 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   - The coordinating session's three points are answered (message of 2026-12-31 ~23:50Z), awaiting its reply. Its
     ruling is asked on four plain loads still outside a hold (Seeding::load, recorded, Sweeping::next, held_on); the
     recommendation is a separate row.
-  - Owed: on one Pi, the reds once on 21e77163, the whole suite at the mend (rebased on the tidy mend), clang, tidy on
-    agreement.cpp. Then land.
+  - Rebased onto the tidy mend: reds b2aa545e and c2c20a3e, mend 9c68d9e9, the stop contract's wording 4951e8d2 (the
+    coordinating session's first condition). Its second condition, that each posted store continuation re-checks the
+    stop, found one more fault: `Recovery::finish` told the store `caught_up()` unchecked, reached after the stop when
+    the last slot's keep was in hand. Red 5758dfce (Recovery.ARecoveryStoppedInsideItsLastKeepTellsTheStoreNothingAfterTheStop,
+    the sim's `keeping` slot field), mend 2dc36d68 (through `into_store`). Reported with file:line.
+  - Owed (`build/row9-runs.sh`, queued for neptune or mars): tidy on founding.cpp and agreement.cpp, reds 1 and 2 once
+    at c2c20a3e, red 3 once at 5758dfce, the whole suite at 2dc36d68, clang. Then the tidy mend lands, then row 9.
+- **Row 10**, after row 9: the four unheld loads (node-stop-order.md, "How each row is done").
   - Then the two do-not-wait rows.
 - **Scripts:** named-remote.sh now deletes the tests log before each build. A failed build had let an old log be
   fetched as the new run's.
