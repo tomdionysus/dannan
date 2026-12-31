@@ -42,6 +42,15 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2026-12-31, the coordinating session: **clang-tidy joins the local landing gate; row 8 closes on a green hosted run
+  at the tidy mend; row 9's port reading is accepted; the four unheld loads are row 10.** Row 8's landing (cef7472d)
+  passed clang locally and went red at hosted tidy (bugprone-use-after-move, founding.cpp 852). The mend restructures
+  the act so each move happens once, and a NOLINT would have been wrong. The agreement's duty is to begin no store call
+  after `stop()` and to wait for one in hand until it returns; a store that finishes later on its own thread is
+  stopped by its owner (Node, step 4). agreement.h's stop contract must say so, and each store continuation must be
+  shown to re-check before anything further. `lifetime` with `closed`, `ending` and `InPort` is the agreement's gate:
+  one mechanism per component. The lock order stated in node-stop-order.md step 4 is accepted.
+
 - **No break runs** (the maintainer, 2026-12-31): "Do not conduct pointless mutant tests. test once and be done with it -
   red-green-refactor." A fix is shown by its red, run once before the mend, then the whole suite once at the mend (the
   green), then clang. Deliberate breaks run after the green are no longer planned, queued or asked for; this replaces the

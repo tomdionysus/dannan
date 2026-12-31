@@ -83,8 +83,17 @@ Checked and safe as they are, each with its reason:
 
 ## How each row is done
 
-The order of work: row 1 (the Agreement), then 2, 4, 5, 6, 7, 8, 9, and the two do-not-wait rows of steps 2 and 10.
+The order of work: row 1 (the Agreement), then 2, 4, 5, 6, 7, 8, 9, 10, and the two do-not-wait rows of steps 2 and 10.
 Everything here blocks the 0.16.0 tag. Each row gets its red, its mend, its neighbours and then the branch gate.
+
+- **The local gate before each landing** (the coordinating session, 2026-12-31): the red once, the whole suite at the
+  mend, clang with the warning gate on the changed sources, and clang-tidy's `bugprone-use-after-move` (as
+  `tools/ci.sh tidy` runs it) on the changed sources. Tidy was added after row 8's landing passed clang and went red
+  at hosted tidy (founding.cpp 852).
+- **Row 10** (the coordinating session, 2026-12-31): four store loads still begin after a stop's check with no hold:
+  `Seeding::load`, `recorded`, `Sweeping::next` and `held_on` (agreement.cpp). They write nothing and do not reach
+  the hook, but the contract says no port is called after `stop()`. Each path the sim can reach gets a red; any it
+  cannot reach is said so before the mend.
 
 - **The red's shape** is the lifecycle red's: the component held inside a step by a sink or a port, the node destroyed
   on another thread, and the test waiting, bounded, on one of two events: the node gone (the fault) or the component's
