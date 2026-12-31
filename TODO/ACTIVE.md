@@ -112,7 +112,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 - **develop** is b1b7ccb8 on GitHub; main is 80c2d952 (0.15.0). The two hosted reds of 106bacc7 are mended by row 1
   (COMPLETED.md). Hosted 52820398185 on a1c691b1 (= d98302b2 outside TODO/) was green, 18 of 18.
 
-**In progress now (state at 2026-12-31 14:20Z):**
+**In progress now (state at 2026-12-31 16:10Z):**
 - **Row 1 landed** on develop as b1b7ccb8, COMPLETED.md has its gates and blame; hosted 52870031910 green, 18 of 18,
   3936 in each whole run. Its worktrees and local branches are deleted.
 - **Base ASan answered** (mars, 2026-12-31 01:16Z to 02:24Z, raw `build/raw/base-asan-d311af5e-011649Z-*`): on d311af5e,
@@ -132,20 +132,14 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   its gates. Hosted 52899718681 green, 18 of 18, 3944 in each release
   run; its worktrees and branch are deleted. Next: rows 4-9 and the two do-not-wait rows of node-stop-order.md, rows 5,
   6 and 8 through StepGate where they have steps.
-- **Row 4** (branch `feature/call-completions`, `build/wt-row4`, head af94bdb7): ruled a record, no code mend
-  (DECISIONS.md). node.h's schedule comment states the owner's drain; the `_client` row drops "row 4"; new
-  SimNodes.AStopRunsWhatIsQueuedOnTheIoWhileTheNodeStillExists. Red under a stop without the drain loop
-  (sim_nodes_test.cpp:174; raw wt-row4-af94bdb7-135021Z-named-red-no-drain-tests.log), green 2 of 2 (134555Z), whole
-  release suite 3945 of 3945, build 0, docs 0 (140325Z gate-*); verified by the coordinating session. Running: clang
-  with the warning gate on sim_nodes_test.cpp and node.cpp (raw row4-clang-af94bdb7-console.txt). Then squash onto
-  develop, the hosted run, the counts to the coordinating session.
-- **Row 5** (the fanout; branch `feature/fanout-stop`, `build/wt-row5`, from 690cd543): red commit fa8e1492,
-  Channels.AStepUnderWayReachesNoHookOnceItsOwnerIsDone (b's first replay call held in a test hook, the owner lets b
-  go, the hook goes on after), compiling on today's tree. The mend is written, uncommitted: `Fanout::stop(waiting)`
-  over a `contract::StepGate` member, ask_replay's post and the replay completion run through it; Node::stop calls it
-  after the keeper, logging the wait and an in-step stop as an error; the test's owner calls stop() from its own
-  thread; the `_fanout` row and node-stop-order.md updated. Next, after row 4 lands: the red on fa8e1492 (TREE=wt-row4
-  reuses jupiter's built tree), commit the mend, green, the break (Fanout::stop not stopping) red, whole suite, clang.
+- **Row 4 landed** as 2b25b14e (COMPLETED.md); hosted 52984332172 green, 18 of 18, 3945 in each release run.
+- **Row 5** (the fanout; branch `feature/fanout-stop`, `build/wt-row5`): red fa8e1492 on today's tree fails at
+  net_fanout_test.cpp:323 (raw wt-row5red-fa8e1492-150245Z-named-red-today-tests.log); the mend cd3742b8
+  (`Fanout::stop` over a `contract::StepGate`, ask_replay's post and the replay completion through it, Node::stop
+  calls it after the keeper) passes 2 of 2 (151829Z); the break, stop not stopping, fails at :339 (151853Z); all three
+  verified by the coordinating session. Running: the whole release suite on cd3742b8 (TREE=wt-row4 on jupiter), then
+  clang. Asked of the coordinating session: a stop from inside a step returns `inside` and does not wait (StepGate's
+  contract, as row 2); recommended to keep it and record it as a ruling, the alternative a throw from StepGate::stop.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only

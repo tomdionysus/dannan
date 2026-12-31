@@ -4,6 +4,17 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 2026-12-31: stop order row 4, the owner's drain (2b25b14e)
+
+Ruled a record, no code mend (DECISIONS.md): only exchange and probe_clocks hand place_call a done that captures the
+node; threaded mode is safe through the loops' join; a scheduled node's owner drains the io before destroying it.
+node.h's schedule comment states that duty, the `_client` row drops "row 4", and the new
+SimNodes.AStopRunsWhatIsQueuedOnTheIoWhileTheNodeStillExists holds it. Gates on af94bdb7 (code identical): red under
+a stop without the drain loop at sim_nodes_test.cpp:174 (raw wt-row4-af94bdb7-135021Z-named-red-no-drain-tests.log),
+green 2 of 2 (134555Z), whole release suite 3945 of 3945, build 0, docs 0 (140325Z), clang with the warning gate 2
+objects 0 warnings (row4-clang-af94bdb7-af94bdb7-143731Z.log). Hosted 52984332172 on 2b25b14e: 18 of 18, release
+3945 on arm64 and x86-64.
+
 ## Node's stop order, row 2: the served-spaces gate ends in Node's stop, through a shared step gate (2026-12-31, 2ee83376)
 
 `placement::ServedGate` posted its steps with a weak self, and a step in hand kept its Shared alive and called its ports
