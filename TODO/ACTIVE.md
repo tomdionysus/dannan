@@ -190,6 +190,29 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   lock, so it cannot return during a call, none begins after; no hook can park a thread between check and call. Red
   shape: a ready node set `ending` by `stop()` inside a `catch_up()`'s `slow_load` hook, then each path, loads and
   keeps counted. held_on: name the test showing sends refused while `ending`, or give it its own red.
+- **Row 10's working design (2027-01-01 04:50Z, `feature/store-loads-stop` at build/wt-row10, local only).** Fixture commit
+  made: sim Store `loads` (every load; load_page, load_prefix and value() load through it) and `ready_asks`; Cluster
+  `sending` hook, called inside a node's send port, where stop() only marks `ending`. The reds, in sim_agreement_test.cpp
+  beside row 9's, 3 nodes, node 2 the stopping one:
+  - helper: `sending` calls agreement(2).stop() once as node 2 sends a read's round; read answered; store still ready.
+  - A, serve's load (ready guard): node 0 changes; node 2's loads and ready_asks unchanged (pre-mend both rise).
+  - B, serve's keep (keep guard, LDC's own assert): stop() inside node 2's slow_load as it serves node 0's round; keeps
+    unchanged, loads exactly one more (the load passed, the keep guard refused). Pre-mend the stop is full, the task's
+    `served` keeps the space alive, the keep runs.
+  - C names, D prefix, E fetch: `unsent = to == 2 && type != wanted` so only that type reaches node 2; `recording` and
+    `crossed` show node 2 answered it; loads and ready_asks unchanged. C: node 1 crashed, restarted not ready, recover();
+    D: node 1 read_prefix (sim hashing? `hashing` flag in Cluster, check it is on); E: block(0,1) during a write so node 1
+    misses it, then node 1 changes with `unsent` holding its fetch to node 0.
+  - F seed() on node 2, G recorded() on node 2 (nullopt), H txn_sweep on node 2: loads unchanged; I held_on: name the
+    test showing sends refused while `ending`, or a red; J Agreement::serve() of another space after stop() throws
+    std::invalid_argument "the agreement has stopped".
+  The mend: into_store nesting-aware, because Core::send to self serves locally under its own ReadLock of `lifetime` and a
+  store completion may call inline (gather, serve's judge then keep): a thread-local marker of the cores whose `lifetime`
+  this thread holds (set by into_store and send); nested, check `ending` only and call (closed cannot be set while held).
+  A `ready` helper under the hold giving "this node is stopping" before "catching up"; checks_prefixes under the hold;
+  Gathering's done takes an optional (refused: "this node is stopping"); each load and keep above through into_store.
+  Repair::round's ready under the hold (no red, named). Commit names the guard each red proves; the loads behind a ready
+  guard that always refuses first are defence in depth.
 - **The clock at join** (the maintainer, 2027-01-01, DECISIONS.md): its own row after row 10, in 0.16.0. Today:
   `Node::judge_clock` (node.cpp 2672), `clock_offset_bound` (node.h 370, `cluster.clock_offset_ms`), docs/guide/clocks.md.
   To design: the measurement before join, the agreed drift value, the refusal's evidence; tell Dagda and the coordinating
