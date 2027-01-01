@@ -42,6 +42,14 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2027-01-01, the coordinating session (MINE): **Row 9's finish mend is accepted, with a why true to the evidence.**
+  "The node is stopping" only where the code saw the stop (the ending flag, or the spaces swapped out); a space missing while
+  the node runs gets its own why, "its space is gone"; either way committed is false. 2dc36d68's caught_up mend lands only
+  with a path that reaches it and a test red without it (the race between the stop's start and its swap, forced), or comes
+  out with the reason. Red 3's line 4679 is kept: it checks the store's state, the red is line 4681. After the mend: the
+  whole suite once, clang and tidy; the one push's tree condition becomes the new tested head. The clock ruling goes to
+  Dagda, Ilmarinen, Macha and Lugh directly, in the maintainer's words (sent 2027-01-01); Dannan owns its design. Reason:
+  a why that says more than the code saw is a false record, and a mend no test shows does not land unexamined.
 - 2027-01-01, the maintainer: **A node refuses to join unless its UTC clock is within the cluster's stated drift of a
   majority of the agreed roster.** His words: "I think realistically Dannan should fail if the machine UTC clock is not
   within a stated drift of the rest of the cluster" and "clock syncronisation is a must for all distributed systems. I see
