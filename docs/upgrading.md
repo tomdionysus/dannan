@@ -258,6 +258,10 @@ The missed node logs its own refusal at debug only, as 0.15 always has.
   stalls, as before, and needs no change. A stream that may stay quiet, such as server-sent events, sets
   `handler_idle` to 0 and needs no keepalive comments; a client that stops reading is still closed at `idle`.
   The admin kit's stream routes do this already, and no longer write comment lines.
+- `http::Exchange` gains `set_idle(std::chrono::milliseconds)`: a handler that takes its bound from a setting changed
+  live calls it before it reads the body or begins its answer, rather than timing the
+  exchange itself. A route that left `handler_idle` unset has its handler bound follow it; one that set it keeps it.
+  Nothing else changes.
 - `http::RouteOptions::total` passing on an exchange whose body is still coming, with nothing answered, now
   answers 408 before it closes the connection; anything else at the total closes it, as before. The new
   `total_passed` is told which (true for the 408), for a route that counts them. A route needs no change.

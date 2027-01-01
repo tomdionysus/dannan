@@ -1615,6 +1615,153 @@ TEST(HttpServer, AnExchangeHeldWithNothingPendingEndsAtItsHandlerBound) {
   }
 }
 
+// An exchange's own idle (0.16.0): a handler sets it, and from then on it bounds the exchange in place of its route's.
+// Where the route left the handler bound unset, that follows it too: an exchange held with nothing pending ends at it.
+TEST(HttpServer, AnExchangesOwnIdleBoundsItInPlaceOfItsRoutes) {
+  test::SteppedTime time;
+  ServerOptions options;
+  options.time = &time;
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  auto arrived = std::make_shared<std::promise<void>>();
+  Router router;
+  RouteOptions bounds;
+  bounds.idle = 60s;
+  router.add(
+      Verb::get, "/own",
+      [held, arrived](std::shared_ptr<Exchange> exchange) {
+        exchange->set_idle(1s);
+        *held = exchange;
+        arrived->set_value();
+      },
+      bounds);
+  Served served(std::move(router), options);
+  const Letting letting{held};
+  Client client(served.port());
+  client.send(get("/own"));
+  arrived->get_future().get();
+  time.advance(999ms);
+  EXPECT_EQ(served.server->in_flight(), 1u);
+  time.advance(1ms);
+  EXPECT_TRUE(closed_within(client)) << "held past its own idle";
+}
+
+// It is the wire bound it sets: a read pending with nothing coming ends at it, on a route whose handler bound is none.
+TEST(HttpServer, AnExchangesOwnIdleIsItsWireBound) {
+  test::SteppedTime time;
+  ServerOptions options;
+  options.time = &time;
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  auto arrived = std::make_shared<std::promise<void>>();
+  auto failed = std::make_shared<std::promise<void>>();
+  Router router;
+  RouteOptions bounds;
+  bounds.idle = 60s;
+  bounds.handler_idle = 0ms;
+  router.add(
+      Verb::put, "/own",
+      [held, arrived, failed](std::shared_ptr<Exchange> exchange) {
+        exchange->set_idle(1s);
+        exchange->read_body(1, [failed](std::optional<std::string> piece, std::string) {
+          if (!piece) failed->set_value();
+        });
+        *held = exchange;
+        arrived->set_value();
+      },
+      bounds);
+  Served served(std::move(router), options);
+  const Letting letting{held};
+  Client client(served.port());
+  client.send("PUT /own HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n");
+  ASSERT_EQ(arrived->get_future().wait_for(10s), std::future_status::ready);
+  // The read begins after the head, so its bound runs from then: nothing can end it before the head's time plus 1 s.
+  time.advance(900ms);
+  EXPECT_EQ(served.server->in_flight(), 1u);
+  auto ended = failed->get_future();
+  for (int step = 0; step < 50 && ended.wait_for(20ms) != std::future_status::ready; ++step) time.advance(100ms);
+  ASSERT_EQ(ended.wait_for(10s), std::future_status::ready) << "the read outlived the exchange's own idle by 4 s";
+  EXPECT_TRUE(closed_within(client));
+}
+
+// A handler bound the route set apart stays: the exchange's own idle does not shorten it.
+TEST(HttpServer, AHandlerBoundTheRouteSetStaysWhenTheExchangeSetsItsIdle) {
+  test::SteppedTime time;
+  ServerOptions options;
+  options.time = &time;
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  auto arrived = std::make_shared<std::promise<void>>();
+  Router router;
+  RouteOptions bounds;
+  bounds.idle = 60s;
+  bounds.handler_idle = 5s;
+  router.add(
+      Verb::get, "/own",
+      [held, arrived](std::shared_ptr<Exchange> exchange) {
+        exchange->set_idle(1s);
+        *held = exchange;
+        arrived->set_value();
+      },
+      bounds);
+  Served served(std::move(router), options);
+  const Letting letting{held};
+  Client client(served.port());
+  client.send(get("/own"));
+  arrived->get_future().get();
+  time.advance(4999ms);
+  EXPECT_EQ(served.server->in_flight(), 1u) << "ended at the exchange's own idle, not the route's handler bound";
+  time.advance(1ms);
+  EXPECT_TRUE(closed_within(client));
+}
+
+// The next exchange on the connection has its route's bounds: an idle set by one before it, even one set once the
+// next had begun, is not its.
+TEST(HttpServer, AnExchangesOwnIdleIsNotTheNextOnes) {
+  test::SteppedTime time;
+  ServerOptions options;
+  options.time = &time;
+  auto first = std::make_shared<std::shared_ptr<Exchange>>();
+  auto second = std::make_shared<std::shared_ptr<Exchange>>();
+  auto arrived = std::make_shared<std::promise<void>>();
+  Router router;
+  RouteOptions bounds;
+  bounds.idle = 3s;
+  router.add(
+      Verb::get, "/first",
+      [first](std::shared_ptr<Exchange> exchange) {
+        exchange->set_idle(1s);
+        *first = exchange;
+        Response answer;
+        answer.status = Status::ok;
+        exchange->respond(std::move(answer));
+      },
+      bounds);
+  router.add(
+      Verb::get, "/second",
+      [second, arrived](std::shared_ptr<Exchange> exchange) {
+        *second = exchange;
+        arrived->set_value();
+      },
+      bounds);
+  Served served(std::move(router), options);
+  const Letting letting_first{first};
+  const Letting letting_second{second};
+  Client client(served.port());
+  client.send(get("/first"));
+  std::string seen;
+  ASSERT_TRUE(read_until(client, seen, "\r\n\r\n")) << "no answer: " << seen;
+  ASSERT_EQ(seen.rfind("HTTP/1.1 200 ", 0), 0u) << seen;
+  client.send(get("/second"));
+  ASSERT_EQ(arrived->get_future().wait_for(10s), std::future_status::ready);
+  // The first, ended, sets its idle again; then the second reads its (empty) body, which the strand runs after it.
+  (*first)->set_idle(1ms);
+  auto after = std::make_shared<std::promise<void>>();
+  (*second)->read_body(64, [after](std::optional<std::string>, std::string) { after->set_value(); });
+  ASSERT_EQ(after->get_future().wait_for(10s), std::future_status::ready);
+  time.advance(2999ms);
+  EXPECT_EQ(served.server->in_flight(), 1u) << "the second took the first's idle";
+  time.advance(1ms);
+  EXPECT_TRUE(closed_within(client));
+}
+
 // A route that reads its body a byte at a time and never answers, holding its exchange; `arrived` once its
 // first read is asked.
 Handler reads_a_byte_at_a_time(std::shared_ptr<std::shared_ptr<Exchange>> held, std::shared_ptr<std::promise<void>> arrived) {

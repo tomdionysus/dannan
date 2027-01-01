@@ -625,6 +625,10 @@
   `idle`, so a route that sets only `idle` keeps the stall protection it had, and 0 turns it off. An event
   stream sets `handler_idle` to 0 and lasts until it ends or its deadline. Changed, ABI: `RouteOptions` gains
   `handler_idle`. See docs/upgrading.md.
+- Added, HTTP server: `http::Exchange::set_idle(ms)` sets one exchange's wire bound from then on, in place of its
+  route's, for a bound changed while the node runs, which a route, fixed when it is added, cannot follow. Where the
+  route left `handler_idle` unset the handler bound follows it; one the route set stays. The next exchange on the
+  connection has its route's bounds.
 - Changed, HTTP server: a route's `total` passing with nothing answered and the body still coming is the client's
   slowness, answered 408 ("the body did not come in time") before the connection closes; anything else at the
   total (an answer still being written, a handler holding a body it has read) closes it, as before. The new

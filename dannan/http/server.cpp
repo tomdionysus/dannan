@@ -211,6 +211,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
   // The exchange's bounds: the wire's while a read or a write is pending, the handler's while none is.
   std::chrono::milliseconds idle{0};
   std::chrono::milliseconds handler_idle{0};
+  // The route left the handler bound unset, so it follows the wire bound, the exchange's own idle included.
+  bool handler_follows = false;
   // A source's reads are under a deadline of their own, and the handler's bound does not run: until the next head.
   bool timed_read = false;
   // Reads and writes of the exchange on the wire now.
@@ -357,6 +359,7 @@ struct Connection : std::enable_shared_from_this<Connection> {
     ++serial;
     idle = options.idle;
     handler_idle = options.handler_idle.value_or(options.idle);
+    handler_follows = !options.handler_idle;
     timed_read = false;
     progress();
     arm_idle();
@@ -398,6 +401,14 @@ struct Connection : std::enable_shared_from_this<Connection> {
   std::chrono::milliseconds bound() const {
     if (pending > 0) return idle;
     return timed_read ? std::chrono::milliseconds{0} : handler_idle;
+  }
+
+  // The exchange's own idle, from its last progress; the handler bound follows it where the route left that unset.
+  void set_idle(uint64_t of, std::chrono::milliseconds bound) {
+    if (!current(of)) return;
+    idle = bound;
+    if (handler_follows) handler_idle = bound;
+    arm_idle();
   }
 
   void time_read() {
@@ -1125,6 +1136,10 @@ Exchange::~Exchange() {
 const std::optional<listen::ClientCertificate>& Exchange::peer_certificate() const noexcept { return _connection->stream->peer_certificate(); }
 
 const std::string& Exchange::listener() const noexcept { return _connection->stream->listener(); }
+
+void Exchange::set_idle(std::chrono::milliseconds idle) {
+  asio::post(_connection->executor(), [connection = _connection, of = _connection->serial_of(this), idle] { connection->set_idle(of, idle); });
+}
 
 void Exchange::read_body(size_t room, std::function<void(std::optional<std::string>, std::string)> done) {
   asio::post(_connection->executor(), [connection = _connection, of = _connection->serial_of(this), room, limit = _body_limit,

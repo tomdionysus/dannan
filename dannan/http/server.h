@@ -113,6 +113,14 @@ class DANNAN_API Exchange : public std::enable_shared_from_this<Exchange> {
   /// The name of the listener it arrived on.
   const std::string& listener() const noexcept;
 
+  /// Sets this exchange's wire bound (RouteOptions::idle) from now on, in place of its route's (0.16.0): for a bound that
+  /// changes while the node runs, which a route, fixed when it is added, cannot follow. Called before the handler reads
+  /// the body or begins its answer, it bounds all of them. Where the route left `handler_idle` unset, the handler bound
+  /// follows it, as it follows the route's idle; one the route set stays. Each runs from the exchange's last progress,
+  /// so a bound already passed closes the connection. 0: none. The next exchange on the connection has its route's
+  /// bounds. Nothing, once this exchange has ended.
+  void set_idle(std::chrono::milliseconds idle);
+
   /// Reads the body's next piece, at most `room` bytes (at least 1): `done` gets the piece, an
   /// empty one at the end, or nothing and why the read failed. Nothing more is read from the
   /// connection until it is asked for again. Past the route's body limit the core answers 413 and
