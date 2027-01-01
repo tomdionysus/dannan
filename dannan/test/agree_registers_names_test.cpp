@@ -96,6 +96,27 @@ std::vector<Name> sorted(std::vector<Name> names) {
   return names;
 }
 
+// The stop order's row 10, held_on: a page of names whose node is stopped from inside the round's last send, where a
+// stop only marks the agreement ending, asks that node's store nothing once the pages are in, though a name is valued
+// on each of them. Node 0 pages: its own page, first in the set's order, is in before the stop, so the round has the
+// pages to go on to held_on.
+TEST(RegistersNames, APageWhoseNodeEndsAsItsRoundGoesAsksItsStoreNothingAfter) {
+  Bench t(430);
+  t.write(0, bytes("k1"));
+  t.world.run_until([] { return false; }, 200'000);
+  auto& store = t.cluster.store(0);
+  size_t sent = 0, loads = 0;
+  t.cluster.sending = [&](size_t i) {
+    if (i != 0 || ++sent != 2) return;
+    t.cluster.agreement(0).stop();
+    loads = store.loads;
+  };
+  (void)t.names(0, std::nullopt, 10);
+  t.cluster.sending = nullptr;
+  ASSERT_GE(sent, 2u) << "the round sent to fewer than both other replicas";
+  EXPECT_EQ(store.loads, loads) << "the store was asked after the agreement's stop";
+}
+
 // Each page is in byte order, as many as asked, and the next resumes after the last name it gave.
 TEST(RegistersNames, APageIsInByteOrderAndTheCursorResumesAfterItsLastName) {
   Bench t(401);

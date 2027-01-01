@@ -2975,6 +2975,218 @@ TEST(Simulation, ACatchUpStoppedInsideItsInstallKeepsNothingAfterTheStop) {
   EXPECT_FALSE(caught->committed) << "an install after the stop was told as made";
 }
 
+// The stop order's row 10: node `at` stopped from inside its own send port, where a stop only marks the agreement ending.
+// It stays up, asked by the others, its store ready, so whatever it is asked next meets nothing but `ending`.
+void end_inside_a_send(World& world, Cluster& cluster, size_t at, const std::vector<identity::NodeId>& members, uint64_t version) {
+  bool stopped = false;
+  cluster.sending = [&](size_t i) {
+    if (i != at || stopped) return;
+    stopped = true;
+    cluster.agreement(at).stop();
+  };
+  std::optional<agree::Outcome> read;
+  cluster.agreement(at).read(Cluster::space, counter_slot, {agree::Name{'c'}}, members, version, {}, 5000ms, world.io.get_executor(),
+                             [&](agree::Outcome outcome) { read = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return read.has_value(); }, 2'000'000)) << "the read was never told";
+  cluster.sending = nullptr;
+  ASSERT_TRUE(stopped) << "the node sent nothing";
+  world.run_until([] { return false; }, 200'000);
+  ASSERT_TRUE(cluster.store(at).ready());
+}
+
+// Why node `to` refused node `from`'s request, through the world: the refusal's reason, empty if it answered.
+std::string refused_why(World& world, Cluster& cluster, size_t from, size_t to, net::MessageType type, net::Bytes payload) {
+  bool told = false;
+  std::optional<net::Bytes> reply;
+  std::string why;
+  cluster.call(from, to, type, std::move(payload), 5000ms, [&](std::optional<net::Bytes> got, std::string said) {
+    told = true;
+    reply = std::move(got);
+    why = std::move(said);
+  });
+  world.run_until([&] { return told; }, 2'000'000);
+  EXPECT_TRUE(told) << "never answered";
+  return reply ? std::string() : why;
+}
+
+// Row 10, a round served: a node ending refuses a round for its own stop, ahead of the sender's capability, and asks
+// its store nothing, whether it is ready included.
+TEST(Simulation, ANodeEndingAsksItsStoreNothingForARound) {
+  World world(45);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_NO_FATAL_FAILURE(end_inside_a_send(world, cluster, 2, cluster.ids(), Cluster::genesis_version));
+  const auto loads = cluster.store(2).loads;
+  const auto asked = cluster.store(2).ready_asks;
+  cluster.recording = true;
+  std::optional<agree::Outcome> wrote;
+  cluster.agreement(0).change(Cluster::space, counter_slot, {agree::Name{'c'}}, cluster.ids(), Cluster::genesis_version, put(agree::Bytes{'x'}), {}, 5000ms,
+                              world.io.get_executor(), [&](agree::Outcome outcome) { wrote = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return wrote.has_value(); }, 2'000'000));
+  world.run_until([] { return false; }, 200'000);
+  EXPECT_EQ(cluster.store(2).ready_asks, asked) << "the store was asked whether it is ready after the stop";
+  EXPECT_EQ(cluster.store(2).loads, loads) << "the store loaded after the stop";
+  size_t refused = 0;
+  for (const auto& each : cluster.crossed) {
+    if (each.to != 2 || each.type != net::message::agree_prepare) continue;
+    ++refused;
+    EXPECT_EQ(each.refused, "this node is stopping") << "node 2 answered a round, or refused it for another reason";
+  }
+  EXPECT_GT(refused, 0u) << "node 2 was never asked";
+}
+
+// Row 10, a node's own round (send_held's guard): node 2, stopped inside its first send to a peer, asks its own acceptor
+// nothing after, though its own prepare comes last (the set is in id order) and its own acceptor is served without the
+// world, and so without the capability check.
+TEST(Simulation, ANodeEndingInItsOwnRoundAsksItsOwnAcceptorNothing) {
+  World world(56);
+  Cluster cluster(world, 3, NetworkFaults{});
+  bool stopped = false;
+  size_t loads = 0, asked = 0;
+  cluster.sending = [&](size_t i) {
+    if (i != 2 || stopped) return;
+    stopped = true;
+    loads = cluster.store(2).loads;
+    asked = cluster.store(2).ready_asks;
+    cluster.agreement(2).stop();
+  };
+  std::optional<agree::Outcome> wrote;
+  cluster.agreement(2).change(Cluster::space, counter_slot, {agree::Name{'c'}}, cluster.ids(), Cluster::genesis_version, put(agree::Bytes{'x'}), {}, 5000ms,
+                              world.io.get_executor(), [&](agree::Outcome outcome) { wrote = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return wrote.has_value(); }, 2'000'000)) << "the change was never told";
+  cluster.sending = nullptr;
+  world.run_until([] { return false; }, 200'000);
+  ASSERT_TRUE(stopped) << "node 2 sent nothing";
+  EXPECT_EQ(cluster.store(2).ready_asks, asked) << "node 2's own acceptor was asked after the stop";
+  EXPECT_EQ(cluster.store(2).loads, loads) << "node 2's store loaded after the stop";
+}
+
+// Row 10, a round served (its keep guard): a node stopped while its store loads for a round writes nothing after the
+// stop, though the load then answers: a stray read loses nothing, a stray write does.
+TEST(Simulation, ARoundStoppedInsideItsLoadKeepsNothingAfterTheStop) {
+  World world(46);
+  Cluster cluster(world, 3, NetworkFaults{});
+  bool stopped = false;
+  size_t loads = 0, keeps = 0;
+  cluster.store(2).slow_load = [&](std::function<void()> give) {
+    if (!stopped) {
+      stopped = true;
+      loads = cluster.store(2).loads;
+      keeps = cluster.store(2).keeps();
+      cluster.agreement(2).stop();
+    }
+    give();
+  };
+  std::optional<agree::Outcome> wrote;
+  cluster.agreement(0).change(Cluster::space, counter_slot, {agree::Name{'c'}}, cluster.ids(), Cluster::genesis_version, put(agree::Bytes{'x'}), {}, 5000ms,
+                              world.io.get_executor(), [&](agree::Outcome outcome) { wrote = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return wrote.has_value(); }, 2'000'000));
+  world.run_until([] { return false; }, 200'000);
+  ASSERT_TRUE(stopped) << "node 2's store never loaded";
+  EXPECT_EQ(cluster.store(2).keeps(), keeps) << "the store was written after the agreement's stop";
+  EXPECT_EQ(cluster.store(2).loads, loads) << "the store loaded again after the stop";
+}
+
+// Row 10, a page of names served: refused for the node's own stop, ahead of the sender's capability, the store asked nothing.
+TEST(Simulation, ANodeEndingAsksItsStoreNothingForANamesPage) {
+  World world(47);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_NO_FATAL_FAILURE(end_inside_a_send(world, cluster, 2, cluster.ids(), Cluster::genesis_version));
+  const auto loads = cluster.store(2).loads;
+  const auto asked = cluster.store(2).ready_asks;
+  EXPECT_EQ(refused_why(world, cluster, 0, 2, net::message::agree_names,
+                        agree::encode(agree::NamesMessage{Cluster::space, counter_slot, cluster.agreement(0).fingerprint(), std::nullopt, 10})),
+            "this node is stopping")
+      << "node 2 gave a page, or refused it for another reason";
+  EXPECT_EQ(cluster.store(2).ready_asks, asked) << "the store was asked whether it is ready after the stop";
+  EXPECT_EQ(cluster.store(2).loads, loads) << "the store loaded after the stop";
+}
+
+// Row 10, a page under a prefix served: refused for the node's own stop, ahead of the sender's capability, the store asked
+// nothing.
+TEST(Simulation, ANodeEndingAsksItsStoreNothingForAPrefixPage) {
+  World world(48);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_NO_FATAL_FAILURE(end_inside_a_send(world, cluster, 2, cluster.ids(), Cluster::genesis_version));
+  const auto loads = cluster.store(2).loads;
+  const auto asked = cluster.store(2).ready_asks;
+  agree::PrefixMessage request;
+  request.space = Cluster::space;
+  request.table = cluster.agreement(0).fingerprint();
+  request.set = cluster.genesis();
+  request.slot = counter_slot;
+  request.prefix = agree::Bytes{'c'};
+  request.limit = 10;
+  EXPECT_EQ(refused_why(world, cluster, 0, 2, net::message::agree_prefix, agree::encode(request)), "this node is stopping")
+      << "node 2 gave a page, or refused it for another reason";
+  EXPECT_EQ(cluster.store(2).ready_asks, asked) << "the store was asked whether it is ready after the stop";
+  EXPECT_EQ(cluster.store(2).loads, loads) << "the store loaded after the stop";
+}
+
+// Row 10, a fetch served: refused for the node's own stop, ahead of the sender's capability, the store asked nothing.
+TEST(Simulation, ANodeEndingAsksItsStoreNothingForAFetch) {
+  World world(49);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_NO_FATAL_FAILURE(end_inside_a_send(world, cluster, 2, cluster.ids(), Cluster::genesis_version));
+  const auto loads = cluster.store(2).loads;
+  const auto asked = cluster.store(2).ready_asks;
+  agree::FetchMessage request;
+  request.space = Cluster::space;
+  request.set = cluster.genesis();
+  request.slot = counter_slot;
+  request.name = agree::Name{'c'};
+  request.ballot = agree::Ballot{1, cluster.id(0), cluster.id(0)};
+  request.table = cluster.agreement(0).fingerprint();
+  EXPECT_EQ(refused_why(world, cluster, 0, 2, net::message::agree_fetch, agree::encode(request)), "this node is stopping")
+      << "node 2 answered a fetch, or refused it for another reason";
+  EXPECT_EQ(cluster.store(2).ready_asks, asked) << "the store was asked whether it is ready after the stop";
+  EXPECT_EQ(cluster.store(2).loads, loads) << "the store loaded after the stop";
+}
+
+// Row 10, recorded(): a node ending answers none, its store asked nothing.
+TEST(Simulation, ANodeEndingRecordsNothingAndAsksItsStoreNothing) {
+  World world(50);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_NO_FATAL_FAILURE(end_inside_a_send(world, cluster, 2, cluster.ids(), Cluster::genesis_version));
+  const auto loads = cluster.store(2).loads;
+  bool told = false;
+  std::optional<agree::SlotState> record;
+  cluster.agreement(2).recorded(Cluster::space, counter_slot, world.io.get_executor(), [&](std::optional<agree::SlotState> got) {
+    told = true;
+    record = std::move(got);
+  });
+  world.run_until([&] { return told; }, 2'000'000);
+  ASSERT_TRUE(told);
+  EXPECT_FALSE(record) << "a node ending answered its record";
+  EXPECT_EQ(cluster.store(2).loads, loads) << "the store loaded after the stop";
+}
+
+// Row 10, txn_sweep() (its ready guard): a node ending sweeps nothing, says it is stopping, and asks its store nothing.
+TEST(Simulation, ANodeEndingSweepsNothingAndAsksItsStoreNothing) {
+  World world(51);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_NO_FATAL_FAILURE(end_inside_a_send(world, cluster, 2, cluster.ids(), Cluster::genesis_version));
+  const auto loads = cluster.store(2).loads;
+  const auto asked = cluster.store(2).ready_asks;
+  std::optional<agree::Agreement::Swept> swept;
+  cluster.agreement(2).txn_sweep(Cluster::space, {}, 0, 5000ms, world.io.get_executor(), [&](agree::Agreement::Swept out) { swept = std::move(out); });
+  world.run_until([&] { return swept.has_value(); }, 2'000'000);
+  ASSERT_TRUE(swept);
+  EXPECT_FALSE(swept->whole);
+  EXPECT_NE(swept->why.find("stopping"), std::string::npos) << swept->why;
+  EXPECT_EQ(cluster.store(2).ready_asks, asked) << "the store was asked whether it is ready after the stop";
+  EXPECT_EQ(cluster.store(2).loads, loads) << "the store loaded after the stop";
+}
+
+// Row 10, seed(): a node ending loads nothing to send, and says it is stopping.
+TEST_F(SeedSending, ANodeEndingLoadsNothingToSeed) {
+  ASSERT_NO_FATAL_FAILURE(end_inside_a_send(world, cluster, 0, members, 0));
+  const auto loads = cluster.store(0).loads;
+  const auto seeded = seed(0, 3, 0);
+  EXPECT_FALSE(seeded.complete);
+  EXPECT_NE(seeded.why.find("stopping"), std::string::npos) << seeded.why;
+  EXPECT_EQ(cluster.store(0).loads, loads) << "the store loaded after the stop";
+}
+
 // Finding 7 (2026-11-17): a change of several names can be half taken, since each name's base
 // is chosen on its own (proven at the core: one name adopted half of an accept that another
 // passed over). Until plan item 7's atomic commit, the runtime takes one name per change, so no

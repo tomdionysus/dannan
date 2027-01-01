@@ -15,11 +15,13 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "dannan/agree/agreement.h"
+#include "dannan/agree/memory_store.h"
 #include "dannan/status/log.h"
 #include "dannan/test/fixtures/stepped_time.h"
 
@@ -92,6 +94,18 @@ TEST(AgreementStop, AStopFromInsideAPortClosesAndIsSaidAsAFault) {
   EXPECT_EQ(owner.read, 1u) << "a port was entered after a stop from inside one";
   owner.agreement.reset();
   EXPECT_EQ(owner.said->errors, 1u) << "the stop from outside, after the one inside, said something";
+}
+
+// The stop order's row 10: an agreement once stopped serves no space, so no store is handed to it after the stop.
+TEST(AgreementStop, AStoppedAgreementRefusesToServeASpace) {
+  Owner owner;
+  owner.agreement->stop();
+  try {
+    owner.agreement->serve("s", "s", std::make_shared<MemoryStore>(owner.io.get_executor(), true));
+    ADD_FAILURE() << "a space was served after the stop";
+  } catch (const std::invalid_argument& error) {
+    EXPECT_STREQ(error.what(), "the agreement has stopped");
+  }
 }
 
 }  // namespace

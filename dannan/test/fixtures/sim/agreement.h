@@ -42,11 +42,14 @@ class Store final : public agree::AcceptorStore {
 
   // Loads that asked for values: what a fetch costs the store.
   size_t value_loads = 0;
+  // Every load, whatever it asked for (load_prefix(), load_page() and value() load through it).
+  size_t loads = 0;
 
   // For a test, a load that takes time: given the load's answer, it gives it when it chooses. None: at once.
   std::function<void(std::function<void()>)> slow_load;
 
   void load(agree::Slot slot, std::span<const agree::Name> names, bool every, bool values, std::function<void(agree::Held)> done) override {
+    ++loads;
     if (slow_load) {
       std::vector<agree::Name> asked(names.begin(), names.end());
       return slow_load(
@@ -126,7 +129,12 @@ class Store final : public agree::AcceptorStore {
  public:
   // The store's own check refusing every delta, as a store does for one it cannot apply.
   bool refuse_deltas = false;
-  bool ready() const override { return _ready; }
+  bool ready() const override {
+    ++ready_asks;
+    return _ready;
+  }
+  // Each time ready() was asked, so a test can tell which guard refused (the stop order's row 10).
+  mutable size_t ready_asks = 0;
   // The slot's record is kept whole, the floor with it.
   bool keeps_stamp_floor() const override { return true; }
   void records(std::function<void(std::vector<std::pair<agree::Slot, agree::SlotState>>)> done) override {
@@ -316,6 +324,9 @@ class Cluster {
   // path that books again on a closed core without looking books once a turn without end, far past
   // the bound within any test's steps: a failure here, never a node that spins.
   static constexpr uint64_t max_after_end = 16;
+  // For a test: called with the sender's index as a node's agreement sends, inside its send port, where a stop()
+  // only marks the agreement ending (the stop order's row 10).
+  std::function<void(size_t)> sending;
   ~Cluster() {
     for (const auto& read : _ended) {
       const auto counts = read();
@@ -345,13 +356,15 @@ class Cluster {
   const contract::TimeSource* time() const { return &_time; }
 
   // Every answer that crossed the world while `recording`: who asked whom, the request's type,
-  // and the answer's bytes. A node's own acceptor answers it without the world.
+  // and the answer's bytes, with the reason when the answer was a refusal of the message (a 403, a
+  // 503). A node's own acceptor answers it without the world.
   struct Crossed {
     size_t from = 0;
     size_t to = 0;
     net::MessageType type{};
     net::Bytes answer;
     size_t request_bytes = 0;
+    std::string refused;
   };
   bool recording = false;
   std::vector<Crossed> crossed;
@@ -487,6 +500,7 @@ class Cluster {
         _world.io.get_executor(), node.id, epoch, agree::Agreement::Table{node.slots, _genesis},
         [this, i](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
                   net::Progress moving, sched::WorkClass as, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
+          if (sending) sending(i);
           // Nothing here moves byte by byte: a message arrives whole or not at all, so silence is time without the answer.
           return send(i, index(to), type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, sched::frame_for(as),
                       std::move(done), std::move(moving));
@@ -568,7 +582,10 @@ class Cluster {
           if (!carried(reply.type, frame)) return;
           if (lost(to, from)) return;
           if (altered) reply.payload = altered(to, type, std::move(reply.payload));
-          if (recording) crossed.push_back({from, to, type, reply.payload, size});
+          if (recording) {
+            const auto refusal = net::refusal_of(reply);
+            crossed.push_back({from, to, type, reply.payload, size, refusal ? refusal->message : std::string()});
+          }
           _world.after(delay() + (answers_late ? answers_late(to, type) : 0), [finish, reply = std::move(reply)] {
             if (const auto refusal = net::refusal_of(reply)) return finish(std::nullopt, agree::refused_by(*refusal));
             finish(reply.payload, {});

@@ -352,24 +352,30 @@ struct Gathering {
   Bytes prefix;
   size_t enough = 0;
   std::function<bool(const SlotState&, const Name&, const AcceptorState&)> wanted;
-  std::function<void(Held)> done;
+  // Told what was gathered; nothing when the node stopped before a page could be read.
+  std::function<void(std::optional<Held>)> done;
+  // Each store page is read through it, the node's hold on its store (Core::into_store); false: refused, nothing read.
+  std::function<bool(const std::function<void()>&)> through;
   std::optional<Held> out{};
 };
 
 void gather(std::shared_ptr<Gathering> gathering, std::optional<Name> after) {
   auto& store = *gathering->store;
-  store.load_page(gathering->slot, gathering->prefix, after, gathering->enough, [gathering](Held page) {
-    auto& g = *gathering;
-    if (!g.out) g.out = Held{page.slot, page.floor, {}, {}};
-    const bool last = page.names.size() < g.enough;
-    for (size_t i = 0; i < page.names.size() && i < page.states.size(); ++i) {
-      if (!g.wanted(g.out->slot, page.names[i], page.states[i])) continue;
-      g.out->names.push_back(page.names[i]);
-      g.out->states.push_back(std::move(page.states[i]));
-    }
-    if (last || page.names.empty() || g.out->names.size() >= g.enough) return g.done(std::move(*g.out));
-    gather(gathering, std::move(page.names.back()));
+  const bool read = gathering->through([&] {
+    store.load_page(gathering->slot, gathering->prefix, after, gathering->enough, [gathering](Held page) {
+      auto& g = *gathering;
+      if (!g.out) g.out = Held{page.slot, page.floor, {}, {}};
+      const bool last = page.names.size() < g.enough;
+      for (size_t i = 0; i < page.names.size() && i < page.states.size(); ++i) {
+        if (!g.wanted(g.out->slot, page.names[i], page.states[i])) continue;
+        g.out->names.push_back(page.names[i]);
+        g.out->states.push_back(std::move(page.states[i]));
+      }
+      if (last || page.names.empty() || g.out->names.size() >= g.enough) return g.done(std::move(*g.out));
+      gather(gathering, std::move(page.names.back()));
+    });
   });
+  if (!read) gathering->done(std::nullopt);
 }
 
 // A request as the acceptor serves it, whichever kind.
@@ -524,6 +530,22 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   };
   bool in_port() const {
     for (auto at = InPort::top; at; at = at->was)
+      if (at->core == this) return true;
+    return false;
+  }
+  // The cores whose `lifetime` this thread holds shared, a chain as InPort's: set by into_store() and send(), so a store
+  // call made under one already (a send to this node served inline, a store's inline answer) does not take it twice.
+  struct Hold {
+    explicit Hold(const Core* of) : core(of), was(top) { top = this; }
+    ~Hold() { top = was; }
+    Hold(const Hold&) = delete;
+    Hold& operator=(const Hold&) = delete;
+    const Core* core;
+    const Hold* was;
+    static thread_local const Hold* top;
+  };
+  bool holds() const {
+    for (auto at = Hold::top; at; at = at->was)
       if (at->core == this) return true;
     return false;
   }
@@ -793,16 +815,46 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   // may use them after. Held shared across each call, so the owner's end waits for one.
   mutable contract::SharedMutex lifetime;
   bool closed DANNAN_GUARDED_BY(lifetime) = false;
-  // Calls `port`, a call into a space's store from a step begun before the stop, under the same hold (the stop order's row 9):
-  // the stop waits for one under way, and none begins once it has closed (false, and nothing called). What the store
-  // calls inline runs under the hold, so a step's continuation is posted, never run inside it.
+  // Calls `port`, a call into a space's store, under the hold (the stop order's rows 9 and 10): every load and keep goes
+  // through here, so the stop waits for one under way, and none begins once the agreement is ending (false, and nothing
+  // called). What the store calls inline runs under the hold, so a step's continuation is posted, never run inside it.
+  //
+  // The invariant: the check and the hold are one step, under one lock. stop() sets `ending` before it takes the lock
+  // to close, so a port this lets in either holds the lock before the stop's writer, which then waits for it, or sees
+  // `ending` and is refused; none begins between the two. A call already under this thread's hold is not held twice
+  // (a shared lock taken again while a writer waits would wait on its own thread); `closed` cannot be set while the
+  // hold stands, so `ending` is all it has to check.
   template <class Port>
   bool into_store(Port&& port) {
+    if (holds()) {
+      if (ending) return false;
+      const InPort in(this);
+      port();
+      return true;
+    }
     contract::ReadLock lock(lifetime);
     if (closed || ending) return false;
+    const Hold held(this);
     const InPort in(this);
     port();
     return true;
+  }
+
+  // Whether `space`'s store may answer a request: a refusal's reason when it may not, the node's stop before the
+  // store's own, asked only under the hold.
+  std::optional<std::string> unready(const Space& space) {
+    bool ready = false;
+    if (!into_store([&] { ready = space.store->ready(); })) return std::string("this node is stopping");
+    if (!ready) return std::string("this acceptor is catching up");
+    return std::nullopt;
+  }
+
+  // Gathering's hold: this core's into_store(), while the core lives.
+  std::function<bool(const std::function<void()>&)> through() {
+    return [weak = weak_from_this()](const std::function<void()>& port) {
+      const auto core = weak.lock();
+      return core && core->into_store(port);
+    };
   }
 
   std::shared_ptr<Space> find(const std::string& name) const {
@@ -906,6 +958,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     const auto space = find(request.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + request.space);
     // Only the owner's nodes vote or write (Lugh's review).
+    if (auto gone = going()) return *gone;
     if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     const auto refusal = [kind = request.kind, replied](std::string why) {
       if (kind == Request::Kind::prepare) return net::Message{replied, encode(PrepareAnswer{refusal_of(std::move(why)), {}, {}, {}, {}}), {}};
@@ -916,7 +969,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       if (defer_unknown(from, request.table, message, answer, again, progress)) return std::nullopt;
       return refusal("the sender's slot table (count or genesis set) differs from this node's");
     }
-    if (!space->store->ready()) return refusal("this acceptor is catching up");
+    if (const auto why = unready(*space)) return refusal(*why);
     std::optional<Bytes> prefix;
     if (request.prepare) prefix = request.prepare->prefix;
     if (request.accept) prefix = request.accept->prefix;
@@ -1013,42 +1066,67 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
           answer({replied, std::move(reply), {}});
           return done();
         }
-        serving->store->keep(
-            request.slot, *keep,
-            [core, name = serving->name, slot = request.slot, record = keep->slot, answer, done, replied, refusal, reply = std::move(reply),
-             kind = request.kind, carried = request.names.size()](AcceptorStore::Kept kept) {
-              if (kept.kept) {
-                core->note(name, slot, record);
-                answer(net::Message{replied, reply, {}});
-              } else if (kind == Request::Kind::accept && !kept.need_whole.empty() &&
-                         std::all_of(kept.need_whole.begin(), kept.need_whole.end(), [carried](size_t i) { return i < carried; })) {
-                // The store's own check refused a delta: nothing kept, those names asked for whole.
-                answer(net::Message{replied, encode(AcceptAnswer{std::nullopt, std::move(kept.need_whole)}), {}});
-              } else {
-                answer(refusal("the store could not keep"));
-              }
-              done();
-            },
-            progress);
+        // A stray read loses nothing; a stray write does: nothing is kept once the agreement is ending.
+        const bool keeping = core->into_store([&] {
+          serving->store->keep(
+              request.slot, *keep,
+              [core, name = serving->name, slot = request.slot, record = keep->slot, answer, done, replied, refusal, reply = std::move(reply),
+               kind = request.kind, carried = request.names.size()](AcceptorStore::Kept kept) {
+                if (kept.kept) {
+                  core->note(name, slot, record);
+                  answer(net::Message{replied, reply, {}});
+                } else if (kind == Request::Kind::accept && !kept.need_whole.empty() &&
+                           std::all_of(kept.need_whole.begin(), kept.need_whole.end(), [carried](size_t i) { return i < carried; })) {
+                  // The store's own check refused a delta: nothing kept, those names asked for whole.
+                  answer(net::Message{replied, encode(AcceptAnswer{std::nullopt, std::move(kept.need_whole)}), {}});
+                } else {
+                  answer(refusal("the store could not keep"));
+                }
+                done();
+              },
+              progress);
+        });
+        if (!keeping) {
+          answer(refusal("this node is stopping"));
+          done();
+        }
       };
-      if (!prefix) return served->store->load(slot, names, every, values, [judge = std::move(judge)](Held held) mutable { judge(std::move(held), {}); });
+      const auto stopping = [&answer, &refusal, &done] {
+        answer(refusal("this node is stopping"));
+        done();
+      };
+      if (!prefix) {
+        if (!core->into_store(
+                [&] { served->store->load(slot, names, every, values, [judge = std::move(judge)](Held held) mutable { judge(std::move(held), {}); }); }))
+          stopping();
+        return;
+      }
       // What is held under the prefix, read in the same turn of the space's queue, so nothing is kept between the two.
-      served->store->load(slot, names, every, values,
-                          [core, weak, refusal, answer, done, slot, prefix = std::move(*prefix), judge = std::move(judge)](Held held) mutable {
-                            const auto serving = weak.lock();
-                            if (!serving) {
-                              answer(refusal("this node no longer serves the space"));
-                              return done();
-                            }
-                            const Bytes of = prefix;
-                            serving->store->load_prefix(
-                                slot, of, [core, slot, prefix = std::move(prefix), judge = std::move(judge), held = std::move(held)](Held loaded) mutable {
-                                  held.under = highest_under(loaded);
-                                  const auto version = held.slot.served ? held.slot.served->version : 0;
-                                  auto revised = revision(*core->hash, prefix, slot, held_under(loaded, version));
-                                  judge(std::move(held), std::move(revised));
-                                });
-                          });
+      const bool loading = core->into_store([&] {
+        served->store->load(slot, names, every, values,
+                            [core, weak, refusal, answer, done, slot, prefix = std::move(*prefix), judge = std::move(judge)](Held held) mutable {
+                              const auto serving = weak.lock();
+                              if (!serving) {
+                                answer(refusal("this node no longer serves the space"));
+                                return done();
+                              }
+                              const Bytes of = prefix;
+                              const bool under = core->into_store([&] {
+                                serving->store->load_prefix(
+                                    slot, of, [core, slot, prefix = std::move(prefix), judge = std::move(judge), held = std::move(held)](Held loaded) mutable {
+                                      held.under = highest_under(loaded);
+                                      const auto version = held.slot.served ? held.slot.served->version : 0;
+                                      auto revised = revision(*core->hash, prefix, slot, held_under(loaded, version));
+                                      judge(std::move(held), std::move(revised));
+                                    });
+                              });
+                              if (!under) {
+                                answer(refusal("this node is stopping"));
+                                done();
+                              }
+                            });
+      });
+      if (!loading) stopping();
     };
     space->enqueue({std::move(task), stopped}, space);
     return std::nullopt;
@@ -1069,6 +1147,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     progress.note();  // decoded
     const auto space = find(forward.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + forward.space);
+    if (auto gone = going()) return *gone;
     if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (forward.table != current_fingerprint()) {
       if (defer_unknown(from, forward.table, message, answer, again, progress)) return std::nullopt;
@@ -1095,6 +1174,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     progress.note();  // decoded
     const auto space = find(asked.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + asked.space);
+    if (auto gone = going()) return *gone;
     if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (asked.table != current_fingerprint()) {
       if (defer_unknown(from, asked.table, message, answer, again, progress)) return std::nullopt;
@@ -1134,6 +1214,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     progress.note();  // decoded
     const auto space = find(sent.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + sent.space);
+    if (auto gone = going()) return *gone;
     if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (sent.table != current_fingerprint()) {
       if (defer_unknown(from, sent.table, message, answer, again, progress)) return std::nullopt;
@@ -1246,41 +1327,47 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                       const auto ballot = fetch.ballot;
                       const auto since = fetch.since;
                       const auto offset = fetch.offset;
-                      served->store->value(
-                          slot, name, ballot, since, offset, charge ? max_value : max_piece,
-                          [weak, core, from, fetch = std::move(fetch), refusal, answer, done, charge](std::optional<AcceptorStore::Fetched> fetched) {
-                            if (!fetched) {
-                              answer(net::Message{m::agree_fetch_reply, encode(FetchAnswer{}), {}});
-                              return done();
-                            }
-                            const auto& part = fetched->bytes;
-                            const auto end = fetched->offset + part.size();
-                            const auto total = fetched->total.value_or(end);
-                            const char* wrong = total > max_value               ? "the value is over the largest value"
-                                                : fetched->past && !fetch.since ? "the store answered past a summary it was not asked for"
-                                                : fetch.offset > total          ? "the offset is past the value"
-                                                : end > total                   ? "the store answered a part past the value's end"
-                                                                                : nullptr;
-                            const auto wanted = wrong ? 0 : std::min<uint64_t>(fetch.offset + max_piece, total);
-                            if (!wrong && (fetched->offset > fetch.offset || end < wanted)) wrong = "the store answered a part that does not hold the piece";
-                            if (wrong) {
-                              answer(refusal(wrong));
-                              return done();
-                            }
-                            const auto from_part = static_cast<std::ptrdiff_t>(fetch.offset - fetched->offset);
-                            FetchAnswer piece{std::nullopt,
-                                              true,
-                                              total,
-                                              fetch.offset,
-                                              Bytes(part.begin() + from_part, part.begin() + from_part + static_cast<std::ptrdiff_t>(wanted - fetch.offset)),
-                                              fetched->past};
-                            if (fetch.summaries) piece.summary = fetched->summary;
-                            answer(net::Message{m::agree_fetch_reply, encode(piece), {}});
-                            const auto keeping = weak.lock();
-                            const auto keeper = core.lock();
-                            if (keeping && keeper && wanted < end) keeper->keep_fetched(keeping, from, fetch, std::move(*fetched), total, charge);
-                            done();
-                          });
+                      const bool loading = owner->into_store([&] {
+                        served->store->value(
+                            slot, name, ballot, since, offset, charge ? max_value : max_piece,
+                            [weak, core, from, fetch = std::move(fetch), refusal, answer, done, charge](std::optional<AcceptorStore::Fetched> fetched) {
+                              if (!fetched) {
+                                answer(net::Message{m::agree_fetch_reply, encode(FetchAnswer{}), {}});
+                                return done();
+                              }
+                              const auto& part = fetched->bytes;
+                              const auto end = fetched->offset + part.size();
+                              const auto total = fetched->total.value_or(end);
+                              const char* wrong = total > max_value               ? "the value is over the largest value"
+                                                  : fetched->past && !fetch.since ? "the store answered past a summary it was not asked for"
+                                                  : fetch.offset > total          ? "the offset is past the value"
+                                                  : end > total                   ? "the store answered a part past the value's end"
+                                                                                  : nullptr;
+                              const auto wanted = wrong ? 0 : std::min<uint64_t>(fetch.offset + max_piece, total);
+                              if (!wrong && (fetched->offset > fetch.offset || end < wanted)) wrong = "the store answered a part that does not hold the piece";
+                              if (wrong) {
+                                answer(refusal(wrong));
+                                return done();
+                              }
+                              const auto from_part = static_cast<std::ptrdiff_t>(fetch.offset - fetched->offset);
+                              FetchAnswer piece{std::nullopt,
+                                                true,
+                                                total,
+                                                fetch.offset,
+                                                Bytes(part.begin() + from_part, part.begin() + from_part + static_cast<std::ptrdiff_t>(wanted - fetch.offset)),
+                                                fetched->past};
+                              if (fetch.summaries) piece.summary = fetched->summary;
+                              answer(net::Message{m::agree_fetch_reply, encode(piece), {}});
+                              const auto keeping = weak.lock();
+                              const auto keeper = core.lock();
+                              if (keeping && keeper && wanted < end) keeper->keep_fetched(keeping, from, fetch, std::move(*fetched), total, charge);
+                              done();
+                            });
+                      });
+                      if (!loading) {
+                        answer(refusal("this node is stopping"));
+                        done();
+                      }
                     },
                     stopped},
                    space);
@@ -1300,6 +1387,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (fetch.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(fetch.slot) + " is past this cluster's table");
     const auto space = find(fetch.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + fetch.space);
+    if (auto gone = going()) return *gone;
     if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     const auto refusal = [](std::string why) {
       return net::Message{m::agree_fetch_reply, encode(FetchAnswer{refusal_of(std::move(why)), false, 0, 0, {}}), {}};
@@ -1311,7 +1399,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     const auto in_either = [&fetch](const identity::NodeId& node) { return fetch.set.contains(node) || (fetch.to && fetch.to->contains(node)); };
     if (!in_either(self)) return refusal("this node is not in the replica set named");
     if (!in_either(from)) return refusal("the sender is not in the replica set named");
-    if (!space->store->ready()) return refusal("this acceptor is catching up");
+    if (const auto why = unready(*space)) return refusal(*why);
     if (fetch.restart && memory) {
       // Charged before the load, so nothing is held that the ledger does not count while it waits.
       auto wait = std::make_shared<ChargeWait>();
@@ -1447,8 +1535,19 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   // Returned: what gives it up, as Agreement::Call's; nothing for this node's own acceptor.
   contract::Cancel send(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, Reply done,
                         std::chrono::milliseconds silence = {}, net::Progress moving = {}, sched::WorkClass as = sched::WorkClass::control) {
+    // Under the hold, as into_store(): one sent from a store call already under it is not held twice.
+    if (holds()) return send_held(to, type, std::move(payload), deadline, std::move(done), silence, std::move(moving), as);
     contract::ReadLock lock(lifetime);
-    if (closed || ending) {
+    if (closed) {
+      done(std::nullopt, "the node is stopping");
+      return [] {};
+    }
+    const Hold held(this);
+    return send_held(to, type, std::move(payload), deadline, std::move(done), silence, std::move(moving), as);
+  }
+  contract::Cancel send_held(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, Reply done,
+                             std::chrono::milliseconds silence, net::Progress moving, sched::WorkClass as) {
+    if (ending) {
       done(std::nullopt, "the node is stopping");
     } else if (to == self) {
       serve_local(type, std::move(payload), std::move(done), std::move(moving));
@@ -1542,6 +1641,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (notice.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(notice.slot) + " is past this cluster's table");
     const auto space = find(notice.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + notice.space);
+    if (auto gone = going()) return *gone;
     if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (space->options.on_committed) {
       if (space->entropy && !notice.repair) space->entropy->told(notice);
@@ -1567,12 +1667,13 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (request.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(request.slot) + " is past this cluster's table");
     const auto space = find(request.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + request.space);
+    if (auto gone = going()) return *gone;
     if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (request.table != current_fingerprint()) {
       if (defer_unknown(from, request.table, message, answer, again)) return std::nullopt;
       return refused("the sender's slot table (count or genesis set) differs from this node's");
     }
-    if (!space->store->ready()) return refused("this acceptor is catching up");
+    if (const auto why = unready(*space)) return refused(*why);
     // One past the page, to know whether names lie past it. A name of an older set than the slot is served by is no
     // name of the slot's.
     const auto after = request.after;
@@ -1582,7 +1683,9 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                {},
                size_t{request.limit} + 1,
                [](const SlotState& record, const Name&, const AcceptorState& state) { return counts_for(state, record.served ? record.served->version : 0); },
-               [request, answer, space](Held held) {
+               [request, answer, space, refused](std::optional<Held> gathered) {
+                 if (!gathered) return answer(refused("this node is stopping"));
+                 const auto& held = *gathered;
                  NamesAnswer out;
                  out.served = held.slot.served;
                  out.pending = held.slot.served && held.slot.pending_from;
@@ -1605,13 +1708,18 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                      for (const auto& name : out.names) out.on_its_way.push_back(space->owed.on_its_way(request.slot, name) ? 1 : 0);
                  }
                  answer(net::Message{net::message::agree_names_reply, encode(out), {}});
-               }}),
+               },
+               through()}),
            after);
     return std::nullopt;
   }
 
   // Whether this node's acceptors of `space` can check a prefix guard.
-  bool checks_prefixes(const Space& space) const { return hash != nullptr && space.store->keeps_stamp_floor(); }
+  // Asked under the hold; a node ending checks none.
+  bool checks_prefixes(const Space& space) {
+    bool keeps = false;
+    return hash != nullptr && into_store([&] { keeps = space.store->keeps_stamp_floor(); }) && keeps;
+  }
 
   // A page of what this acceptor holds under a prefix: it promises nothing and changes nothing.
   std::optional<net::Message> serve_prefix(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer, bool again) {
@@ -1629,12 +1737,13 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (request.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(request.slot) + " is past this cluster's table");
     const auto space = find(request.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + request.space);
+    if (auto gone = going()) return *gone;
     if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (request.table != current_fingerprint()) {
       if (defer_unknown(from, request.table, message, answer, again)) return std::nullopt;
       return refused("the sender's slot table (count or genesis set) differs from this node's");
     }
-    if (!space->store->ready()) return refused("this acceptor is catching up");
+    if (const auto why = unready(*space)) return refused(*why);
     if (!checks_prefixes(*space)) return refused("this acceptor checks no prefix guard");
     // One past the page, to know whether names lie past it; only names a revision counts.
     const auto after = request.after;
@@ -1647,7 +1756,9 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                          [first_set](const SlotState& record, const Name& name, const AcceptorState& state) {
                            return !state.accepted.zero() && counts_for(state, record.served.value_or(first_set).version) && !is_reserved(name);
                          },
-                         [request = std::move(request), first_set, answer](Held loaded) {
+                         [request = std::move(request), first_set, answer, refused](std::optional<Held> gathered) {
+                           if (!gathered) return answer(refused("this node is stopping"));
+                           const auto& loaded = *gathered;
                            PrefixAnswer out;
                            out.served = loaded.slot.served;
                            if (out.served) out.pending_from = loaded.slot.pending_from;
@@ -1671,7 +1782,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                              out.held.entries.push_back(std::move(entry));
                            }
                            answer(net::Message{net::message::agree_prefix_reply, encode(out), {}});
-                         }}),
+                         },
+                         through()}),
            after);
     return std::nullopt;
   }
@@ -1682,6 +1794,14 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (closed || ending || !adverts) return std::nullopt;
     const InPort in(this);
     return adverts(key);
+  }
+
+  // The answer of a node that is going, asked ahead of who asks (the stop order's row 10): the reason is this node's
+  // stop, never the sender's capability, and a peer takes it as it took the 403 it met before, as a node unanswered.
+  std::optional<net::Message> going() const {
+    contract::ReadLock lock(lifetime);
+    if (closed || ending) return net::error_reply(503, "stopping", "this node is stopping");
+    return std::nullopt;
   }
 
   // Whether `node` advertises `capability`: nobody does once the owner has gone.
@@ -1740,6 +1860,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
 };
 
 thread_local const Agreement::Core::InPort* Agreement::Core::InPort::top = nullptr;
+thread_local const Agreement::Core::Hold* Agreement::Core::Hold::top = nullptr;
 
 namespace {
 
@@ -3035,6 +3156,7 @@ void Agreement::set_notice_ceiling(size_t bytes) {
 void Agreement::serve(std::string space, std::string capability, std::shared_ptr<AcceptorStore> store, ServeOptions options) {
   if (space.empty() || space.size() > max_space) throw std::invalid_argument("a space is named in 1 to 255 bytes");
   if (!store) throw std::invalid_argument("a served space needs its store");
+  if (_core->ending || _core->stopped()) throw std::invalid_argument("the agreement has stopped");
   auto served = std::make_shared<Space>();
   served->name = space;
   served->capability = std::move(capability);
@@ -3061,11 +3183,14 @@ void Agreement::serve(std::string space, std::string capability, std::shared_ptr
     contract::Lock lock(_core->mutex);
     if (!_core->spaces.emplace(space, std::move(served)).second) throw std::invalid_argument("the space " + space + " is already served");
   }
+  // The store is asked under the hold, as every store call is: a stop begun since the check above asks it nothing.
+  bool stamps = false;
+  if (!_core->into_store([&] { stamps = store->keeps_stamp_floor(); })) return;
   // A record with no room for every advert of the space refuses it whole (0.16.0, the advert cap): the caller is told,
   // and neither the space nor any advert placed before the refusal is left.
   try {
     if (notices) _core->advertise_notices(space, true);
-    _core->advertise_serving(space, true, store->keeps_stamp_floor(), _core->hash && store->keeps_stamp_floor());
+    _core->advertise_serving(space, true, stamps, _core->hash && stamps);
     _core->hold_slots(space);
   } catch (const std::invalid_argument&) {
     unserve(space);
@@ -3073,16 +3198,18 @@ void Agreement::serve(std::string space, std::string capability, std::shared_ptr
   }
   if (interval.count() > 0) start_repair(_core, space, interval);
   // The slot advert from what the store already holds.
-  store->records([weak = std::weak_ptr<Core>(_core), space](std::vector<std::pair<Slot, SlotState>> records) {
-    const auto core = weak.lock();
-    if (!core) return;
-    for (const auto& [slot, record] : records)
-      if (slot < core->table.slots) core->note(space, slot, record);
-    // What this node owed when it last stopped is not known, and any member may have proposed what half of its set holds:
-    // each looks once at every slot of an even set it serves.
-    for (const auto& [slot, record] : records)
-      if (slot < core->table.slots && record.served && record.served->contains(core->self) && record.served->nodes.size() % 2 == 0)
-        owe(core, space, slot, *record.served);
+  _core->into_store([&] {
+    store->records([weak = std::weak_ptr<Core>(_core), space](std::vector<std::pair<Slot, SlotState>> records) {
+      const auto core = weak.lock();
+      if (!core) return;
+      for (const auto& [slot, record] : records)
+        if (slot < core->table.slots) core->note(space, slot, record);
+      // What this node owed when it last stopped is not known, and any member may have proposed what half of its set holds:
+      // each looks once at every slot of an even set it serves.
+      for (const auto& [slot, record] : records)
+        if (slot < core->table.slots && record.served && record.served->contains(core->self) && record.served->nodes.size() % 2 == 0)
+          owe(core, space, slot, *record.served);
+    });
   });
 }
 
@@ -4486,7 +4613,7 @@ struct Agreement::Seeding : std::enable_shared_from_this<Seeding> {
 
   bool stopped() const {
     contract::ReadLock lock(core->lifetime);
-    return core->closed;
+    return core->closed || core->ending;
   }
 
   void finish(std::string why) {
@@ -4503,16 +4630,19 @@ struct Agreement::Seeding : std::enable_shared_from_this<Seeding> {
     if (left().count() == 0) return finish("the node was not seeded within the deadline");
     // Kept with the completion: the store is given only a view of the names.
     const auto asked = std::make_shared<const std::vector<Name>>(std::move(some));
-    served->store->load(slot, *asked, every, values, [self = shared_from_this(), asked, then = std::move(then)](Held held) mutable {
-      asio::post(self->executor, [self, then = std::move(then), held = std::move(held)]() mutable {
-        if (held.slot.served != self->set || held.slot.pending_from) {
-          // Only a settled one is known to serve: while its move is pending, the set before it may.
-          if (held.slot.served && !held.slot.pending_from && held.slot.served->version > self->set.version) self->out.serving = held.slot.served;
-          return self->finish("this node's record of the slot is not the set named, settled");
-        }
-        then(std::move(held));
+    const bool loading = core->into_store([&] {
+      served->store->load(slot, *asked, every, values, [self = shared_from_this(), asked, then = std::move(then)](Held held) mutable {
+        asio::post(self->executor, [self, then = std::move(then), held = std::move(held)]() mutable {
+          if (held.slot.served != self->set || held.slot.pending_from) {
+            // Only a settled one is known to serve: while its move is pending, the set before it may.
+            if (held.slot.served && !held.slot.pending_from && held.slot.served->version > self->set.version) self->out.serving = held.slot.served;
+            return self->finish("this node's record of the slot is not the set named, settled");
+          }
+          then(std::move(held));
+        });
       });
     });
+    if (!loading) finish("the node is stopping");
   }
 
   static NameState header_of(const AcceptorState& state) {
@@ -4637,9 +4767,13 @@ void Agreement::recorded(std::string space, Slot slot, asio::any_io_executor exe
   check_slot(slot, _core->table);
   const auto served = _core->find(space);
   if (!served) return asio::post(executor, [done = std::move(done)] { done(std::nullopt); });
-  served->store->load(slot, {}, false, false, [executor, done = std::move(done)](Held held) mutable {
-    asio::post(executor, [done = std::move(done), record = std::move(held.slot)]() mutable { done(std::move(record)); });
+  // A node ending reads nothing: none, as for a space it does not serve.
+  const bool loading = _core->into_store([&] {
+    served->store->load(slot, {}, false, false, [executor, done = std::move(done)](Held held) mutable {
+      asio::post(executor, [done = std::move(done), record = std::move(held.slot)]() mutable { done(std::move(record)); });
+    });
   });
+  if (!loading) asio::post(executor, [done = std::move(done)] { done(std::nullopt); });
 }
 
 void Agreement::seed(std::string space, Slot slot, std::vector<identity::NodeId> replicas, uint64_t version, identity::NodeId to,
@@ -4684,14 +4818,17 @@ struct Agreement::Repair : std::enable_shared_from_this<Repair> {
     if (!core) return;
     {
       contract::ReadLock lock(core->lifetime);
-      if (core->closed) return;
+      if (core->closed || core->ending) return;
     }
     const auto served = core->find(space);
     if (!served || !served->entropy) return;
     const auto at = slot;
     slot = (slot + 1) % core->table.slots;
-    // This node's own acceptor first: one still catching up compares nothing.
-    if (!served->store->ready()) return schedule();
+    // This node's own acceptor first, asked under the hold: one still catching up compares nothing, one ending nothing
+    // and no more.
+    bool ready = false;
+    if (!core->into_store([&] { ready = served->store->ready(); })) return;
+    if (!ready) return schedule();
     SlotPager<Core>::run(core, space, at, core->time->now() + interval, Pages::one, served->executor,
                          [self = shared_from_this(), core, served, at](std::optional<SlotPage> page, std::string) {
                            if (!page || !page->record || !page->record->contains(core->self)) return self->schedule();
@@ -6030,14 +6167,17 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     bool closed = false;
     {
       contract::ReadLock lock(core->lifetime);
-      closed = core->closed;
+      closed = core->closed || core->ending;
     }
     const auto served = closed ? nullptr : core->find(space);
+    bool ready = false;
     if (!served) {
       stop("the node is stopping, or serves the space no more,");
     } else if (left().count() == 0) {
       stop("the deadline passed");
-    } else if (!served->store->ready()) {
+    } else if (!core->into_store([&] { ready = served->store->ready(); })) {
+      stop("the node is stopping,");
+    } else if (!ready) {
       stop("this node's store is catching up, and may not hold every record,");
     }
     return !done;
@@ -6051,8 +6191,11 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
     }
     const auto served = core->find(space);
     if (!served) return stop("the space is served no more");
-    served->store->load(slot, {}, true, false,
-                        [self = shared_from_this()](Held held) { asio::post(self->steps, [self, held = std::move(held)] { self->found(held); }); });
+    const bool loading = core->into_store([&] {
+      served->store->load(slot, {}, true, false,
+                          [self = shared_from_this()](Held held) { asio::post(self->steps, [self, held = std::move(held)] { self->found(held); }); });
+    });
+    if (!loading) stop("the node is stopping,");
   }
   void pass() {
     ++slot;
@@ -6681,7 +6824,10 @@ void Agreement::held_on(const std::shared_ptr<Core>& core, const std::string& sp
   if (!served) return done(std::nullopt);
   // Held until the store has loaded, which may be after load() returns.
   auto asked = std::make_shared<std::vector<Name>>(std::move(names));
-  served->store->load(slot, *asked, false, true, [asked, done = std::move(done)](Held held) { done(std::move(held)); });
+  // A node ending reads nothing: told none, as for a space it does not serve.
+  const bool loading =
+      core->into_store([&] { served->store->load(slot, *asked, false, true, [asked, done = std::move(done)](Held held) { done(std::move(held)); }); });
+  if (!loading) done(std::nullopt);
 }
 
 std::optional<net::Message> Agreement::serve_request(const identity::NodeId& from, const net::Message& request, std::function<void(net::Message)> answer,
