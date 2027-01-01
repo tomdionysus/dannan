@@ -180,6 +180,15 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   hold. Ruled 2027-01-01 (DECISIONS.md): `Core::serve`'s loads (1015-1025) are in, with their own red; search the file for
   any other find-then-load and list it; into_store's invariant stated at it; held_on's reason needs the existing test
   that shows the sends refused while `ending`, named.
+- **Row 10's full list (searched 2027-01-01 04:25Z at 63314f68, sent to the coordinating session):** outside the hold are
+  Core::serve's task (load 1015/1017, load_prefix 1025, keep 997: a write), serve_names/serve_prefix via gather
+  (load_page 361), serve_fetch via load_piece (value 1230), the four named, and ready() at 900, 1295, 1556, 1618, 4666,
+  6012 (through the hold, refused reads as not ready, named in the commit). Asked: Agreement::serve() after stop() to
+  throw "the agreement has stopped" with its own red (it calls keeps_stamp_floor and records, 3046-3049). The
+  invariant at into_store: check and call under one ReadLock; the stop sets `ending` first and `closed` under the write
+  lock, so it cannot return during a call, none begins after; no hook can park a thread between check and call. Red
+  shape: a ready node set `ending` by `stop()` inside a `catch_up()`'s `slow_load` hook, then each path, loads and
+  keeps counted. held_on: name the test showing sends refused while `ending`, or give it its own red.
 - **The clock at join** (the maintainer, 2027-01-01, DECISIONS.md): its own row after row 10, in 0.16.0. Today:
   `Node::judge_clock` (node.cpp 2672), `clock_offset_bound` (node.h 370, `cluster.clock_offset_ms`), docs/guide/clocks.md.
   To design: the measurement before join, the agreed drift value, the refusal's evidence; tell Dagda and the coordinating
