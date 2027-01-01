@@ -2968,3 +2968,12 @@ These are not reopened without asking. Each has its reason.
 - **Context** (the maintainer, 2026-12-03, sharpened 2026-12-07): the compaction hook warns from
   170k. When it does, cut this file to the current state before anything else. The same after every compaction, before any
   other work, however current the summary says this file is (the maintainer, 2026-12-11).
+- **Raw logs are named by the tree tested** (the coordinating session, 2027-01-01): build/named-on.sh takes the commit
+  synced, marked +dirty when the working tree differed. Before, the name took HEAD at the run's end, which named
+  01d019e7 for a run of 1305fb8a.
+- **A stop step that throws does not skip the rest** (the coordinating session's form, agreed 2027-01-01): every
+  on_stop step, node.stop() and every on_exit step runs; exit 1 if any threw. It goes in 0.16.0 only if the branch is
+  open once the clock and the lock are done, otherwise the next minor, so as not to delay 0.16.0.
+- **The lock's mend follows its holder** (the coordinating session, 2027-01-01): a holder only in the sim is mended in
+  the fixture, with a small red of its own; a holder with a product counterpart is mended in the product. Never in
+  the test: no later restart, no retry on busy.
