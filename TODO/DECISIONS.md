@@ -42,6 +42,12 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2027-01-01, the maintainer: **`Exchange::set_idle(std::chrono::milliseconds)` goes into 0.16.0, after row 10.** A
+  handler calls it before it reads the body or begins its answer, and it replaces the route's idle for that exchange from
+  then on. Asked by Ilmarinen: the maintainer's ruling makes `https.idle_ms` one cluster-wide setting changed live, while
+  RouteOptions::idle (server.h:196) is fixed at Router::add, so a new value reached no route already added, and rule 3
+  forbids the consumer timing the exchange itself. Chosen over a route idle given as a function, which would change the
+  existing field's shape for every consumer. Ilmarinen waits for the final signature and how it treats `handler_idle`.
 - 2027-01-01, the coordinating session (MINE): **Row 10's list is ruled.** Core::serve's task, serve_names/serve_prefix
   (gather), serve_fetch (load_piece) and the four named are in, each with a red through `ending` where the sim reaches it;
   Core::serve's keep gets its own assert, nothing written after the stop ("a stray read loses nothing; a stray write
