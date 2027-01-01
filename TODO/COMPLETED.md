@@ -101,7 +101,9 @@ written beside `_steps` in both headers (DECISIONS.md, row 6). Red 2a818b88: the
 (`ClusterFoundAct`/`ClusterJoin.AStepQueuedReachesNoPortOnceItsOwnerDestroysItUnstopped`) failed (found_act_test
 393-396, join_test 987-989), 18 others passing. Green 773dec29, 20 of 20. Breaks (each destructor emptied) failed only
 their own case, 19 passing. Whole release suite at 773dec29 on jupiter: 3950 of 3950, build 0, docs 0. clang with the
-warning gate: 0 warnings, 0 errors.
+warning gate: 0 warnings, 0 errors. Accepted by the coordinating session on 2027-01-01, with hosted 53006951841 on
+6276c3ad and 53167256079 on 8ea5ecc4, both 18 of 18 jobs; it found no raw red log by name on the build machine, so the red
+rests on this entry.
 
 ## 2026-12-31: stop order row 6, the found and join acts (98dbe766)
 
