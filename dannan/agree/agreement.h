@@ -650,6 +650,8 @@ class DANNAN_API Agreement {
   /// The advert a node's served slots of `space` are published under: one bitmap of ceil(slots / 8)
   /// bytes, bit i (slot i % 8 of byte i / 8, low bit first) set where this node's record says it
   /// serves slot i. A hint, never authority: the acceptors' records and their refusals are the truth.
+  /// Held empty from serve() until the space's first slot is noted, so its room in a record at the
+  /// advert cap is kept (0.16.0); an empty one names no slot.
   static std::string slot_advert(const std::string& space) { return "agree.slots/" + space; }
   /// The advert a node's slot table is published under: its fingerprint (table_fingerprint), a u64.
   /// A node whose table differs is refused when it joins, as well as at every agreement request.

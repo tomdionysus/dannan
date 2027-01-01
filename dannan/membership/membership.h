@@ -115,9 +115,13 @@ class DANNAN_API Membership {
   // Throws std::invalid_argument past 16.
   bool set_candidates(std::vector<Candidate> candidates);
   // The hosted system's adverts. Throws std::invalid_argument for an empty
-  // or over-long key, a value over 1 KiB, or a 65th advert.
+  // or over-long key, a value over 1 KiB, or an advert past max_adverts less
+  // the reserved keys not yet held.
   bool set_advert(const std::string& key, net::Bytes value);
   bool clear_advert(const std::string& key);
+  // Keeps room for the node's own adverts that come late (0.16.0, the advert cap): any other advert is refused once
+  // the record and these keys not yet held reach max_adverts, so a hosted system never takes their room.
+  void reserve(std::vector<std::string> keys);
 
   // As gossiped, self included; a node not known reports true.
   bool inbound_capable(const identity::NodeId& id) const;
@@ -202,6 +206,7 @@ class DANNAN_API Membership {
 
   mutable contract::Mutex _mutex;
   NodeRecord _self DANNAN_GUARDED_BY(_mutex);
+  std::vector<std::string> _reserved DANNAN_GUARDED_BY(_mutex);
   std::unordered_map<identity::NodeId, Known, identity::NodeIdHash> _nodes DANNAN_GUARDED_BY(_mutex);
   std::unordered_map<std::string, IdentityReset> _resets DANNAN_GUARDED_BY(_mutex);
   uint64_t _sequence DANNAN_GUARDED_BY(_mutex) = 0;

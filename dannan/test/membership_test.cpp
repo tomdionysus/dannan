@@ -383,6 +383,29 @@ TEST(Membership, ItsOwnAdvertsAreHeldToTheLimitsItWasGiven) {
   EXPECT_THROW(members.set_advert("three", {}), std::invalid_argument);
 }
 
+// Room is kept for the node's own late adverts (0.16.0, the advert cap): any other advert fits up to the limit less the
+// reserved keys not yet held, a reserved key held is counted once, and a reserved key always fits.
+TEST(Membership, RoomIsKeptForTheNodesOwnLateAdverts) {
+  Clocks clocks;
+  RosterLimits limits;
+  limits.records.max_adverts = 6;
+  auto members = Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, {}, std::chrono::milliseconds::max(), limits);
+  members.reserve({"own.1", "own.2", "own.3"});
+  EXPECT_TRUE(members.set_advert("a", {}));
+  EXPECT_TRUE(members.set_advert("b", {}));
+  EXPECT_TRUE(members.set_advert("c", {})) << "exactly the limit less the three reserved";
+  EXPECT_THROW(members.set_advert("d", {}), std::invalid_argument) << "one past it takes a reserved key's room";
+  EXPECT_TRUE(members.set_advert("c", net::Bytes{1})) << "a held advert is replaced at the limit";
+  EXPECT_TRUE(members.set_advert("own.1", {}));
+  EXPECT_THROW(members.set_advert("d", {}), std::invalid_argument) << "a reserved key held is counted once, not twice";
+  EXPECT_TRUE(members.clear_advert("c"));
+  EXPECT_TRUE(members.set_advert("d", {})) << "one below the limit, one fits";
+  EXPECT_TRUE(members.set_advert("own.2", {}));
+  EXPECT_TRUE(members.set_advert("own.3", {})) << "the last reserved key fits at the limit";
+  EXPECT_EQ(members.self().adverts.size(), 6u);
+  EXPECT_THROW(members.set_advert("e", {}), std::invalid_argument);
+}
+
 // A record without an address is no use to anyone; self is never a member.
 TEST(Membership, IgnoresIncompleteRecordsAndItself) {
   Clocks clocks;

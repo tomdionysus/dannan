@@ -870,6 +870,9 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   // none (an older node) joins, and is refused at every agreement request instead.
   const auto table = agree::table_fingerprint(_config.agreement_slots,
                                               _config.agreement_genesis.empty() ? agree::ReplicaSet{} : agree::ReplicaSet::of(_config.agreement_genesis, 0));
+  // Room is kept for the adverts the node places late, so a hosted system that fills the record cannot stop it saying
+  // it is leaving, draining, unhealthy or recovering (0.16.0, the advert cap).
+  _members.reserve({membership::leaving_advert, status::health_advert, placement::roster_recovering_advert});
   _members.set_advert(agree::Agreement::table_advert(), membership::u64_advert(table));
   // Founding decides (0.16.0): a peer with no record joins a founded node, to adopt; two records, or
   // a record and a configured set, that differ never meet.
@@ -938,10 +941,16 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   };
   // The slot advert and the genesis advert, through the roster's adverts like any hosted system's.
   const agree::Agreement::Publish advertise = [this](const std::string& key, std::optional<net::Bytes> value) {
-    if (value)
-      _members.set_advert(key, std::move(*value));
-    else
+    if (!value) {
       _members.clear_advert(key);
+      return;
+    }
+    try {
+      _members.set_advert(key, std::move(*value));
+    } catch (const std::invalid_argument&) {
+      _surface.counter("adverts.refused").fetch_add(1);
+      throw;
+    }
   };
   const agree::Agreement::Adverts adverts_of = [this](const std::string& key) {
     std::vector<std::pair<identity::NodeId, net::Bytes>> out;
@@ -1721,6 +1730,8 @@ void Node::stop() {
 void Node::say_leaving() {
   if (_config.leave_notice <= std::chrono::milliseconds::zero()) return;
   status::ScopedLogger(_log, "node").info("stopping: this node gives up its vote and tells its peers");
+  // Placed first, so a record with no room is said here and not thrown out of the stop.
+  if (!own_advert(membership::leaving_advert, net::Bytes{1})) return;
   auto said = std::make_shared<std::promise<membership::Pushed>>();
   auto future = said->get_future();
   push_advert(membership::leaving_advert, net::Bytes{1}, _config.leave_notice, std::nullopt, _io.get_executor(),
@@ -2698,7 +2709,7 @@ void Node::health_step() {
     _advertised_leaving = leaving;
     status::ScopedLogger(_log, "node").info(leaving ? "this node gives up its vote: it is leaving" : "this node votes again");
     if (leaving)
-      _members.set_advert(membership::leaving_advert, net::Bytes{1});
+      own_advert(membership::leaving_advert, net::Bytes{1});
     else
       _members.clear_advert(membership::leaving_advert);
   }
@@ -2755,7 +2766,18 @@ void Node::health_step() {
   if (health == Health::ready)
     _members.clear_advert(status::health_advert);
   else
-    _members.set_advert(status::health_advert, net::Bytes{static_cast<uint8_t>(health)});
+    own_advert(status::health_advert, net::Bytes{static_cast<uint8_t>(health)});
+}
+
+bool Node::own_advert(const std::string& key, net::Bytes value) {
+  try {
+    _members.set_advert(key, std::move(value));
+    return true;
+  } catch (const std::invalid_argument& refused) {
+    _surface.counter("adverts.refused").fetch_add(1);
+    status::ScopedLogger(_log, "node").error("this node cannot advertise " + key + ": " + refused.what());
+    return false;
+  }
 }
 
 void Node::telemetry_step(contract::TimePoint& last_gossip) {

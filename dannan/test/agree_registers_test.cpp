@@ -5082,6 +5082,35 @@ TEST(Recovery, TheAloneStatementIsRefusedWhereAnotherMemberIsKnown) {
   EXPECT_FALSE(cluster.store(0).ready());
 }
 
+// The advert cap (0.16.0): a serve holds its space's slot advert empty until its first slot is noted. An empty one names
+// no slot, so it is no other node that may have counted a promise: the statement stands, and the wiped node recovers
+// alone. A bitmap with no slot set is still another's word that it served the space, and is refused as before.
+TEST(Recovery, TheAloneStatementStandsWhereThePeersSlotAdvertIsOnlyHeld) {
+  World world(76);
+  Cluster cluster(world, 3, NetworkFaults{}, true, 1);
+  spread_from_lone_genesis(world, cluster);
+  for (const size_t j : {1u, 2u}) cluster.set_advert(j, Agreement::slot_advert(Cluster::space), net::Bytes{});
+  cluster.restart(0, true, false);
+  cut_off(cluster, 0);
+  Recovered into;
+  const auto out = recovered(world, cluster, 0, into, 30000ms, RecoverOptions{.alone = true});
+  EXPECT_EQ(out.why.find("names another node"), std::string::npos) << out.why;
+  EXPECT_TRUE(out.committed) << out.why;
+}
+
+TEST(Recovery, TheAloneStatementIsRefusedWhereThePeersSlotAdvertNamesNoSlot) {
+  World world(77);
+  Cluster cluster(world, 3, NetworkFaults{}, true, 1);
+  spread_from_lone_genesis(world, cluster);
+  for (const size_t j : {1u, 2u}) cluster.set_advert(j, Agreement::slot_advert(Cluster::space), net::Bytes{0x00});
+  cluster.restart(0, true, false);
+  cut_off(cluster, 0);
+  Recovered into;
+  const auto out = recovered(world, cluster, 0, into, 30000ms, RecoverOptions{.alone = true});
+  EXPECT_FALSE(out.committed) << out.why;
+  EXPECT_NE(out.why.find("names another node"), std::string::npos) << out.why;
+}
+
 // Only this node's slots: one moved to a set without it is left alone.
 TEST(Recovery, ASlotThisNodeDoesNotServeIsLeft) {
   World world(43);

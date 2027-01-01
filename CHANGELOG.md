@@ -1,5 +1,12 @@
 # Unreleased
 
+- NOTICE, the advert cap: a node keeps room in its record for the three adverts it places late (`dannan.leaving`,
+  `dannan.health`, `dannan.roster.recovering`), so a hosted system gets 3 fewer than `max_adverts` (61 of the default
+  64). Before, a hosted system that filled the record made the node's stop throw, out of `~Node` too, and its drain or a
+  worse health throw from the telemetry step. `Agreement::serve` at the cap now refuses the space whole: its throw
+  leaves neither the space served nor any of its adverts, and counts the space's slot advert (`agree.slots/<space>`),
+  which `serve` now places empty so a space served is never left unseen by its peers. A slot advert with no room, and any of the node's own that
+  still finds none, is logged and counted (`adverts.refused` on the status surface) rather than thrown.
 - Breaking, wire: version 5 alone. No release spoke version 4. The number is raised because a node now counts a replica
   set of even size by another rule (the next entry), and one that counts by the older rule must be refused at the
   handshake, by name, not trusted to be kept out. A page of a slot's names also tells which have an accept on its way,

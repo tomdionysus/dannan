@@ -836,7 +836,26 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     const auto next = static_cast<uint8_t>(serving ? (byte | bit) : (byte & ~bit));
     if (next == byte) return;
     byte = next;
-    publish(Agreement::slot_advert(space), net::Bytes(bitmap.begin(), bitmap.end()));
+    // No caller waits here. The serve held the key, so a refusal comes only from limits too small for the node's own
+    // keys, or a key withdrawn by hand. The bitmap keeps what is served, so the next change to any of the space's slots
+    // places it whole; nothing else, a hosted advert withdrawn included, tries again.
+    try {
+      publish(Agreement::slot_advert(space), net::Bytes(bitmap.begin(), bitmap.end()));
+    } catch (const std::invalid_argument& refused) {
+      if (log)
+        log->warn("agreement: " + space +
+                  "'s slot advert is not placed, so peers do not see this node serve its slots until the next change to one of them: " + refused.what());
+    }
+  }
+
+  // Holds the room for `space`'s slot advert from its serve, empty, so the first slot the space serves always fits: a
+  // record at the cap replaces a held key. An empty advert names no slot, and says nothing of the node's past.
+  void hold_slots(const std::string& space) {
+    if (!publish) return;
+    contract::Lock lock(publishing);
+    if (!may_publish || ending || bitmaps.contains(space)) return;
+    const InPort in(this);
+    publish(Agreement::slot_advert(space), net::Bytes{});
   }
 
   void withdraw(const std::string& space) {
@@ -3042,8 +3061,16 @@ void Agreement::serve(std::string space, std::string capability, std::shared_ptr
     contract::Lock lock(_core->mutex);
     if (!_core->spaces.emplace(space, std::move(served)).second) throw std::invalid_argument("the space " + space + " is already served");
   }
-  if (notices) _core->advertise_notices(space, true);
-  _core->advertise_serving(space, true, store->keeps_stamp_floor(), _core->hash && store->keeps_stamp_floor());
+  // A record with no room for every advert of the space refuses it whole (0.16.0, the advert cap): the caller is told,
+  // and neither the space nor any advert placed before the refusal is left.
+  try {
+    if (notices) _core->advertise_notices(space, true);
+    _core->advertise_serving(space, true, store->keeps_stamp_floor(), _core->hash && store->keeps_stamp_floor());
+    _core->hold_slots(space);
+  } catch (const std::invalid_argument&) {
+    unserve(space);
+    throw;
+  }
   if (interval.count() > 0) start_repair(_core, space, interval);
   // The slot advert from what the store already holds.
   store->records([weak = std::weak_ptr<Core>(_core), space](std::vector<std::pair<Slot, SlotState>> records) {
@@ -4272,14 +4299,15 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
   }
 
   // Another node known to serve the space, which may have counted a promise of this one: one in the genesis set, or
-  // one whose slot advert was heard. None known says nothing of a wiped node's past, so alone is only ever stated.
+  // one whose slot advert was heard (not the empty one a serve holds, which names no slot yet). None known says nothing of a wiped node's past, so alone is
+  // only ever stated.
   std::optional<identity::NodeId> another() const {
     for (const auto& node : core->current_genesis().nodes)
       if (node != core->self) return node;
     if (!core->adverts) return std::nullopt;
     if (const auto serving = core->published(Agreement::slot_advert(space)))
       for (const auto& [node, bitmap] : *serving)
-        if (node != core->self) return node;
+        if (node != core->self && !bitmap.empty()) return node;
     return std::nullopt;
   }
 

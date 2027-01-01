@@ -36,6 +36,7 @@
 #include "dannan/identity/durable_file.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/identity/served_spaces.h"
+#include "dannan/membership/agreed_roster.h"
 #include "dannan/placement/roster.h"
 #include "dannan/placement/roster_keeper.h"
 #include "dannan/storage/faulting_file_system.h"
@@ -2539,6 +2540,49 @@ TEST(Node, AStopSaysWhichPeerDidNotHearItLeave) {
   EXPECT_EQ(log->count(status::LogLevel::info, "stopping: peer=" + peer + " did not hear this node leave: deaf"), 1u) << log->text();
 }
 
+// Fills a node's record with the hosted system's own adverts until the next is refused.
+std::vector<std::string> fill_adverts(Nodes& nodes) {
+  std::vector<std::string> filled;
+  for (size_t i = 0; i < 1000; ++i) {
+    auto key = "test.fill." + std::to_string(i);
+    try {
+      nodes.advertise(key, net::Bytes{1});
+    } catch (const std::invalid_argument&) {
+      return filled;
+    }
+    filled.push_back(std::move(key));
+  }
+  ADD_FAILURE() << "no advert was ever refused";
+  return filled;
+}
+
+// The advert cap (0.16.0, Dagda's finding): a node whose hosted system filled its record still says it is leaving when
+// it stops. Before, the leaving advert was refused and the refusal unwound out of stop(), and out of ~Node.
+TEST(Node, AStopAtTheAdvertCapStillSaysItIsLeaving) {
+  Pair pair([](NodeConfig& config) { config.leave_notice = 30s; });
+  pair.b->start();
+  ASSERT_TRUE(eventually([&] { return pair.b->context().nodes().partition().reachable == 2; }));
+  const auto b = pair.b->context().identity().id();
+  (void)fill_adverts(pair.b->context().nodes());
+  EXPECT_NO_THROW(pair.b->stop());
+  bool heard = false;
+  for (const auto& node : pair.a->context().nodes().roster())
+    if (node.id == b) heard = node.adverts.contains(membership::leaving_advert);
+  EXPECT_TRUE(heard) << "its peer was not told it left";
+}
+
+// The advert cap: a drain on a node whose record is full is still said, and its vote given up is heard. Before, the
+// leaving advert was refused inside the telemetry step.
+TEST(Node, ADrainAtTheAdvertCapIsStillHeardAsItsVoteGivenUp) {
+  Pair pair([](NodeConfig& c) { c.telemetry_interval = 250ms; });
+  pair.b->start();
+  auto& nodes = pair.a->context().nodes();
+  ASSERT_TRUE(eventually([&] { return nodes.partition().reading == membership::Reading::whole && nodes.partition().voting == 2; }));
+  (void)fill_adverts(pair.b->context().nodes());
+  pair.b->context().readiness().drain(true, "retiring");
+  EXPECT_TRUE(eventually([&] { return nodes.partition().voting == 1; })) << "the drain was not said at the cap";
+}
+
 // The partition design (2026-12-08), step 4: a peer's record saying dannan.leaving takes its vote
 // out of this node's reading, a drain under a worse health included, and a newer record without it
 // gives the vote back. The member stays in the roster throughout.
@@ -3540,6 +3584,34 @@ TEST(Node, AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt) {
   EXPECT_GT(held, 0u);
   // Each completion runs to its end, reaching nothing of the node it was for.
   EXPECT_TRUE(eventually([&] { return ran.load() == held; }));
+}
+
+// The advert cap: a space served where its adverts cannot all be placed is refused to the caller whole, so nothing of
+// it is left: no space served, and none of its adverts on the record. Before, the space stayed served and the adverts
+// placed before the refusal stayed on the record. Its slot advert counts too: a space served is never left unseen by
+// its peers for want of room for it, so the room is held from the serve.
+TEST(Node, ASpaceServedAtTheAdvertCapIsRefusedWhole) {
+  Pair pair;
+  auto& nodes = pair.a->context().nodes();
+  auto& agreement = pair.a->context().agreement();
+  auto filled = fill_adverts(nodes);
+  ASSERT_GE(filled.size(), 8u);
+  // Room is made one advert at a time: each serve without room for all of the space's adverts is refused whole.
+  bool served = false;
+  while (!served && !filled.empty()) {
+    nodes.withdraw(filled.back());
+    filled.pop_back();
+    const auto before = nodes.self().adverts;
+    try {
+      agreement.serve("test", "test", std::make_shared<MemoryStore>());
+      served = true;
+    } catch (const std::invalid_argument& refused) {
+      EXPECT_EQ(std::string(refused.what()).find("already served"), std::string::npos) << "a refused space stayed served: " << refused.what();
+      EXPECT_EQ(nodes.self().adverts, before) << "a refused serve left its adverts on the record";
+    }
+  }
+  ASSERT_TRUE(served);
+  EXPECT_TRUE(nodes.self().adverts.contains(agree::Agreement::slot_advert("test"))) << "the space was served without room for its slot advert";
 }
 
 // The placement paper, sections 1 and 9 (0.16.0): every node serves the roster's space on a FileStore

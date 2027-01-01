@@ -208,11 +208,24 @@ bool Membership::set_advert(const std::string& key, net::Bytes value) {
   contract::Lock lock(_mutex);
   const auto found = _self.adverts.find(key);
   if (found != _self.adverts.end() && found->second == value) return false;
-  if (found == _self.adverts.end() && _self.adverts.size() >= std::min<size_t>(limits.max_adverts, UINT16_MAX))
-    throw std::invalid_argument("a node advertises at most " + std::to_string(limits.max_adverts) + " things");
+  if (found == _self.adverts.end()) {
+    const auto cap = std::min<size_t>(limits.max_adverts, UINT16_MAX);
+    // A reserved key may take its own room; any other leaves room for the reserved keys not yet held.
+    size_t kept = 0;
+    if (std::find(_reserved.begin(), _reserved.end(), key) == _reserved.end())
+      for (const auto& reserved : _reserved) kept += _self.adverts.contains(reserved) ? 0 : 1;
+    if (_self.adverts.size() + kept >= cap)
+      throw std::invalid_argument("a node advertises at most " + std::to_string(limits.max_adverts) + " things, " + std::to_string(_reserved.size()) +
+                                  " of them its own");
+  }
   _self.adverts[key] = std::move(value);
   _self.seen_unix_ms = changed_stamp(*_wall, _self.seen_unix_ms);
   return true;
+}
+
+void Membership::reserve(std::vector<std::string> keys) {
+  contract::Lock lock(_mutex);
+  _reserved = std::move(keys);
 }
 
 bool Membership::clear_advert(const std::string& key) {

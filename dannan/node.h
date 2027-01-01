@@ -637,6 +637,8 @@ class DANNAN_API Node final : public Context {
   // Dannan's own checks, then the advert of this node's health on its record after the hold (item
   // 7). Run by the telemetry step.
   void health_step();
+  // Places one of the node's own adverts; a record with no room is logged and counted (adverts.refused), not thrown.
+  bool own_advert(const std::string& key, net::Bytes value);
   void roster_step();
   // Refreshes asked for, the path class when due, the circuits' sweep, and the dial-back probe
   // when due.
