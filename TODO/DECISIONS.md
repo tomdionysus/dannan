@@ -42,6 +42,37 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2027-01-01, this session (the open points of the clock at join, from the consumers' and the coordinating session's
+  readings; none reopens a ruling):
+  - **The key is `cluster.clock_drift_ms`,** as his ruling of the same day records it. `cluster.clock_offset_ms` is still
+    read where the new key is absent, and upgrading.md names it. Reason: the record is of his answer, and no consumer
+    sets the old key (Macha, Ilmarinen and Lugh checked), but a node's existing file must still start.
+  - **Who is counted:** the judged set is the roster's members not departed. A restarting member is one of them and
+    counts as agreeing with itself; a joiner is not in the set and is not counted, so it needs a majority of the roster
+    measured within. An even split is no_majority. Reason: the ruling says "within a stated drift of a majority of the
+    agreed roster", and a joiner is not in the roster.
+  - **The drift's bounds:** 1 ms at least (0 and below are refused as meaningless: every node would be out of bounds),
+    and at most 2^32 - 1 ms, the encoding's field. No other ceiling (his ruling above). A drift that puts running
+    members out of bounds stops their stamps; the roster's own register takes no stamp (TxnClock{}, node.cpp 1038), so a
+    second PUT raising it goes through with every node out of bounds, and a test proves it.
+  - **The field offset_bound_ms stays** in GET /api/v1/dannan/clock, as the bound judged now; drift_ms is the roster's
+    value (null before the roster is read). No field goes. Reason: Ilmarinen's admin stand reads the fields of 0.15.
+  - **A pending node still serves** hosted systems' messages as a node not ready does today; Dannan holds nothing back
+    until the verdict. Only what stamps is refused (hlc().now() throws). Node::clock_verdict() gives the verdict in
+    process, and a dannan::test helper steps a world until every node has one, within a bound. Reason: Dagda asked for it
+    written down; a host that must not serve before the verdict reads readiness.
+- 2027-01-01, the maintainer: **The operator's change of the drift has no ceiling, and every change is audited**
+  (AskUserQuestion, the recommendation taken, on Lugh's ask for a 60 s ceiling). Any positive value is taken; each change
+  is logged and written to the audit trail with who made it, the old value and the new one. Reason: restrictions are
+  caller options (no nanny code); the audit makes a bad value visible and traceable.
+- 2027-01-01, the maintainer: **A node that cannot measure a majority judges those who answer, after a stated wait**
+  (AskUserQuestion, the recommendation taken). After `cluster.clock_join_wait_ms` (30 s by default) it judges against the
+  members that answered, itself included where it is a member, by the same rules. If none answered it runs on its own
+  clock, marked unchecked in health, status and the log. It refuses only on a measured off or no_majority. Once a majority
+  comes back, the running judge (design 3.11) applies. This replaces the clause of the entry below ("How the clock at join
+  is built") that has such a node wait for ever. Reason, raised by Macha and Lugh: a survivor of a roster most of whose
+  members are gone for weeks, or a node restarting inside a minority partition, could never come back, against rules 1,
+  2 and 5.
 - 2027-01-01, the coordinating session: **a guard stated as unproven gets a red or a reason.** Row 10 named
   Repair::round's ready check as defence in depth. If a stopping node can reach it on any path, it is a guard without a
   red and gets one (on the set_idle branch or the next), with the path; if no path reaches it, one line says why. Reason:
