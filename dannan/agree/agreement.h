@@ -707,8 +707,10 @@ class DANNAN_API Agreement {
             sched::RetainedMemoryLedger* memory = nullptr, const crypto::Hash* hash = nullptr, Wrap wrap = {}, std::optional<status::ScopedLogger> log = {});
   /// Ends the agreement before its owner frees what the ports reach (0.16.0, Node's stop order, step 4). From here no
   /// port is called again: every space is closed, its queued requests refused, and no answer, advert or call reaches
-  /// the owner. A port call already running is waited for. A call outstanding on the network is not: its ending is
-  /// brought forward and posted, as at the destructor. A second stop does nothing.
+  /// the owner. A port call already running is waited for until it returns, not until its `done`: a store whose call
+  /// returns before its work is done (AcceptorStore) finishes that work on its own, and its owner stops it after this.
+  /// A call outstanding on the network is not waited for: its ending is brought forward and posted, as at the
+  /// destructor. A second stop does nothing.
   /// Called from inside one of the ports, it closes the same way without waiting, since that port's own call holds
   /// what the wait would take. It says so at error level, as a fault: its owner must stop it from outside.
   /// Thread safety: any thread. Waits: for a port call under way, which is the owner's code.

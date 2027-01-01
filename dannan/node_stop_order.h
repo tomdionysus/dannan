@@ -120,7 +120,7 @@ inline constexpr Row rows[] = {
     {"_operator_acts", 2, "", "called: no act starts from here"},
     {"_operator_listener", 2, "", "stop(): waits for the acceptor's close, on a real bound"},
     {"_operator_server", 2, "step 2's do-not-wait row", "stop(), which does not wait for a handler running"},
-    {"_roster_store", 4, "row 9", "its first-keep hook, a FileStore on _io"},
+    {"_roster_store", 4, "", "its first-keep hook runs inside the store call, which the agreement's stop waits for; none begins after it"},
     {"_roster_proposal", none, "", "a value"},
     {"_roster_store_mutex", none, "", "a lock"},
     {"_roster_store_why", none, "", "a value, under its lock"},

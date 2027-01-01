@@ -2941,6 +2941,40 @@ TEST(Simulation, ANodeCaughtUpAfterLosingItsStateRefusesAStaleAcceptForAForgotte
   EXPECT_FALSE(read.values[0]) << "the forgotten value came back";
 }
 
+// The stop order's row 9: a catch-up whose install was under way at the agreement's stop writes nothing to the store
+// after it, so no store, nor a roster store's first-keep hook into the node, is reached once stop() has returned.
+TEST(Simulation, ACatchUpStoppedInsideItsInstallKeepsNothingAfterTheStop) {
+  World world(44);
+  Cluster cluster(world, 3, NetworkFaults{});
+  std::optional<agree::Outcome> wrote;
+  cluster.agreement(0).change(Cluster::space, counter_slot, {agree::Name{'c'}}, cluster.ids(), Cluster::genesis_version, put(agree::Bytes{'x'}), {}, 5000ms,
+                              world.io.get_executor(), [&](agree::Outcome outcome) { wrote = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return wrote.has_value(); }, 2'000'000));
+  ASSERT_TRUE(wrote->committed) << wrote->why;
+  world.run_until([] { return false; }, 200'000);
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  // Node 2 is catching up, so it is asked nothing: the install's load is the only load its store sees.
+  std::vector<std::function<void()>> held;
+  cluster.store(2).slow_load = [&](std::function<void()> give) { held.push_back(std::move(give)); };
+  const auto keeps = cluster.store(2).keeps();
+  std::optional<agree::Outcome> caught;
+  cluster.agreement(2).catch_up(Cluster::space, counter_slot, {agree::Name{'c'}}, cluster.ids(), Cluster::genesis_version, 5000ms, world.io.get_executor(),
+                                [&](agree::Outcome outcome) { caught = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return !held.empty(); }, 2'000'000)) << "the install never loaded";
+  ASSERT_EQ(held.size(), 1u);
+  ASSERT_FALSE(caught) << "told before its install";
+  cluster.agreement(2).stop();
+  auto give = std::move(held.front());
+  held.clear();
+  give();
+  world.run_until([&] { return caught.has_value(); }, 2'000'000);
+  world.run_until([] { return false; }, 200'000);
+  EXPECT_EQ(cluster.store(2).keeps(), keeps) << "the store was written after the agreement's stop";
+  ASSERT_TRUE(caught) << "the catch-up was never told";
+  EXPECT_FALSE(caught->committed) << "an install after the stop was told as made";
+}
+
 // Finding 7 (2026-11-17): a change of several names can be half taken, since each name's base
 // is chosen on its own (proven at the core: one name adopted half of an accept that another
 // passed over). Until plan item 7's atomic commit, the runtime takes one name per change, so no

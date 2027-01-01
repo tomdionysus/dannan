@@ -793,6 +793,17 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   // may use them after. Held shared across each call, so the owner's end waits for one.
   mutable contract::SharedMutex lifetime;
   bool closed DANNAN_GUARDED_BY(lifetime) = false;
+  // Calls `port`, a call into a space's store from a step begun before the stop, under the same hold (the stop order's row 9):
+  // the stop waits for one under way, and none begins once it has closed (false, and nothing called). What the store
+  // calls inline runs under the hold, so a step's continuation is posted, never run inside it.
+  template <class Port>
+  bool into_store(Port&& port) {
+    contract::ReadLock lock(lifetime);
+    if (closed || ending) return false;
+    const InPort in(this);
+    port();
+    return true;
+  }
 
   std::shared_ptr<Space> find(const std::string& name) const {
     contract::Lock lock(mutex);
@@ -3965,59 +3976,65 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
     if (others) attempt.catching_up(self);
     return attempt;
   };
+  auto reply = executor;
   auto run = std::make_shared<Run>(
       core, space, slot, std::move(make), core->time->now() + deadline, std::move(executor),
-      [core, space, slot, names, set, done = std::move(done)](Outcome outcome) mutable {
+      [core, space, slot, names, set, reply, done = std::move(done)](Outcome outcome) mutable {
         const auto served = core->find(space);
         if (!outcome.committed || !served) return done(std::move(outcome));
-        // The owner gone (a node stopped, its store kept for the next start): nothing is installed,
-        // so a catch-up begun before a restart never writes over the state after it (the simulator,
-        // 2026-11-17).
-        {
-          contract::ReadLock lock(core->lifetime);
-          if (core->closed) {
-            outcome.committed = false;
-            outcome.why = "the node stopped before what was caught up could be installed";
-            return done(std::move(outcome));
-          }
-        }
+        // The owner gone (a node stopped, its store kept for the next start): nothing is installed, so a catch-up begun
+        // before a restart never writes over the state after it (the simulator, 2026-11-17), and no store call of it
+        // begins once the agreement has stopped (the stop order's row 9). Each continuation is posted, out of the hold.
+        const auto stopping = [](std::function<void(Outcome)>& tell, Outcome& out) {
+          out.committed = false;
+          out.why = "the node stopped before what was caught up could be installed";
+          tell(std::move(out));
+        };
         // Every state is given whole, so none is loaded with its value.
-        served->store->load(
-            slot, names, false, false, [core, space, served, slot, set, outcome = std::move(outcome), done = std::move(done)](Held held) mutable {
-              // The read's ballot is above every promise at a majority of the others, not this node's
-              // own: a store that kept its promises across the restart (one that syncs later) may hold a
-              // higher one, which is kept, never lowered (the simulator, 2026-11-17).
-              for (size_t i = 0; i < held.states.size() && i < outcome.values.size(); ++i)
-                held.states[i] = AcceptorState{std::max(held.states[i].promised, outcome.ballot),
-                                               outcome.ballot,
-                                               outcome.values[i],
-                                               held_changed_at(outcome, i),
-                                               {},
-                                               outcome.values[i].has_value(),
-                                               std::nullopt,
-                                               {},
-                                               {},
-                                               set.version,
-                                               replaced_by(held.states[i], set.version)};
-              held.slot.served = set;
-              held.slot.pending_from.reset();
-              // The floor a purge leaves went with the lost state, and a purged name leaves nothing to
-              // catch up: the read's ballot is above the floor at a majority of the others, so a stale
-              // accept for a forgotten name is refused here as it is there (the review of 2026-11-17).
-              held.floor = std::max(held.floor, outcome.ballot);
-              // And the slot's own two: what a majority took before is told by the others' answers.
-              held.slot.stamp_floor = std::max(held.slot.stamp_floor, outcome.stamp_floor.value_or(0));
-              held.slot.forget_floor = std::max(held.slot.forget_floor, outcome.forget_floor);
-              served->store->keep(
-                  slot, held, [core, space, slot, record = held.slot, done = std::move(done), outcome = std::move(outcome)](AcceptorStore::Kept kept) mutable {
-                    if (kept.kept) core->note(space, slot, record);
-                    if (!kept.kept) {
-                      outcome.committed = false;
-                      outcome.why = "the store could not keep what was caught up";
-                    }
-                    done(std::move(outcome));
-                  });
-            });
+        const auto loading = core->into_store([&] {
+          served->store->load(
+              slot, names, false, false,
+              [reply, next = [core, space, served, slot, set, reply, stopping, outcome = std::move(outcome), done = std::move(done)](Held held) mutable {
+                // The read's ballot is above every promise at a majority of the others, not this node's
+                // own: a store that kept its promises across the restart (one that syncs later) may hold a
+                // higher one, which is kept, never lowered (the simulator, 2026-11-17).
+                for (size_t i = 0; i < held.states.size() && i < outcome.values.size(); ++i)
+                  held.states[i] = AcceptorState{std::max(held.states[i].promised, outcome.ballot),
+                                                 outcome.ballot,
+                                                 outcome.values[i],
+                                                 held_changed_at(outcome, i),
+                                                 {},
+                                                 outcome.values[i].has_value(),
+                                                 std::nullopt,
+                                                 {},
+                                                 {},
+                                                 set.version,
+                                                 replaced_by(held.states[i], set.version)};
+                held.slot.served = set;
+                held.slot.pending_from.reset();
+                // The floor a purge leaves went with the lost state, and a purged name leaves nothing to
+                // catch up: the read's ballot is above the floor at a majority of the others, so a stale
+                // accept for a forgotten name is refused here as it is there (the review of 2026-11-17).
+                held.floor = std::max(held.floor, outcome.ballot);
+                // And the slot's own two: what a majority took before is told by the others' answers.
+                held.slot.stamp_floor = std::max(held.slot.stamp_floor, outcome.stamp_floor.value_or(0));
+                held.slot.forget_floor = std::max(held.slot.forget_floor, outcome.forget_floor);
+                const auto keeping = core->into_store([&] {
+                  served->store->keep(
+                      slot, held,
+                      [reply, next = [core, space, slot, record = held.slot, done = std::move(done), outcome = std::move(outcome)](bool kept) mutable {
+                        if (kept) core->note(space, slot, record);
+                        if (!kept) {
+                          outcome.committed = false;
+                          outcome.why = "the store could not keep what was caught up";
+                        }
+                        done(std::move(outcome));
+                      }](AcceptorStore::Kept kept) mutable { asio::post(reply, [next = std::move(next), kept = kept.kept]() mutable { next(kept); }); });
+                });
+                if (!keeping) stopping(done, outcome);
+              }](Held held) mutable { asio::post(reply, [next = std::move(next), held = std::move(held)]() mutable { next(std::move(held)); }); });
+        });
+        if (!loading) stopping(done, outcome);
       });
   run->finish_moves = true;
   run->raise = 0;
@@ -4327,20 +4344,31 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
   // move, and be the only one of a majority of the set it left that did.
   void moved(const ReplicaSet& set) {
     const auto served = core->find(space);
-    if (!served || stopped()) return finish("the node is stopping");
-    served->store->load(slot, {}, false, false, [self = shared_from_this(), served, set](Held held) {
-      if (!held.slot.served || held.slot.served->version <= set.version) {
-        held.slot.served = set;
-        held.slot.pending_from.reset();
-      }
-      served->store->keep(self->slot, held, [self, record = held.slot](AcceptorStore::Kept kept) {
-        asio::post(self->executor, [self, record, kept = kept.kept] {
-          if (!kept) return self->finish("slot " + std::to_string(self->slot) + " was not caught up: the store could not keep its record");
-          self->core->note(self->space, self->slot, record);
-          self->next_slot();
-        });
-      });
-    });
+    // No store call of it begins once the agreement has stopped (the stop order's row 9); each continuation is posted,
+    // out of the hold.
+    if (!served || !core->into_store([&] {
+          served->store->load(slot, {}, false, false, [self = shared_from_this(), served, set](Held held) {
+            asio::post(self->executor, [self, served, set, held = std::move(held)]() mutable { self->record_moved(*served, set, std::move(held)); });
+          });
+        }))
+      return finish("the node is stopping");
+  }
+
+  void record_moved(Space& served, const ReplicaSet& set, Held held) {
+    if (!held.slot.served || held.slot.served->version <= set.version) {
+      held.slot.served = set;
+      held.slot.pending_from.reset();
+    }
+    if (!core->into_store([&] {
+          served.store->keep(slot, held, [self = shared_from_this(), record = held.slot](AcceptorStore::Kept kept) {
+            asio::post(self->executor, [self, record, kept = kept.kept] {
+              if (!kept) return self->finish("slot " + std::to_string(self->slot) + " was not caught up: the store could not keep its record");
+              self->core->note(self->space, self->slot, record);
+              self->next_slot();
+            });
+          });
+        }))
+      finish("the node is stopping");
   }
 
   // The slot moved while it was caught up: from its pages again, after a pause.
@@ -4388,8 +4416,15 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
   void finish(std::string why) {
     out.committed = why.empty();
     out.why = std::move(why);
-    if (out.committed)
-      if (const auto served = core->find(space)) served->store->caught_up();
+    // A last keep's answer may come after the stop has begun, or after the space was let go: the store is then told
+    // nothing, and the recovery did not happen (the stop order's row 9). The why says which was seen.
+    if (out.committed) {
+      const auto served = core->find(space);
+      if (!served || !core->into_store([&] { served->store->caught_up(); })) {
+        out.committed = false;
+        out.why = served || core->ending ? "the node is stopping" : "its space is gone";
+      }
+    }
     asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
   }
 };

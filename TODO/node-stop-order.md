@@ -49,8 +49,27 @@ Each step is a stop that closes, so nothing new begins, and waits, so nothing be
 4. **Stop the Agreement and drain it** (row 1, NEITHER, the first item). It has no stop: its header (agreement.h
    706-711) leaves the drain to its owner. Its ports reach `_members`, `_net`, `_founding` and `_gate`, and
    `agreement_call` reads `_members.active()` before it checks `_stopping`. After its callers (step 3), before what it
-   reaches (steps 6 and 9). The roster store's first-keep hook (row 9, NEITHER: a FileStore on `_io`) is closed here
-   with it.
+   reaches (steps 6 and 9). The roster store's first-keep hook (row 9) is closed here with it.
+   - Row 9: the hook (node.cpp 1017) runs inside `FileStore::keep`'s own call (file_store.cpp 304-313, 370-387), which
+     writes and syncs before it returns and posts `done`. A catch-up's install (agreement.cpp `catch_up_on`) and a
+     recovery's record of a slot moved away (`Recovery::moved` and `record_moved`) read `closed` and then called the
+     store after letting go, so a store call, and the hook in it, could begin after `stop()` returned. Each of their
+     store calls is now made through `Core::into_store`, under a shared hold of `lifetime`. The stop's write waits for
+     a call under way, and once it has closed none begins; each continuation is posted out of the hold. The reds are
+     `Simulation.ACatchUpStoppedInsideItsInstallKeepsNothingAfterTheStop` and
+     `Recovery.ARecoveryStoppedInsideAMovedSlotsRecordKeepsNothingAfterTheStop`.
+   - Why `lifetime` and not a `contract::StepGate`: the Agreement's stop is already a gate, of the same parts.
+     `lifetime` is StepGate's shared lock, `closed` and `ending` its open flag, and `InPort` its inside-marker, and it
+     already guards the agreement's other ports (`send`, `published`, `capable`). A StepGate for the store calls alone
+     would split one component's stop across two gates. Moving the whole Agreement onto StepGate is a refactor of its
+     own, not row 9's.
+   - What the port promises: a keep is durable before `done` (agreement.h 142), and `done` may come from any thread
+     (81-82). A store that writes after its call returns is doing its own work, which its owner stops after the
+     agreement's stop. The node's roster store does all of its work inside the call.
+   - The lock order: `lifetime` (shared), then the store's own lock (FileStore `_mutex`), then the hook's file writes
+     through Node's `_files`, which takes no lock of the agreement's. `lifetime` is taken for writing only by
+     `Agreement::stop` (agreement.cpp, after `forwarding`, `mutex`, `answering` and `publishing` have each been let go),
+     and Node calls it holding no lock (node.cpp 1679). Nothing a keep needs is held there.
    - What row 1 mends (accepted 2026-12-30) is the promise, not a use-after-free. Under `lifetime`, which `~Agreement`
      already waits on, the Agreement enters Node's call port (node.cpp 906) and advert ports (941, 955). Those reach
      `_members` (node.h 743) and the net members, all declared before `_agreement` (node.h 805), so they outlive that

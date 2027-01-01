@@ -43,7 +43,20 @@ class Store final : public agree::AcceptorStore {
   // Loads that asked for values: what a fetch costs the store.
   size_t value_loads = 0;
 
+  // For a test, a load that takes time: given the load's answer, it gives it when it chooses. None: at once.
+  std::function<void(std::function<void()>)> slow_load;
+
   void load(agree::Slot slot, std::span<const agree::Name> names, bool every, bool values, std::function<void(agree::Held)> done) override {
+    if (slow_load) {
+      std::vector<agree::Name> asked(names.begin(), names.end());
+      return slow_load(
+          [this, slot, asked = std::move(asked), every, values, done = std::move(done)]() mutable { load_now(slot, asked, every, values, std::move(done)); });
+    }
+    load_now(slot, names, every, values, std::move(done));
+  }
+
+ private:
+  void load_now(agree::Slot slot, std::span<const agree::Name> names, bool every, bool values, std::function<void(agree::Held)> done) {
     agree::Held out;
     out.floor = _current.floor;
     const auto record = _current.slots.find(slot);
@@ -70,10 +83,13 @@ class Store final : public agree::AcceptorStore {
       for (auto& state : out.states) state.promised = state.accepted;
     done(std::move(out));
   }
+
+ public:
   // This store's delta is bytes appended to the value; every delta is checked before any is
   // applied, so a keep is all or nothing.
   void keep(agree::Slot slot, const agree::Held& held, std::function<void(Kept)> done) override { keep(slot, held, std::move(done), {}); }
   void keep(agree::Slot slot, const agree::Held& held, std::function<void(Kept)> done, net::Progress progress) override {
+    keeping = slot;
     if (slow_keep) {
       // A slow durable store: the keep happens and is answered when the world says.
       return slow_keep([this, slot, held, done = std::move(done)]() mutable { keep_now(slot, held, std::move(done)); }, std::move(progress));
@@ -83,6 +99,8 @@ class Store final : public agree::AcceptorStore {
   // For a test, a keep that takes time: given the keep, it runs it when it chooses, and notes its steps on the progress or
   // does not. None: at once.
   std::function<void(std::function<void()>, net::Progress)> slow_keep;
+  // The slot of the keep last asked of it, so a slow keep may hold one slot's alone.
+  agree::Slot keeping = 0;
   // How many keeps this store has made.
   size_t keeps() const noexcept { return _keeps; }
 

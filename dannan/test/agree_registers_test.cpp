@@ -4607,6 +4607,156 @@ TEST(Recovery, ASlotMovedOnTheLostNodesVoteStaysMoved) {
   EXPECT_EQ(wrote.serving->version, 1u);
 }
 
+// The stop order's row 9: a recovery whose record of a slot moved away was under way at the agreement's stop writes
+// nothing to the store after it, so no store, nor a roster store's first-keep hook into the node, is reached once stop()
+// has returned.
+TEST(Recovery, ARecoveryStoppedInsideAMovedSlotsRecordKeepsNothingAfterTheStop) {
+  constexpr size_t lost = 1, mover = 2;
+  World world(57);
+  Cluster cluster(world, 5, NetworkFaults{}, true, 3);
+  std::optional<Outcome> moved;
+  cluster.agreement(mover).transfer(Cluster::space, 0, cluster.genesis().nodes, Cluster::genesis_version, cluster.ids({2, 3, 4}), 1, 10000ms,
+                                    world.io.get_executor(), [&](Outcome outcome) { moved = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return moved.has_value(); }, 4'000'000));
+  ASSERT_TRUE(moved->committed) << moved->why;
+  run_for(world, 1000);
+  cluster.crash(lost);
+  cluster.restart(lost, true, false);
+  // Slot 0 is paged first, and its record names a set without this node: the record's load is the store's first.
+  std::vector<std::function<void()>> held;
+  cluster.store(lost).slow_load = [&](std::function<void()> give) { held.push_back(std::move(give)); };
+  const auto keeps = cluster.store(lost).keeps();
+  std::optional<Outcome> out;
+  cluster.agreement(lost).recover(
+      Cluster::space, 600000ms, world.io.get_executor(), [](Slot, const Name&, const std::optional<Bytes>&, const Bytes&) {},
+      [&](Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return !held.empty(); }, 20'000'000)) << "the moved slot's record was never loaded";
+  ASSERT_EQ(held.size(), 1u);
+  ASSERT_FALSE(out) << "told before the record was kept";
+  cluster.agreement(lost).stop();
+  auto give = std::move(held.front());
+  held.clear();
+  give();
+  run_for(world, 5000);
+  EXPECT_EQ(cluster.store(lost).keeps(), keeps) << "the store was written after the agreement's stop";
+}
+
+// The stop order's row 9: a recovery whose last slot's keep was in hand at the agreement's stop does not tell the store
+// it is caught up after the stop, nor say it recovered: the keep's answer comes after stop() has returned.
+TEST(Recovery, ARecoveryStoppedInsideItsLastKeepTellsTheStoreNothingAfterTheStop) {
+  constexpr size_t lost = 1, mover = 2;
+  constexpr Slot last = Cluster::slots - 1;
+  World world(59);
+  Cluster cluster(world, 5, NetworkFaults{}, true, 3);
+  std::optional<Outcome> moved;
+  cluster.agreement(mover).transfer(Cluster::space, last, cluster.genesis().nodes, Cluster::genesis_version, cluster.ids({2, 3, 4}), 1, 10000ms,
+                                    world.io.get_executor(), [&](Outcome outcome) { moved = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return moved.has_value(); }, 4'000'000));
+  ASSERT_TRUE(moved->committed) << moved->why;
+  run_for(world, 1000);
+  cluster.crash(lost);
+  cluster.restart(lost, true, false);
+  ASSERT_FALSE(cluster.store(lost).ready());
+  // The last slot's record names a set without this node: its keep is the recovery's last store call but one.
+  auto& store = cluster.store(lost);
+  std::vector<std::function<void()>> held;
+  store.slow_keep = [&](std::function<void()> keep, net::Progress) {
+    if (store.keeping != last) return keep();
+    held.push_back(std::move(keep));
+  };
+  std::optional<Outcome> out;
+  cluster.agreement(lost).recover(
+      Cluster::space, 600000ms, world.io.get_executor(), [](Slot, const Name&, const std::optional<Bytes>&, const Bytes&) {},
+      [&](Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return !held.empty(); }, 20'000'000)) << "the last slot's record was never kept";
+  ASSERT_EQ(held.size(), 1u);
+  ASSERT_FALSE(out) << "told before the record was kept";
+  cluster.agreement(lost).stop();
+  auto keep = std::move(held.front());
+  held.clear();
+  keep();
+  run_for(world, 5000);
+  EXPECT_FALSE(store.ready()) << "the store was told it is caught up after the agreement's stop";
+  if (out) {
+    EXPECT_FALSE(out->committed) << "a stopped recovery said it recovered";
+  }
+}
+
+// The stop order's row 9: a stop begun before the spaces are let go (here from inside the last keep, a port, which marks
+// the agreement ending and leaves its spaces for the owner's stop from outside; across threads, the window between the
+// stop's start and its swap) leaves a recovery finishing in it with its space still found: the store is told nothing,
+// and the recovery does not say it recovered.
+TEST(Recovery, ARecoveryEndingInsideItsLastKeepTellsTheStoreNothing) {
+  constexpr size_t lost = 1, mover = 2;
+  constexpr Slot last = Cluster::slots - 1;
+  World world(59);
+  Cluster cluster(world, 5, NetworkFaults{}, true, 3);
+  std::optional<Outcome> moved;
+  cluster.agreement(mover).transfer(Cluster::space, last, cluster.genesis().nodes, Cluster::genesis_version, cluster.ids({2, 3, 4}), 1, 10000ms,
+                                    world.io.get_executor(), [&](Outcome outcome) { moved = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return moved.has_value(); }, 4'000'000));
+  ASSERT_TRUE(moved->committed) << moved->why;
+  run_for(world, 1000);
+  cluster.crash(lost);
+  cluster.restart(lost, true, false);
+  auto& store = cluster.store(lost);
+  ASSERT_FALSE(store.ready());
+  bool ended = false;
+  store.slow_keep = [&](std::function<void()> keep, net::Progress) {
+    if (store.keeping == last && !ended) {
+      ended = true;
+      cluster.agreement(lost).stop();
+    }
+    keep();
+  };
+  std::optional<Outcome> out;
+  cluster.agreement(lost).recover(
+      Cluster::space, 600000ms, world.io.get_executor(), [](Slot, const Name&, const std::optional<Bytes>&, const Bytes&) {},
+      [&](Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return out.has_value(); }, 20'000'000)) << "the recovery never answered";
+  ASSERT_TRUE(ended) << "the last slot's record was never kept";
+  EXPECT_FALSE(store.ready()) << "the store was told it is caught up after the agreement's stop began";
+  EXPECT_FALSE(out->committed) << "a recovery ended by the stop said it recovered";
+  EXPECT_EQ(out->why, "the node is stopping");
+}
+
+// A space no longer served when a recovery of it finishes (unserve() while its last keep was in hand) is not
+// recovered, and says why: not a stop, the space is gone.
+TEST(Recovery, ARecoveryWhoseSpaceIsUnservedInsideItsLastKeepDoesNotSayItRecovered) {
+  constexpr size_t lost = 1, mover = 2;
+  constexpr Slot last = Cluster::slots - 1;
+  World world(59);
+  Cluster cluster(world, 5, NetworkFaults{}, true, 3);
+  std::optional<Outcome> moved;
+  cluster.agreement(mover).transfer(Cluster::space, last, cluster.genesis().nodes, Cluster::genesis_version, cluster.ids({2, 3, 4}), 1, 10000ms,
+                                    world.io.get_executor(), [&](Outcome outcome) { moved = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return moved.has_value(); }, 4'000'000));
+  ASSERT_TRUE(moved->committed) << moved->why;
+  run_for(world, 1000);
+  cluster.crash(lost);
+  cluster.restart(lost, true, false);
+  auto& store = cluster.store(lost);
+  ASSERT_FALSE(store.ready());
+  std::vector<std::function<void()>> held;
+  store.slow_keep = [&](std::function<void()> keep, net::Progress) {
+    if (store.keeping != last) return keep();
+    held.push_back(std::move(keep));
+  };
+  std::optional<Outcome> out;
+  cluster.agreement(lost).recover(
+      Cluster::space, 600000ms, world.io.get_executor(), [](Slot, const Name&, const std::optional<Bytes>&, const Bytes&) {},
+      [&](Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return !held.empty(); }, 20'000'000)) << "the last slot's record was never kept";
+  ASSERT_EQ(held.size(), 1u);
+  cluster.agreement(lost).unserve(Cluster::space);
+  auto keep = std::move(held.front());
+  held.clear();
+  keep();
+  ASSERT_TRUE(world.run_until([&] { return out.has_value(); }, 5'000'000)) << "the recovery never answered";
+  EXPECT_FALSE(out->committed) << "a recovery of a space no longer served said it recovered";
+  EXPECT_EQ(out->why, "its space is gone");
+}
+
 // A move out of this node's set that one acceptor took and its mover never finished: the slot cannot be
 // caught up under the old set past that acceptor, so the recovery finishes the move, and keeps it.
 TEST(Recovery, AMoveLeftUnfinishedIsFinished) {
