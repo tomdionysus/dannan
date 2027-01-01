@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2027-01-01 15:01Z: rows 1 to 10 of the stop order, 6b and 9b included, are on develop. Row 10 (every store load and keep under the lifetime hold; an ending node answers 503 "this node is stopping" through Core::going() ahead of capable()) landed as 6bd92059, gated on neptune at 51c94d99 rebased on develop: whole suite 3980, clang and tidy clean; the coordinating session accepted it (tree equal). Hosted run 53155499536 on 6bd92059 is being followed; send the coordinating session its result. Next, in order: Repair::round's guard read (below); Exchange::set_idle (send Ilmarinen the signature and the handler_idle rule before landing, and tell it when it lands with the commit); the clock at join; then the two do-not-wait rows.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2027-01-01 15:01Z: rows 1 to 10 of the stop order, 6b and 9b included, are on develop. Row 10 (every store load and keep under the lifetime hold; an ending node answers 503 "this node is stopping" through Core::going() ahead of capable()) landed as 6bd92059, gated on neptune at 51c94d99 rebased on develop: whole suite 3980, clang and tidy clean; the coordinating session accepted it (tree equal). Hosted run 53155499536 on 6bd92059 is being followed; send the coordinating session its result. Next, in order: Exchange::set_idle (send Ilmarinen the signature and the handler_idle rule before landing, and tell it when it lands with the commit); the clock at join; then the two do-not-wait rows.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -170,9 +170,10 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   0.16.0. A handler sets the exchange's idle before reading the body or answering; it replaces RouteOptions::idle
   (server.h:196) for that exchange. To decide in the design: whether it sets `handler_idle` too when that is unset (it
   defaults to `idle`). Red first; tell Ilmarinen the signature before landing.
-- **Repair::round's ready guard** (the coordinating session, 2027-01-01, after row 10): row 10 put it under the hold
-  with no red. Read whether a stopping node can reach it on any path; if one does, it gets a red on the set_idle branch
-  or the next, with that path; if none can, one line saying why, and it stands as defence in depth.
+- **Repair::round's ready guard: no path reaches it, so it stands as defence in depth** (read 2027-01-01 at c5c02560).
+  round() returns at agreement.cpp 4821 on `closed || ending`; between that check and the ready call under into_store at 4830
+  are only `core->find` and the slot step, neither calls a port. So a stop can come between them only from another thread,
+  the cross-thread window the stepped sim cannot force.
 - **The clock at join** (the maintainer, 2027-01-01, DECISIONS.md): its own row after row 10, in 0.16.0. Today:
   `Node::judge_clock` (node.cpp 2672), `clock_offset_bound` (node.h 370, `cluster.clock_offset_ms`), docs/guide/clocks.md.
   To design: the measurement before join, the agreed drift value, the refusal's evidence; tell Dagda and the coordinating
