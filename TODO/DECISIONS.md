@@ -90,6 +90,21 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
   whole suite once, clang and tidy; the one push's tree condition becomes the new tested head. The clock ruling goes to
   Dagda, Ilmarinen, Macha and Lugh directly, in the maintainer's words (sent 2027-01-01); Dannan owns its design. Reason:
   a why that says more than the code saw is a false record, and a mend no test shows does not land unexamined.
+- 2027-01-01, the maintainer: **How the clock at join is built** (AskUserQuestion, the four recommendations taken):
+  - The one agreed drift is a field of the agreed roster (dannan.roster), which every node serves: set at the roster's
+    founding from the founder's `cluster.clock_drift_ms` (2 s by default), changed by an operator act, read by every node
+    and by a joining one; the roster's encoding gains a version. The cluster list's settings were not chosen: the list is
+    kept only where keep_list is on, off by default.
+  - A node that cannot yet measure a majority of the roster (a whole cluster restarting after a power cut) waits, not
+    ready and issuing no stamps, and goes on probing; it refuses only on a measured verdict: past the drift against a
+    majority, or a majority measured and no majority of them agreeing. Probes are answered before a node is ready.
+  - A refusal fails startup: readiness fails with the evidence (each peer's measured offset and the drift), the node is
+    not taken into the roster, it issues no stamps, and the node program exits non-zero.
+  - Before its verdict a restarting member reads not ready (its startup waits on a clock plane) and its hybrid clock
+    starts out of bounds; it still answers agreement as a member does, so a cluster restarting together never stalls on
+    its own check.
+  The reason: the drift must be one value on every node of every cluster, and only the roster is agreed everywhere; a
+  refusal must never keep a whole cluster from coming back, so only a measurement refuses.
 - 2027-01-01, the maintainer: **A node refuses to join unless its UTC clock is within the cluster's stated drift of a
   majority of the agreed roster.** His words: "I think realistically Dannan should fail if the machine UTC clock is not
   within a stated drift of the rest of the cluster" and "clock syncronisation is a must for all distributed systems. I see
