@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2027-01-01 00:35Z: rows 1, 2, 4, 5, 6, 6b, 7 and 8 of the stop order are on develop. Hosted 53051802415 on cef7472d ended red in tidy alone (founding.cpp:852, mended at feature/founding-tidy cc446fc3), every other job green. Row 9's runs are on neptune (row9-runs.sh, claim "row9" until 01:47Z): tidy clean, reds 1 and 2 red at c2c20a3e as required, red 3 at 5758dfce running, then the whole suite at 2dc36d68 and clang. Then the one-push landing of the tidy mend and row 9 (the tree equal to 2dc36d68 outside TODO/) and its hosted run. Then row 9b, the advert cap (written, accepted, runs by advert-runs.sh, squash message in build/advert-squash-msg.txt), then row 10 (read, ruled below; no code yet). The maintainer's word of 2027-01-01 ("OK, continue autonomously please") keeps this order; the coordinating session confirmed it. The current state is "In progress now" below; the older items before it are carried detail.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2027-01-01 01:50Z: rows 1, 2, 4, 5, 6, 6b, 7 and 8 of the stop order are on develop. Hosted 53051802415 on cef7472d ended red in tidy alone (founding.cpp:852, mended at feature/founding-tidy cc446fc3). Row 9 is NOT green: see its entry below (red 3 shows a different fault from the one reported, and the mend does not pass it). Next: report that to the coordinating session with the proposed mend, then the one-push landing once green. Then row 9b (advert cap, rebased onto the landed develop first), row 10, then the clock-at-join row (the maintainer's ruling, 2027-01-01, DECISIONS.md). No claims held.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -166,6 +166,23 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   - Owed (`build/row9-runs.sh`, queued for neptune or mars): tidy on founding.cpp and agreement.cpp, reds 1 and 2 once
     at c2c20a3e, red 3 once at 5758dfce, the whole suite at 2dc36d68, clang. Then both land in one push (the coordinating session): the tidy squash, then row 9's, with the final develop tree
     equal to 2dc36d68 outside TODO/; the hosted run on it closes rows 8 and 9 together.
+  - **Row 9 state, 2027-01-01 01:50Z.** The first run (row9-runs.sh, neptune): tidy clean; reds 1 and 2 at c2c20a3e red as
+    required. Red 3 did not build under gcc (-Werror=dangling-else, a bare `if (out) EXPECT_FALSE` at
+    agree_registers_test.cpp:4680); braces folded into red 3's commit, now 2651e8a9, head cecd2f31 (= 2dc36d68 plus the
+    braces; the coordinating session moved the landing's tree condition to cecd2f31). The rerun (row9-rerun.sh, raw
+    build/raw/row9-rerun-*.log, wt-row9red2-2651e8a9-012610Z-*, wt-row9-cecd2f31-013407Z-gate-tests.log): red 3 red, but
+    only at 4681 (`out->committed` true, "a stopped recovery said it recovered"); 4679 (`store.ready()`) PASSED at the red.
+    The whole suite at cecd2f31: 3960 of 3961, the one failure the same line. clang clean.
+  - The finding: `Agreement::stop` swaps `spaces` out (agreement.cpp 2936), so after the stop `Core::find` is null.
+    `Recovery::finish` (4416-4426) runs its into_store check only `if (served && ...)`, so with no space it tells the store
+    nothing (the reported caught_up-after-stop fault is not reached on this path) and leaves `committed` true. Proposed
+    mend: in `finish`, a committed outcome with no space found, or refused by into_store, is not committed, "the node is
+    stopping". Report this correction to the coordinating session before mending; then red 3 stands as run (it is red at
+    2651e8a9 on the committed line), the mend is one commit, the whole suite once, clang and tidy, land.
+- **The clock at join** (the maintainer, 2027-01-01, DECISIONS.md): its own row after row 10, in 0.16.0. Today:
+  `Node::judge_clock` (node.cpp 2672), `clock_offset_bound` (node.h 370, `cluster.clock_offset_ms`), docs/guide/clocks.md.
+  To design: the measurement before join, the agreed drift value, the refusal's evidence; tell Dagda and the coordinating
+  session (3.11 stands for running nodes, so Dagda's work is unchanged).
 - **Row 9b, the advert cap** (after row 9, ahead of row 10; found by Dagda on 0.16.0; `feature/advert-cap`,
   `build/wt-advert`; the four reds at 80e91e38, the mend at d235d1d0 and another()'s check at 735d7128, its red the mend without that change at a detached 712bccbe; local, not yet run). The empty value is safe: the record codec takes any value and refuses only an empty key (node_record.cpp:94-97), hint and SlotPager read bits within the value's size and find none, and no 0.15.0 node (wire version 3) ever meets one (version 5). serve holds the space's slot advert empty from the serve, inside its all-or-none check, so a space served is never left unseen for want of room (the coordinating session, 2026-12-31); an empty slot advert names no slot, and Recovery::another passes over it. note's refusal is then left only to limits too small for the node's own keys: the bitmap keeps what is served, the next change to any of the space's slots places it, nothing else retries it, and its warn line says so. A node whose record is at `max_adverts` (default 64, node_record.h:49; Dagda
   saw 24, its own test limit at dagda sim_store_test.cpp:2178) throws `std::invalid_argument` from Membership::set_advert
@@ -195,7 +212,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   fetched as the new run's.
 - **Remote deletions need Tom's yes** (the coordinating session, 2026-12-31): no feature branch is deleted on origin
   without it; the remote branches to list for him are gathered at the release.
-- **Claims:** neptune "row9", 2 cores, until 01:47Z (row 9's runs).
+- **Claims:** none held.
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only

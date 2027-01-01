@@ -42,6 +42,21 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2027-01-01, the maintainer: **A node refuses to join unless its UTC clock is within the cluster's stated drift of a
+  majority of the agreed roster.** His words: "I think realistically Dannan should fail if the machine UTC clock is not
+  within a stated drift of the rest of the cluster" and "clock syncronisation is a must for all distributed systems. I see
+  no reason why Tir should be an exception." His answers to the questions put (AskUserQuestion, 2027-01-01):
+  - The check is made at join and start only: a joining or restarting node measures a majority of the agreed roster first
+    and refuses if it is past the drift. A lone founding node has no one to measure and founds.
+  - The drift is one agreed cluster value, 2 s by default, taken by a joining node from the cluster; it replaces the per-node
+    `cluster.clock_offset_ms` as the bound judged.
+  - Where no majority of clocks agree, every joining or restarting node refuses. A cluster already running that loses
+    agreement keeps today's behaviour (not ready, no stamps).
+  - A running node whose clock drifts out stays a member, and design 3.11 stands for it (a wrong clock never refuses a
+    write; it stamps with the cluster's time and tells the operator).
+  - Built in 0.16.0, as its own row after the stop order's row 10, before the rules gate.
+  The reason: clock synchronisation is a precondition of every distributed system, so a node that joins without it is a
+  fault to refuse, not a state to carry.
 - 2027-01-01, the coordinating session: **Row 10's four store loads (Seeding::load, recorded, Sweeping::next,
   held_on) take one mechanism: each is made inside the `lifetime` hold, as row 9's `Core::into_store` does, with no
   per-path flag. Each path the sim reaches gets a red; a path said unreachable gets the same mend, with the reason it
