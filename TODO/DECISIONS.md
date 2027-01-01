@@ -42,6 +42,13 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2027-01-01 20:51Z, the coordinating session (the roster lock held after a stop): **a task a node booked on the
+  Schedule it was handed is the node's to give back at its stop, mended at the owner, not component by component.** After
+  a node's stop returns, nothing it booked on that Schedule still holds anything of the node's. Reason: diagnostic 4 showed
+  place_call's deadline, booked through Node::after, keeping the agreement's completion and so the roster store alive 865
+  ms past the stop; a real host giving a schedule would do the same. Cautions kept: a dropped task must not be the only
+  answer a caller would get (Founding's deadline is answered by Founding::stop first), and captures are released outside
+  the lock after the gate has closed. The exact place waits on its go.
 - 2027-01-01, this session (the open points of the clock at join, from the consumers' and the coordinating session's
   readings; none reopens a ruling):
   - **The key is `cluster.clock_drift_ms`,** as his ruling of the same day records it. `cluster.clock_offset_ms` is still
