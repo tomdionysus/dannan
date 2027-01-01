@@ -4,6 +4,17 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Exchange::set_idle (2027-01-01, 8ea5ecc4)
+
+The maintainer's ruling, asked by Ilmarinen for https.idle_ms: a handler sets one exchange's wire bound from then on, in
+place of its route's; the handler bound follows it where the route left handler_idle unset, one the route set stays; the
+next exchange on the connection has its route's bounds; a call on an ended exchange does nothing. Gate on neptune, once
+each: at the test commit c11a1703 (an empty body), AnExchangesOwnIdleBoundsItInPlaceOfItsRoutes red at
+http_server_test.cpp:1645 and AnExchangesOwnIdleIsItsWireBound red at 1681; the rule's other half and the
+current-exchange check passed there, regression tests and not reds. Whole suite 3984 at 4764bb69, clang 19 and clang-tidy
+clean; the landed tree equals 4764bb69 outside TODO/. Ilmarinen had the signature before landing and the commit after.
+Hosted: 53167256079, followed.
+
 ## Stop order row 10: a node's store asked nothing once its agreement is ending (2027-01-01, 6bd92059)
 
 Every store load and keep runs inside the lifetime hold through Core::into_store (nesting-aware: a thread-local chain of

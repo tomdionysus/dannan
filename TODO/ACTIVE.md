@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2027-01-01 15:01Z: rows 1 to 10 of the stop order, 6b and 9b included, are on develop. Row 10 (every store load and keep under the lifetime hold; an ending node answers 503 "this node is stopping" through Core::going() ahead of capable()) landed as 6bd92059, gated on neptune at 51c94d99 rebased on develop: whole suite 3980, clang and tidy clean; the coordinating session accepted it (tree equal). Hosted 53155499536 on 6bd92059 green, 18 of 18, 3980 on both arches. Next, in order: Exchange::set_idle (send Ilmarinen the signature and the handler_idle rule before landing, and tell it when it lands with the commit); the clock at join; then the two do-not-wait rows.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2027-01-01 15:50Z: rows 1 to 10 of the stop order, 6b and 9b included, are on develop; row 10 is 6bd92059 (hosted 53155499536 green, 18 of 18, 3980 on both arches). Exchange::set_idle landed as 8ea5ecc4 (whole suite 3984 on neptune, clang and tidy clean); hosted run 53167256079 is being followed, its result owed to the coordinating session and to Ilmarinen if red. Ilmarinen has the commit and builds against it at the 0.16.0 pin (five git routes call set_idle with the live https.idle_ms, the LFS upload with lfs_store added, its API route keeps its own). Next, in order: the clock at join (below); then the two do-not-wait rows.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -166,10 +166,6 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   - Owed (`build/row9-runs.sh`, queued for neptune or mars): tidy on founding.cpp and agreement.cpp, reds 1 and 2 once
     at c2c20a3e, red 3 once at 5758dfce, the whole suite at 2dc36d68, clang. Then both land in one push (the coordinating session): the tidy squash, then row 9's, with the final develop tree
     equal to 2dc36d68 outside TODO/; the hosted run on it closes rows 8 and 9 together.
-- **Exchange::set_idle** (the maintainer, 2027-01-01, DECISIONS.md): its own row after row 10, before the clock at join, in
-  0.16.0. A handler sets the exchange's idle before reading the body or answering; it replaces RouteOptions::idle
-  (server.h:196) for that exchange. To decide in the design: whether it sets `handler_idle` too when that is unset (it
-  defaults to `idle`). Red first; tell Ilmarinen the signature before landing.
 - **Repair::round's ready guard: reachable only by a cross-thread stop in one window** (read 2027-01-01 at c5c02560;
   the coordinating session's wording). round() returns at agreement.cpp 4821 on `closed || ending`; between that check and
   the ready call under into_store at 4830 are only `core->find` and the slot step, neither calls a port, so only a stop
