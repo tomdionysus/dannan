@@ -42,6 +42,14 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2027-01-01, the coordinating session (MINE): **Row 10's list is ruled.** Core::serve's task, serve_names/serve_prefix
+  (gather), serve_fetch (load_piece) and the four named are in, each with a red through `ending` where the sim reaches it;
+  Core::serve's keep gets its own assert, nothing written after the stop ("a stray read loses nothing; a stray write
+  does"). ready() needs no separate reds, but each red shows which guard refused (the why, or the counted calls with
+  ready() counted), and the commit says which guard each red proves; where ready() always refuses first, the load guard
+  behind it is defence in depth and not claimed as tested. Agreement::serve() after stop() throws std::invalid_argument
+  "the agreement has stopped", with its own red. The into_store invariant is accepted with no hoping test. held_on: name
+  the test showing the sends refused while `ending`, or give it its own red.
 - 2027-01-01, the coordinating session (MINE): **Row 10 is every store load after a stop, not the four named.** Core::serve's
   loads go in, with their own red through the `ending` window; the file is searched once more for any other find-then-load
   without the hold, and each found is in row 10 on the same terms. The cross-thread window between find() and load() is
