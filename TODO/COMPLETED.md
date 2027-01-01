@@ -13,7 +13,7 @@ each: at the test commit c11a1703 (an empty body), AnExchangesOwnIdleBoundsItInP
 http_server_test.cpp:1645 and AnExchangesOwnIdleIsItsWireBound red at 1681; the rule's other half and the
 current-exchange check passed there, regression tests and not reds. Whole suite 3984 at 4764bb69, clang 19 and clang-tidy
 clean; the landed tree equals 4764bb69 outside TODO/. Ilmarinen had the signature before landing and the commit after.
-Hosted: 53167256079, followed.
+Hosted: 53167256079 on 8ea5ecc4, all 18 jobs green (3984 whole, 1992 per shard).
 
 ## Stop order row 10: a node's store asked nothing once its agreement is ending (2027-01-01, 6bd92059)
 
