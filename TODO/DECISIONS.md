@@ -42,6 +42,12 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2027-01-01, the coordinating session: **Row 10's four store loads (Seeding::load, recorded, Sweeping::next,
+  held_on) take one mechanism: each is made inside the `lifetime` hold, as row 9's `Core::into_store` does, with no
+  per-path flag. Each path the sim reaches gets a red; a path said unreachable gets the same mend, with the reason it
+  cannot be reached stated at the call, standing for its red.** The reason: one stop, one gate; a flag per path splits it.
+  The same day it confirmed the order on the maintainer's "OK, continue autonomously please": the tidy mend and row 9 in
+  one push, its hosted run, row 9b, then row 10.
 - 2026-12-31, the coordinating session: **Dannan's three fixed late adverts (dannan.leaving, dannan.health,
   dannan.roster.recovering) have room reserved in every record; a hosted system gets max_adverts less those not yet
   held.** A node that can always say it is leaving, draining or unhealthy is worth three hosted slots. Before this, a

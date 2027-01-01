@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2027-01-01 00:20Z: rows 1, 2, 4, 5, 6, 6b, 7 and 8 of the stop order are on develop. Hosted 53051802415 on cef7472d ended red in tidy alone (founding.cpp:852, mended at feature/founding-tidy cc446fc3), every other job green. Row 9's runs are on neptune (row9-runs.sh: tidy clean, red 1 building), then the one-push landing of the tidy mend and row 9 (the tree equal to 2dc36d68 outside TODO/). Then row 9b, the advert cap (written, accepted, runs by advert-runs.sh, squash message in build/advert-squash-msg.txt), then row 10. The current state is "In progress now" below; the older items before it are carried detail.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2027-01-01 00:35Z: rows 1, 2, 4, 5, 6, 6b, 7 and 8 of the stop order are on develop. Hosted 53051802415 on cef7472d ended red in tidy alone (founding.cpp:852, mended at feature/founding-tidy cc446fc3), every other job green. Row 9's runs are on neptune (row9-runs.sh, claim "row9" until 01:47Z): tidy clean, reds 1 and 2 red at c2c20a3e as required, red 3 at 5758dfce running, then the whole suite at 2dc36d68 and clang. Then the one-push landing of the tidy mend and row 9 (the tree equal to 2dc36d68 outside TODO/) and its hosted run. Then row 9b, the advert cap (written, accepted, runs by advert-runs.sh, squash message in build/advert-squash-msg.txt), then row 10 (read, ruled below; no code yet). The maintainer's word of 2027-01-01 ("OK, continue autonomously please") keeps this order; the coordinating session confirmed it. The current state is "In progress now" below; the older items before it are carried detail.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -183,13 +183,19 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   already held count once, exactly the limit fits, plus one refused, minus one fits). Tell Dagda when it lands: its
   test (d)'s workaround comes out, and its cap case's fill loop (sim_store_test.cpp:2193, `while adverts() < cap`)
   would never end under the reservation; say so before it builds against the mend.
-- **Row 10**, after row 9b: the four unheld loads (node-stop-order.md, "How each row is done").
+- **Row 10**, after row 9b: the four unheld loads (node-stop-order.md, "How each row is done"). Read at wt-row9
+  2dc36d68, no edits: `Agreement::recorded` (agreement.cpp 4605-4612) and `Agreement::held_on` (6647-6654, reached from
+  `Registers::Names::judge`, registers.cpp 817) check no stop at all; `Seeding::load` (4469-4485) and `Sweeping::next`
+  (6015-6025, `over()` at 5997) check `closed` but call `store->load` outside the hold, so a stop neither waits for a load
+  under way nor refuses one begun after its check. The coordinating session's conditions (2027-01-01): one mechanism for
+  all four, each load made inside the `lifetime` hold as `Core::into_store` does, no per-path flag; a red for each path the
+  sim reaches; a path said unreachable gets the same mend, with the reason stated at the call standing for its red.
   - Then the two do-not-wait rows.
 - **Scripts:** named-remote.sh now deletes the tests log before each build. A failed build had let an old log be
   fetched as the new run's.
 - **Remote deletions need Tom's yes** (the coordinating session, 2026-12-31): no feature branch is deleted on origin
   without it; the remote branches to list for him are gathered at the release.
-- **Claims:** none held.
+- **Claims:** neptune "row9", 2 cores, until 01:47Z (row 9's runs).
 - Item 1c also takes red (a), red (2) and Node.ADestroyedNodeWaitsForItsRosterDriversStepUnderWay (10055 ms): each
   waits on a real clock.
 - Rulings on the slowest cases (the coordinating session): sim cases keep every seed under ASan, a cheaper step only
