@@ -177,8 +177,9 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   the sends refuse while `ending` decides if it is reachable; if not, its reason is stated at the call. The mend: each
   load through `Core::into_store` (refused: Seeding finish "the node is stopping", Sweeping stop "the node is stopping",
   recorded and held_on nothing). `held_on`'s caller posts its continuation, so a load answered inline stays outside the
-  hold. A question for the coordinating session: `Core::serve`'s loads (1015-1025, the acceptor's answer to a request)
-  are the same shape and not in the ruled four.
+  hold. Ruled 2027-01-01 (DECISIONS.md): `Core::serve`'s loads (1015-1025) are in, with their own red; search the file for
+  any other find-then-load and list it; into_store's invariant stated at it; held_on's reason needs the existing test
+  that shows the sends refused while `ending`, named.
 - **The clock at join** (the maintainer, 2027-01-01, DECISIONS.md): its own row after row 10, in 0.16.0. Today:
   `Node::judge_clock` (node.cpp 2672), `clock_offset_bound` (node.h 370, `cluster.clock_offset_ms`), docs/guide/clocks.md.
   To design: the measurement before join, the agreed drift value, the refusal's evidence; tell Dagda and the coordinating

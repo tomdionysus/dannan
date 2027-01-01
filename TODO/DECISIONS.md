@@ -42,6 +42,13 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2027-01-01, the coordinating session (MINE): **Row 10 is every store load after a stop, not the four named.** Core::serve's
+  loads go in, with their own red through the `ending` window; the file is searched once more for any other find-then-load
+  without the hold, and each found is in row 10 on the same terms. The cross-thread window between find() and load() is
+  closed by construction: into_store's check and its hold are one step under one lock, the invariant stated in a comment
+  at into_store; a thread parked between them by a port hook is forced if one can be, else the commit says why, and no
+  test that only hopes to hit it is written. held_on may take a reason at the call in place of a red only if the sends'
+  refusal while `ending` is shown by an existing test, which is named. Reason: one fault, one contract line, one mechanism.
 - 2027-01-01, the coordinating session (MINE): **Row 9's finish mend is accepted, with a why true to the evidence.**
   "The node is stopping" only where the code saw the stop (the ending flag, or the spaces swapped out); a space missing while
   the node runs gets its own why, "its space is gone"; either way committed is false. 2dc36d68's caught_up mend lands only
