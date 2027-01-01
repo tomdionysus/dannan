@@ -4,6 +4,23 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Stop order row 9: the agreement's store calls close when it stops (2027-01-01, 412c57c4 and 85797dbd)
+
+Landed in one push with the tidy mend (412c57c4, the founding act built whole before the lock: hosted run 53051802415's
+tidy red at founding.cpp 852). A catch-up's install, a recovery's keeps of a moved slot's record and its last
+`caught_up()` run inside the agreement's lifetime hold (`Core::into_store`); a recovery whose store cannot be told it is
+caught up is not committed, "the node is stopping" or "its space is gone" by what the code saw (the coordinating
+session's ruling, DECISIONS.md). The tree landed equals the tested head 3c27353c outside TODO/.
+
+- Reds, once each, on neptune and mars: reds 1 and 2 at c2c20a3e both red; red 3 at 2651e8a9 red at
+  agree_registers_test.cpp 4681 (4679, the store's state, passed there and is kept); reds 4 and 5 at 2d6d4648 both red
+  (4718-4720, 4756-4757); at e2591d12 red 4 green (the caught_up mend is what passes it), 3 and 5 red (raw
+  `build/raw/wt-row9red*-*-named-*`). A first red 3 did not build under gcc (-Werror=dangling-else), mended in its commit.
+- Whole suite at 3c27353c on mars: 3963 of 3963 (3958 plus the five reds), docs 0 (raw `build/raw/wt-row9-3c27353c-025645Z-*`).
+- clang 19.1.7 and clang-tidy (bugprone-use-after-move) on the changed sources: clean (raw `build/raw/*-3c27353c-03*`).
+- Hosted 53081717802 on 85797dbd: green, 18 of 18; release 3963 of 3963 on x86-64 and arm64. Closes rows 8 and 9.
+
+
 ## Stop order row 8: the founding's steps close when it stops (2026-12-31, cef7472d)
 
 Founding's Core holds a `contract::StepGate`, and every strand step runs through `Core::step(body, refused)`: the act's

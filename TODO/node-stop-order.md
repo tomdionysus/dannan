@@ -57,7 +57,12 @@ Each step is a stop that closes, so nothing new begins, and waits, so nothing be
      store calls is now made through `Core::into_store`, under a shared hold of `lifetime`. The stop's write waits for
      a call under way, and once it has closed none begins; each continuation is posted out of the hold. The reds are
      `Simulation.ACatchUpStoppedInsideItsInstallKeepsNothingAfterTheStop` and
-     `Recovery.ARecoveryStoppedInsideAMovedSlotsRecordKeepsNothingAfterTheStop`.
+     `Recovery.ARecoveryStoppedInsideAMovedSlotsRecordKeepsNothingAfterTheStop`. A recovery's last `caught_up()` is
+     made the same way, and its finish says it did not recover when the store cannot be told: "the node is stopping" if
+     the stop was seen (`ending`, or the spaces already let go), "its space is gone" if the space was unserved. Reds
+     `Recovery.ARecoveryStoppedInsideItsLastKeepTellsTheStoreNothingAfterTheStop`,
+     `Recovery.ARecoveryEndingInsideItsLastKeepTellsTheStoreNothing` and
+     `Recovery.ARecoveryWhoseSpaceIsUnservedInsideItsLastKeepDoesNotSayItRecovered`. Landed as 85797dbd (2027-01-01).
    - Why `lifetime` and not a `contract::StepGate`: the Agreement's stop is already a gate, of the same parts.
      `lifetime` is StepGate's shared lock, `closed` and `ending` its open flag, and `InPort` its inside-marker, and it
      already guards the agreement's other ports (`send`, `published`, `capable`). A StepGate for the store calls alone

@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2027-01-01 01:50Z: rows 1, 2, 4, 5, 6, 6b, 7 and 8 of the stop order are on develop. Hosted 53051802415 on cef7472d ended red in tidy alone (founding.cpp:852, mended at feature/founding-tidy cc446fc3). Row 9 is being mended under the coordinating session's ruling of 2027-01-01 (DECISIONS.md): see its entry below; its runs are on mars (claim "row9", build/row9-finish.sh, log build/row9-finish.log). Next: the one-push landing once green, with the new tested head sent to the coordinating session. Then row 9b (advert cap, rebased onto the landed develop first), row 10, then the clock-at-join row (the maintainer's ruling, 2027-01-01; Dagda, Ilmarinen, Macha and Lugh told).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2027-01-01 04:00Z: rows 1, 2, 4, 5, 6, 6b, 7, 8 and 9 of the stop order are on develop (row 9 and the tidy mend as 412c57c4 and 85797dbd; hosted 53081717802 green, 18 of 18, 3963 on both arches). In progress: row 9b (advert cap, rebased onto 85797dbd; its runs on neptune, claim "advert", build/advert-runs.log). Next: land 9b and tell Dagda of its fill loop; then row 10, then the clock-at-join row (the maintainer's ruling, 2027-01-01; Dagda, Ilmarinen, Macha and Lugh told, each waits for the refusal's evidence and the setting's key).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -166,27 +166,6 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   - Owed (`build/row9-runs.sh`, queued for neptune or mars): tidy on founding.cpp and agreement.cpp, reds 1 and 2 once
     at c2c20a3e, red 3 once at 5758dfce, the whole suite at 2dc36d68, clang. Then both land in one push (the coordinating session): the tidy squash, then row 9's, with the final develop tree
     equal to 2dc36d68 outside TODO/; the hosted run on it closes rows 8 and 9 together.
-  - **Row 9 state, 2027-01-01 01:50Z.** The first run (row9-runs.sh, neptune): tidy clean; reds 1 and 2 at c2c20a3e red as
-    required. Red 3 did not build under gcc (-Werror=dangling-else, a bare `if (out) EXPECT_FALSE` at
-    agree_registers_test.cpp:4680); braces folded into red 3's commit, now 2651e8a9, head cecd2f31 (= 2dc36d68 plus the
-    braces; the coordinating session moved the landing's tree condition to cecd2f31). The rerun (row9-rerun.sh, raw
-    build/raw/row9-rerun-*.log, wt-row9red2-2651e8a9-012610Z-*, wt-row9-cecd2f31-013407Z-gate-tests.log): red 3 red, but
-    only at 4681 (`out->committed` true, "a stopped recovery said it recovered"); 4679 (`store.ready()`) PASSED at the red.
-    The whole suite at cecd2f31: 3960 of 3961, the one failure the same line. clang clean.
-  - The finding: `Agreement::stop` swaps `spaces` out (agreement.cpp 2936), so after the stop `Core::find` is null.
-    `Recovery::finish` (4416-4426) runs its into_store check only `if (served && ...)`, so with no space it tells the store
-    nothing (the reported caught_up-after-stop fault is not reached on this path) and leaves `committed` true. Proposed
-    mend: in `finish`, a committed outcome with no space found, or refused by into_store, is not committed, "the node is
-    stopping". Report this correction to the coordinating session before mending; then red 3 stands as run (it is red at
-    2651e8a9 on the committed line), the mend is one commit, the whole suite once, clang and tidy, land.
-  - **Row 9's finish mend, 2027-01-01 01:50Z.** feature/roster-stop rebuilt on 2651e8a9 (the old head cecd2f31 kept as
-    the local branch roster-stop-cecd2f31): 2d6d4648 adds red 4 (Recovery.ARecoveryEndingInsideItsLastKeepTellsTheStoreNothing:
-    the stop called inside the last keep, a port, sets `ending` and leaves the spaces: the race between the stop's start and
-    its swap, forced; it is the red of 2dc36d68's caught_up mend) and red 5
-    (Recovery.ARecoveryWhoseSpaceIsUnservedInsideItsLastKeepDoesNotSayItRecovered: unserve() with the last keep held, why
-    "its space is gone"); e2591d12 is the caught_up mend (was cecd2f31); 3c27353c the finish mend (no space found: not
-    committed, "the node is stopping" if `ending`, else "its space is gone"). Runs, once each: reds 4 and 5 at 2d6d4648
-    (both red); reds 3, 4, 5 at e2591d12 (4 green, 3 and 5 red); the whole suite at 3c27353c; clang; tidy.
 - **The clock at join** (the maintainer, 2027-01-01, DECISIONS.md): its own row after row 10, in 0.16.0. Today:
   `Node::judge_clock` (node.cpp 2672), `clock_offset_bound` (node.h 370, `cluster.clock_offset_ms`), docs/guide/clocks.md.
   To design: the measurement before join, the agreed drift value, the refusal's evidence; tell Dagda and the coordinating
