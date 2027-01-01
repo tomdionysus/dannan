@@ -32,7 +32,15 @@ reach a majority within a stated wait judges those who answer. A running node wh
    - After `cluster.clock_join_wait_ms` with the verdict still pending, the node judges the members measured by the same
      rules (partial), with n the number measured, plus self where a member. With none measured, it is **unchecked**: it
      runs on its own clock, marked unchecked in health, status and the log.
-   - A verdict once given is final for that start. After it, the running judge (design 3.11) governs.
+   - A verdict once given is final for that start, with one exception (the coordinating session's finding,
+     2027-01-01): a verdict given while the node held no founding record and had no configured set covers only a
+     cluster not yet founded, and is provisional. When Founding's `adopted` tells the node it holds a record (from a
+     holder, or chosen by an act it took part in), the verdict goes back to pending and the hybrid clock out of bounds
+     at once; the roster is read and the node judged again at the probe round, before the join step runs. A refusal
+     then fails readiness after the node was ready once, and the program exits with `startup_failed_exit` all the
+     same: its failure watch runs for the node's life. Founding's founded answer (found()'s `done`) is told only once
+     the verdict is in (Founding::Ports::settled), so a host that writes as soon as it is told needs no change.
+     After the verdict, the running judge (design 3.11) governs.
 4. **Before its verdict.** The node declares a startup plane, dannan.clock, so it reads not ready, and its hybrid clock
    starts out of bounds, so it issues no stamps. It still answers agreement and clock probes as a member does, and it
    serves hosted systems' messages as a node not ready does today: Dannan holds nothing back, and only what stamps is
