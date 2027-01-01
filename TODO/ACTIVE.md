@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2026-12-31 23:55Z: rows 1, 2, 4, 5, 6, 6b, 7 and 8 of the stop order are on develop, row 8's hosted tidy is red and being mended, row 9 is written and awaiting its runs (the current state is "In progress now" below; the older items before it are carried detail).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2027-01-01 00:20Z: rows 1, 2, 4, 5, 6, 6b, 7 and 8 of the stop order are on develop. Hosted 53051802415 on cef7472d ended red in tidy alone (founding.cpp:852, mended at feature/founding-tidy cc446fc3), every other job green. Row 9's runs are on neptune (row9-runs.sh: tidy clean, red 1 building), then the one-push landing of the tidy mend and row 9 (the tree equal to 2dc36d68 outside TODO/). Then row 9b, the advert cap (written, accepted, runs by advert-runs.sh, squash message in build/advert-squash-msg.txt), then row 10. The current state is "In progress now" below; the older items before it are carried detail.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
