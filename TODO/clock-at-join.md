@@ -78,3 +78,13 @@ Where it is built, from the reading of develop at 00f5cd38:
   as a port.
 - supervise/node_program.cpp: Running watches readiness and exits with startup_failed_exit.
 - docs/guide/clocks.md, docs/config.md, CHANGELOG.md and docs/upgrading.md.
+
+As built, the node's reading of the design (2027-01-01, the build session's, within the rulings):
+- The verdict's set is the placement roster's members (the one holding the drift), not departed. A joiner is not in it
+  until its join step, which waits for the verdict, so a joiner is never counted. Until the roster has been read the
+  verdict is pending; after the join wait with no roster read, the set is the active candidates.
+- The roster driver's join port answers "waits for the clock verdict" while pending, so the driver's own retry carries
+  the wait; on a refusal it answers the refusal and the driver keeps refusing.
+- While pending the node reads the roster once a heartbeat, with the probes. After the verdict it reads it again once a
+  NodeConfig::clock_sample_lifetime, so an operator's change on another node is judged within it; a change made on this
+  node, and every outcome the driver's steps bring, is taken at once. No new setting.
