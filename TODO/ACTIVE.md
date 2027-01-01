@@ -175,6 +175,14 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   `Node::judge_clock` (node.cpp 2672), `clock_offset_bound` (node.h 370, `cluster.clock_offset_ms`), docs/guide/clocks.md.
   To design: the measurement before join, the agreed drift value, the refusal's evidence; tell Dagda and the coordinating
   session (3.11 stands for running nodes, so Dagda's work is unchanged).
+- **Every stop step runs (Anghammarad's finding by reading, the coordinating session's form, 2027-01-01; not seen to
+  happen):** in run_node_program (node_program.cpp 525 to 527 on develop) an on_stop step that throws ends the loop, so
+  the later on_stop steps, node.stop() and every on_exit step are skipped; the outer catch ends the threads and returns
+  1, and the io context goes with the return, before a host's pool joined in a later step. The mend: every on_stop
+  step, then node.stop(), then every on_exit step, whatever threw before; each failure said on stderr as the other
+  refusals are; exit 1 if any threw; node_program.h says so. Red first: the first of two on_stop steps throws; the
+  second, the node's stop and the on_exit step still run; the exit is 1. It goes in 0.16.0 if the branch is open once
+  the clock's reds and the lock's mend are done, otherwise the next minor (the coordinating session's default, agreed).
 - **Then the two do-not-wait rows.**
 - **Scripts:** named-remote.sh now deletes the tests log before each build. A failed build had let an old log be
   fetched as the new run's.
