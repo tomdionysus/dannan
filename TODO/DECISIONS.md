@@ -42,6 +42,17 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2027-01-01, the coordinating session (ruled as its own): **an ending node answers "this node is stopping" ahead of the
+  sender's capability check** in the eight capability-checked serve paths (serve, serve_forward, serve_list, serve_step,
+  serve_fetch, receive_notice, serve_names, serve_prefix). capable() keeps its own check. Reason: since b1b7ccb8, capable()
+  has refused while `ending`. So an ending node told a peer that does advertise the space that it "does not advertise" it.
+  An answer's evidence must be true. It also meant that row 10's reds A, C, D and E were red on that 403, a setup fault,
+  and never reached their guard. They stand as reds of the new guard, each asserting the reason's text, and the ready
+  guards behind it are defence in depth, not claimed as tested. A red is added for send_held's refusal of the node's own
+  acceptor. The answer is the 503 "stopping" on all eight paths, not a refusal payload: a 0.15.x peer maps every net
+  refusal to an unanswered call with its message (node.cpp:787 at 0.15.0), and a 0.16.0 peer's refused_by treats 403 and
+  503 alike (only 413 and a 400 invalid_request are the request's), so each peer does with it exactly what it did with
+  the 403.
 - 2027-01-01, the maintainer: **`Exchange::set_idle(std::chrono::milliseconds)` goes into 0.16.0, after row 10.** A
   handler calls it before it reads the body or begins its answer, and it replaces the route's idle for that exchange from
   then on. Asked by Ilmarinen: the maintainer's ruling makes `https.idle_ms` one cluster-wide setting changed live, while
