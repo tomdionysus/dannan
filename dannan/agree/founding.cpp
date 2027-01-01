@@ -817,7 +817,12 @@ void Founding::found(std::vector<identity::NodeId> set, std::chrono::millisecond
   std::sort(set.begin(), set.end());
   set.erase(std::unique(set.begin(), set.end()), set.end());
   Founded out;
-  std::shared_ptr<Core::Act> act;
+  // Whole before it is published: a stop that takes it at once answers it. One refused is answered through it too.
+  auto act = std::make_shared<Core::Act>();
+  act->core = _core;
+  act->executor = std::move(executor);
+  act->done = std::move(done);
+  bool begun = false;
   if (!core.ports.configured.empty()) {
     out.why = "this node has a configured genesis set (agreement_genesis): it takes no part in founding";
   } else {
@@ -835,21 +840,17 @@ void Founding::found(std::vector<identity::NodeId> set, std::chrono::millisecond
     } else if (core.act) {
       out.why = "a founding act is under way on this node";
     } else {
-      act = std::make_shared<Core::Act>();
       uint64_t counter = core.state.promised ? core.state.promised->counter : 0;
       if (core.state.accepted) counter = std::max(counter, core.state.accepted->first.counter);
       act->ballot = {counter + 1, core.ports.fresh ? core.ports.fresh() : FoundingId{}};
-      // Whole before it is published: a stop that takes it at once answers it.
-      act->core = _core;
-      act->executor = std::move(executor);
-      act->done = std::move(done);
       act->set = std::move(set);
       act->deadline = core.ports.time->now() + deadline;
       core.act = act;
       core.waiting.clear();
+      begun = true;
     }
   }
-  if (!act) return asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
+  if (!begun) return asio::post(act->executor, [done = std::move(act->done), out = std::move(out)] { done(out); });
   core.after(deadline, [act] {
     act->core->step([act] {
       if (!act->finished) act->fail_deadline();
