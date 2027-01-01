@@ -48,7 +48,10 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
   place_call's deadline, booked through Node::after, keeping the agreement's completion and so the roster store alive 865
   ms past the stop; a real host giving a schedule would do the same. Cautions kept: a dropped task must not be the only
   answer a caller would get (Founding's deadline is answered by Founding::stop first), and captures are released outside
-  the lock after the gate has closed. The exact place waits on its go.
+  the lock after the gate has closed. The place, given at about 20:55Z: Node::after, with the port's callback and its posted handler carrying only the gate
+  and an id, the task kept in the node's book and run then emptied inside the gate; Founding handed Node::after always
+  (its no-schedule after_on timer cannot be cancelled and reads the time after the stop); place_call's finish holding the
+  deadline's Cancel. Reason: one owner takes back everything booked on its time, as Agreement already does.
 - 2027-01-01, this session (the open points of the clock at join, from the consumers' and the coordinating session's
   readings; none reopens a ruling):
   - **The key is `cluster.clock_drift_ms`,** as his ruling of the same day records it. `cluster.clock_offset_ms` is still
