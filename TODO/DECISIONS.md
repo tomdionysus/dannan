@@ -42,6 +42,14 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2027-01-01, the coordinating session: **a guard stated as unproven gets a red or a reason.** Row 10 named
+  Repair::round's ready check as defence in depth. If a stopping node can reach it on any path, it is a guard without a
+  red and gets one (on the set_idle branch or the next), with the path; if no path reaches it, one line says why. Reason:
+  a guard behind another that always refuses first cannot be tested, but one that can be reached must be.
+- 2027-01-01, the coordinating session: **row 10's K is a regression test, not a red.** K (a node ending in its own
+  round asks its own acceptor nothing) passed at the red tree: send() already refused while ending before serving the
+  node's own acceptor. It stays, and the commit says it proves a guard that predates the row. Reason: a red is a failure
+  before the mend; a test that passed from the start proves nothing new, but it keeps the guard from regressing.
 - 2027-01-01, the coordinating session (ruled as its own): **an ending node answers "this node is stopping" ahead of the
   sender's capability check** in the eight capability-checked serve paths (serve, serve_forward, serve_list, serve_step,
   serve_fetch, receive_notice, serve_names, serve_prefix). capable() keeps its own check. Reason: since b1b7ccb8, capable()

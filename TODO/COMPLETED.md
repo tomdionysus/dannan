@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Stop order row 10: a node's store asked nothing once its agreement is ending (2027-01-01, 6bd92059)
+
+Every store load and keep runs inside the lifetime hold through Core::into_store (nesting-aware: a thread-local chain of
+held cores, so a store answering inline is not held twice); Core::send became send_held; serve() after stop() throws
+"the agreement has stopped". An ending node answers 503 "this node is stopping" through Core::going() ahead of capable()
+in the eight capability-checked serve paths (the coordinating session's ruling, DECISIONS.md). Reds, once each on
+neptune: A, C, D, E red at the red tree on the reason text; B, F, G, H, J red at 633eb0d3; I red at 828ff0af at
+held_on itself (paged from node 0). K is a regression test of send()'s pre-existing guard, not a red. The ready guards,
+the loads behind them and Repair::round's check are defence in depth, not claimed as tested. Rebased onto develop (one
+conflict, Agreement::serve: the store is asked under into_store, then 9b's refuse-whole try). Whole suite 3980 at
+51c94d99, clang 19 and clang-tidy clean; the landed tree equals 51c94d99 outside TODO/ (checked by the coordinating
+session too). Hosted: 53155499536, followed.
+
 ## Stop order row 9b: room for a node's own late adverts, and a serve at the cap refused whole (2027-01-01, b8a42093)
 
 Found by Dagda on 0.16.0: a hosted system that filled its record to max_adverts made the node's own late adverts throw

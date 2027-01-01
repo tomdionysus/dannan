@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2027-01-01 14:06Z: rows 1, 2, 4, 5, 6, 6b, 7, 8 and 9 of the stop order are on develop (hosted 53081717802 green, 3963 on both arches). Row 9b (advert cap) is on develop as b8a42093 (hosted 53128974930 green, 18 of 18, 3969 on both arches); Dagda told of its fill loop and test (d). Row 10 (`feature/store-loads-stop` at 3fb2d3e0, build/wt-row10, not pushed). Red I fails at held_on itself (agree_registers_names_test.cpp:117, loads 4 against 3). The ruling of 12:55Z (DECISIONS.md) is that an ending node answers 503 "this node is stopping" through Core::going(), ahead of capable(), in the eight capability-checked serve paths. A, C, D and E now assert that reason's text. They had been red on capable()'s 403, which has refused while `ending` since b1b7ccb8. K (ANodeEndingInItsOwnRoundAsksItsOwnAcceptorNothing) is added for send_held's refusal of the node's own acceptor. The tests are 4d39b788 and the mend is 3fb2d3e0; the red tree is build/wt-row10red at f77d8a05. Run once on neptune (build/row10-runs2.log). A, C, D and E are red at the red tree, each on the reason text ("the sender does not advertise sim" against "this node is stopping"). K passed at the red tree, so it is no red yet and is being read, not rerun. The whole suite and clang did not build: going()'s `refused` shadows a lambda of the same name in serve_names and serve_prefix (-Werror=shadow), to be renamed. Tidy is clean. Next: find why K is not red, then rework it, or report that the self path is already refused without the mend; rename the variable; run K at the red tree and the whole suite, clang and tidy at the mend once each; then land (the commit names the guard each red proves, the ready guards as defence in depth, the mixed-cluster reading, and that the page order decides whether held_on is reached; notes in build/row10-squash-notes.txt); then Exchange::set_idle (the maintainer, 2027-01-01, DECISIONS.md; send Ilmarinen the signature and the handler_idle rule before landing, and tell it when it lands with the commit); then the clock-at-join row (Dagda, Ilmarinen, Macha and Lugh wait for the refusal's evidence and the setting's key).** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2027-01-01 15:01Z: rows 1 to 10 of the stop order, 6b and 9b included, are on develop. Row 10 (every store load and keep under the lifetime hold; an ending node answers 503 "this node is stopping" through Core::going() ahead of capable()) landed as 6bd92059, gated on neptune at 51c94d99 rebased on develop: whole suite 3980, clang and tidy clean; the coordinating session accepted it (tree equal). Hosted run 53155499536 on 6bd92059 is being followed; send the coordinating session its result. Next, in order: Repair::round's guard read (below); Exchange::set_idle (send Ilmarinen the signature and the handler_idle rule before landing, and tell it when it lands with the commit); the clock at join; then the two do-not-wait rows.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
@@ -166,69 +166,18 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   - Owed (`build/row9-runs.sh`, queued for neptune or mars): tidy on founding.cpp and agreement.cpp, reds 1 and 2 once
     at c2c20a3e, red 3 once at 5758dfce, the whole suite at 2dc36d68, clang. Then both land in one push (the coordinating session): the tidy squash, then row 9's, with the final develop tree
     equal to 2dc36d68 outside TODO/; the hosted run on it closes rows 8 and 9 together.
-- **Row 10's red plan (read 2027-01-01 04:10Z, at develop 69eddca5; not started).** A load can begin after `stop()`
-  only in two windows: across threads, between `find()` and `load()` against the stop's swap (not forceable in the
-  stepped sim), and while `ending` (a stop called inside a port returns with the spaces still held; the checks read
-  `closed` only). The second is the red for each path, the shape of row 9's red 4: on a ready node, `catch_up()` with
-  `slow_load` set (the install's load runs under `into_store`, so a `stop()` in the hook only sets `ending`), then, on
-  that node, each operation with a load counter: `recorded()` (agreement.cpp 4608-4615), `seed()` (Seeding::load
-  4472-4488, checks `closed` via stopped()), `txn_sweep()` (Sweeping::over 6000-6016 and next 6018-6028). `held_on`
-  (6650-6657) is reached only from `Registers::Names::judge` (registers.cpp 817) after pages come from peers: whether
-  the sends refuse while `ending` decides if it is reachable; if not, its reason is stated at the call. The mend: each
-  load through `Core::into_store` (refused: Seeding finish "the node is stopping", Sweeping stop "the node is stopping",
-  recorded and held_on nothing). `held_on`'s caller posts its continuation, so a load answered inline stays outside the
-  hold. Ruled 2027-01-01 (DECISIONS.md): `Core::serve`'s loads (1015-1025) are in, with their own red; search the file for
-  any other find-then-load and list it; into_store's invariant stated at it; held_on's reason needs the existing test
-  that shows the sends refused while `ending`, named.
-- **Row 10's full list (searched 2027-01-01 04:25Z at 63314f68, sent to the coordinating session):** outside the hold are
-  Core::serve's task (load 1015/1017, load_prefix 1025, keep 997: a write), serve_names/serve_prefix via gather
-  (load_page 361), serve_fetch via load_piece (value 1230), the four named, and ready() at 900, 1295, 1556, 1618, 4666,
-  6012 (through the hold, refused reads as not ready, named in the commit). Ruled (DECISIONS.md, 2027-01-01): all in;
-  serve's keep its own assert; each red shows which guard refused (why or counted calls, ready() counted); serve() after
-  stop() throws std::invalid_argument "the agreement has stopped", its own red (3046-3049). The
-  invariant at into_store: check and call under one ReadLock; the stop sets `ending` first and `closed` under the write
-  lock, so it cannot return during a call, none begins after; no hook can park a thread between check and call. Red
-  shape: a ready node set `ending` by `stop()` inside a `catch_up()`'s `slow_load` hook, then each path, loads and
-  keeps counted. held_on: name the test showing sends refused while `ending`, or give it its own red.
-- **Row 10's working design (2027-01-01 04:50Z, `feature/store-loads-stop` at build/wt-row10, local only).** Fixture commit
-  made: sim Store `loads` (every load; load_page, load_prefix and value() load through it) and `ready_asks`; Cluster
-  `sending` hook, called inside a node's send port, where stop() only marks `ending`. The reds, in sim_agreement_test.cpp
-  beside row 9's, 3 nodes, node 2 the stopping one:
-  - helper: `sending` calls agreement(2).stop() once as node 2 sends a read's round; read answered; store still ready.
-  - A, serve's load (ready guard): node 0 changes; node 2's loads and ready_asks unchanged (pre-mend both rise).
-  - B, serve's keep (keep guard, LDC's own assert): stop() inside node 2's slow_load as it serves node 0's round; keeps
-    unchanged, loads exactly one more (the load passed, the keep guard refused). Pre-mend the stop is full, the task's
-    `served` keeps the space alive, the keep runs.
-  - C names, D prefix, E fetch: `unsent = to == 2 && type != wanted` so only that type reaches node 2; `recording` and
-    `crossed` show node 2 answered it; loads and ready_asks unchanged. C: node 1 crashed, restarted not ready, recover();
-    D: node 1 read_prefix (sim hashing? `hashing` flag in Cluster, check it is on); E: block(0,1) during a write so node 1
-    misses it, then node 1 changes with `unsent` holding its fetch to node 0.
-  - F seed() on node 2, G recorded() on node 2 (nullopt), H txn_sweep on node 2: loads unchanged; I held_on: name the
-    test showing sends refused while `ending`, or a red; J Agreement::serve() of another space after stop() throws
-    std::invalid_argument "the agreement has stopped".
-  The mend: into_store nesting-aware, because Core::send to self serves locally under its own ReadLock of `lifetime` and a
-  store completion may call inline (gather, serve's judge then keep): a thread-local marker of the cores whose `lifetime`
-  this thread holds (set by into_store and send); nested, check `ending` only and call (closed cannot be set while held).
-  A `ready` helper under the hold giving "this node is stopping" before "catching up"; checks_prefixes under the hold;
-  Gathering's done takes an optional (refused: "this node is stopping"); each load and keep above through into_store.
-  Repair::round's ready under the hold (no red, named). Commit names the guard each red proves; the loads behind a ready
-  guard that always refuses first are defence in depth.
 - **Exchange::set_idle** (the maintainer, 2027-01-01, DECISIONS.md): its own row after row 10, before the clock at join, in
   0.16.0. A handler sets the exchange's idle before reading the body or answering; it replaces RouteOptions::idle
   (server.h:196) for that exchange. To decide in the design: whether it sets `handler_idle` too when that is unset (it
   defaults to `idle`). Red first; tell Ilmarinen the signature before landing.
+- **Repair::round's ready guard** (the coordinating session, 2027-01-01, after row 10): row 10 put it under the hold
+  with no red. Read whether a stopping node can reach it on any path; if one does, it gets a red on the set_idle branch
+  or the next, with that path; if none can, one line saying why, and it stands as defence in depth.
 - **The clock at join** (the maintainer, 2027-01-01, DECISIONS.md): its own row after row 10, in 0.16.0. Today:
   `Node::judge_clock` (node.cpp 2672), `clock_offset_bound` (node.h 370, `cluster.clock_offset_ms`), docs/guide/clocks.md.
   To design: the measurement before join, the agreed drift value, the refusal's evidence; tell Dagda and the coordinating
   session (3.11 stands for running nodes, so Dagda's work is unchanged).
-- **Row 10**, after row 9b: the four unheld loads (node-stop-order.md, "How each row is done"). Read at wt-row9
-  2dc36d68, no edits: `Agreement::recorded` (agreement.cpp 4605-4612) and `Agreement::held_on` (6647-6654, reached from
-  `Registers::Names::judge`, registers.cpp 817) check no stop at all; `Seeding::load` (4469-4485) and `Sweeping::next`
-  (6015-6025, `over()` at 5997) check `closed` but call `store->load` outside the hold, so a stop neither waits for a load
-  under way nor refuses one begun after its check. The coordinating session's conditions (2027-01-01): one mechanism for
-  all four, each load made inside the `lifetime` hold as `Core::into_store` does, no per-path flag; a red for each path the
-  sim reaches; a path said unreachable gets the same mend, with the reason stated at the call standing for its red.
-  - Then the two do-not-wait rows.
+- **Then the two do-not-wait rows.**
 - **Scripts:** named-remote.sh now deletes the tests log before each build. A failed build had let an old log be
   fetched as the new run's.
 - **Remote deletions need Tom's yes** (the coordinating session, 2026-12-31): no feature branch is deleted on origin
