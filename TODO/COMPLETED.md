@@ -4,6 +4,16 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Stop order row 9b: room for a node's own late adverts, and a serve at the cap refused whole (2027-01-01, b8a42093)
+
+Found by Dagda on 0.16.0: a hosted system that filled its record to max_adverts made the node's own late adverts throw
+(leaving from stop() and ~Node, the drain and health from the telemetry step, a serve's adverts after its space was
+emplaced). Membership keeps three keys (dannan.leaving, dannan.health, dannan.roster.recovering), so a hosted system gets
+61 of 64; serve refuses whole and holds its slot advert empty; Recovery::another passes over an empty slot advert. The
+mixed-cluster reasoning is in the commit. Gate on neptune, once each: reds 1 to 4 red, red 5 (another(), the mend without
+its change) red, whole suite 3969 at 7dfc9cd2, clang 19 and clang-tidy clean; the landed tree equals 7dfc9cd2 outside
+TODO/. Dagda told of its fill loop (sim_store_test.cpp:2193) and its test (d). Hosted: 53128974930.
+
 ## Stop order row 9: the agreement's store calls close when it stops (2027-01-01, 412c57c4 and 85797dbd)
 
 Landed in one push with the tidy mend (412c57c4, the founding act built whole before the lock: hosted run 53051802415's
