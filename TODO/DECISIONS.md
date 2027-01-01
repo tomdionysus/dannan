@@ -2987,3 +2987,6 @@ These are not reopened without asking. Each has its reason.
 - **The lock's mend follows its holder** (the coordinating session, 2027-01-01): a holder only in the sim is mended in
   the fixture, with a small red of its own; a holder with a product counterpart is mended in the product. Never in
   the test: no later restart, no retry on busy.
+
+- 2027-01-01, the coordinating session: the bounded pushes (Node::push_advert, Fanout::bulk) book their per-peer bounds on the node's time, taken back by the last settle and by the stop; done answered exactly once on the caller's executor; Fanout::Hooks::after required, Hooks::time removed if unread. In 0.16.0 on feature/clock-at-join. Reason: audit fix 3's rule (nothing the node began reads its time after its stop) and the same fault as the schedule's held bookings.
+- 2027-01-01, the coordinating session: red 2 of the stop bookings gives the call and the act different deadlines and asserts each booked, so the red names which bookings were left. Reason: one shared deadline let either booking satisfy the check.
