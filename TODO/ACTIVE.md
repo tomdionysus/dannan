@@ -170,10 +170,11 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   0.16.0. A handler sets the exchange's idle before reading the body or answering; it replaces RouteOptions::idle
   (server.h:196) for that exchange. To decide in the design: whether it sets `handler_idle` too when that is unset (it
   defaults to `idle`). Red first; tell Ilmarinen the signature before landing.
-- **Repair::round's ready guard: no path reaches it, so it stands as defence in depth** (read 2027-01-01 at c5c02560).
-  round() returns at agreement.cpp 4821 on `closed || ending`; between that check and the ready call under into_store at 4830
-  are only `core->find` and the slot step, neither calls a port. So a stop can come between them only from another thread,
-  the cross-thread window the stepped sim cannot force.
+- **Repair::round's ready guard: reachable only by a cross-thread stop in one window** (read 2027-01-01 at c5c02560;
+  the coordinating session's wording). round() returns at agreement.cpp 4821 on `closed || ending`; between that check and
+  the ready call under into_store at 4830 are only `core->find` and the slot step, neither calls a port, so only a stop
+  from another thread reaches it, which the stepped sim cannot force. into_store's refusal there is the same refusal its
+  own tests prove on an ending node: row 10's reds G (recorded) and I (held_on), each through into_store alone.
 - **The clock at join** (the maintainer, 2027-01-01, DECISIONS.md): its own row after row 10, in 0.16.0. Today:
   `Node::judge_clock` (node.cpp 2672), `clock_offset_bound` (node.h 370, `cluster.clock_offset_ms`), docs/guide/clocks.md.
   To design: the measurement before join, the agreed drift value, the refusal's evidence; tell Dagda and the coordinating
