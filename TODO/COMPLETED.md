@@ -12,7 +12,7 @@ emplaced). Membership keeps three keys (dannan.leaving, dannan.health, dannan.ro
 61 of 64; serve refuses whole and holds its slot advert empty; Recovery::another passes over an empty slot advert. The
 mixed-cluster reasoning is in the commit. Gate on neptune, once each: reds 1 to 4 red, red 5 (another(), the mend without
 its change) red, whole suite 3969 at 7dfc9cd2, clang 19 and clang-tidy clean; the landed tree equals 7dfc9cd2 outside
-TODO/. Dagda told of its fill loop (sim_store_test.cpp:2193) and its test (d). Hosted: 53128974930.
+TODO/. Dagda told of its fill loop (sim_store_test.cpp:2193) and its test (d). Hosted: 53128974930 green, 18 of 18, 3969 on both arches.
 
 ## Stop order row 9: the agreement's store calls close when it stops (2027-01-01, 412c57c4 and 85797dbd)
 
