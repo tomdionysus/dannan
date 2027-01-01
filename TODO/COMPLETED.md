@@ -15,7 +15,7 @@ held_on itself (paged from node 0). K is a regression test of send()'s pre-exist
 the loads behind them and Repair::round's check are defence in depth, not claimed as tested. Rebased onto develop (one
 conflict, Agreement::serve: the store is asked under into_store, then 9b's refuse-whole try). Whole suite 3980 at
 51c94d99, clang 19 and clang-tidy clean; the landed tree equals 51c94d99 outside TODO/ (checked by the coordinating
-session too). Hosted: 53155499536, followed.
+session too). Hosted: 53155499536 green, 18 of 18, 3980 on both arches.
 
 ## Stop order row 9b: room for a node's own late adverts, and a serve at the cap refused whole (2027-01-01, b8a42093)
 
