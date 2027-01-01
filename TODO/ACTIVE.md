@@ -166,6 +166,19 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
   - Owed (`build/row9-runs.sh`, queued for neptune or mars): tidy on founding.cpp and agreement.cpp, reds 1 and 2 once
     at c2c20a3e, red 3 once at 5758dfce, the whole suite at 2dc36d68, clang. Then both land in one push (the coordinating session): the tidy squash, then row 9's, with the final develop tree
     equal to 2dc36d68 outside TODO/; the hosted run on it closes rows 8 and 9 together.
+- **Row 10's red plan (read 2027-01-01 04:10Z, at develop 69eddca5; not started).** A load can begin after `stop()`
+  only in two windows: across threads, between `find()` and `load()` against the stop's swap (not forceable in the
+  stepped sim), and while `ending` (a stop called inside a port returns with the spaces still held; the checks read
+  `closed` only). The second is the red for each path, the shape of row 9's red 4: on a ready node, `catch_up()` with
+  `slow_load` set (the install's load runs under `into_store`, so a `stop()` in the hook only sets `ending`), then, on
+  that node, each operation with a load counter: `recorded()` (agreement.cpp 4608-4615), `seed()` (Seeding::load
+  4472-4488, checks `closed` via stopped()), `txn_sweep()` (Sweeping::over 6000-6016 and next 6018-6028). `held_on`
+  (6650-6657) is reached only from `Registers::Names::judge` (registers.cpp 817) after pages come from peers: whether
+  the sends refuse while `ending` decides if it is reachable; if not, its reason is stated at the call. The mend: each
+  load through `Core::into_store` (refused: Seeding finish "the node is stopping", Sweeping stop "the node is stopping",
+  recorded and held_on nothing). `held_on`'s caller posts its continuation, so a load answered inline stays outside the
+  hold. A question for the coordinating session: `Core::serve`'s loads (1015-1025, the acceptor's answer to a request)
+  are the same shape and not in the ruled four.
 - **The clock at join** (the maintainer, 2027-01-01, DECISIONS.md): its own row after row 10, in 0.16.0. Today:
   `Node::judge_clock` (node.cpp 2672), `clock_offset_bound` (node.h 370, `cluster.clock_offset_ms`), docs/guide/clocks.md.
   To design: the measurement before join, the agreed drift value, the refusal's evidence; tell Dagda and the coordinating
