@@ -69,7 +69,7 @@ whose job is to form the cluster and keep it formed. Nodes come and go, for a wh
 
 ## Resume here
 
-**State, 2027-01-01 15:50Z: rows 1 to 10 of the stop order, 6b and 9b included, are on develop; row 10 is 6bd92059 (hosted 53155499536 green, 18 of 18, 3980 on both arches). Exchange::set_idle landed as 8ea5ecc4 (whole suite 3984 on neptune, clang and tidy clean); hosted run 53167256079 is being followed, its result owed to the coordinating session and to Ilmarinen if red. Ilmarinen has the commit and builds against it at the 0.16.0 pin (five git routes call set_idle with the live https.idle_ms, the LFS upload with lfs_store added, its API route keeps its own). Next, in order: the clock at join (below); then the two do-not-wait rows.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
+**State, 2027-01-01 17:05Z: rows 1 to 10 of the stop order, 6b and 9b, and Exchange::set_idle (8ea5ecc4) are on develop. Hosted run 53167256079 on 8ea5ecc4 is still running (followed by a background watch writing build/ci-8ea5ecc4.log); its result is owed to the coordinating session, and to Ilmarinen if red. In progress: the clock at join. The maintainer ruled its four open points (DECISIONS.md, 00f5cd38), and the design is in TODO/clock-at-join.md; its API goes to Dagda, Ilmarinen, Macha, Lugh and the coordinating session next, then reds on a feature branch. Then the two do-not-wait rows.** Development continues on the maintainer's word of 2026-12-29 22:35:52Z ("When the plan is
 finished, continue development autonomously please. Ask me interactively if there is something you need my direction on.").
 His rulings and the coordinating session's are in DECISIONS.md, the listener's stop evidence newest.
 
