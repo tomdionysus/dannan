@@ -42,6 +42,7 @@ The decisions that govern work on Dannan, newest first. They were moved here wor
 
 ## The decisions
 
+- 2027-01-02, the coordinating session: **A failure after the node was ready is told by Readiness to a watcher, not found by a poll; and comments give the reason, not who ruled and when.** 71e5ef37's 100 ms timer goes, because its own comment names the cause ("Readiness tells no watcher of a failure"). Readiness gains a watcher, told once of the first fail() on its executor, told too when the failure came first, and cancellable. on_change's contract is kept. fccd326d is accepted in substance; its three points and the verdict mend's conditions are in ACTIVE.md's "Resume here" of 10:45Z.
 - 2027-01-02, the maintainer: four rulings, in one interactive round.
   - **Founding over old state from one stale node (step 9): refuse by default, naming the old members not heard; go on only when the operator states they are lost for good.** This answers the QUESTION for step 9 in the entry of 2026-12-28. Reason: a removed name could otherwise read as present again, and the override keeps the found-over as the operator's explicit force (R26) without nanny code.
   - **clang is a gate compiler on hosted CI only.** The hosted `clang` step (the whole suite under clang++ with -Wthread-safety, tools/ci.sh clang) already runs on every push, and a red there is a gate failure. Locally the check before landing stays a clang compile with the warning gate plus clang-tidy use-after-move. Reason: no extra Pi time.
