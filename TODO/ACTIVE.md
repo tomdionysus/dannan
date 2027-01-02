@@ -260,7 +260,7 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
    code review (findings first).
 
 **Open questions for the maintainer** (ruled items are in DECISIONS.md; the four of 2027-01-02 included):
-- **Rule 15, a fact this session finds in ../mimir (read only):** which store Mimir serves (findings in `build/rules15-check.md`).
+- **Rule 15's Mimir store, found (2027-01-02, read only):** Mimir serves Dannan's in-memory `agree::MemoryStore`, which it builds itself (mimir/cluster/space.cpp:20-23 on develop 9a86a3b; :56-59 on feature/checkpoints), and persists it by checkpoints to Dagda (`DagdaCheckpointStore`). Dannan's `FileStore` is not used. So nothing of Mimir's is kept on disk by Dannan; the rule 15 fault left is bulk on CONTROL (`build/rules15-check.md` 1 and 2), already ruled onto DATA and refs.
 - **The membership split limit (rule 3 under a split).** Agreement commits on the larger side only, but membership's reading gives
   both sides of some splits a majority (`SimNodes.VotesTakenBackDuringASplitGiveBothSidesAMajorityUntilItHeals`,
   `SimNodes.ASplitLongerThanTheSilenceTimeoutGivesBothSidesAMajority`). The maintainer ruled on 2026-12-29 that the split majority
