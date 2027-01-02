@@ -259,20 +259,17 @@ His rulings and the coordinating session's are in DECISIONS.md, the listener's s
 4. Then the rest of the order to 0.16.0: rulings (a) to (d), the rules gate, the pool, the re-gate, the release gate, the full
    code review (findings first).
 
-**Open questions for the maintainer** (the four ruled before 22:38Z are, in DECISIONS.md):
-- **Rule 15, still to learn:** which store Mimir serves (findings in `build/rules15-check.md`).
+**Open questions for the maintainer** (ruled items are in DECISIONS.md; the four of 2027-01-02 included):
+- **Rule 15, a fact this session finds in ../mimir (read only):** which store Mimir serves (findings in `build/rules15-check.md`).
 - **The membership split limit (rule 3 under a split).** Agreement commits on the larger side only, but membership's reading gives
   both sides of some splits a majority (`SimNodes.VotesTakenBackDuringASplitGiveBothSidesAMajorityUntilItHeals`,
   `SimNodes.ASplitLongerThanTheSilenceTimeoutGivesBothSidesAMajority`). The maintainer ruled on 2026-12-29 that the split majority
   is fixed, counted against the last roster agreed across the whole cluster. He discusses it with this session directly; the
   coordinating session withdrew its orders on it (the split write case, the mends of three tests) and does not advise or direct
   on it. Nothing is done on the split except on the maintainer's word.
-- **A stale node named alone,** before step 9 (DECISIONS.md, the entry of 2026-12-29 that ends "OWED by Dannan").
-- **Whether clang becomes a gate compiler** as well as a check before landing (DECISIONS.md has both readings).
 - **Forest Quest's WebSocket question** (2026-12-30): how a node serves a WebSocket on its http::Server's port (0.15.0's
-  `Exchange::upgrade` and who owns framing and deflate, or a second listener with Beast), and which release to pin. Deferred
-  to him by his ruling of 2026-12-26; this session answers only on his word.
-- **Two closed pull requests still reach old commits on GitHub** after the history rewrite: his to settle.
+  `Exchange::upgrade` and who owns framing and deflate, or a second listener with Beast), and which release to pin. His to answer
+  (he said so, 2027-01-02); this session does not.
 
 **Who waits on what:**
 - **On the 0.16.0 tag:** Ilmarinen 0.2.0 (the maintainer's first concern), Dagda 0.9.0, Mimir 0.3.0 through Dagda, Anghammarad's
